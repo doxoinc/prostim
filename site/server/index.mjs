@@ -2318,7 +2318,7 @@ on('POST', '/api/messages/:handle/read', async ({ user, params }) => {
 // Own API keys for the cloud mode: kept encrypted, used only for this person's tasks.
 on('POST', '/api/cloud/keys/:provider', async ({ request, user, params, body }) => {
   needUser(user);
-  const view = await cloud.saveKey(user, params.provider, body.key, clientIp(request));
+  const view = await cloud.saveKey(user, params.provider, body.key, clientIp(request), { base: body.base, model: body.model });
   for (const device of Object.values(D.devices)) if (device.ownerId === user.id && !device.revoked) notifyDevice(device);
   return { cloud: view };
 });

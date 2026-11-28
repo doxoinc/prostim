@@ -411,6 +411,7 @@ test('own API keys on the connect page: an add button, then only the end of a sa
   assert.equal(runInContext(`cloudFor('gpt')`, app.context), false, 'GPT still needs Plus or a key');
   app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'own-key-add', provider: 'gpt' } } : null) });
   assert.match(app.elements.get('main').innerHTML, /<input name="key-gpt" type="password"/);
+  assert.match(app.elements.get('main').innerHTML, /Ключ другого сервиса[\s\S]*name="base-gpt"[\s\S]*name="model-gpt"/, 'another service: its address and model');
 });
 
 

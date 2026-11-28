@@ -3657,6 +3657,12 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .own-key-form input { flex: 1 1 220px; min-width: 0; height: 38px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); font: 500 14px/1 "SF Mono", ui-monospace, Menlo, monospace; }
 .own-key-form small { flex-basis: 100%; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .own-keys > .fine { margin: 10px 0 0; }
+.own-key-name small { overflow-wrap: anywhere; }
+.own-key-other { flex-basis: 100%; }
+.own-key-other summary { color: var(--muted); font-size: 13px; font-weight: 650; cursor: pointer; }
+.own-key-other[open] { display: grid; gap: 8px; }
+.own-key-other input { width: 100%; height: 38px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14px; }
+.own-key-other small { color: var(--dim); font-size: 12px; line-height: 1.4; }
 
 /* ИИ-мир: the computer behind a project — a «⋯» on the project page, a list on the projects page */
 .ws-more { flex: none; }

@@ -13,6 +13,13 @@
 // the same proxy and the same region rules, but on their key: they pay the provider, and neither Plus nor
 // our budget is needed. The key is kept encrypted (AES-256-GCM, CLOUD_VAULT_KEY or a secret of the
 // database) and never shown again, only its last four characters.
+//
+// A key may come with its own API address: a service compatible with the Anthropic or OpenAI API
+// (AgentRouter and the like). Calls then go there from our server, so a service that binds keys to
+// addresses needs the server's outgoing IPs on its list. The address must be a public https host: the
+// server never calls its own network for someone (checked when saved and again before each call).
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { countryOf } from './geo.mjs';
 import { fail as refuse, limiter } from './util.mjs';
@@ -58,6 +65,21 @@ const PROVIDERS = ['claude', 'gpt'];
 // What a key of each provider looks like, so a typo is caught before the provider is asked.
 const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/ };
 const PROVIDER_NAMES = { claude: 'Anthropic', gpt: 'OpenAI' };
+// Keys of other services are not shaped like the providers' own: any token without spaces.
+const OTHER_KEY_SHAPE = /^[\w.:+/=-]{16,400}$/;
+const MODEL_SHAPE = /^[\w.:/@-]{1,100}$/;
+
+// Addresses of private, loopback, link-local and other non-public networks.
+function privateAddress(address) {
+  const text = String(address || '').toLowerCase();
+  if (text.startsWith('::ffff:')) return privateAddress(text.slice(7));
+  if (isIP(text) === 4) {
+    const [a, b] = text.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+  }
+  if (isIP(text) === 6) return text === '::' || text === '::1' || /^f[cd]/.test(text) || /^fe[89ab]/.test(text) || text.startsWith('ff');
+  return true;
+}
 
 export function createCloud({ D, save, env, clientIp, hasPlus }) {
   D.secrets ||= {};
@@ -81,9 +103,39 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     return clientPromise;
   }
   // A person's own key gets a client of its own for the call; it is cheap to make and holds nothing.
-  async function clientFor(ownKey) {
+  async function clientFor(own) {
     const { Anthropic, client: ours } = await client();
-    return ownKey ? new Anthropic(anthropicOptions(ownKey)) : ours;
+    if (!own) return ours;
+    // Another service's address: no redirects, so it cannot send the call on into another network.
+    return new Anthropic({ ...anthropicOptions(own.key), ...(own.base ? { baseURL: own.base, fetchOptions: { redirect: 'error' } } : {}) });
+  }
+
+  // A service's address as the API wants it: Anthropic's SDK adds /v1 itself, OpenAI's base ends in it.
+  function normalizeBase(provider, raw) {
+    let url;
+    try { url = new URL(String(raw || '').trim()); } catch { refuse(400, 'Адрес API — ссылка вида https://…'); }
+    const local = env.CLOUD_CUSTOM_BASE_LOCAL === '1';
+    if (!(url.protocol === 'https:' || (local && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash) refuse(400, 'Адрес API — ссылка https:// без логина и параметров');
+    let path = url.pathname.replace(/\/+$/, '');
+    if (provider === 'claude') path = path.replace(/\/v1$/, '');
+    else if (!path) path = '/v1';
+    return `${url.origin}${path}`;
+  }
+  // The host must be public; answers are kept a few minutes, so a busy task does not ask DNS each step.
+  const hostChecks = new Map();
+  async function publicHost(base) {
+    if (env.CLOUD_CUSTOM_BASE_LOCAL === '1') return true;
+    const host = new URL(base).hostname.replace(/^\[|\]$/g, '');
+    const known = hostChecks.get(host);
+    if (known && Date.now() - known.at < 5 * 60 * 1000) return known.ok;
+    let ok = false;
+    if (/^(localhost|.*\.(localhost|local|internal|lan|home|corp))$/i.test(host)) ok = false;
+    else if (isIP(host)) ok = !privateAddress(host);
+    else {
+      try { const addresses = await lookup(host, { all: true }); ok = addresses.length > 0 && addresses.every(item => !privateAddress(item.address)); } catch { ok = false; }
+    }
+    hostChecks.set(host, { ok, at: Date.now() });
+    return ok;
   }
 
   // The vault for own keys. The id of the vault key goes with every sealed key: if the key is changed,
@@ -110,6 +162,14 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     } catch { return ''; }
   }
   const ownKey = (userId, provider) => (userId ? unseal(D.cloudKeys[userId]?.[provider]) : '');
+  // The own key with where it goes: { key, base, model }, or null.
+  function ownEntry(userId, provider) {
+    const apiKey = ownKey(userId, provider);
+    if (!apiKey) return null;
+    const box = D.cloudKeys[userId][provider];
+    return { key: apiKey, base: box.base || '', model: box.model || '' };
+  }
+  const hostOf = base => { try { return new URL(base).host; } catch { return ''; } };
   // Saving a key asks the provider: a few tries per person and hour, so this is not a key checker.
   const keyTries = limiter(Number(env.CLOUD_KEY_TRIES ?? 8), 60 * 60 * 1000);
 
@@ -173,7 +233,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     return Object.fromEntries(PROVIDERS.map(provider => {
       const box = saved[provider];
       if (!box) return [provider, null];
-      return [provider, { hint: box.hint, at: box.at, readable: Boolean(ownKey(userId, provider)) }];
+      return [provider, { hint: box.hint, at: box.at, readable: Boolean(ownKey(userId, provider)), host: box.base ? hostOf(box.base) : '', model: box.model || '' }];
     }));
   }
 
@@ -211,39 +271,48 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   function engineView(engine, user, mine = true) {
     if (engine.id !== 'cloud' && engine.id !== 'cloud-gpt') return engine;
     const provider = engine.id === 'cloud-gpt' ? 'gpt' : 'claude';
-    if (user && ownKey(user.id, provider)) return { ...engine, label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${mine ? 'свой ключ' : 'ключ владельца'}` };
+    const own = user ? ownEntry(user.id, provider) : null;
+    if (own) return { ...engine, label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${own.base ? hostOf(own.base) : mine ? 'свой ключ' : 'ключ владельца'}` };
     const why = refusal(user, '', provider);
     return why && engine.ok ? { ...engine, ok: false, note: why } : engine;
   }
 
   // Asks the provider whether the key works: a list of models costs nothing. A key it refuses is not
   // kept; when the provider cannot be reached the key is kept, and the first task will tell.
-  async function checkKey(provider, apiKey) {
+  async function checkKey(provider, apiKey, base = '') {
+    const who = base ? hostOf(base) : PROVIDER_NAMES[provider];
     try {
       if (provider === 'claude') {
         const { Anthropic } = await client();
-        await new Anthropic({ ...anthropicOptions(apiKey), timeout: 15000 }).models.list({ limit: 1 });
+        await new Anthropic({ ...anthropicOptions(apiKey), ...(base ? { baseURL: base, fetchOptions: { redirect: 'error' } } : {}), timeout: 15000 }).models.list({ limit: 1 });
         return '';
       }
-      const answer = await fetch(`${openaiBase()}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000) });
+      const answer = await fetch(`${base || openaiBase()}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000), redirect: 'error' });
       if (answer.ok) return '';
       throw Object.assign(new Error('refused'), { status: answer.status });
     } catch (error) {
-      if (error?.status === 401) return `${PROVIDER_NAMES[provider]} не принял ключ — проверь, что он скопирован целиком и не отозван`;
-      if (error?.status === 403) return `${PROVIDER_NAMES[provider]} не даёт этому ключу работать с моделями — проверь права ключа и баланс`;
+      // A service that binds keys to addresses answers 401 or 403 to a server that is not on its list.
+      const list = base ? ' и что IP сервера про.стим есть в белом списке ключа' : '';
+      if (error?.status === 401) return `${who} не принял ключ — проверь, что он скопирован целиком и не отозван${list}`;
+      if (error?.status === 403) return `${who} не даёт этому ключу работать с моделями — проверь права ключа и баланс${list}`;
       return '';
     }
   }
 
-  async function saveKey(user, provider, value, address) {
+  // options: { base, model } — another service's API address and the model to ask it for.
+  async function saveKey(user, provider, value, address, options = {}) {
     if (!PROVIDERS.includes(provider)) refuse(404, 'Нет такого провайдера');
     const apiKey = String(value || '').trim();
-    if (!KEY_SHAPE[provider].test(apiKey)) refuse(400, provider === 'claude' ? 'Ключ Anthropic начинается с sk-ant-' : 'Ключ OpenAI начинается с sk-');
+    const base = String(options.base || '').trim() ? normalizeBase(provider, options.base) : '';
+    const modelName = String(options.model || '').trim();
+    if (base ? !OTHER_KEY_SHAPE.test(apiKey) : !KEY_SHAPE[provider].test(apiKey)) refuse(400, base ? 'Ключ — строка без пробелов, как её выдал сервис' : provider === 'claude' ? 'Ключ Anthropic начинается с sk-ant-' : 'Ключ OpenAI начинается с sk-');
+    if (modelName && !MODEL_SHAPE.test(modelName)) refuse(400, 'Название модели — без пробелов, как в документации сервиса');
     if (blockedCountry(address)) refuse(403, 'Облачный режим недоступен в твоём регионе — ключ не сохранён');
+    if (base && !(await publicHost(base))) refuse(400, 'Этот адрес API недоступен с сервера — нужен публичный адрес https');
     if (!keyTries(user.id)) refuse(429, 'Слишком много попыток — попробуй через час');
-    const why = await checkKey(provider, apiKey);
+    const why = await checkKey(provider, apiKey, base);
     if (why) refuse(400, why);
-    D.cloudKeys[user.id] = { ...(D.cloudKeys[user.id] || {}), [provider]: { ...seal(apiKey), hint: apiKey.slice(-4), at: Date.now() } };
+    D.cloudKeys[user.id] = { ...(D.cloudKeys[user.id] || {}), [provider]: { ...seal(apiKey), hint: apiKey.slice(-4), at: Date.now(), ...(base ? { base } : {}), ...(modelName ? { model: modelName } : {}) } };
     save();
     return view(user, address);
   }
@@ -318,7 +387,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     const user = D.users[device.ownerId];
     const why = refusal(user, clientIp(request), provider);
     if (why) { fail(403, 'permission_error', why); return null; }
-    return { device, user, own: ownKey(user?.id, provider) };
+    return { device, user, own: ownEntry(user?.id, provider) };
   }
 
   // Codex → OpenAI Responses API, with our key. The model is the one Codex asks for, unless the server
@@ -329,14 +398,18 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     if (!who) return;
     let body;
     try { body = JSON.parse(await readBody(request)); } catch (error) { return openaiError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
-    if (env.CLOUD_OPENAI_MODEL && !who.own) body.model = env.CLOUD_OPENAI_MODEL;
-    if (!/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако про.стим работает только с моделями GPT');
-    body.safety_identifier = userTag(who.user.id);
+    const { own } = who;
+    if (own?.model) body.model = own.model;
+    else if (env.CLOUD_OPENAI_MODEL && !own) body.model = env.CLOUD_OPENAI_MODEL;
+    // Another service names its models its own way; to OpenAI only GPT models go.
+    if (!own?.base && !/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако про.стим работает только с моделями GPT');
+    if (!own?.base) body.safety_identifier = userTag(who.user.id);
+    if (own?.base && !(await publicHost(own.base))) return openaiError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');
     const abort = new AbortController();
     request.on('close', () => { if (!response.writableEnded) abort.abort(); });
     let upstream;
     try {
-      upstream = await fetch(`${openaiBase()}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${who.own || openaiKey()}`, 'Content-Type': 'application/json', Accept: String(request.headers.accept || '*/*') }, body: JSON.stringify(body), signal: abort.signal });
+      upstream = await fetch(`${own?.base || openaiBase()}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${own?.key || openaiKey()}`, 'Content-Type': 'application/json', Accept: String(request.headers.accept || '*/*') }, body: JSON.stringify(body), signal: abort.signal, redirect: 'error' });
     } catch (error) {
       if (abort.signal.aborted) return response.end();
       console.error('cloud gpt:', error?.message || error);
@@ -368,7 +441,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     response.end();
     if (upstream.status >= 400) return;
     if (!streamed) { try { usage = JSON.parse(Buffer.concat(chunks).toString('utf8')).usage || null; } catch {} }
-    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage), Boolean(who.own));
+    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage), Boolean(own));
   }
 
   async function handle(request, response, pathname) {
@@ -381,10 +454,12 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     let body;
     try { body = JSON.parse(await readBody(request)); } catch (error) { return anthropicError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
     // On the person's own key the model is theirs to choose; on ours it is the one we run.
-    body.model = own && /^claude-/.test(String(body.model || '')) ? body.model : pickModel(body.model);
-    if (route === 'messages') body.metadata = { ...(body.metadata || {}), user_id: userTag(user.id) };
+    body.model = own ? own.model || body.model || model() : pickModel(body.model);
+    // Our tag and our extras go to Anthropic only; another service may not know them.
+    if (route === 'messages' && !own?.base) body.metadata = { ...(body.metadata || {}), user_id: userTag(user.id) };
+    if (own?.base && !(await publicHost(own.base))) return anthropicError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');
     const betas = String(request.headers['anthropic-beta'] || '').split(',').map(item => item.trim()).filter(Boolean);
-    if (route === 'messages' && /opus-5-5|sonnet-5-5/.test(body.model) && body.fallbacks === undefined) {
+    if (route === 'messages' && !own?.base && /opus-5-5|sonnet-5-5/.test(body.model) && body.fallbacks === undefined) {
       // A refused request is answered by another model instead of failing the task.
       body.fallbacks = 'default';
       if (!betas.includes(FALLBACK_BETA)) betas.push(FALLBACK_BETA);

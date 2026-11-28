@@ -2624,7 +2624,8 @@ function ownKeysHtml() {
     const saved = cloud.own?.[provider];
     let state;
     if (ai.ownKeyOpen === provider) {
-      state = `<form id="own-key-${provider}" class="own-key-form" data-provider="${provider}"><input name="key-${provider}" type="password" placeholder="${placeholder}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API ${name}" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button><small>Ключ создаётся на <a class="text-link inline" href="${link}" target="_blank" rel="noopener noreferrer">${host}</a>. Перед сохранением спросим у ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}, работает ли он.</small></form>`;
+      const other = `<details class="own-key-other"><summary>Ключ другого сервиса (AgentRouter и похожие)</summary><input name="base-${provider}" type="url" inputmode="url" placeholder="${provider === 'gpt' ? 'Адрес API, например https://сервис/v1' : 'Адрес API, например https://сервис'}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API сервиса для ${name}"><input name="model-${provider}" placeholder="Модель — если сервис называет их по-своему" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><small>Сервис должен понимать API ${provider === 'gpt' ? 'OpenAI Responses — его использует Codex' : 'Anthropic Messages — его использует Claude Code'}. Запросы к нему идут с сервера про.стим: если ключ привязан к IP, добавь в белый список исходящие IP сервера.</small></details>`;
+      state = `<form id="own-key-${provider}" class="own-key-form" data-provider="${provider}"><input name="key-${provider}" type="password" placeholder="${placeholder}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API ${name}" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button>${other}<small>Ключ создаётся на <a class="text-link inline" href="${link}" target="_blank" rel="noopener noreferrer">${host}</a> или в сервисе, который его выдал. Перед сохранением проверим, что ключ работает.</small></form>`;
     } else if (saved && saved.readable) {
       state = `<span class="own-key-act"><span class="own-key-state">${icon('check')} ключ …${escapeHtml(saved.hint || '')}</span><button class="btn btn-ghost btn-xs" data-action="own-key-remove" data-provider="${provider}">Убрать</button></span>`;
     } else if (saved) {
@@ -2632,7 +2633,9 @@ function ownKeysHtml() {
     } else {
       state = `<button class="btn btn-ghost btn-xs" data-action="own-key-add" data-provider="${provider}">${icon('plus')} Добавить ключ</button>`;
     }
-    return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${sub}</small></span>${state}</div>`;
+    // A key of another service is signed with that service (and the model asked of it) under the name.
+    const via = saved?.host && ai.ownKeyOpen !== provider ? `${escapeHtml(saved.host)}${saved.model ? ` · ${escapeHtml(saved.model)}` : ''} · ${provider === 'gpt' ? 'для Codex' : 'для Claude Code'}` : sub;
+    return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${via}</small></span>${state}</div>`;
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
   return `<section class="own-keys" aria-labelledby="own-keys-title"><div class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b id="own-keys-title">Свой ключ API</b><p>Задачи идут через про.стим, но на твоём ключе Anthropic или OpenAI: платишь провайдеру сам, по его ценам, — Плюс и лимит облака не нужны. Ключ хранится зашифрованным; целиком его больше не покажем никому, даже тебе.</p></div></div>${rows}${used}</section>`;
@@ -4526,13 +4529,16 @@ document.addEventListener('submit', async event => {
     const provider = form.dataset.provider;
     const key = value(`key-${provider}`);
     if (!key || ai.ownKeySaving) return;
+    const base = value(`base-${provider}`);
+    const model = value(`model-${provider}`);
     ai.ownKeySaving = true;
     render();
     try {
-      const { cloud } = await apiCall('POST', `/api/cloud/keys/${provider}`, { key });
+      const { cloud } = await apiCall('POST', `/api/cloud/keys/${provider}`, { key, ...(base ? { base } : {}), ...(model ? { model } : {}) });
       remote.cloud = cloud;
       ai.ownKeyOpen = '';
-      toast(`Ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'} сохранён — движок «${provider === 'gpt' ? 'GPT' : 'Claude'} · свой ключ» появится в задачах`);
+      const service = cloud.own?.[provider]?.host || '';
+      toast(`Ключ сохранён — движок «${provider === 'gpt' ? 'GPT' : 'Claude'} · ${service || 'свой ключ'}» появится в задачах`);
     } catch (error) { toast(error.message); }
     finally { ai.ownKeySaving = false; render(); }
   } else if (form.id === 'github-form') await openGitHub(form);

@@ -54,3 +54,19 @@ test('own keys are sealed with the vault key: another vault key reads them as mi
   await assert.rejects(cloud.saveKey(D.users.free, 'gpt', 'not-a-key', ''), /sk-/);
 });
 
+test('another service’s address must be a public https host: the server never calls its own network for someone', async () => {
+  const D = { users: { u: { id: 'u' } }, devices: {} };
+  const cloud = createCloud({ D, save() {}, env: { CLOUD_VAULT_KEY: 'v' }, clientIp: () => '', hasPlus: () => false });
+  const user = D.users.u;
+  const key = 'relay-key-000000000000000009';
+  for (const base of ['http://example.com/v1', 'https://user:pass@example.com/v1', 'https://example.com/v1?x=1', 'not a url']) {
+    await assert.rejects(cloud.saveKey(user, 'gpt', key, '', { base }), /https/, base);
+  }
+  for (const base of ['https://localhost/v1', 'https://api.internal/v1', 'https://10.0.0.5/v1', 'https://127.0.0.1:8443/v1', 'https://169.254.169.254', 'https://[::1]/v1', 'https://192.168.1.10/v1']) {
+    await assert.rejects(cloud.saveKey(user, 'gpt', key, '', { base }), /недоступен/, base);
+  }
+  await assert.rejects(cloud.saveKey(user, 'gpt', 'has spaces in it 0000000', '', { base: 'https://10.0.0.5/v1' }), /без пробелов/);
+  await assert.rejects(cloud.saveKey(user, 'gpt', key, '', { base: 'https://10.0.0.5/v1', model: 'two words' }), /модели/);
+  assert.equal(D.cloudKeys.u, undefined, 'nothing kept');
+});
+

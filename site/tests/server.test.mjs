@@ -14,8 +14,11 @@ const base = `http://127.0.0.1:${port}`;
 let server;
 let dataDir;
 let oauthMock;
+let oauthMockUrl = '';
 // What the stand-in for the Claude API received: headers and bodies of the cloud mode's calls.
 const anthropicCalls = [];
+// What a stand-in for another compatible service (AgentRouter and the like) received.
+const relayCalls = [];
 
 // A stand-in for Google: it hands out one code, checks the secret, and returns a fixed profile.
 function startOauthMock() {
@@ -36,10 +39,19 @@ function startOauthMock() {
       return json({ access_token: 'a-token', id_token: `e30.${claims}.sig` });
     }
     // The key check of own API keys: a list of models, or 401 for a key the provider does not know.
-    if (url.pathname === '/anthropic/v1/models' || url.pathname === '/openai/v1/models') {
+    if (url.pathname === '/anthropic/v1/models' || url.pathname === '/openai/v1/models' || url.pathname === '/relay/v1/models') {
       const given = request.headers['x-api-key'] || String(request.headers.authorization || '').replace(/^Bearer /, '');
       if (/bad/.test(given)) { response.writeHead(401, { 'Content-Type': 'application/json' }); return response.end('{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'); }
       return json({ data: [], has_more: false });
+    }
+    // Another service with both APIs at one address: plain answers with usage.
+    if (url.pathname.startsWith('/relay/')) {
+      const sent = JSON.parse(body || '{}');
+      relayCalls.push({ path: url.pathname, key: request.headers['x-api-key'] || String(request.headers.authorization || '').replace(/^Bearer /, ''), beta: request.headers['anthropic-beta'] || '', body: sent });
+      if (url.pathname === '/relay/v1/messages') return json({ id: 'msg_r', type: 'message', role: 'assistant', model: sent.model, content: [{ type: 'text', text: 'relay' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } });
+      if (url.pathname === '/relay/v1/responses') return json({ id: 'resp_r', object: 'response', model: sent.model, output: [], usage: { input_tokens: 10, output_tokens: 5 } });
+      response.writeHead(404);
+      return response.end('{}');
     }
     // A stand-in for the Claude API behind the cloud mode: a streamed or a plain answer with usage.
     if (url.pathname.startsWith('/anthropic/')) {
@@ -88,7 +100,8 @@ async function lastCode(email) {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-test-'));
   const mockUrl = await startOauthMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30' }, stdio: 'pipe' });
+  oauthMockUrl = mockUrl;
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1' }, stdio: 'pipe' });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -806,5 +819,51 @@ test('own API keys: checked with the provider, kept encrypted, used for the owne
   assert.equal(anthropicCalls.at(-1).body.model, 'claude-opus-5-5');
   cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
   assert.ok(cloud.usedUsd > 0);
+});
+
+test('a key of another compatible service goes to its address, with its model and without our extras', async () => {
+  const owner = client();
+  const ip = { 'X-Forwarded-For': '10.9.5.1' };
+  await owner('POST', '/api/auth/register', { handle: 'relayuser', name: 'Сервис', password: 'secret12' }, ip);
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }], workspaces: [{ key: 'r', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const relay = `${oauthMockUrl}/relay/v1`;
+  const save = (provider, fields) => owner('POST', `/api/cloud/keys/${provider}`, fields, ip);
+
+  const refused = await save('gpt', { key: 'relay-bad-key-000000000001', base: relay });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /белом списке/, 'a service that binds keys to addresses: the hint names the list');
+  const gpt = await save('gpt', { key: 'relay-key-000000000000000001', base: `${relay}/`, model: 'gpt-relay-mini' });
+  assert.equal(gpt.status, 200, JSON.stringify(gpt.body));
+  assert.equal(gpt.body.cloud.own.gpt.host, new URL(relay).host);
+  assert.equal(gpt.body.cloud.own.gpt.model, 'gpt-relay-mini');
+
+  const token = hello.cloud.token;
+  const answer = await fetch(`${base}/llm/openai/v1/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'gpt-6.1-sol', input: 'x' }) });
+  assert.equal(answer.status, 200);
+  let call = relayCalls.at(-1);
+  assert.equal(call.path, '/relay/v1/responses');
+  assert.equal(call.key, 'relay-key-000000000000000001');
+  assert.equal(call.body.model, 'gpt-relay-mini', 'the model the owner named');
+  assert.equal(call.body.safety_identifier, undefined, 'our tag is for our providers only');
+
+  // Claude through the same service: the address may be given with /v1, the SDK adds it itself.
+  assert.equal((await save('claude', { key: 'relay-key-000000000000000002', base: relay, model: 'claude-relay' })).status, 200);
+  const message = await fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] }) });
+  assert.equal(message.status, 200);
+  call = relayCalls.at(-1);
+  assert.equal(call.path, '/relay/v1/messages');
+  assert.equal(call.key, 'relay-key-000000000000000002');
+  assert.equal(call.body.model, 'claude-relay');
+  assert.equal(call.body.metadata, undefined);
+  assert.equal(call.body.fallbacks, undefined);
+  assert.doesNotMatch(call.beta, /server-side-fallback/);
+
+  const workspace = (await owner('GET', `/api/workspaces/${hello.workspaces.r}`)).body.workspace;
+  assert.deepEqual(workspace.device.engines.map(engine => engine.label), [`Claude · ${new URL(relay).host}`, `GPT · ${new URL(relay).host}`]);
+  const cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.usedUsd, 0);
+  assert.equal(cloud.ownRequests, 2);
 });
 
