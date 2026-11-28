@@ -692,6 +692,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .pair-code b { font: 700 22px/1 "SF Mono", ui-monospace, Menlo, monospace; letter-spacing: .08em; }
 .pair-code small { color: var(--dim); font-size: 12px; }
 .pair-code .text-link { min-height: 0; }
+.pair-code.failed small { flex-basis: 100%; order: 3; color: #ff9aa3; font-size: 13px; }
 .pair-status { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; background: var(--surface-2); }
 .pair-status > div { flex: 1; display: grid; }
 .pair-status small { color: var(--dim); font-size: 13px; }

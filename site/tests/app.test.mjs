@@ -377,3 +377,21 @@ test('the open post signs its actions and colours the ones taken: support on, th
   runInContext('state.votes = []', app.context);
   assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"/);
 });
+
+test('a refused pairing code is shown once, not asked again by every render (the connect page froze)', async () => {
+  const app = createApp();
+  app.context.pairCalls = 0;
+  runInContext(`online = true; me = { handle: 'pc1', name: 'Пк' };
+    apiCall = async (method, path) => { if (path === '/api/devices/pair-code') { globalThis.pairCalls += 1; throw new Error('Без Плюса можно подключить 2 компьютера. С Плюсом — до 6.'); } return {}; };`, app.context);
+  app.navigate('#/ai/connect');
+  for (let tick = 0; tick < 20; tick += 1) await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(app.context.pairCalls, 1, 'one request, however many renders follow');
+  const page = app.elements.get('main').innerHTML;
+  assert.match(page, /pair-code failed/);
+  assert.match(page, /Без Плюса можно подключить 2 компьютера/);
+  assert.match(page, /Попробовать снова/);
+  // The button asks again at once; a render on its own waits out the pause.
+  app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'new-code' } } : null) });
+  for (let tick = 0; tick < 20; tick += 1) await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(app.context.pairCalls, 2);
+});

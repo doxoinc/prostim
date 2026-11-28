@@ -95,7 +95,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), loading: new Set(), file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
 
 const photos = {
   forest: 'https://images.squarespace-cdn.com/content/v1/616632df4479e534656ecf49/294a683d-1d98-44ae-8cf9-1ad265169dea/marita-kavelashvili-ugnrXk1129g-unsplash.jpg',
@@ -2267,7 +2267,7 @@ function renderConnect(method = '') {
     body = `<ol class="setup">
 <li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudOpen() ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако про.стим' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudOpen() ? 'Этого достаточно для облака про.стим. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudOpen() && remote.cloud.gpt ? 'Для облака про.стим этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
 <li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
-<li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? 'получаем…' : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">Новый код</button>${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
+<li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
 <li><h3>Готово</h3>${status}</li></ol>`;
   }
   return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
@@ -2280,13 +2280,18 @@ function aiStorageHtml() {
 async function ensurePairCode(force = false) {
   if (!online || !me) return;
   if (!force && ai.pair && ai.pair.expiresAt > Date.now() + 60000) return;
-  if (ai.pairLoading) return;
+  if (ai.pairLoading || (!force && failedLately('pair'))) return;
   ai.pairLoading = true;
   try {
     ai.pair = await apiCall('POST', '/api/devices/pair-code');
+    ai.pairError = '';
+    noteFailure('pair', false);
     if (force) ai.paired = null;
   } catch (error) {
-    toast(error.message);
+    // Shown in place of the code (with a way to retry), not as a toast that every render would repeat.
+    ai.pairError = error.message;
+    ai.pair = null;
+    noteFailure('pair', true);
   } finally {
     ai.pairLoading = false;
   }
@@ -2309,15 +2314,27 @@ async function refreshWorkspaces() {
   }
 }
 
+// Every answer re-renders the page, and a render asks for what is missing: a request that failed must
+// not be sent again by that render, or one error becomes an endless stream of requests that freezes
+// the page. A failed request is repeated by a button or after a pause.
+const RETRY_PAUSE = 20000;
+const failedLately = key => Date.now() - (ai.failedAt.get(key) || 0) < RETRY_PAUSE;
+function noteFailure(key, failed) {
+  if (failed) ai.failedAt.set(key, Date.now()); else ai.failedAt.delete(key);
+}
+
 async function loadWorkspace(id, { force = false } = {}) {
   if (!online || !me || ai.loading.has(id) || (ai.details.has(id) && !force)) return;
+  if (!force && failedLately(`workspace:${id}`)) return;
   ai.loading.add(id);
   try {
     const { workspace } = await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}`);
     ai.details.set(id, workspace);
     ai.errors.delete(id);
+    noteFailure(`workspace:${id}`, false);
   } catch (error) {
     ai.errors.set(id, error.message);
+    noteFailure(`workspace:${id}`, true);
   } finally {
     ai.loading.delete(id);
   }
@@ -2341,12 +2358,15 @@ async function loadTree(id, force = false) {
 }
 
 async function loadGit(id, force = false) {
-  if (ai.git.has(id) && !ai.git.get(id).error && !force) return;
+  const known = ai.git.get(id);
+  if (!force && known && (known.loading || !known.error || failedLately(`git:${id}`))) return;
   ai.git.set(id, { loading: true });
   try {
     ai.git.set(id, await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}/git`));
+    noteFailure(`git:${id}`, false);
   } catch (error) {
     ai.git.set(id, { error: error.message });
+    noteFailure(`git:${id}`, true);
   }
   const current = route();
   if (current.section === 'ai' && current.extra === id && current.more === 'changes') renderKeepingInput();
@@ -4178,6 +4198,8 @@ document.addEventListener('click', async event => {
     try {
       await apiCall('DELETE', `/api/devices/${encodeURIComponent(id)}`);
       ai.details.clear();
+      ai.failedAt.clear();
+      ai.pairError = '';
       await refreshWorkspaces();
       go('#/ai');
       toast('Компьютер отвязан');

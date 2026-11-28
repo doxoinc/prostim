@@ -719,3 +719,22 @@ test('cloud mode: Codex reaches GPT through про.стим with our key, an opa
   assert.ok(limited, 'a runaway loop is cut off');
 });
 
+
+test('an unlinked computer frees its place: a new pairing code works again', async () => {
+  const owner = client();
+  // An address of its own: sign-ins and pairings share a per-address limit with the other tests.
+  const ip = { 'X-Forwarded-For': '10.9.7.7' };
+  await owner('POST', '/api/auth/register', { handle: 'pclimit', name: 'Два компьютера', password: 'secret12' }, ip);
+  const pair = async name => {
+    const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+    return fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name, allow: 'edit' }) }).then(response => response.json());
+  };
+  const first = await pair('Mac');
+  await pair('PC');
+  const full = await owner('POST', '/api/devices/pair-code');
+  assert.equal(full.status, 403, 'without Plus two computers are the limit');
+  assert.equal((await owner('DELETE', `/api/devices/${first.deviceId}`)).status, 200);
+  const again = await owner('POST', '/api/devices/pair-code');
+  assert.equal(again.status, 200, 'the unlinked one no longer counts');
+  assert.ok(again.body.code);
+});

@@ -2318,7 +2318,8 @@ on('POST', '/api/messages/:handle/read', async ({ user, params }) => {
 on('POST', '/api/devices/pair-code', async ({ user }) => {
   needUser(user);
   const limit = aiLimits[hasPlus(user) ? 'plus' : 'free'].devices;
-  const owned = Object.values(D.devices).filter(device => device.ownerId === user.id).length;
+  // Unlinked computers stay in the records (their tokens are void) but no longer take a place.
+  const owned = Object.values(D.devices).filter(device => device.ownerId === user.id && !device.revoked).length;
   if (owned >= limit) fail(403, hasPlus(user) ? `Подключено ${owned} компьютеров — это предел. Отключи один в ИИ-мире.` : `Без Плюса можно подключить ${limit} компьютера. С Плюсом — до ${aiLimits.plus.devices}.`);
   for (const [code, entry] of Object.entries(D.pairCodes)) if (entry.expiresAt < Date.now() || entry.userId === user.id) delete D.pairCodes[code];
   const code = pairingCode();
