@@ -188,9 +188,9 @@ async function detectEngines() {
     let loggedIn = null;
     try { loggedIn = JSON.parse(auth.stdout).loggedIn; } catch {}
     engines.push({ id: 'claude', label: 'Claude Code', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok && loggedIn !== false, note: loggedIn === false ? 'Не выполнен вход: запусти «claude auth login» на этом компьютере' : '' });
-    engines.push({ id: 'cloud', label: 'Облако про.стим', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
+    engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
   } else {
-    engines.push({ id: 'cloud', label: 'Облако про.стим', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
+    engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
   }
   const codex = [process.env.PROSTIM_CODEX, which('codex')].find(file => file && existsSync(file));
   if (codex) {
@@ -198,6 +198,9 @@ async function detectEngines() {
     const status = await run(codex, ['login', 'status'], { timeout: 15000 });
     const loggedIn = /logged in/i.test(status.stdout + status.stderr) && !/not logged in/i.test(status.stdout + status.stderr);
     engines.push({ id: 'codex', label: 'Codex', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok && loggedIn, note: loggedIn ? '' : 'Не выполнен вход: запусти «codex login» на этом компьютере' });
+    engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok, note: '' });
+  } else {
+    engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', bin: '', version: '', ok: false, note: 'Установи Codex — входить в аккаунт OpenAI не нужно' });
   }
   engines.push({ id: 'demo', label: 'Демо-движок', bin: '', version: VERSION, ok: true, note: 'Показывает шаги без модели, файлы не меняет' });
   return engines;
@@ -307,6 +310,7 @@ async function hello(first = false) {
   }
   const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()] });
   cloudAccess = answer?.cloud?.token ? answer.cloud : null;
+  if (cloudAccess && !cloudAccess.base) cloudAccess = { ...cloudAccess, claude: false };
   return answer;
 }
 
@@ -315,7 +319,7 @@ async function hello(first = false) {
 let cloudAccess = null;
 
 function cloudEnv() {
-  if (!cloudAccess) return null;
+  if (!cloudAccess?.base) return null;
   return {
     ANTHROPIC_BASE_URL: new URL(cloudAccess.base, config.server).href.replace(/\/$/, ''),
     ANTHROPIC_AUTH_TOKEN: cloudAccess.token,
@@ -539,6 +543,10 @@ async function runTask(command, workspace, emitter) {
     else { emitter.push({ kind: 'error', text: 'Облачный режим сейчас недоступен для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
   }
   else if (engine.id === 'codex') status = await runCodex(command, workspace, mode, engine, emitter);
+  else if (engine.id === 'cloud-gpt') {
+    if (cloudAccess?.openai) status = await runCodex(command, workspace, mode, engine, emitter, cloudAccess);
+    else { emitter.push({ kind: 'error', text: 'Облако GPT сейчас недоступно для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
+  }
   else status = await runDemo(command, workspace, emitter);
   const after = await folderSnapshot(workspace.dir);
   const changed = after ? [...after.entries()].filter(([file, entry]) => before?.get(file)?.key !== entry.key).map(([file, entry]) => ({ path: file, status: entry.status })) : [];
@@ -670,12 +678,26 @@ function unwrapShell(commandLine) {
   return inner.replace(/'"'"'/g, "'").replace(/"'"'"'/g, "'").replace(/\\"/g, '"');
 }
 
-async function runCodex(command, workspace, mode, engine, emitter) {
+// GPT through про.стим: Codex gets our server as its model provider, the computer's token as its key.
+function codexCloudArgs(access) {
+  const base = new URL(access.openai.base, config.server).href.replace(/\/$/, '');
+  return [
+    '-c', 'model_provider="prostim"',
+    '-c', 'model_providers.prostim.name="prostim"',
+    '-c', `model_providers.prostim.base_url="${base}"`,
+    '-c', 'model_providers.prostim.env_key="PROSTIM_CLOUD_TOKEN"',
+    '-c', 'model_providers.prostim.wire_api="responses"',
+    ...(access.openai.model ? ['-c', `model="${access.openai.model}"`] : [])
+  ];
+}
+
+async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
   const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
+  const provider = cloud ? codexCloudArgs(cloud) : [];
   const args = command.sessionId
-    ? ['exec', '--json', '--skip-git-repo-check', '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
-    : ['exec', '--json', '--skip-git-repo-check', ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
+    ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
+    : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
   bindCancel(command.taskId, emitter);
   const started = Date.now();
   let finished = null;
@@ -683,7 +705,7 @@ async function runCodex(command, workspace, mode, engine, emitter) {
   let sessionId = command.sessionId || '';
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
     const item = event.item || {};
-    if (event.type === 'thread.started') { sessionId = event.thread_id || sessionId; emitter.push({ kind: 'start', engine: 'codex', model: '', sessionId, version: engine.version, mode }); }
+    if (event.type === 'thread.started') { sessionId = event.thread_id || sessionId; emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: '', sessionId, version: engine.version, mode }); }
     else if (event.type === 'item.started' && item.type === 'command_execution') emitter.push({ kind: 'tool', id: item.id, tool: 'bash', command: clip(unwrapShell(item.command), 1500) });
     else if (event.type === 'item.completed' && item.type === 'command_execution') emitter.push({ kind: 'tool_result', id: item.id, ok: item.exit_code === 0, output: clip(item.aggregated_output, 4000) });
     else if (event.type === 'item.completed' && item.type === 'agent_message') { lastMessage = item.text || ''; emitter.push({ kind: 'text', text: clip(item.text, 12000) }); }
@@ -700,7 +722,7 @@ async function runCodex(command, workspace, mode, engine, emitter) {
     else if (event.type === 'item.completed' && item.type === 'error' && !/unrecognized configuration|deprecated/i.test(item.message || '')) emitter.push({ kind: 'notice', text: clip(item.message, 2000) });
     else if (event.type === 'turn.completed') { finished = 'done'; emitter.push({ kind: 'done', ok: true, text: clip(lastMessage, 12000), durationMs: Date.now() - started, tokens: (event.usage?.input_tokens || 0) + (event.usage?.output_tokens || 0), sessionId }); }
     else if (event.type === 'turn.failed' || event.type === 'error') { finished = 'error'; const text = event.error?.message || event.message || 'Ошибка Codex'; emitter.push({ kind: 'error', text: clip(text, 3000), hint: loginHint.test(text) ? 'Выполни «codex login» на компьютере.' : '' }); }
-  });
+  }, cloud ? { PROSTIM_CLOUD_TOKEN: cloud.token } : null);
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000) }); return 'error'; }
   return finished;

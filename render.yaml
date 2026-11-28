@@ -26,6 +26,8 @@ services:
       # ИИ-мир cloud mode (server/cloud.mjs): the key is set in the dashboard, never in this file.
       - key: CLOUD_ANTHROPIC_API_KEY
         sync: false
+      - key: CLOUD_OPENAI_API_KEY
+        sync: false
       - key: CLOUD_FREE_USD
         value: "0.5"
       - key: CLOUD_PLUS_USD

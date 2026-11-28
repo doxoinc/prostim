@@ -2354,9 +2354,9 @@ function createTask(user, workspaceId, body, extra = {}) {
   if (mode === 'full' && role !== 'owner') fail(403, 'Полный доступ доступен только владельцу');
   const engines = device?.engines?.filter(engine => engine.ok).map(engine => engine.id) || [];
   const engine = engines.includes(body.engine) ? body.engine : engines[0] || 'demo';
-  if (engine === 'cloud') {
+  if (engine === 'cloud' || engine === 'cloud-gpt') {
     // The owner of the computer pays for the cloud; the address is checked again on every model call.
-    const why = cloud.refusal(D.users[device.ownerId], '');
+    const why = cloud.refusal(D.users[device.ownerId], '', engine === 'cloud-gpt' ? 'gpt' : 'claude');
     if (why) fail(403, why);
   }
   let resumeSessionId = null;
