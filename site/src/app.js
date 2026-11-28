@@ -2737,17 +2737,22 @@ function commentsHtml(project) {
 }
 
 // Interest of a post: support, saves and how much of it people actually watch.
+// Interest of a post in one line: a ring with the score, a word for it and the numbers behind it. A tap
+// opens what the score means. Before, the same took a header, a meter and a grid of four tiles.
 function interestHtml(project) {
   const stats = cleanStats(statsFor(project));
   const quality = projectQuality({ ...project, votes: voteCount(project), saves: savesCount(project) }, stats);
   const score = Math.round(quality.score * 100);
-  const items = [
-    ['up', voteCount(project), 'поддержали'],
-    ['bookmark', savesCount(project), 'сохранили'],
-    ['clock', stats.impressions ? `${Math.round(quality.retention * 100)}%` : '—', 'досмотрели'],
-    ['eye', number.format(stats.impressions), 'показов']
-  ];
-  return `<div class="interest"><div class="interest-head"><span>${icon('flame')} Интерес</span><i class="interest-meter"><i style="width:${score}%"></i></i><b>${score}</b></div><div class="interest-stats">${items.map(([iconName, value, label]) => `<span>${icon(iconName)}<b>${value}</b><small>${label}</small></span>`).join('')}</div></div>`;
+  const word = stats.impressions < 5 ? 'пока мало показов' : score >= 75 ? 'очень высокий' : score >= 50 ? 'высокий' : score >= 25 ? 'средний' : 'низкий';
+  const votes = voteCount(project);
+  const saves = savesCount(project);
+  const facts = [
+    `${votes} ${plural(votes, 'поддержал', 'поддержали', 'поддержали')}`,
+    `${saves} ${plural(saves, 'сохранил', 'сохранили', 'сохранили')}`,
+    stats.impressions ? `${Math.round(quality.retention * 100)}% досмотрели` : '',
+    `${number.format(stats.impressions)} ${plural(stats.impressions, 'показ', 'показа', 'показов')}`
+  ].filter(Boolean).join(' · ');
+  return `<details class="interest"><summary><span class="interest-ring" style="--p:${score}" aria-hidden="true"><b>${score}</b></span><span class="interest-text"><b>Интерес <em>${word}</em></b><small>${facts}</small></span><i class="interest-more" aria-hidden="true">${icon('chevronDown')}</i></summary><p class="interest-explain">Оценка от 0 до 100: насколько пост досматривают, как редко пролистывают, как часто поддерживают, сохраняют, комментируют и открывают. Чем она выше, тем чаще лента показывает пост новым людям.</p></details>`;
 }
 
 const linkCta = { steam: 'В Steam', vkplay: 'В VK Play', itch: 'На itch.io', gog: 'В GOG', github: 'Код на GitHub', gitlab: 'Код на GitLab', appstore: 'В App Store', gplay: 'В Google Play', rustore: 'В RuStore', telegram: 'В Telegram', discord: 'В Discord', youtube: 'На YouTube', vk: 'Во VK', figma: 'В Figma' };
