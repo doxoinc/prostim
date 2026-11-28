@@ -18,6 +18,7 @@ import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO
 import { cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
+import { createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
 import { embeddable, linkDraft, safeFetch } from './linkpreview.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
@@ -39,6 +40,8 @@ const REQUIRE_EMAIL = process.env.REQUIRE_EMAIL ? process.env.REQUIRE_EMAIL === 
 const D = db.data;
 seed();
 migrate();
+// The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
+const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus });
 
 // Keys and lists added after the first pilot data was written.
 function migrate() {
@@ -986,6 +989,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     blocked: meId ? (D.blocks[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     feedPrefs: meId ? cleanFeedPrefs(D.feedPrefs[meId]) : null,
     ads: adsFor(user),
+    cloud: meId ? cloud.view(user, clientIp(request)) : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
     config: { email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
@@ -2350,6 +2354,11 @@ function createTask(user, workspaceId, body, extra = {}) {
   if (mode === 'full' && role !== 'owner') fail(403, 'Полный доступ доступен только владельцу');
   const engines = device?.engines?.filter(engine => engine.ok).map(engine => engine.id) || [];
   const engine = engines.includes(body.engine) ? body.engine : engines[0] || 'demo';
+  if (engine === 'cloud') {
+    // The owner of the computer pays for the cloud; the address is checked again on every model call.
+    const why = cloud.refusal(D.users[device.ownerId], '');
+    if (why) fail(403, why);
+  }
   let resumeSessionId = null;
   if (body.continue) {
     const previous = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id && task.engine === engine && task.sessionId).sort((left, right) => right.createdAt - left.createdAt)[0];
@@ -2514,7 +2523,7 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   }
   db.save();
   if (changed.length || body.first) notifyDevice(device);
-  return { workspaces: mapping, deviceId: device.id };
+  return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device) };
 });
 
 on('POST', '/api/agent/reply', async ({ device, request }) => {
@@ -2577,6 +2586,10 @@ const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { pathname = '/'; }
+  if (pathname.startsWith('/llm/')) {
+    try { await cloud.handle(request, response, pathname); } catch (error) { console.error('cloud:', error); if (!response.headersSent) sendJson(response, 500, { type: 'error', error: { type: 'api_error', message: 'Ошибка сервера' } }); }
+    return;
+  }
   if (pathname.startsWith('/api/')) {
     const route = routes.find(item => item.method === request.method && item.regex.test(pathname));
     if (!route) return sendJson(response, 404, { error: 'Не найдено' });

@@ -3555,3 +3555,15 @@ body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-windo
 .swipe-act.swipe-more { background: var(--surface-3); color: var(--text); }
 .comment.armed .swipe-act:first-child { flex: 2.4; box-shadow: 0 0 0 2px rgba(255, 255, 255, .5) inset; }
 
+/* ИИ-мир: the cloud mode card on the connect page */
+.cloud-card { display: flex; gap: 14px; margin: 0 0 18px; padding: 16px; border-radius: 20px; background: linear-gradient(135deg, rgba(124, 108, 255, .16), rgba(61, 220, 132, .1)); box-shadow: inset 0 0 0 1px rgba(124, 108, 255, .3); }
+.cloud-card.off { background: rgba(255, 176, 59, .08); box-shadow: inset 0 0 0 1px rgba(255, 176, 59, .35); }
+.cloud-card b { font-size: 15.5px; }
+.cloud-card p { margin: 4px 0 10px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.cloud-card.off p { margin-bottom: 0; }
+.cloud-card small { color: var(--muted); font-size: 12.5px; }
+.cloud-mark { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; background: linear-gradient(135deg, #7c6cff, #3ddc84); color: #fff; font-size: 20px; }
+.cloud-card.off .cloud-mark { background: var(--amber); color: #1b1206; }
+.cloud-meter { height: 6px; margin-bottom: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.cloud-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3ddc84, #7c6cff); }
+

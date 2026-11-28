@@ -2263,12 +2263,12 @@ function renderConnect(method = '') {
       ? `<div class="pair-status ok">${icon('check')}<div><b>Компьютер «${escapeHtml(ai.paired.name)}» подключён</b><small>Проект появится через пару секунд</small></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
       : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём компьютер</b><small>Страница обновится сама, когда агент подключится</small></div></div>`;
     body = `<ol class="setup">
-<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и хотя бы один ИИ с входом в твой аккаунт:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">Потом запусти <code>claude</code> и войди командой <code>/login</code>.</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">Потом выполни <code>codex login</code>.</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
+<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudOpen() ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако про.стим' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudOpen() ? 'Этого достаточно для облака про.стим. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">Потом выполни <code>codex login</code>.</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
 <li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
 <li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? 'получаем…' : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">Новый код</button>${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
 <li><h3>Готово</h3>${status}</li></ol>`;
   }
-  return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
+  return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
 }
 
 function aiStorageHtml() {
@@ -2557,6 +2557,21 @@ function localFileKind(file) {
 
 function fileSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
+}
+
+// The cloud mode: Claude Code on the computer runs through про.стим's key, so no Anthropic account or
+// subscription is needed. Where the providers do not work, it is off, and own accounts are at own risk.
+const cloudOpen = () => Boolean(online && remote?.cloud?.available && remote.cloud.region !== 'blocked');
+
+function cloudCardHtml() {
+  const cloud = online ? remote?.cloud : null;
+  if (!cloud?.available) return '';
+  if (cloud.region === 'blocked') {
+    return `<section class="cloud-card off"><span class="cloud-mark">${icon('lock')}</span><div><b>Облако про.стим недоступно в твоём регионе</b><p>Можно подключить свой Claude Code или Codex — на свой страх и риск: их сервисы официально не работают в твоём регионе и могут заблокировать аккаунт. Мы за это не отвечаем.</p></div></section>`;
+  }
+  const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 100;
+  const more = cloud.plus ? '' : `<button class="text-link inline" data-action="plus">С Плюсом лимит больше</button>`;
+  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет Claude через про.стим: свой аккаунт и подписка не нужны, только Claude Code на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p><div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано лимита облака"><i style="width:${share}%"></i></div><small>В этом месяце использовано ${share}% лимита${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}. ${more}</small></div></section>`;
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.

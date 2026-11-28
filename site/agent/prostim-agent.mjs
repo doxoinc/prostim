@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -188,6 +188,9 @@ async function detectEngines() {
     let loggedIn = null;
     try { loggedIn = JSON.parse(auth.stdout).loggedIn; } catch {}
     engines.push({ id: 'claude', label: 'Claude Code', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok && loggedIn !== false, note: loggedIn === false ? 'Не выполнен вход: запусти «claude auth login» на этом компьютере' : '' });
+    engines.push({ id: 'cloud', label: 'Облако про.стим', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
+  } else {
+    engines.push({ id: 'cloud', label: 'Облако про.стим', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
   }
   const codex = [process.env.PROSTIM_CODEX, which('codex')].find(file => file && existsSync(file));
   if (codex) {
@@ -302,7 +305,25 @@ async function hello(first = false) {
     if (!existsSync(item.dir)) continue;
     workspaces.push({ key: item.key, name: item.name, ...(await gitInfo(item.dir)) });
   }
-  return api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()] });
+  const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()] });
+  cloudAccess = answer?.cloud?.token ? answer.cloud : null;
+  return answer;
+}
+
+// The cloud mode: Claude Code talks to про.стим, which calls the model with its own key. The computer's
+// token is good only for that; the user's own Anthropic key or login are kept out of the way.
+let cloudAccess = null;
+
+function cloudEnv() {
+  if (!cloudAccess) return null;
+  return {
+    ANTHROPIC_BASE_URL: new URL(cloudAccess.base, config.server).href.replace(/\/$/, ''),
+    ANTHROPIC_AUTH_TOKEN: cloudAccess.token,
+    ANTHROPIC_API_KEY: '',
+    CLAUDE_CODE_OAUTH_TOKEN: '',
+    ANTHROPIC_MODEL: cloudAccess.model || '',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+  };
 }
 
 function orderedEngines() {
@@ -512,6 +533,11 @@ async function runTask(command, workspace, emitter) {
   const before = await folderSnapshot(workspace.dir);
   let status;
   if (engine.id === 'claude') status = await runClaude(command, workspace, mode, engine, emitter);
+  else if (engine.id === 'cloud') {
+    const env = cloudEnv();
+    if (env) status = await runClaude(command, workspace, mode, engine, emitter, env);
+    else { emitter.push({ kind: 'error', text: 'Облачный режим сейчас недоступен для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
+  }
   else if (engine.id === 'codex') status = await runCodex(command, workspace, mode, engine, emitter);
   else status = await runDemo(command, workspace, emitter);
   const after = await folderSnapshot(workspace.dir);
@@ -538,10 +564,13 @@ async function folderSnapshot(dir) {
   return snapshot;
 }
 
-function spawnEngine(taskId, bin, args, cwd, emitter, onLine) {
+function spawnEngine(taskId, bin, args, cwd, emitter, onLine, extraEnv = null) {
   return new Promise(resolve => {
     if (emitter.cancelled) { resolve({ code: -1, stderr: '' }); return; }
-    const child = spawn(bin, args, { cwd, env: { ...process.env, PROSTIM_AGENT: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const env = { ...process.env, PROSTIM_AGENT: '1' };
+    // Empty values in the cloud environment remove the user's own credentials instead of passing ''.
+    for (const [name, value] of Object.entries(extraEnv || {})) { if (value) env[name] = value; else delete env[name]; }
+    const child = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stderr = '';
     let rest = '';
     let chain = Promise.resolve();
@@ -599,14 +628,14 @@ function toolOutput(content) {
   return JSON.stringify(content ?? '');
 }
 
-async function runClaude(command, workspace, mode, engine, emitter) {
+async function runClaude(command, workspace, mode, engine, emitter, env = null) {
   const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
   const modeArgs = mode === 'full' ? ['--permission-mode', 'bypassPermissions'] : mode === 'edit' ? ['--permission-mode', 'acceptEdits'] : ['--permission-mode', 'plan'];
   const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   bindCancel(command.taskId, emitter);
   let finished = null;
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, event => {
-    if (event.type === 'system' && event.subtype === 'init') emitter.push({ kind: 'start', engine: 'claude', model: event.model || '', sessionId: event.session_id || '', version: event.claude_code_version || engine.version, mode });
+    if (event.type === 'system' && event.subtype === 'init') emitter.push({ kind: 'start', engine: env ? 'cloud' : 'claude', model: event.model || '', sessionId: event.session_id || '', version: event.claude_code_version || engine.version, mode });
     else if (event.type === 'assistant') {
       for (const block of event.message?.content || []) {
         if (block.type === 'text' && block.text?.trim()) emitter.push({ kind: 'text', text: clip(block.text, 12000) });
@@ -623,7 +652,7 @@ async function runClaude(command, workspace, mode, engine, emitter) {
       finished = ok ? 'done' : 'error';
       emitter.push({ kind: ok ? 'done' : 'error', ok, text: clip(text, 12000), costUsd: event.total_cost_usd ?? null, durationMs: event.duration_ms ?? null, turns: event.num_turns ?? null, sessionId: event.session_id || '', denied: (event.permission_denials || []).map(item => item.tool_name).slice(0, 20), hint: loginHint.test(text) ? 'На компьютере с агентом выполни «claude auth login» и повтори задачу.' : '' });
     }
-  });
+  }, env);
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) {
     emitter.push({ kind: 'error', text: clip(result.stderr || `Claude Code завершился с кодом ${result.code}`, 3000), hint: loginHint.test(result.stderr) ? 'Выполни «claude auth login» на компьютере.' : '' });

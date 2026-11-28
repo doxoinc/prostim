@@ -14,6 +14,8 @@ const base = `http://127.0.0.1:${port}`;
 let server;
 let dataDir;
 let oauthMock;
+// What the stand-in for the Claude API received: headers and bodies of the cloud mode's calls.
+const anthropicCalls = [];
 
 // A stand-in for Google: it hands out one code, checks the secret, and returns a fixed profile.
 function startOauthMock() {
@@ -32,6 +34,23 @@ function startOauthMock() {
       if (form.get('code') !== 'apple-code' || form.get('client_secret') !== 'asecret') { response.writeHead(400); return response.end('{}'); }
       const claims = Buffer.from(JSON.stringify({ iss: 'https://appleid.apple.com', aud: 'aid', sub: 'apple-001', email: 'x7f3q@privaterelay.appleid.com', email_verified: 'true', is_private_email: 'true' })).toString('base64url');
       return json({ access_token: 'a-token', id_token: `e30.${claims}.sig` });
+    }
+    // A stand-in for the Claude API behind the cloud mode: a streamed or a plain answer with usage.
+    if (url.pathname.startsWith('/anthropic/')) {
+      const sent = JSON.parse(body || '{}');
+      anthropicCalls.push({ path: url.pathname, key: request.headers['x-api-key'] || String(request.headers.authorization || '').replace(/^Bearer /, ''), beta: request.headers['anthropic-beta'] || '', version: request.headers['anthropic-version'] || '', body: sent });
+      if (url.pathname.endsWith('/count_tokens')) return json({ input_tokens: 42 });
+      const usage = { input_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
+      if (!sent.stream) return json({ id: 'msg_1', type: 'message', role: 'assistant', model: sent.model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { ...usage, output_tokens: 500 } });
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      const event = (name, data) => response.write(`event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`);
+      event('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: sent.model, content: [], usage } });
+      event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Готово' } });
+      event('content_block_stop', { index: 0 });
+      event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 500 } });
+      event('message_stop', {});
+      return response.end();
     }
     if (url.pathname === '/google/userinfo') {
       if (request.headers.authorization !== 'Bearer g-token') { response.writeHead(401); return response.end('{}'); }
@@ -52,7 +71,7 @@ async function lastCode(email) {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-test-'));
   const mockUrl = await startOauthMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '' }, stdio: 'pipe' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02' }, stdio: 'pipe' });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -610,3 +629,53 @@ test('versions: an open project is continued as its own post, and its code goes 
   await fan('POST', `/api/projects/${version.id}/updates`, { title: 'Тёмная тема' });
   assert.equal((await fan('GET', '/api/bootstrap')).body.projects.find(item => item.id === version.id).forkPending, false);
 });
+
+test('cloud mode: Claude Code on a paired computer goes through про.стим, within a budget and outside blocked regions', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'cloudowner', name: 'Облако', password: 'secret12' }, { 'X-Forwarded-For': '10.9.2.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.2.2' }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим', ok: true }], workspaces: [{ key: 'cl', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  assert.equal(hello.cloud.base, '/llm/anthropic');
+  assert.match(hello.cloud.token, /^pc_/);
+  assert.notEqual(hello.cloud.token, claim.token, 'the cloud token is not the agent token');
+
+  const call = (path, body, headers = {}) => fetch(`${base}/llm/anthropic/v1/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}`, 'anthropic-beta': 'interleaved-thinking-2025-05-14', 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1', ...headers }, body: JSON.stringify(body) });
+  assert.equal((await fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer pc_x.y' }, body: '{}' })).status, 401);
+
+  const streamed = await call('messages', { model: 'claude-sonnet-4-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'Привет' }] });
+  assert.equal(streamed.status, 200);
+  assert.match(streamed.headers.get('content-type'), /text\/event-stream/);
+  assert.match(await streamed.text(), /Готово/, 'the stream passes through');
+  const first = anthropicCalls.at(-1);
+  assert.equal(first.key, 'sk-test-cloud', 'our key goes to the API, not the computer token');
+  assert.equal(first.body.model, 'claude-opus-5-5', 'an unknown model becomes the cloud model');
+  assert.equal(first.body.fallbacks, 'default');
+  assert.equal(first.version, '2023-06-01', 'Claude Code keeps its API version');
+  assert.match(first.beta, /interleaved-thinking-2025-05-14/);
+  assert.match(first.beta, /server-side-fallback-2026-07-01/);
+
+  const haiku = await call('messages', { model: 'claude-3-5-haiku-latest', max_tokens: 64, messages: [{ role: 'user', content: 'кратко' }] });
+  assert.equal((await haiku.json()).content[0].text, 'ok');
+  assert.equal(anthropicCalls.at(-1).body.model, 'claude-haiku-5-5', 'small background calls stay on Haiku');
+  assert.equal(anthropicCalls.at(-1).body.fallbacks, undefined);
+  assert.deepEqual(await (await call('messages/count_tokens', { model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'x' }] })).json(), { input_tokens: 42 });
+
+  const used = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(used.available, true);
+  assert.equal(used.requests, 2);
+  assert.ok(used.usedUsd > 0, JSON.stringify(used));
+
+  const russia = await call('messages', { model: 'claude-opus-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] }, { 'X-Forwarded-For': '77.88.55.88' });
+  assert.equal(russia.status, 403);
+  assert.equal((await russia.json()).error.type, 'permission_error');
+
+  // The free budget here is $0.02: one more full answer runs past it, then the cloud refuses.
+  await (await call('messages', { model: 'claude-opus-5-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'ещё' }] })).text();
+  const over = await call('messages', { model: 'claude-opus-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] });
+  assert.equal(over.status, 403);
+  assert.match((await over.json()).error.message, /лимит/i);
+  const task = await owner('POST', `/api/workspaces/${hello.workspaces.cl}/tasks`, { prompt: 'Почини', mode: 'edit', engine: 'cloud' });
+  assert.equal(task.status, 403, 'no cloud task past the budget');
+});
+
