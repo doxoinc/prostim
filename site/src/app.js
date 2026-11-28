@@ -851,11 +851,24 @@ const houseCards = {
   }
 };
 
+// The picture of an own ad card: a big moving scene in the upper half instead of a small tile. Drawn by
+// CSS: glowing orbs under a turning sheen, and per card a code window that types itself (ИИ-мир),
+// a gamepad with launch arrows and rings (Steam) or a crown on an orbit with sparkles (Plus).
+function promoArtHtml(kind) {
+  const rings = '<span class="hero-ring"></span><span class="hero-ring"></span><span class="hero-ring"></span>';
+  const scenes = {
+    ai: `<div class="promo-hero hero-ai">${rings}<div class="hero-window"><b class="hero-dots"><b></b><b></b><b></b></b>${[72, 48, 86, 60, 38, 78, 54, 82, 44].map((width, index) => `<b class="code-line" style="--w:${width}%;--d:${index * 0.28}s"></b>`).join('')}</div><span class="hero-badge">${icon('sparkle')}</span></div>`,
+    steam: `<div class="promo-hero hero-steam"><span class="hero-stripes"></span>${rings}<span class="hero-arrows"><b></b><b></b><b></b></span><span class="hero-tile">${icon('gamepad')}</span></div>`,
+    plus: `<div class="promo-hero hero-plus">${rings}<span class="hero-orbit"><b></b><b></b></span><span class="hero-tile">${icon('crown')}</span><span class="hero-sparks"><b>✦</b><b>✦</b><b>✦</b><b>✦</b></span></div>`
+  };
+  return `<div class="plus-promo-art" aria-hidden="true"><i></i><i></i><i></i><span class="promo-sheen"></span>${scenes[kind] || scenes.plus}</div>`;
+}
+
 function houseFeedItem(id) {
   const card = houseCards[id];
   if (!card) return '';
   const perks = (typeof card.perks === 'function' ? card.perks() : card.perks).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}">${boostSkipHtml()}<div class="plus-promo-art" aria-hidden="true"><i></i><i></i><i></i><span class="plus-promo-mark">${icon(card.icon)}</span></div><div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
+  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}">${boostSkipHtml()}${promoArtHtml(card.kind)}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
 }
 
 // «Пропустить» sits on the picture itself: on a computer the card also holds the button rail, and the
@@ -866,7 +879,7 @@ function boostSkipHtml() {
 
 function plusFeedItem() {
   const perks = plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo">${boostSkipHtml()}<div class="plus-promo-art" aria-hidden="true"><i></i><i></i><i></i><span class="plus-promo-mark">${icon('crown')}</span></div><div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${remote?.account?.plusPrice || plusPlan.price} ₽`}</button></div></div></article></section>`;
+  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${remote?.account?.plusPrice || plusPlan.price} ₽`}</button></div></div></article></section>`;
 }
 
 // The card before an ad gets a pearly wave along its bottom edge and a «skip» pill, so the ad never
@@ -3684,6 +3697,7 @@ document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
   const action = target.dataset.action;
+  if (target.closest?.('.swipe-tray') && action !== 'comment-more') setTimeout(() => closeCommentSwipe(), 0);
   const id = target.dataset.id;
   if (hapticActions[action]) haptic(hapticActions[action]);
   const adItem = ['open-project', 'media'].includes(action) ? target.closest?.('.feed-item.is-boosted') : null;
@@ -3850,6 +3864,7 @@ document.addEventListener('click', async event => {
   else if (action === 'play-demo') openPlayer(id);
   else if (action === 'player-full') { const frame = modal.querySelector?.('.player-frame'); (frame?.requestFullscreen || frame?.webkitRequestFullscreen)?.call(frame); }
   else if (action === 'import-link') importLink(target);
+  else if (action === 'comment-more') { closeCommentSwipe(); openCommentMenu(target.dataset.project, id); }
   else if (action === 'like-comment') likeComment(target.dataset.project, id, target);
   else if (action === 'reply-comment') { replyTarget = { projectId: target.dataset.project, id, name: target.dataset.name || '' }; rerenderComments(target.dataset.project); modal.querySelector?.('#comment-form input[name="text"]')?.focus?.(); }
   else if (action === 'reply-cancel') { const projectId = replyTarget?.projectId; replyTarget = null; if (projectId) rerenderComments(projectId); }
@@ -7100,6 +7115,101 @@ let commentMenuHost = null;
 let commentMenuAt = 0;
 let commentHold = null;
 let commentHoldStart = null;
+
+/* Swipe a comment to the left for quick actions, as in mail and chat apps: the author of the post can hand
+   the comment to ИИ-мир in one move, anyone can reply. A long swipe runs the first action at once.
+   «Ещё» and a long press open the full menu with the rarer things. */
+let commentSwipe = null;
+const SWIPE_BUTTON = 68;
+
+function commentSwipeButtons(row) {
+  const project = projectById(row.dataset.project);
+  const comment = project ? projectComments(project).find(item => item.id === row.dataset.comment) : null;
+  if (!project || !comment) return [];
+  const own = isMine(project.handle);
+  const attrs = `data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}"`;
+  const button = (action, iconName, label, tone, extra = '') => `<button class="swipe-act swipe-${tone}" data-action="${action}" ${attrs} ${extra}>${icon(iconName)}<span>${label}</span></button>`;
+  const list = [];
+  if (own && !comment.mine) list.push(project.workspaceId ? button('comment-task', 'code', 'В ИИ', 'ai') : button('comment-prompt', 'sparkle', 'Промпт', 'ai'));
+  list.push(button('reply-comment', 'comment', 'Ответить', 'reply', `data-name="${escapeHtml(comment.name)}"`));
+  if (comment.mine) list.push(button('delete-comment', 'trash', 'Удалить', 'danger'));
+  else if (!own) list.push(button('like-comment', 'heart', comment.liked ? 'Убрать' : 'Нравится', 'like'));
+  list.push(button('comment-more', 'more', 'Ещё', 'more'));
+  return list;
+}
+
+function closeCommentSwipe(except = null) {
+  document.querySelectorAll?.('.comment.swiped, .comment.swiping').forEach(row => {
+    if (row === except) return;
+    row.classList.remove('swiped', 'swiping', 'armed');
+    row.style.transform = '';
+  });
+}
+
+document.addEventListener('touchstart', event => {
+  const row = event.target.closest?.('.comment[data-comment]');
+  if (!event.target.closest?.('.swipe-tray')) closeCommentSwipe(row);
+  commentSwipe = null;
+  if (!online || !me || !row || event.touches.length !== 1 || event.target.closest('a, input, textarea, audio, video, .voice-note, .swipe-tray, .comment-images')) return;
+  const touch = event.touches[0];
+  const width = Number(row.dataset.swipeWidth) || 0;
+  commentSwipe = { row, x: touch.clientX, y: touch.clientY, base: row.classList.contains('swiped') ? -width : 0, offset: 0, width, active: false };
+}, { passive: true });
+
+document.addEventListener('touchmove', event => {
+  const swipe = commentSwipe;
+  if (!swipe || event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  const dx = touch.clientX - swipe.x;
+  const dy = touch.clientY - swipe.y;
+  if (!swipe.active) {
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.4 || (dx > 0 && !swipe.base)) { commentSwipe = null; return; }
+    let tray = swipe.row.querySelector(':scope > .swipe-tray');
+    if (!tray) {
+      const buttons = commentSwipeButtons(swipe.row);
+      if (!buttons.length) { commentSwipe = null; return; }
+      swipe.row.insertAdjacentHTML('beforeend', `<div class="swipe-tray" style="--n:${buttons.length}">${buttons.join('')}</div>`);
+      tray = swipe.row.querySelector(':scope > .swipe-tray');
+    }
+    // The buttons plus the gap before them, so the last one ends at the edge instead of under it.
+    swipe.width = tray.children.length * SWIPE_BUTTON + 8;
+    swipe.row.dataset.swipeWidth = String(swipe.width);
+    swipe.active = true;
+    swipe.row.classList.add('swiping');
+    clearTimeout(commentHold);
+  }
+  if (event.cancelable) event.preventDefault();
+  let offset = Math.min(0, swipe.base + dx);
+  const pulled = -offset;
+  // Past the buttons the row resists, and far enough it arms the first action.
+  if (pulled > swipe.width) offset = -(swipe.width + (pulled - swipe.width) * 0.55);
+  const armed = pulled > swipe.width + 90;
+  if (armed !== swipe.row.classList.contains('armed')) { swipe.row.classList.toggle('armed', armed); haptic('select'); }
+  swipe.offset = offset;
+  swipe.row.style.transform = `translateX(${Math.round(offset)}px)`;
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  const swipe = commentSwipe;
+  commentSwipe = null;
+  if (!swipe?.active) return;
+  const row = swipe.row;
+  row.classList.remove('swiping');
+  if (row.classList.contains('armed')) {
+    const first = row.querySelector('.swipe-tray .swipe-act');
+    closeCommentSwipe();
+    haptic('success');
+    first?.click();
+    return;
+  }
+  if (-swipe.offset > swipe.width / 2) {
+    row.classList.add('swiped');
+    row.style.transform = `translateX(-${swipe.width}px)`;
+    haptic('tap');
+  } else closeCommentSwipe();
+});
+document.addEventListener('touchcancel', () => { if (commentSwipe?.active) closeCommentSwipe(); commentSwipe = null; });
 
 function closeCommentMenu() {
   if (commentMenuHost?.open) commentMenuHost.close();
