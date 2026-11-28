@@ -1319,7 +1319,8 @@ function searchResults() {
 
 function followPill(handle, className = '', short = false) {
   const followed = state.follows.includes(handle);
-  return `<button class="follow-pill ${followed ? 'on' : ''} ${className}" data-action="follow" data-handle="${escapeHtml(handle)}" aria-pressed="${followed}">${followed ? `${icon('check')} ${short ? 'В подписках' : 'Вы подписаны'}` : 'Подписаться'}</button>`;
+  const done = short === 'compact' ? 'Подписаны' : short ? 'В подписках' : 'Вы подписаны';
+  return `<button class="follow-pill ${followed ? 'on' : ''} ${className}" data-action="follow" data-handle="${escapeHtml(handle)}" aria-pressed="${followed}">${followed ? `${icon('check')} ${done}` : 'Подписаться'}</button>`;
 }
 
 function authorsList() {
@@ -1653,7 +1654,7 @@ function renderProfile(handle, tab) {
       : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'поддержали'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
   const actions = mine
     ? `<button class="btn btn-primary btn-sm" data-action="publish">${icon('plus')} Проект</button><button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
-    : `${followPill(handle, 'btn-sm')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}">${myRating ? `★ ${myRating.score} · Изменить` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
+    : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
     ? [['', 'grid', 'Проекты'], ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
     : online ? [['', 'grid', 'Проекты'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
@@ -1690,7 +1691,7 @@ function renderProfile(handle, tab) {
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
   const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -6518,7 +6519,8 @@ function cardUpdateHtml(project) {
 
 function postActionsHtml(project) {
   const id = escapeHtml(project.id);
-  const act = (attrs, iconName, label, extra = '') => `<button class="pact ${extra}" ${attrs}>${icon(iconName)}<span>${label}</span></button>`;
+  const ring = iconName => `<i class="pact-ico">${icon(iconName)}</i>`;
+  const act = (attrs, iconName, label, extra = '') => `<button class="pact ${extra}" ${attrs}>${ring(iconName)}<span>${label}</span></button>`;
   let items;
   if (isMine(project.handle)) {
     items = [
@@ -6530,9 +6532,9 @@ function postActionsHtml(project) {
     const voted = state.votes.includes(project.id);
     const watching = watchingList().includes(project.id);
     items = [
-      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать поддержку' : 'Поддержать'}">${icon('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span><small>${voteCount(project)}</small></button>`,
-      online ? `<button class="pact watch ${watching ? 'on' : ''}" data-action="watch" data-id="${id}" aria-pressed="${watching}">${icon('bell')}<span>${watching ? 'Следишь' : 'Следить'}</span></button>` : '',
-      online ? `<a class="pact" href="#/inbox/${encodeURIComponent(project.handle)}">${icon('inbox')}<span>Написать</span></a>` : '',
+      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать поддержку' : 'Поддержать'}">${ring('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span></button>`,
+      online ? `<button class="pact watch ${watching ? 'on' : ''}" data-action="watch" data-id="${id}" aria-pressed="${watching}">${ring('bell')}<span>${watching ? 'Следишь' : 'Следить'}</span></button>` : '',
+      online ? `<a class="pact" href="#/inbox/${encodeURIComponent(project.handle)}">${ring('inbox')}<span>Написать</span></a>` : '',
       act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
       act(`data-action="post-menu" data-id="${id}"`, 'more', 'Ещё')
     ];

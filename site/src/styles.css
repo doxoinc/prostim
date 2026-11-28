@@ -3567,17 +3567,17 @@ body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-windo
 .cloud-meter { height: 6px; margin-bottom: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .cloud-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3ddc84, #7c6cff); }
 
-/* The open post: a signed action bar and framed, titled sections */
-.post-actions { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; margin: 14px 0 4px; }
-.pact { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; padding: 8px 2px; border-radius: 16px; background: var(--surface-2); color: var(--text); font-size: 11.5px; font-weight: 700; line-height: 1.1; text-align: center; text-decoration: none; box-shadow: inset 0 0 0 1px var(--line); transition: background-color .15s, color .15s, transform .12s; }
-.pact .i { font-size: 21px; }
+/* The open post: round signed actions and framed, titled sections */
+.post-actions { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; max-width: 420px; margin: 14px 0 6px; }
+.pact { display: grid; justify-items: center; gap: 6px; padding: 0; background: none; color: var(--muted); font-size: 11.5px; font-weight: 700; line-height: 1.1; text-align: center; text-decoration: none; }
 .pact span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pact small { position: absolute; top: 6px; right: 8px; color: var(--muted); font-size: 11px; font-weight: 750; }
-.pact:active { transform: scale(.95); }
-.pact.vote.on { background: var(--grad); color: #fff; box-shadow: var(--grad-glow); }
-.pact.vote.on small { color: rgba(255, 255, 255, .85); }
-.pact.watch.on { background: rgba(124, 108, 255, .2); color: #c9c0ff; box-shadow: inset 0 0 0 1.5px rgba(124, 108, 255, .6); }
-.pact.danger { color: #ff6b78; }
+.pact-ico { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 20px; font-style: normal; box-shadow: inset 0 0 0 1px var(--line-strong); transition: background-color .15s, color .15s, transform .12s; }
+.pact:active .pact-ico { transform: scale(.92); }
+.pact.vote.on .pact-ico { background: var(--grad); color: #fff; box-shadow: var(--grad-glow); }
+.pact.vote.on span { color: var(--text); }
+.pact.watch.on .pact-ico { background: rgba(124, 108, 255, .22); color: #c9c0ff; box-shadow: inset 0 0 0 1.5px rgba(124, 108, 255, .7); }
+.pact.watch.on span { color: #c9c0ff; }
+.pact.danger .pact-ico { color: #ff6b78; }
 .post-section { margin: 14px 0 0; padding: 14px; border-radius: 18px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 .post-section > h3 { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .post-hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
@@ -3588,16 +3588,14 @@ body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-windo
 .fork-btn .i { color: #fff; }
 .store .interest { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 
-.post-actions { gap: 5px; }
-.pact { padding: 8px 0; font-size: 10.5px; letter-spacing: -.01em; }
-/* Where the post's column is narrow (the side column on a computer, a small phone) the bar becomes
-   signed pills that wrap, instead of five cut words in a row. */
+/* In a narrow post column (the side column on a computer, a small phone) the circles stay, a bit smaller. */
 .store-head { container-type: inline-size; }
 @container (max-width: 390px) {
-  .post-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pact { flex: 1 1 auto; grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 13px; font-size: 12.5px; }
-  .pact .i { font-size: 17px; }
-  .pact small { position: static; color: inherit; opacity: .8; }
+  .post-actions { gap: 2px; }
+  .pact { font-size: 10px; letter-spacing: -.02em; }
+  /* A long word may run a few pixels past its circle: the neighbours' words are short, nothing is cut. */
+  .pact span { max-width: none; overflow: visible; text-overflow: clip; }
+  .pact-ico { width: 42px; height: 42px; font-size: 19px; }
 }
 
 /* «Интерес»: one line instead of a card of tiles */
@@ -3616,3 +3614,17 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .interest[open] .interest-text small { white-space: normal; }
 .interest-explain { margin: 0; padding: 0 14px 12px 64px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
+/* Someone else's profile on a phone: follow, write, rate and «⋯» share one row with words that fit */
+.wide-only { display: inline; }
+@media (max-width: 760px) {
+  .profile-actions.other { display: grid; grid-template-columns: auto auto auto 44px; gap: 6px; }
+  .profile-actions.other > * { min-width: 0; justify-content: center; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .profile-actions.other > .btn-square { width: 44px; padding: 0; }
+  .profile-actions.other .wide-only { display: none; }
+}
+
+@media (max-width: 420px) {
+  /* On a narrow phone the words get the room: «Подписаны» is told by its grey pill, not by a tick. */
+  .profile-actions.other > * { padding: 0 6px; font-size: 13px; }
+  .profile-actions.other .follow-pill .i { display: none; }
+}
