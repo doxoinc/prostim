@@ -60,7 +60,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   const rate = limiter(Number(env.CLOUD_RATE ?? 120), 60 * 1000);
   const model = () => env.CLOUD_MODEL || 'claude-opus-5-5';
   const blockedList = () => String(env.CLOUD_BLOCKED ?? 'RU,BY,CN,KP,IR,SY,CU').split(',').map(code => code.trim().toUpperCase()).filter(Boolean);
-  const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0.5), plus: () => Number(env.CLOUD_PLUS_USD ?? 5) };
+  // The cloud is part of Plus: without it there is no budget unless the server sets one (CLOUD_FREE_USD).
+  const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5) };
   let clientPromise = null;
 
   function client() {
@@ -117,13 +118,14 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   function view(user, address) {
     if (!user) return null;
     const entry = usageOf(user.id);
-    return { available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok', usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: limitFor(user), requests: entry.requests, plus: hasPlus(user) };
+    return { available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok', usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: limitFor(user), requests: entry.requests, plus: hasPlus(user), needsPlus: !hasPlus(user) && limits.free() <= 0 };
   }
 
   // Why a cloud task cannot start for this person right now, or '' when it can.
   function refusal(user, address, provider = 'claude') {
     if (!(provider === 'gpt' ? openaiKey() : key())) return 'Облачный режим пока не включён на сервере';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
+    if (user && !hasPlus(user) && limits.free() <= 0) return 'Облако про.стим входит в Плюс — подключи его, чтобы ИИ работал без своего аккаунта';
     if (user && usageOf(user.id).usd >= limitFor(user)) return hasPlus(user) ? 'Лимит облачного режима на этот месяц исчерпан' : 'Бесплатный лимит облачного режима на этот месяц исчерпан — с Плюсом его больше';
     return '';
   }

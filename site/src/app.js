@@ -2571,6 +2571,11 @@ function cloudCardHtml() {
   if (cloud.region === 'blocked') {
     return `<section class="cloud-card off"><span class="cloud-mark">${icon('lock')}</span><div><b>Облако про.стим недоступно в твоём регионе</b><p>Можно подключить свой Claude Code или Codex — на свой страх и риск: их сервисы официально не работают в твоём регионе и могут заблокировать аккаунт. Мы за это не отвечаем.</p></div></section>`;
   }
+  const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
+  const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
+  if (cloud.needsPlus) {
+    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — в Плюсе</b><p>С Плюсом задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Без Плюса подключай свой Claude Code или Codex.</p><button class="btn btn-grad btn-sm" data-action="plus">${icon('crown')} Подключить Плюс</button></div></section>`;
+  }
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 100;
   const more = cloud.plus ? '' : `<button class="text-link inline" data-action="plus">С Плюсом лимит больше</button>`;
   return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude'} через про.стим: свой аккаунт и подписка не нужны, только ${cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code'} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p><div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано лимита облака"><i style="width:${share}%"></i></div><small>В этом месяце использовано ${share}% лимита${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}. ${more}</small></div></section>`;

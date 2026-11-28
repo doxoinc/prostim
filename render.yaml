@@ -29,6 +29,6 @@ services:
       - key: CLOUD_OPENAI_API_KEY
         sync: false
       - key: CLOUD_FREE_USD
-        value: "0.5"
+        value: "0"
       - key: CLOUD_PLUS_USD
         value: "5"
