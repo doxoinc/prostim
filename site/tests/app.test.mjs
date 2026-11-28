@@ -366,3 +366,14 @@ test('про.стим’s own ads: Plus comes up on the second ad slot and every
   assert.deepEqual(result.houseOnly, ['plus', 'house-ai', 'plus', 'house-ai']);
   assert.deepEqual(result.paidOnly, ['a1', 'a2', 'a3', 'a4']);
 });
+
+test('the open post signs its actions and colours the ones taken: support on, then off again', () => {
+  const app = createApp();
+  const html = () => runInContext(`postActionsHtml(demoProjects.find(project => project.handle !== 'me'))`, app.context);
+  assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"[^>]*>.*<span>Поддержать<\/span>/);
+  for (const label of ['Поддержать', 'Поделиться', 'Ещё']) assert.match(html(), new RegExp(`<span>${label}</span>`));
+  runInContext(`state.votes = [demoProjects.find(project => project.handle !== 'me').id]`, app.context);
+  assert.match(html(), /class="pact vote on"[^>]*aria-pressed="true"[^>]*>.*<span>Поддержано<\/span>/);
+  runInContext('state.votes = []', app.context);
+  assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"/);
+});

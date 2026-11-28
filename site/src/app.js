@@ -1201,6 +1201,7 @@ function syncRails(pop = {}) {
 function refresh(pop = {}) {
   if (document.body.dataset.view === 'feed') syncRails(pop);
   else render();
+  syncPostActions();
 }
 
 function changeSlide(id, direction) {
@@ -2798,14 +2799,11 @@ function openProject(id) {
   const mine = isMine(project.handle);
   const theme = cleanTheme(project.theme);
   ensureFonts(fontFamiliesFor(project));
-  const write = mine ? '' : `<a class="btn btn-ghost btn-square" href="#/inbox/${encodeURIComponent(project.handle)}" aria-label="Написать автору" title="Написать автору">${icon('inbox')}</a>`;
-  const edit = mine && (online || project.handle === 'me') ? `<button class="btn btn-ghost" data-action="edit-project" data-id="${projectId}">${icon('pen')} Редактировать</button>` : '';
-  const remove = mine && online ? `<button class="btn btn-ghost btn-square" data-action="delete-project" data-id="${projectId}" aria-label="Удалить проект">${icon('trash')}</button>` : '';
   const promotion = mine && online ? promotionHtml(project) : '';
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${forkStripHtml(project)}${storeLinksHtml(project)}${storeFactsHtml(project)}${visibleTags(project).length ? `<div class="chips">${visibleTags(project).map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<div class="sheet-actions">${edit}${watchButton(project)}${write}${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="vote" data-id="${projectId}" aria-pressed="${state.votes.includes(project.id)}" aria-label="Поддержать">${icon('up')}</button>`}<button class="btn btn-ghost btn-square" data-action="share" data-id="${projectId}" aria-label="Поделиться">${icon('share')}</button>${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="post-menu" data-id="${projectId}" aria-label="Ещё" title="Ещё">${icon('more')}</button>`}${remove}</div><h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
 }
@@ -6510,6 +6508,61 @@ function cardUpdateHtml(project) {
   return `<button class="card-update" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('sparkle')}<span>${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${escapeHtml(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
 }
 
+/* The open post: what it is, then what you can do with it — every action signed, the ones you have
+   taken coloured — then the details in sections with a title and a frame, then the talk. */
+
+function postActionsHtml(project) {
+  const id = escapeHtml(project.id);
+  const act = (attrs, iconName, label, extra = '') => `<button class="pact ${extra}" ${attrs}>${icon(iconName)}<span>${label}</span></button>`;
+  let items;
+  if (isMine(project.handle)) {
+    items = [
+      online || project.handle === 'me' ? act(`data-action="edit-project" data-id="${id}"`, 'pen', 'Изменить') : '',
+      act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
+      online ? act(`data-action="delete-project" data-id="${id}" aria-label="Удалить проект"`, 'trash', 'Удалить', 'danger') : ''
+    ];
+  } else {
+    const voted = state.votes.includes(project.id);
+    const watching = watchingList().includes(project.id);
+    items = [
+      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать поддержку' : 'Поддержать'}">${icon('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span><small>${voteCount(project)}</small></button>`,
+      online ? `<button class="pact watch ${watching ? 'on' : ''}" data-action="watch" data-id="${id}" aria-pressed="${watching}">${icon('bell')}<span>${watching ? 'Следишь' : 'Следить'}</span></button>` : '',
+      online ? `<a class="pact" href="#/inbox/${encodeURIComponent(project.handle)}">${icon('inbox')}<span>Написать</span></a>` : '',
+      act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
+      act(`data-action="post-menu" data-id="${id}"`, 'more', 'Ещё')
+    ];
+  }
+  const list = items.filter(Boolean);
+  return `<div class="post-actions" data-post-actions="${id}" style="--n:${list.length}">${list.join('')}</div>`;
+}
+
+// After a support is given or taken back, every open action bar of that post shows it at once.
+function syncPostActions() {
+  document.querySelectorAll?.('[data-post-actions]').forEach(bar => {
+    const project = projectById(bar.dataset.postActions);
+    if (project) bar.outerHTML = postActionsHtml(project);
+  });
+}
+
+function postSectionHtml(title, body, hint = '') {
+  return body ? `<section class="post-section"><h3>${title}</h3>${hint ? `<p class="post-hint">${hint}</p>` : ''}${body}</section>` : '';
+}
+
+function versionsSectionHtml(project) {
+  const strip = forkStripHtml(project);
+  if (!strip) return '';
+  const hint = project.forkOf ? 'Это версия другого проекта: у неё свой автор и свой код.'
+    : project.forkable && !isMine(project.handle) ? 'Код открыт. Сделай свою версию: код скачается в твою папку в ИИ-мире, и дальше его можно менять самому или задачами для ИИ.'
+      : 'Другие люди продолжают этот проект по-своему.';
+  return postSectionHtml('Версии проекта', strip, hint);
+}
+
+function aboutSectionHtml(project) {
+  const tags = visibleTags(project);
+  const body = `${storeFactsHtml(project)}${tags.length ? `<div class="chips">${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}`;
+  return postSectionHtml('О проекте', body);
+}
+
 /* Versions: anyone can continue a project whose author opened the code */
 
 function forkStripHtml(project) {
@@ -6525,7 +6578,7 @@ function forkStripHtml(project) {
   if (online && !mine && project.forkable) {
     parts.push(project.myFork
       ? `<button class="btn btn-ghost btn-sm" data-action="open-project" data-id="${escapeHtml(project.myFork)}">${icon('branch')} Моя версия</button>`
-      : `<button class="btn btn-ghost btn-sm fork-btn" data-action="fork" data-id="${id}">${icon('branch')} Своя версия</button>`);
+      : `<button class="btn btn-sm fork-btn" data-action="fork" data-id="${id}">${icon('branch')} Своя версия в ИИ-мир</button>`);
   }
   const owner = mine && online && project.forkOf ? `${project.forkPending ? '<p class="fork-hint">В ленте версия появится с первым обновлением — когда в ней будет что-то своё.</p>' : ''}${project.workspaceId ? '' : `<button class="btn btn-ghost btn-sm" data-action="fork-code" data-id="${id}">${icon('download')} Скачать код на компьютер</button>`}` : '';
   return parts.length || owner ? `<div class="fork-strip">${parts.join('')}${owner}</div>` : '';

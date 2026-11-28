@@ -3567,3 +3567,35 @@ body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-windo
 .cloud-meter { height: 6px; margin-bottom: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .cloud-meter i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3ddc84, #7c6cff); }
 
+/* The open post: a signed action bar and framed, titled sections */
+.post-actions { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; margin: 14px 0 4px; }
+.pact { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; padding: 8px 2px; border-radius: 16px; background: var(--surface-2); color: var(--text); font-size: 11.5px; font-weight: 700; line-height: 1.1; text-align: center; text-decoration: none; box-shadow: inset 0 0 0 1px var(--line); transition: background-color .15s, color .15s, transform .12s; }
+.pact .i { font-size: 21px; }
+.pact span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pact small { position: absolute; top: 6px; right: 8px; color: var(--muted); font-size: 11px; font-weight: 750; }
+.pact:active { transform: scale(.95); }
+.pact.vote.on { background: var(--grad); color: #fff; box-shadow: var(--grad-glow); }
+.pact.vote.on small { color: rgba(255, 255, 255, .85); }
+.pact.watch.on { background: rgba(124, 108, 255, .2); color: #c9c0ff; box-shadow: inset 0 0 0 1.5px rgba(124, 108, 255, .6); }
+.pact.danger { color: #ff6b78; }
+.post-section { margin: 14px 0 0; padding: 14px; border-radius: 18px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.post-section > h3 { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.post-hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.post-section .fork-strip { margin: 0; }
+.post-section .store-facts { margin-top: 6px; }
+.post-section .chips { margin-top: 10px; }
+.fork-btn { background: linear-gradient(135deg, #7c6cff, #3ddc84); color: #fff; box-shadow: 0 6px 20px rgba(124, 108, 255, .35); }
+.fork-btn .i { color: #fff; }
+.store .interest { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+
+.post-actions { gap: 5px; }
+.pact { padding: 8px 0; font-size: 10.5px; letter-spacing: -.01em; }
+/* Where the post's column is narrow (the side column on a computer, a small phone) the bar becomes
+   signed pills that wrap, instead of five cut words in a row. */
+.store-head { container-type: inline-size; }
+@container (max-width: 390px) {
+  .post-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pact { flex: 1 1 auto; grid-auto-flow: column; justify-content: center; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 13px; font-size: 12.5px; }
+  .pact .i { font-size: 17px; }
+  .pact small { position: static; color: inherit; opacity: .8; }
+}
