@@ -22,7 +22,7 @@ test('the cloud is part of Plus unless the server gives free users a budget', ()
   assert.equal(generous.refusal(free, ''), '', 'a free budget opens it to everyone');
   assert.equal(generous.view(free, '').needsPlus, false);
 
-  assert.match(cloudWith({}).refusal(paid, ''), /не включён/, 'no key, no cloud');
+  assert.match(cloudWith({}).refusal(paid, ''), /не включено.*свой ключ/, 'no key on the server: the cloud is off, an own key is the way');
 });
 
 test('the cloud refuses addresses of blocked regions and prices answers by model', () => {
@@ -35,3 +35,22 @@ test('the cloud refuses addresses of blocked regions and prices answers by model
   assert.equal(Math.round(cloudCost('claude-opus-5-5', { input_tokens: 1e6, output_tokens: 1e6 })), 24);
   assert.equal(Math.round(cloudCost('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e6 })), 12);
 });
+
+test('own keys are sealed with the vault key: another vault key reads them as missing, not as a wrong key', async () => {
+  const D = { users: { free: { id: 'free' } }, devices: { d1: { id: 'd1', ownerId: 'free' } } };
+  const env = { CLOUD_VAULT_KEY: 'first-secret', CLOUD_ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', CLOUD_FREE_USD: '0' };
+  const cloud = createCloud({ D, save() {}, env, clientIp: () => '', hasPlus: () => false });
+  // The provider cannot be reached here: the key is kept, and the first task will tell whether it works.
+  const view = await cloud.saveKey(D.users.free, 'claude', 'sk-ant-api03-unit-test-key-000000-9876', '');
+  assert.equal(view.own.claude.hint, '9876');
+  assert.equal(cloud.refusal(D.users.free, ''), '', 'an own key opens the cloud without Plus');
+  assert.equal(cloud.access(D.devices.d1).base, '/llm/anthropic');
+  assert.doesNotMatch(JSON.stringify(D.cloudKeys), /unit-test-key/);
+
+  env.CLOUD_VAULT_KEY = 'second-secret';
+  assert.equal(cloud.view(D.users.free, '').own.claude.readable, false, 'asked to add it again');
+  assert.match(cloud.refusal(D.users.free, ''), /не включено|Плюс/);
+  assert.equal(cloud.access(D.devices.d1), null);
+  await assert.rejects(cloud.saveKey(D.users.free, 'gpt', 'not-a-key', ''), /sk-/);
+});
+

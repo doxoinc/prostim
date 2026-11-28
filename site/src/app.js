@@ -95,7 +95,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
 
 const photos = {
   forest: 'https://images.squarespace-cdn.com/content/v1/616632df4479e534656ecf49/294a683d-1d98-44ae-8cf9-1ad265169dea/marita-kavelashvili-ugnrXk1129g-unsplash.jpg',
@@ -2265,12 +2265,12 @@ function renderConnect(method = '') {
       ? `<div class="pair-status ok">${icon('check')}<div><b>Компьютер «${escapeHtml(ai.paired.name)}» подключён</b><small>Проект появится через пару секунд</small></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
       : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём компьютер</b><small>Страница обновится сама, когда агент подключится</small></div></div>`;
     body = `<ol class="setup">
-<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudOpen() ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако про.стим' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudOpen() ? 'Этого достаточно для облака про.стим. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudOpen() && remote.cloud.gpt ? 'Для облака про.стим этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
+<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudFor('claude') ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако про.стим' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudFor('claude') ? 'Этого достаточно для облака про.стим. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudFor('gpt') ? 'Для облака про.стим этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
 <li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
 <li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
 <li><h3>Готово</h3>${status}</li></ol>`;
   }
-  return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
+  return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${active === '' ? ownKeysHtml() : ''}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
 }
 
 function aiStorageHtml() {
@@ -2583,7 +2583,41 @@ function fileSize(bytes) {
 
 // The cloud mode: Claude Code on the computer runs through про.стим's key, so no Anthropic account or
 // subscription is needed. Where the providers do not work, it is off, and own accounts are at own risk.
-const cloudOpen = () => Boolean(online && remote?.cloud?.available && remote.cloud.region !== 'blocked');
+// Whether the cloud runs this provider for me right now: on my own key, or on ours (with Plus or a free budget).
+function cloudFor(provider) {
+  const cloud = online ? remote?.cloud : null;
+  if (!cloud || cloud.region === 'blocked') return false;
+  if (cloud.own?.[provider]?.readable) return true;
+  return Boolean((provider === 'gpt' ? cloud.gpt : cloud.claude) && !cloud.needsPlus);
+}
+const cloudOpen = () => cloudFor('claude') || cloudFor('gpt');
+
+const ownKeyProviders = [
+  ['claude', 'Claude', 'Anthropic · для Claude Code', 'sk-ant-…', 'https://console.anthropic.com/settings/keys', 'console.anthropic.com'],
+  ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com']
+];
+
+// Own API keys: tasks go through про.стим on the person's key. The key is never shown again, only its end.
+function ownKeysHtml() {
+  const cloud = online && me ? remote?.cloud : null;
+  if (!cloud || cloud.region === 'blocked') return '';
+  const rows = ownKeyProviders.map(([provider, name, sub, placeholder, link, host]) => {
+    const saved = cloud.own?.[provider];
+    let state;
+    if (ai.ownKeyOpen === provider) {
+      state = `<form id="own-key-${provider}" class="own-key-form" data-provider="${provider}"><input name="key-${provider}" type="password" placeholder="${placeholder}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API ${name}" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button><small>Ключ создаётся на <a class="text-link inline" href="${link}" target="_blank" rel="noopener noreferrer">${host}</a>. Перед сохранением спросим у ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}, работает ли он.</small></form>`;
+    } else if (saved && saved.readable) {
+      state = `<span class="own-key-act"><span class="own-key-state">${icon('check')} ключ …${escapeHtml(saved.hint || '')}</span><button class="btn btn-ghost btn-xs" data-action="own-key-remove" data-provider="${provider}">Убрать</button></span>`;
+    } else if (saved) {
+      state = `<span class="own-key-act"><span class="own-key-state warn">Ключ нужно добавить заново</span><button class="btn btn-ghost btn-xs" data-action="own-key-add" data-provider="${provider}">Добавить</button></span>`;
+    } else {
+      state = `<button class="btn btn-ghost btn-xs" data-action="own-key-add" data-provider="${provider}">${icon('plus')} Добавить ключ</button>`;
+    }
+    return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${sub}</small></span>${state}</div>`;
+  }).join('');
+  const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
+  return `<section class="own-keys" aria-labelledby="own-keys-title"><div class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b id="own-keys-title">Свой ключ API</b><p>Задачи идут через про.стим, но на твоём ключе Anthropic или OpenAI: платишь провайдеру сам, по его ценам, — Плюс и лимит облака не нужны. Ключ хранится зашифрованным; целиком его больше не покажем никому, даже тебе.</p></div></div>${rows}${used}</section>`;
+}
 
 function cloudCardHtml() {
   const cloud = online ? remote?.cloud : null;
@@ -2594,7 +2628,7 @@ function cloudCardHtml() {
   const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
   const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
   if (cloud.needsPlus) {
-    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — в Плюсе</b><p>С Плюсом задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Без Плюса подключай свой Claude Code или Codex.</p><button class="btn btn-grad btn-sm" data-action="plus">${icon('crown')} Подключить Плюс</button></div></section>`;
+    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — в Плюсе</b><p>С Плюсом задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Без Плюса — свой Claude Code или Codex или свой ключ API ниже.</p><button class="btn btn-grad btn-sm" data-action="plus">${icon('crown')} Подключить Плюс</button></div></section>`;
   }
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 100;
   const more = cloud.plus ? '' : `<button class="text-link inline" data-action="plus">С Плюсом лимит больше</button>`;
@@ -4193,6 +4227,22 @@ document.addEventListener('click', async event => {
       Object.assign(ai.details.get(id), { shares: workspace.shares });
       render();
     } catch (error) { toast(error.message); }
+  } else if (action === 'own-key-add') {
+    ai.ownKeyOpen = target.dataset.provider;
+    render();
+    main.querySelector?.(`[name="key-${ai.ownKeyOpen}"]`)?.focus?.();
+  } else if (action === 'own-key-cancel') {
+    ai.ownKeyOpen = '';
+    render();
+  } else if (action === 'own-key-remove') {
+    const provider = target.dataset.provider;
+    if (!confirm(`Убрать ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
+    try {
+      const { cloud } = await apiCall('DELETE', `/api/cloud/keys/${provider}`);
+      remote.cloud = cloud;
+      render();
+      toast('Ключ убран');
+    } catch (error) { toast(error.message); }
   } else if (action === 'revoke-device') {
     if (!confirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
     try {
@@ -4450,6 +4500,19 @@ document.addEventListener('submit', async event => {
     dictation?.stop();
     try { await sendChat(form.dataset.id, { text: value('text') }); } catch (error) { toast(error.message); return; }
     document.querySelector('#dm-form input')?.focus?.();
+  } else if (form.classList?.contains('own-key-form')) {
+    const provider = form.dataset.provider;
+    const key = value(`key-${provider}`);
+    if (!key || ai.ownKeySaving) return;
+    ai.ownKeySaving = true;
+    render();
+    try {
+      const { cloud } = await apiCall('POST', `/api/cloud/keys/${provider}`, { key });
+      remote.cloud = cloud;
+      ai.ownKeyOpen = '';
+      toast(`Ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'} сохранён — движок «${provider === 'gpt' ? 'GPT' : 'Claude'} · свой ключ» появится в задачах`);
+    } catch (error) { toast(error.message); }
+    finally { ai.ownKeySaving = false; render(); }
   } else if (form.id === 'github-form') await openGitHub(form);
   else if (form.id === 'prompt-form') {
     if (value('prompt')) sendPrompt(value('prompt'));

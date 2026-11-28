@@ -395,3 +395,21 @@ test('a refused pairing code is shown once, not asked again by every render (the
   for (let tick = 0; tick < 20; tick += 1) await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(app.context.pairCalls, 2);
 });
+
+test('own API keys on the connect page: an add button, then only the end of a saved key', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'k1', name: 'Ключ' }; ai.pair = { code: 'ABCD-EFGH', expiresAt: Date.now() + 600000 };
+    remote = { cloud: { available: true, claude: true, gpt: true, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, needsPlus: true, own: { claude: { hint: 'abcd', at: Date.now(), readable: true }, gpt: null }, ownRequests: 3, ownUsd: 0.42 } };`, app.context);
+  app.navigate('#/ai/connect');
+  const page = app.elements.get('main').innerHTML;
+  assert.match(page, /Свой ключ API/);
+  assert.match(page, /ключ …abcd/);
+  assert.match(page, /data-action="own-key-remove" data-provider="claude"/);
+  assert.match(page, /data-action="own-key-add" data-provider="gpt"/);
+  assert.match(page, /3 обращений к модели, около \$0\.42/);
+  assert.equal(runInContext(`cloudFor('claude')`, app.context), true, 'the own key opens Claude without Plus');
+  assert.equal(runInContext(`cloudFor('gpt')`, app.context), false, 'GPT still needs Plus or a key');
+  app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'own-key-add', provider: 'gpt' } } : null) });
+  assert.match(app.elements.get('main').innerHTML, /<input name="key-gpt" type="password"/);
+});
+

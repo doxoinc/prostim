@@ -35,6 +35,12 @@ function startOauthMock() {
       const claims = Buffer.from(JSON.stringify({ iss: 'https://appleid.apple.com', aud: 'aid', sub: 'apple-001', email: 'x7f3q@privaterelay.appleid.com', email_verified: 'true', is_private_email: 'true' })).toString('base64url');
       return json({ access_token: 'a-token', id_token: `e30.${claims}.sig` });
     }
+    // The key check of own API keys: a list of models, or 401 for a key the provider does not know.
+    if (url.pathname === '/anthropic/v1/models' || url.pathname === '/openai/v1/models') {
+      const given = request.headers['x-api-key'] || String(request.headers.authorization || '').replace(/^Bearer /, '');
+      if (/bad/.test(given)) { response.writeHead(401, { 'Content-Type': 'application/json' }); return response.end('{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'); }
+      return json({ data: [], has_more: false });
+    }
     // A stand-in for the Claude API behind the cloud mode: a streamed or a plain answer with usage.
     if (url.pathname.startsWith('/anthropic/')) {
       const sent = JSON.parse(body || '{}');
@@ -738,3 +744,67 @@ test('an unlinked computer frees its place: a new pairing code works again', asy
   assert.equal(again.status, 200, 'the unlinked one no longer counts');
   assert.ok(again.body.code);
 });
+
+test('own API keys: checked with the provider, kept encrypted, used for the owner only, without Plus or our budget', async () => {
+  const owner = client();
+  const ip = { 'X-Forwarded-For': '10.9.4.1' };
+  await owner('POST', '/api/auth/register', { handle: 'ownkey', name: 'Свой ключ', password: 'secret12' }, ip);
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const hello = () => fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }], workspaces: [{ key: 'own', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const first = await hello();
+  assert.equal(first.cloud.model, 'claude-opus-5-5', 'on our key the agent runs our model');
+
+  const claudeKey = 'sk-ant-api03-own-key-for-tests-0000-abcd';
+  const save = (provider, key, headers = {}) => owner('POST', `/api/cloud/keys/${provider}`, { key }, { ...ip, ...headers });
+  assert.equal((await save('claude', 'hello')).status, 400, 'not the shape of a key');
+  const refused = await save('claude', 'sk-ant-api03-bad-key-for-tests-0000-zzzz');
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /не принял ключ/);
+  assert.equal((await save('claude', claudeKey, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not saved from a blocked region');
+  const saved = await save('claude', claudeKey);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.cloud.own.claude.hint, 'abcd');
+  assert.equal(saved.body.cloud.own.claude.readable, true);
+  assert.equal(saved.body.cloud.own.gpt, null);
+  const bootstrap = await owner('GET', '/api/bootstrap');
+  assert.doesNotMatch(JSON.stringify(bootstrap.body), /own-key-for-tests/, 'the key never goes back to the site');
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.doesNotMatch(await readFile(path.join(dataDir, 'db.json'), 'utf8'), /own-key-for-tests/, 'the key is stored encrypted');
+
+  // The agent now leaves the model to Claude Code, and the owner sees the engine named after the key.
+  assert.equal((await hello()).cloud.model, '');
+  const workspace = (await owner('GET', `/api/workspaces/${first.workspaces.own}`)).body.workspace;
+  assert.deepEqual(workspace.device.engines.map(engine => engine.label), ['Claude · свой ключ', 'Облако про.стим · GPT']);
+
+  const call = (body, headers = {}) => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${first.cloud.token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1', ...headers }, body: JSON.stringify(body) });
+  const answer = await call({ model: 'claude-sonnet-5-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'Привет' }] });
+  assert.equal(answer.status, 200);
+  await answer.text();
+  assert.equal(anthropicCalls.at(-1).key, claudeKey, 'the owner’s key goes to the API');
+  assert.equal(anthropicCalls.at(-1).body.model, 'claude-sonnet-5-5', 'on their own key the model is theirs');
+  assert.equal((await call({ model: 'claude-sonnet-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'the region rule holds on an own key too');
+  let cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.usedUsd, 0, 'our budget is untouched');
+  assert.equal(cloud.ownRequests, 1);
+  assert.ok(cloud.ownUsd > 0);
+
+  // GPT on an own key: the model comes from Codex, the key is the owner's.
+  const gptKey = 'sk-proj-own-gpt-key-for-tests-1111-wxyz';
+  assert.equal((await save('gpt', gptKey)).status, 200);
+  const gpt = await fetch(`${base}/llm/openai/v1/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${first.cloud.token}`, 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'gpt-6.1-sol', input: 'x' }) });
+  assert.equal(gpt.status, 200);
+  assert.equal(anthropicCalls.at(-1).key, gptKey);
+  assert.equal(anthropicCalls.at(-1).body.model, 'gpt-6.1-sol');
+
+  // Removed: the next call is on our key again, within our budget.
+  const removed = await owner('DELETE', '/api/cloud/keys/claude', {}, ip);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.cloud.own.claude, null);
+  await (await call({ model: 'claude-sonnet-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] })).text();
+  assert.equal(anthropicCalls.at(-1).key, 'sk-test-cloud');
+  assert.equal(anthropicCalls.at(-1).body.model, 'claude-opus-5-5');
+  cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.ok(cloud.usedUsd > 0);
+});
+

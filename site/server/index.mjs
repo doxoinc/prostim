@@ -298,7 +298,7 @@ function workspaceView(workspace, userId, detailed = false) {
   const view = {
     id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit),
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
-    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: device.engines || [] } : null,
+    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: (device.engines || []).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
     taskCount: tasks.length
   };
@@ -2314,6 +2314,21 @@ on('POST', '/api/messages/:handle/read', async ({ user, params }) => {
 });
 
 /* AI world: devices, workspaces, tasks */
+
+// Own API keys for the cloud mode: kept encrypted, used only for this person's tasks.
+on('POST', '/api/cloud/keys/:provider', async ({ request, user, params, body }) => {
+  needUser(user);
+  const view = await cloud.saveKey(user, params.provider, body.key, clientIp(request));
+  for (const device of Object.values(D.devices)) if (device.ownerId === user.id && !device.revoked) notifyDevice(device);
+  return { cloud: view };
+});
+
+on('DELETE', '/api/cloud/keys/:provider', async ({ request, user, params }) => {
+  needUser(user);
+  const view = cloud.removeKey(user, params.provider, clientIp(request));
+  for (const device of Object.values(D.devices)) if (device.ownerId === user.id && !device.revoked) notifyDevice(device);
+  return { cloud: view };
+});
 
 on('POST', '/api/devices/pair-code', async ({ user }) => {
   needUser(user);

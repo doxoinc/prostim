@@ -8,9 +8,14 @@
 // The providers do not serve some countries, and serving people there through our key would get the key
 // blocked for everyone: requests from those addresses are refused (CLOUD_BLOCKED, by IP, see geo.mjs).
 // Spending is counted per account and month in dollars at list prices: a small free amount, more with Plus.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+//
+// Own keys: a person may give про.стим their own Anthropic or OpenAI API key. Their tasks then go through
+// the same proxy and the same region rules, but on their key: they pay the provider, and neither Plus nor
+// our budget is needed. The key is kept encrypted (AES-256-GCM, CLOUD_VAULT_KEY or a secret of the
+// database) and never shown again, only its last four characters.
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { countryOf } from './geo.mjs';
-import { limiter } from './util.mjs';
+import { fail as refuse, limiter } from './util.mjs';
 
 const BODY_LIMIT = 32 * 1024 * 1024;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -49,9 +54,15 @@ function openaiCost(env, usage = {}) {
   return ((input - cached) * price.input + cached * price.cached + output * price.output) / 1e6;
 }
 
+const PROVIDERS = ['claude', 'gpt'];
+// What a key of each provider looks like, so a typo is caught before the provider is asked.
+const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/ };
+const PROVIDER_NAMES = { claude: 'Anthropic', gpt: 'OpenAI' };
+
 export function createCloud({ D, save, env, clientIp, hasPlus }) {
   D.secrets ||= {};
   D.cloudUsage ||= {};
+  D.cloudKeys ||= {};
   const key = () => env.CLOUD_ANTHROPIC_API_KEY || env.ANTHROPIC_API_KEY || '';
   const openaiKey = () => env.CLOUD_OPENAI_API_KEY || env.OPENAI_API_KEY || '';
   const openaiBase = () => String(env.CLOUD_OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
@@ -63,11 +74,44 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   // The cloud is part of Plus: without it there is no budget unless the server sets one (CLOUD_FREE_USD).
   const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5) };
   let clientPromise = null;
+  const anthropicOptions = apiKey => ({ apiKey, ...(env.CLOUD_ANTHROPIC_BASE_URL ? { baseURL: env.CLOUD_ANTHROPIC_BASE_URL } : {}), maxRetries: 0 });
 
   function client() {
-    clientPromise ||= import('@anthropic-ai/sdk').then(module => ({ Anthropic: module.default, client: new module.default({ apiKey: key(), ...(env.CLOUD_ANTHROPIC_BASE_URL ? { baseURL: env.CLOUD_ANTHROPIC_BASE_URL } : {}), maxRetries: 0 }) }));
+    clientPromise ||= import('@anthropic-ai/sdk').then(module => ({ Anthropic: module.default, client: new module.default(anthropicOptions(key())) }));
     return clientPromise;
   }
+  // A person's own key gets a client of its own for the call; it is cheap to make and holds nothing.
+  async function clientFor(ownKey) {
+    const { Anthropic, client: ours } = await client();
+    return ownKey ? new Anthropic(anthropicOptions(ownKey)) : ours;
+  }
+
+  // The vault for own keys. The id of the vault key goes with every sealed key: if the key is changed,
+  // old entries are not misread, they read as missing and the person is asked to add the key again.
+  function vaultKey() {
+    const raw = env.CLOUD_VAULT_KEY || (D.secrets.vault ||= randomBytes(32).toString('hex'));
+    return createHash('sha256').update(`prostim-vault:${raw}`).digest();
+  }
+  const vaultId = secretKey => createHash('sha256').update(secretKey).digest('hex').slice(0, 12);
+  function seal(text) {
+    const secretKey = vaultKey();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', secretKey, iv);
+    const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+    return { kid: vaultId(secretKey), iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
+  }
+  function unseal(box) {
+    const secretKey = vaultKey();
+    if (!box?.data || box.kid !== vaultId(secretKey)) return '';
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', secretKey, Buffer.from(box.iv, 'base64'));
+      decipher.setAuthTag(Buffer.from(box.tag, 'base64'));
+      return Buffer.concat([decipher.update(Buffer.from(box.data, 'base64')), decipher.final()]).toString('utf8');
+    } catch { return ''; }
+  }
+  const ownKey = (userId, provider) => (userId ? unseal(D.cloudKeys[userId]?.[provider]) : '');
+  // Saving a key asks the provider: a few tries per person and hour, so this is not a key checker.
+  const keyTries = limiter(Number(env.CLOUD_KEY_TRIES ?? 8), 60 * 60 * 1000);
 
   // The token of a computer for the cloud: derived from its id with a server secret, so nothing is stored
   // and revoking the computer revokes its cloud access too.
@@ -103,9 +147,17 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
 
   const limitFor = user => (hasPlus(user) ? limits.plus() : limits.free());
 
-  function record(userId, modelId, usage, cost = cloudCost(modelId, usage)) {
+  function record(userId, modelId, usage, cost = cloudCost(modelId, usage), own = false) {
     if (!usage) return;
     const entry = usageOf(userId);
+    // Calls on the person's own key are counted for them to see, apart from our budget.
+    if (own) {
+      entry.ownUsd = Math.round(((entry.ownUsd || 0) + cost) * 1e6) / 1e6;
+      entry.ownRequests = (entry.ownRequests || 0) + 1;
+      D.cloudUsage[userId] = entry;
+      save();
+      return;
+    }
     entry.usd = Math.round((entry.usd + cost) * 1e6) / 1e6;
     entry.input += (Number(usage.input_tokens) || 0) + (Number(usage.cache_creation_input_tokens) || 0) + (Number(usage.cache_read_input_tokens) || 0);
     entry.output += Number(usage.output_tokens) || 0;
@@ -115,22 +167,97 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   }
 
   // What the site shows: whether the cloud works here and how much of the month is used.
+  // The person's own keys as the site shows them: never the key, only its end and when it was added.
+  function ownView(userId) {
+    const saved = D.cloudKeys[userId] || {};
+    return Object.fromEntries(PROVIDERS.map(provider => {
+      const box = saved[provider];
+      if (!box) return [provider, null];
+      return [provider, { hint: box.hint, at: box.at, readable: Boolean(ownKey(userId, provider)) }];
+    }));
+  }
+
   function view(user, address) {
     if (!user) return null;
     const entry = usageOf(user.id);
-    return { available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok', usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: limitFor(user), requests: entry.requests, plus: hasPlus(user), needsPlus: !hasPlus(user) && limits.free() <= 0 };
+    return { available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok', usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: limitFor(user), requests: entry.requests, plus: hasPlus(user), needsPlus: !hasPlus(user) && limits.free() <= 0, own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100 };
   }
 
   // Why a cloud task cannot start for this person right now, or '' when it can.
   function refusal(user, address, provider = 'claude') {
-    if (!(provider === 'gpt' ? openaiKey() : key())) return 'Облачный режим пока не включён на сервере';
+    const own = Boolean(user && ownKey(user.id, provider));
+    if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако про.стим пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
+    if (own) return '';
     if (user && !hasPlus(user) && limits.free() <= 0) return 'Облако про.стим входит в Плюс — подключи его, чтобы ИИ работал без своего аккаунта';
     if (user && usageOf(user.id).usd >= limitFor(user)) return hasPlus(user) ? 'Лимит облачного режима на этот месяц исчерпан' : 'Бесплатный лимит облачного режима на этот месяц исчерпан — с Плюсом его больше';
     return '';
   }
 
-  const access = device => (anyKey() ? { token: tokenFor(device), base: key() ? '/llm/anthropic' : '', model: model(), openai: openaiKey() ? { base: '/llm/openai/v1', model: env.CLOUD_OPENAI_MODEL || '' } : null } : null);
+  // What the agent of a computer gets: its token and where to send each model. On the owner's own key
+  // the model is left to Claude Code or Codex (the owner pays for it); on ours it is the one we run.
+  function access(device) {
+    const ownerId = device.ownerId;
+    const ownClaude = Boolean(ownKey(ownerId, 'claude'));
+    const ownGpt = Boolean(ownKey(ownerId, 'gpt'));
+    const claude = ownClaude || Boolean(key());
+    const gpt = ownGpt || Boolean(openaiKey());
+    if (!claude && !gpt) return null;
+    return { token: tokenFor(device), base: claude ? '/llm/anthropic' : '', model: ownClaude ? '' : model(), openai: gpt ? { base: '/llm/openai/v1', model: ownGpt ? '' : env.CLOUD_OPENAI_MODEL || '' } : null };
+  }
+
+  // How a computer's cloud engines read for its owner: named after the own key when there is one, and
+  // not offered when the owner cannot use them (no Plus, no key), so a task is not sent only to be refused.
+  function engineView(engine, user, mine = true) {
+    if (engine.id !== 'cloud' && engine.id !== 'cloud-gpt') return engine;
+    const provider = engine.id === 'cloud-gpt' ? 'gpt' : 'claude';
+    if (user && ownKey(user.id, provider)) return { ...engine, label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${mine ? 'свой ключ' : 'ключ владельца'}` };
+    const why = refusal(user, '', provider);
+    return why && engine.ok ? { ...engine, ok: false, note: why } : engine;
+  }
+
+  // Asks the provider whether the key works: a list of models costs nothing. A key it refuses is not
+  // kept; when the provider cannot be reached the key is kept, and the first task will tell.
+  async function checkKey(provider, apiKey) {
+    try {
+      if (provider === 'claude') {
+        const { Anthropic } = await client();
+        await new Anthropic({ ...anthropicOptions(apiKey), timeout: 15000 }).models.list({ limit: 1 });
+        return '';
+      }
+      const answer = await fetch(`${openaiBase()}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000) });
+      if (answer.ok) return '';
+      throw Object.assign(new Error('refused'), { status: answer.status });
+    } catch (error) {
+      if (error?.status === 401) return `${PROVIDER_NAMES[provider]} не принял ключ — проверь, что он скопирован целиком и не отозван`;
+      if (error?.status === 403) return `${PROVIDER_NAMES[provider]} не даёт этому ключу работать с моделями — проверь права ключа и баланс`;
+      return '';
+    }
+  }
+
+  async function saveKey(user, provider, value, address) {
+    if (!PROVIDERS.includes(provider)) refuse(404, 'Нет такого провайдера');
+    const apiKey = String(value || '').trim();
+    if (!KEY_SHAPE[provider].test(apiKey)) refuse(400, provider === 'claude' ? 'Ключ Anthropic начинается с sk-ant-' : 'Ключ OpenAI начинается с sk-');
+    if (blockedCountry(address)) refuse(403, 'Облачный режим недоступен в твоём регионе — ключ не сохранён');
+    if (!keyTries(user.id)) refuse(429, 'Слишком много попыток — попробуй через час');
+    const why = await checkKey(provider, apiKey);
+    if (why) refuse(400, why);
+    D.cloudKeys[user.id] = { ...(D.cloudKeys[user.id] || {}), [provider]: { ...seal(apiKey), hint: apiKey.slice(-4), at: Date.now() } };
+    save();
+    return view(user, address);
+  }
+
+  function removeKey(user, provider, address) {
+    if (!PROVIDERS.includes(provider)) refuse(404, 'Нет такого провайдера');
+    const saved = D.cloudKeys[user.id];
+    if (saved) {
+      delete saved[provider];
+      if (!Object.keys(saved).length) delete D.cloudKeys[user.id];
+      save();
+    }
+    return view(user, address);
+  }
 
   async function readBody(request) {
     const chunks = [];
@@ -191,7 +318,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     const user = D.users[device.ownerId];
     const why = refusal(user, clientIp(request), provider);
     if (why) { fail(403, 'permission_error', why); return null; }
-    return { device, user };
+    return { device, user, own: ownKey(user?.id, provider) };
   }
 
   // Codex → OpenAI Responses API, with our key. The model is the one Codex asks for, unless the server
@@ -202,14 +329,14 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     if (!who) return;
     let body;
     try { body = JSON.parse(await readBody(request)); } catch (error) { return openaiError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
-    if (env.CLOUD_OPENAI_MODEL) body.model = env.CLOUD_OPENAI_MODEL;
+    if (env.CLOUD_OPENAI_MODEL && !who.own) body.model = env.CLOUD_OPENAI_MODEL;
     if (!/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако про.стим работает только с моделями GPT');
     body.safety_identifier = userTag(who.user.id);
     const abort = new AbortController();
     request.on('close', () => { if (!response.writableEnded) abort.abort(); });
     let upstream;
     try {
-      upstream = await fetch(`${openaiBase()}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${openaiKey()}`, 'Content-Type': 'application/json', Accept: String(request.headers.accept || '*/*') }, body: JSON.stringify(body), signal: abort.signal });
+      upstream = await fetch(`${openaiBase()}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${who.own || openaiKey()}`, 'Content-Type': 'application/json', Accept: String(request.headers.accept || '*/*') }, body: JSON.stringify(body), signal: abort.signal });
     } catch (error) {
       if (abort.signal.aborted) return response.end();
       console.error('cloud gpt:', error?.message || error);
@@ -241,7 +368,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     response.end();
     if (upstream.status >= 400) return;
     if (!streamed) { try { usage = JSON.parse(Buffer.concat(chunks).toString('utf8')).usage || null; } catch {} }
-    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage));
+    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage), Boolean(who.own));
   }
 
   async function handle(request, response, pathname) {
@@ -250,10 +377,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     if (request.method !== 'POST' || !route) return anthropicError(response, 404, 'not_found_error', 'Не найдено');
     const who = admit(request, response, 'claude');
     if (!who) return;
-    const { user } = who;
+    const { user, own } = who;
     let body;
     try { body = JSON.parse(await readBody(request)); } catch (error) { return anthropicError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
-    body.model = pickModel(body.model);
+    // On the person's own key the model is theirs to choose; on ours it is the one we run.
+    body.model = own && /^claude-/.test(String(body.model || '')) ? body.model : pickModel(body.model);
     if (route === 'messages') body.metadata = { ...(body.metadata || {}), user_id: userTag(user.id) };
     const betas = String(request.headers['anthropic-beta'] || '').split(',').map(item => item.trim()).filter(Boolean);
     if (route === 'messages' && /opus-5-5|sonnet-5-5/.test(body.model) && body.fallbacks === undefined) {
@@ -269,7 +397,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     const options = { headers, signal: abort.signal, timeout: 15 * 60 * 1000 };
     let upstream;
     try {
-      const { client: anthropic } = await client();
+      const anthropic = await clientFor(own);
       upstream = await (route === 'count' ? anthropic.messages.countTokens(body, options) : anthropic.messages.create(body, options)).asResponse();
     } catch (error) {
       if (abort.signal.aborted) return response.end();
@@ -299,11 +427,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     if (upstream.status >= 400) return;
     if (streamed) {
       const { modelId, usage } = meter.result();
-      record(user.id, modelId || body.model, usage);
+      record(user.id, modelId || body.model, usage, undefined, Boolean(own));
     } else {
-      try { const message = JSON.parse(Buffer.concat(chunks).toString('utf8')); record(user.id, message.model || body.model, message.usage); } catch {}
+      try { const message = JSON.parse(Buffer.concat(chunks).toString('utf8')); record(user.id, message.model || body.model, message.usage, undefined, Boolean(own)); } catch {}
     }
   }
 
-  return { handle, view, refusal, access, blockedCountry, available: anyKey };
+  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey };
 }

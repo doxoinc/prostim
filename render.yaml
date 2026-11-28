@@ -32,3 +32,7 @@ services:
         value: "0"
       - key: CLOUD_PLUS_USD
         value: "5"
+      # Encrypts people's own API keys; generated once by Render. Changing it makes saved keys unreadable
+      # (people are asked to add them again).
+      - key: CLOUD_VAULT_KEY
+        generateValue: true
