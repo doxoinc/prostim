@@ -2713,11 +2713,11 @@ dialog.cmenu-host::backdrop { background: rgba(0, 0, 0, .32); -webkit-backdrop-f
 .comment-more:hover { background: var(--surface-3); color: var(--text) !important; }
 .ctag { display: inline-flex; align-items: center; gap: 3px; margin-left: 7px; color: var(--muted); font-size: 11.5px; font-weight: 750; vertical-align: 0; }
 .ctag .i { font-size: 13px; stroke-width: 2.2; }
-.ctag.bug { color: #ff8a7a; }
-.ctag.idea { color: #ffc75a; }
-.ctag.review { color: #3ddc84; }
-.ctag.question { color: #9fcaff; }
-.ctag.solution { color: #b9a3ff; }
+.ctag.kind-bug { color: #ff8a7a; }
+.ctag.kind-idea { color: #ffc75a; }
+.ctag.kind-review { color: #3ddc84; }
+.ctag.kind-question { color: #9fcaff; }
+.ctag.kind-solution { color: #b9a3ff; }
 .ctag.guess { opacity: .6; font-weight: 650; }
 .ctag.guess::after { content: "?"; margin-left: 1px; }
 .ctag.none { color: var(--dim); margin-left: 0; }
@@ -3545,7 +3545,7 @@ body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-windo
 .comments-zone { overflow-x: clip; }
 .comment[data-comment] { position: relative; transition: transform .22s var(--ease); }
 .comment.swiping { transition: none; }
-.swipe-tray { position: absolute; top: 4px; bottom: 4px; left: calc(100% + 8px); display: flex; gap: 4px; width: calc(var(--n) * 68px - 4px); }
+.swipe-tray { position: absolute; top: 4px; bottom: 4px; left: calc(100% + 14px); display: flex; gap: 4px; width: calc(var(--n) * 68px - 4px); }
 .swipe-act { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; border-radius: 14px; color: #fff; font-size: 11.5px; font-weight: 750; }
 .swipe-act .i { font-size: 20px; }
 .swipe-act.swipe-ai { background: linear-gradient(135deg, #7c6cff, #3ddc84); }
@@ -3628,3 +3628,13 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
   .profile-actions.other > * { padding: 0 6px; font-size: 13px; }
   .profile-actions.other .follow-pill .i { display: none; }
 }
+
+/* A themed post: solid surfaces (cards, the active tab, stat tiles, review rows, the sticky comment box)
+   take the post's own colour, a shade darker or lighter, instead of the app's dark grey. */
+.themed { --bg: var(--page-bg); }
+.themed.is-dark { --surface: color-mix(in srgb, var(--page-bg), #000 24%); }
+.themed.is-light { --surface: color-mix(in srgb, var(--page-bg), #000 5%); }
+
+/* The pinned comment's highlight reaches 10 px past the text on both sides: the comments' clip (kept
+   for the swipe tray) now starts 10 px further out, so its rounded corners are no longer cut square. */
+.comments-zone { margin-inline: -10px; padding-inline: 10px; }

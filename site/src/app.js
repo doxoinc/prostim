@@ -5171,7 +5171,7 @@ function hubFeedbackHtml(project) {
     return `<button class="helper-row" ${person.handle ? `data-action="profile" data-handle="${escapeHtml(person.handle)}"` : 'disabled'}>${avatar(person)}<span><b>${escapeHtml(person.name)}${global?.level >= 2 ? `<i class="help-title">${escapeHtml(global.title)}</i>` : ''}</b><small>${escapeHtml(note)}</small></span><em>+${person.points}</em></button>`;
   }).join('');
   const helpersBlock = `<div class="hub-group"><h4>Кто помог</h4><div class="helpers">${helperRows}</div>${helpers.length > 5 ? `<button class="text-link inline" data-action="fb-helpers" data-id="${pid}">${helpersAll ? 'Свернуть' : `Все ${helpers.length}`}</button>` : ''}</div>`;
-  const filters = `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} ${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
+  const filters = `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
   const rows = shown.length ? shown.map(comment => {
     const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? 'Без текста' : '');
     const flag = comment.resolved ? `<span class="comment-flag ok">${icon('check')}Учтено</span>` : comment.tasked ? `<span class="comment-flag ai">${icon('sparkle')}У ИИ</span>` : comment.accepted ? `<span class="comment-flag ok">${icon('check')}Помог</span>` : '';
@@ -7181,7 +7181,7 @@ const labelInfo = {
 
 // The type of a comment: a small coloured tag; a guess from the words is shown only to the author, dimmed.
 function commentTagHtml(kind, guess = false) {
-  return `<span class="ctag ${escapeHtml(kind)} ${guess ? 'guess' : ''}" ${guess ? 'title="Определено по тексту"' : ''}>${icon(labelInfo[kind]?.[0] || 'comment')}${kindLabels[kind] || 'Другое'}</span>`;
+  return `<span class="ctag kind-${escapeHtml(kind)} ${guess ? 'guess' : ''}" ${guess ? 'title="Определено по тексту"' : ''}>${icon(labelInfo[kind]?.[0] || 'comment')}${kindLabels[kind] || 'Другое'}</span>`;
 }
 
 /* The comment menu: hold a comment (or right-click it, or tap ···) */
@@ -7248,7 +7248,7 @@ document.addEventListener('touchmove', event => {
       tray = swipe.row.querySelector(':scope > .swipe-tray');
     }
     // The buttons plus the gap before them, so the last one ends at the edge instead of under it.
-    swipe.width = tray.children.length * SWIPE_BUTTON + 8;
+    swipe.width = tray.children.length * SWIPE_BUTTON + 14;
     swipe.row.dataset.swipeWidth = String(swipe.width);
     swipe.active = true;
     swipe.row.classList.add('swiping');
