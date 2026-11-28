@@ -1653,7 +1653,7 @@ function renderProfile(handle, tab) {
       ? [[owned.length, 'проектов'], [state.follows.length, 'подписок'], [state.saved.length, 'сохранено']]
       : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'поддержали'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
   const actions = mine
-    ? `<button class="btn btn-primary btn-sm" data-action="publish">${icon('plus')} Проект</button><button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
+    ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
     ? [['', 'grid', 'Проекты'], ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
@@ -2213,7 +2213,7 @@ function workspaceCard(workspace) {
   const device = workspace.device;
   const last = workspace.lastTask;
   const engines = (device?.engines || []).filter(engine => engine.ok && engine.id !== 'demo').map(engine => `<span class="mini-chip">${escapeHtml(engine.label)}</span>`).join('');
-  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}"><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><b>${escapeHtml(workspace.name)}</b><small>${escapeHtml(device?.name || 'Компьютер')} · ${lastSeenText(device)}${workspace.branch ? ` · ${icon('branch')} ${escapeHtml(workspace.branch)}` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${engines ? `<span class="ws-engines">${engines}</span>` : ''}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
+  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}" ${workspace.role === 'owner' && device?.id ? `data-device-menu="${escapeHtml(workspace.id)}"` : ''}><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><b>${escapeHtml(workspace.name)}</b><small>${escapeHtml(device?.name || 'Компьютер')} · ${lastSeenText(device)}${workspace.branch ? ` · ${icon('branch')} ${escapeHtml(workspace.branch)}` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${engines ? `<span class="ws-engines">${engines}</span>` : ''}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
 }
 
 function aiHowHtml() {
@@ -2227,7 +2227,25 @@ function renderAiHub() {
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
   const shared = ai.workspaces.filter(workspace => workspace.role !== 'owner' && workspace.present);
   const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>1</b>Запусти агент на компьютере</span><span><b>2</b>Выбери папку проекта</span><span><b>3</b>Пиши задачи отсюда</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить компьютер</a></div>`;
-  return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Ещё</a>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${aiHowHtml()}</div>`;
+  return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Ещё</a>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${aiHowHtml()}</div>`;
+}
+
+// My computers, from the projects they carry: each can be unlinked right here.
+function myDevices() {
+  const devices = new Map();
+  for (const workspace of ai.workspaces) {
+    if (workspace.role !== 'owner' || !workspace.device?.id) continue;
+    const entry = devices.get(workspace.device.id) || { device: workspace.device, projects: [] };
+    if (workspace.present) entry.projects.push(workspace.name);
+    devices.set(workspace.device.id, entry);
+  }
+  return [...devices.values()];
+}
+
+function myDevicesHtml() {
+  const list = myDevices();
+  if (!list.length) return '';
+  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
 }
 
 function agentCommand() {
@@ -2486,12 +2504,13 @@ function renderWorkspace(id, tab = '') {
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
   else content = `<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock">${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
-  return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}">${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
+  return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
 }
 
 function workspaceHeadInner(detail) {
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
-  return rawWorkspaceHeadInner(detail) + (linked ? `<button class="ws-project" data-action="hub-open" data-id="${escapeHtml(linked.id)}" data-tab="code">${icon('grid')}<span>${escapeHtml(linked.title)}</span></button>` : '');
+  const more = detail.role === 'owner' && detail.device?.id ? `<button class="icon-btn ws-more" data-action="device-menu" data-id="${escapeHtml(detail.id)}" aria-label="Компьютер «${escapeHtml(detail.device.name || '')}»: отвязать" title="Компьютер">${icon('more')}</button>` : '';
+  return rawWorkspaceHeadInner(detail) + (linked ? `<button class="ws-project" data-action="hub-open" data-id="${escapeHtml(linked.id)}" data-tab="code">${icon('grid')}<span>${escapeHtml(linked.title)}</span></button>` : '') + more;
 }
 
 function rawWorkspaceHeadInner(detail) {
@@ -4227,6 +4246,9 @@ document.addEventListener('click', async event => {
       Object.assign(ai.details.get(id), { shares: workspace.shares });
       render();
     } catch (error) { toast(error.message); }
+  } else if (action === 'device-menu') {
+    const rect = target.getBoundingClientRect?.();
+    openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
   } else if (action === 'own-key-add') {
     ai.ownKeyOpen = target.dataset.provider;
     render();
@@ -5088,6 +5110,33 @@ document.addEventListener('contextmenu', event => {
   clearTimeout(commentHold);
   openCommentMenu(row.dataset.project, row.dataset.comment, { x: event.clientX, y: event.clientY });
 });
+let deviceHold = null;
+let deviceHoldStart = null;
+let deviceMenuShownAt = 0;
+document.addEventListener('pointerdown', event => {
+  clearTimeout(deviceHold);
+  const panel = event.target.closest?.('[data-device-menu]');
+  const link = event.target.closest?.('a');
+  if (!panel || event.button > 0 || event.target.closest('button, input, textarea') || (link && link !== panel)) return;
+  deviceHoldStart = { x: event.clientX, y: event.clientY };
+  deviceHold = setTimeout(() => { deviceMenuShownAt = Date.now(); openDeviceMenu(panel.dataset.deviceMenu, deviceHoldStart); }, 480);
+});
+['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, () => clearTimeout(deviceHold)));
+document.addEventListener('pointermove', event => {
+  if (deviceHoldStart && Math.hypot(event.clientX - deviceHoldStart.x, event.clientY - deviceHoldStart.y) > 8) clearTimeout(deviceHold);
+});
+document.addEventListener('contextmenu', event => {
+  const panel = event.target.closest?.('[data-device-menu]');
+  if (!panel) return;
+  event.preventDefault();
+  clearTimeout(deviceHold);
+  deviceMenuShownAt = Date.now();
+  openDeviceMenu(panel.dataset.deviceMenu, { x: event.clientX, y: event.clientY });
+});
+// A long press that opened the menu is not also a tap that opens the project.
+document.addEventListener('click', event => {
+  if (Date.now() - deviceMenuShownAt < 700 && event.target.closest?.('a[data-device-menu]')) event.preventDefault();
+}, true);
 modal.addEventListener('close', () => {
   closeCommentMenu();
   if (cardHost?.open) cardHost.close();
@@ -7382,6 +7431,41 @@ function closeCommentMenu() {
 
 const finePointer = () => Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) && !isPhone();
 
+// The floating menu (right click on a computer, a long press on a phone): one dialog for every such menu.
+function menuHost(label) {
+  if (!commentMenuHost) {
+    commentMenuHost = document.createElement('dialog');
+    commentMenuHost.className = 'cmenu-host';
+    commentMenuHost.addEventListener('click', event => {
+      if (Date.now() - commentMenuAt < 350) return;
+      const nav = event.target.closest?.('[data-cmenu]');
+      if (nav) { showCommentPanel(nav.dataset.cmenu); return; }
+      if (event.target === commentMenuHost || event.target.closest?.('[data-action]')) closeCommentMenu();
+    });
+    commentMenuHost.addEventListener('close', () => document.querySelectorAll('.comment.held').forEach(item => item.classList.remove('held')));
+    document.body.appendChild(commentMenuHost);
+  }
+  commentMenuHost.setAttribute('aria-label', label);
+  return commentMenuHost;
+}
+
+// The computer behind a project of mine: unlink it from the project itself, not only from «Доступ».
+function openDeviceMenu(workspaceId, point = null) {
+  const workspace = ai.details.get(workspaceId) || ai.workspaces.find(item => item.id === workspaceId);
+  const device = workspace?.device;
+  if (!online || !workspace || workspace.role !== 'owner' || !device?.id) return;
+  const projects = ai.workspaces.filter(item => item.role === 'owner' && item.present && item.device?.id === device.id).map(item => item.name);
+  const main = `<div class="cmenu-preview"><b>${escapeHtml(device.name || 'Компьютер')}</b><p>${escapeHtml(lastSeenText(device))}${projects.length ? ` · проекты: ${escapeHtml(projects.join(', '))}` : ''}</p></div><div class="cmenu-group"><button role="menuitem" class="danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">${icon('close')}<span>Отвязать «${escapeHtml(device.name || 'компьютер')}»<small>Задачи на нём остановятся. Привязать снова — во вкладке «Подключить»</small></span></button></div>`;
+  const host = menuHost(`Компьютер «${device.name || ''}»`);
+  host.panels = { main };
+  host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
+  if (!host.open) host.showModal();
+  commentMenuAt = Date.now();
+  host.point = point;
+  placeCommentMenu();
+  haptic('heavy');
+}
+
 function openCommentMenu(projectId, commentId, point = null) {
   const project = projectById(projectId);
   const list = project ? projectComments(project) : [];
@@ -7415,19 +7499,7 @@ function openCommentMenu(projectId, commentId, point = null) {
   const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? `Оценка демо: ${comment.review.stars} из 5` : '');
   const main = `<div class="cmenu-preview"><b>${escapeHtml(comment.name)}</b>${text ? `<p>${escapeHtml(text)}</p>` : ''}</div>${quickRow.length ? `<div class="cmenu-quick" style="--n:${quickRow.length}">${quickRow.join('')}</div>` : ''}${typeRow ? `<div class="cmenu-group">${typeRow}</div>` : ''}${authorRows ? `<div class="cmenu-group"><small class="cmenu-head">Автору проекта</small>${authorRows}</div>` : ''}${dangerRows ? `<div class="cmenu-group">${dangerRows}</div>` : ''}`;
   const kinds = `<div class="cmenu-panel"><div class="cmenu-bar"><button class="icon-btn" data-cmenu="main" aria-label="Назад">${icon('chevronLeft')}</button><b>${comment.mine ? 'Что это за комментарий?' : 'Тип отзыва'}</b><span></span></div><p class="cmenu-note">${comment.mine ? 'Тип увидят все — так автор быстрее найдёт баги и решения.' : 'Поправь, если игрок ошибся: по типу отзывы собираются во вкладке «Отзывы».'}</p>${commentLabels.map(([key, label]) => `<button role="menuitemradio" aria-checked="${current === key}" class="cmenu-kind ${key} ${current === key ? 'on' : ''}" data-action="comment-label" ${attrs} data-label="${key}"><i class="kind-dot">${icon(labelInfo[key][0])}</i><span><b>${label}</b><small>${labelInfo[key][1]}</small></span>${current === key ? icon('check') : ''}</button>`).join('')}${current ? `<button class="cmenu-clear" data-action="comment-label" ${attrs} data-label="">${icon('close')}Убрать тип</button>` : ''}</div>`;
-  if (!commentMenuHost) {
-    commentMenuHost = document.createElement('dialog');
-    commentMenuHost.className = 'cmenu-host';
-    commentMenuHost.setAttribute('aria-label', 'Действия с комментарием');
-    commentMenuHost.addEventListener('click', event => {
-      if (Date.now() - commentMenuAt < 350) return;
-      const nav = event.target.closest?.('[data-cmenu]');
-      if (nav) { showCommentPanel(nav.dataset.cmenu); return; }
-      if (event.target === commentMenuHost || event.target.closest?.('[data-action]')) closeCommentMenu();
-    });
-    commentMenuHost.addEventListener('close', () => document.querySelectorAll('.comment.held').forEach(item => item.classList.remove('held')));
-    document.body.appendChild(commentMenuHost);
-  }
+  menuHost('Действия с комментарием');
   commentMenuHost.panels = { main, kinds };
   commentMenuHost.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
   document.querySelectorAll(`.comment[data-comment="${globalThis.CSS?.escape ? CSS.escape(comment.id) : comment.id}"]`).forEach(item => item.classList.add('held'));

@@ -3658,3 +3658,9 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .own-key-form small { flex-basis: 100%; color: var(--dim); font-size: 12px; line-height: 1.4; }
 .own-keys > .fine { margin: 10px 0 0; }
 
+/* ИИ-мир: the computer behind a project — a «⋯» on the project page, a list on the projects page */
+.ws-more { flex: none; }
+[data-device-menu] { -webkit-touch-callout: none; }
+.device-list { display: grid; gap: 8px; margin-bottom: 8px; }
+.device-list .device-row small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+

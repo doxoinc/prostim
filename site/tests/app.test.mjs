@@ -413,3 +413,31 @@ test('own API keys on the connect page: an add button, then only the end of a sa
   assert.match(app.elements.get('main').innerHTML, /<input name="key-gpt" type="password"/);
 });
 
+
+test('a project of mine shows its computer with a way to unlink it; my profile has no «+ Проект» next to editing', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'dev1', name: 'Дев' }; remote = { projects: [] };
+    ai.workspaces = [
+      { id: 'w1', name: 'game', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, engines: [] }, taskCount: 0 },
+      { id: 'w2', name: 'site', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, engines: [] }, taskCount: 0 },
+      { id: 'w3', name: 'shared', role: 'run', present: true, ownerHandle: 'x', device: { id: 'd9', name: 'PC', online: false, engines: [] }, taskCount: 0 }
+    ];`, app.context);
+  app.navigate('#/ai');
+  const hub = app.elements.get('main').innerHTML;
+  assert.match(hub, /Мои компьютеры/);
+  assert.equal((hub.match(/data-action="revoke-device" data-id="d1"/g) || []).length, 1, 'one row per computer, however many projects');
+  assert.match(hub, /game, site/);
+  assert.doesNotMatch(hub, /data-id="d9"/, 'someone else’s computer is not mine to unlink');
+  assert.match(hub, /class="ws-card" href="#\/ai\/w\/w1" data-device-menu="w1"/, 'right click or a long press on my project opens the computer menu');
+  assert.doesNotMatch(hub, /href="#\/ai\/w\/w3" data-device-menu/);
+
+  const head = runInContext(`workspaceHeadInner({ id: 'w1', name: 'game', role: 'owner', device: { id: 'd1', name: 'Mac', online: true } })`, app.context);
+  assert.match(head, /data-action="device-menu" data-id="w1"/);
+  assert.doesNotMatch(runInContext(`workspaceHeadInner({ id: 'w3', name: 'shared', role: 'run', ownerHandle: 'x', device: { id: 'd9', name: 'PC' } })`, app.context), /device-menu/);
+
+  const own = createApp();
+  own.navigate('#/me');
+  const actions = /<div class="profile-actions[^"]*">([\s\S]*?)<\/div>/.exec(own.elements.get('main').innerHTML)?.[1] || '';
+  assert.match(actions, /steam-apply/);
+  assert.doesNotMatch(actions, /data-action="publish"/);
+});
