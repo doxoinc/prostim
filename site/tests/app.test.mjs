@@ -349,3 +349,20 @@ test('feed taps: one opens the post, two support it, three switch the sound with
   assert.deepEqual(opened, ['p1']);
 });
 
+
+test('про.стим’s own ads: Plus comes up on the second ad slot and every third after it, whatever the paid ads', () => {
+  const app = createApp();
+  const result = JSON.parse(runInContext(`(() => {
+    const entries = Array.from({ length: 40 }, (_, index) => ({ id: 'p' + index }));
+    const paid = [{ id: 'a1', projectId: 'x1' }, { id: 'a2', projectId: 'x2' }, { id: 'a3', projectId: 'x3' }, { id: 'a4', projectId: 'x4' }];
+    const slots = list => list.filter(entry => entry.ad).map(entry => entry.ad);
+    return JSON.stringify({
+      mixed: slots(placeAds(entries, paid, { since: 0, next: 0 }, ['plus', 'house-ai', 'house-steam'])),
+      houseOnly: slots(placeAds(entries.slice(0, 20), [], { since: 0, next: 0 }, ['plus', 'house-ai'])),
+      paidOnly: slots(placeAds(entries.slice(0, 20), paid, { since: 0, next: 0 }))
+    });
+  })()`, app.context));
+  assert.deepEqual(result.mixed, ['a1', 'plus', 'a2', 'a3', 'house-ai', 'a4', 'a1', 'house-steam']);
+  assert.deepEqual(result.houseOnly, ['plus', 'house-ai', 'plus', 'house-ai']);
+  assert.deepEqual(result.paidOnly, ['a1', 'a2', 'a3', 'a4']);
+});

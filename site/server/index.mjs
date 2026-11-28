@@ -8,7 +8,7 @@ import { HttpError, fail, sha256, token, hashPassword, verifyPassword, pairingCo
 import { addHelp, emptyHelp, helpSummary, trustSummary } from '../src/trust.js';
 import { demoProjects, initialTopics } from '../src/data.js';
 import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recordStat, statSignals, tasteSignals } from '../src/recommend.js';
-import { cleanDemoUrl, cleanFocus, cleanPostFields, normalizeUrl } from '../src/page.js';
+import { cleanDemoUrl, cleanFocus, cleanPostFields, forkSource, normalizeUrl } from '../src/page.js';
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
@@ -202,6 +202,8 @@ function projectView(project, meId) {
     lastUpdateAt: project.lastUpdateAt || 0,
     updates: (project.updates || []).map(update => ({ id: update.id, title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
+    forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
+    forks: forksOf(project.id).length, myFork: meId ? forksOf(project.id).find(item => item.ownerId === meId)?.id || '' : '',
     reposts: (project.reposts || []).length,
     reposters: (project.reposts || []).filter(id => id === meId || privacyOf(D.users[id]).reposts).slice(-30).map(id => D.users[id]?.handle).filter(Boolean),
     flagged: project.ownerId === meId && Boolean(project.flagged),
@@ -217,6 +219,21 @@ function projectView(project, meId) {
       test: comment.test ? { title: comment.test.title, current: comment.test.id === project.playtest?.id, results: comment.test.results, note: comment.test.note || '', platform: comment.test.platform || '', ...testTally(comment.test.results) } : null, images: comment.images || []
     }))
   };
+}
+
+// Versions of each project, rebuilt only after a version is made or a post deleted.
+let forkIndex = null;
+function forksOf(id) {
+  if (!forkIndex) {
+    forkIndex = new Map();
+    for (const item of D.projects) if (item.forkOf) forkIndex.set(item.forkOf, [...(forkIndex.get(item.forkOf) || []), item]);
+  }
+  return forkIndex.get(id) || [];
+}
+
+function forkRef(id) {
+  const parent = D.projects.find(item => item.id === id);
+  return parent ? { id, title: parent.title, handle: D.users[parent.ownerId]?.handle || '' } : { id, title: '', handle: '', gone: true };
 }
 
 function topicView(topic) {
@@ -1273,6 +1290,7 @@ on('DELETE', '/api/projects/:id', async ({ user, params }) => {
   if (project.ownerId !== user.id) fail(403, 'Удалить может только автор');
   D.projects.splice(D.projects.indexOf(project), 1);
   delete D.feedStats[project.id];
+  forkIndex = null;
   db.save();
   return { ok: true };
 });
@@ -1297,6 +1315,80 @@ on('POST', '/api/projects/:id/save', async ({ user, params }) => {
 });
 
 const commentLimit = limiter(30, 60 * 1000);
+
+// «Своя версия»: someone continues a project whose author opened the code. The version is a post of its
+// own, linked to the original, and stays out of the feed until its first update, so the feed does not
+// fill with copies. Its code comes to the author's computer through ИИ-мир (`/fork/code`).
+const forkLimit = limiter(10, 24 * 3600 * 1000);
+const CLONE_AGENT = '0.4.0';
+
+// Dotted versions compared as numbers, so 0.10.0 is newer than 0.4.0.
+function versionAtLeast(version, minimum) {
+  const have = String(version || '').split('.').map(part => Number.parseInt(part, 10) || 0);
+  const need = minimum.split('.').map(Number);
+  for (let index = 0; index < need.length; index += 1) if ((have[index] || 0) !== need[index]) return (have[index] || 0) > need[index];
+  return true;
+}
+
+on('POST', '/api/projects/:id/fork', async ({ user, params, body }) => {
+  needUser(user);
+  const parent = requireProject(params.id);
+  if (!visibleTo(parent, user.id)) fail(404, 'Проект не найден');
+  if (parent.ownerId === user.id) fail(400, 'Это твой проект — продолжай его в ИИ-мире');
+  const repo = forkSource(parent) || fail(409, 'Автор не открыл код этого проекта');
+  const existing = forksOf(parent.id).find(item => item.ownerId === user.id);
+  if (existing) return { project: projectView(existing, user.id), existing: true };
+  if (!forkLimit(user.id)) fail(429, 'Слишком много версий за день');
+  const title = cleanText(body.title, 80) || `${parent.title} — версия @${user.handle}`.slice(0, 80);
+  const fields = cleanPostFields({ links: [repo], pricing: 'open', stage: parent.stage, platforms: parent.platforms, madeWith: parent.madeWith, ai: parent.ai });
+  const project = {
+    id: `p-${randomUUID().slice(0, 12)}`, ownerId: user.id, title, summary: cleanText(body.summary, 160) || parent.summary, description: '',
+    category: parent.category, url: repo, scene: '', slides: 1, images: [], media: [], video: '', tags: [...(parent.tags || [])],
+    createdAt: Date.now(), seedVotes: 0, votes: [], saves: [], comments: [], updates: [], watchers: [], reposts: [], ...fields,
+    forkOf: parent.id, forkRoot: parent.forkRoot || parent.id, forkPending: true
+  };
+  D.projects.push(project);
+  forkIndex = null;
+  db.save();
+  notifier.notify(parent.ownerId, { type: 'fork', actorId: user.id, projectId: parent.id, url: `/#/project/${project.id}` });
+  return { project: projectView(project, user.id) };
+});
+
+// The code of a version: the agent on the chosen computer clones the original repository into a new
+// folder (~/prostim-projects/…), and the folder is linked to the version's post.
+// A folder name from a post title: Cyrillic in Latin letters, the rest to dashes («Заметки 2» → Zametki-2).
+const translit = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+function folderName(title) {
+  const latin = [...String(title || '')].map(char => {
+    const lower = char.toLowerCase();
+    if (!(lower in translit)) return char;
+    const value = translit[lower];
+    return char !== lower && value ? value[0].toUpperCase() + value.slice(1) : value;
+  }).join('');
+  return latin.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
+}
+
+on('POST', '/api/projects/:id/fork/code', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const repo = forkSource(project) || fail(409, 'У этой версии нет ссылки на открытый репозиторий');
+  const device = D.devices[String(body.deviceId || '')];
+  if (!device || device.ownerId !== user.id) fail(404, 'Компьютер не найден');
+  if (!versionAtLeast(device.version, CLONE_AGENT)) fail(426, `Обнови агент на компьютере до ${CLONE_AGENT}: запусти команду подключения из ИИ-мира ещё раз`);
+  if (device.allow === 'read') fail(403, 'На этом компьютере разрешено только чтение. Запусти агент с --allow edit');
+  const name = folderName(project.title);
+  const data = await callAgent(device, 'clone', { repo, name }, 200000);
+  const key = cleanText(data?.key, 64) || fail(502, 'Компьютер не сообщил, куда скачал код');
+  let workspace = Object.values(D.workspaces).find(entry => entry.deviceId === device.id && entry.key === key);
+  if (!workspace) {
+    workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now(), name: cleanText(data.name, 80) || 'Проект', branch: '', dirty: 0, isGit: true, present: true };
+    D.workspaces[workspace.id] = workspace;
+  }
+  project.workspaceId = workspace.id;
+  db.save();
+  notifyDevice(device);
+  return { project: projectView(project, user.id), workspaceId: workspace.id };
+});
 
 function requireComment(project, id) {
   return project.comments.find(comment => comment.id === id && !comment.hidden) || fail(404, 'Комментарий не найден');
@@ -1819,6 +1911,8 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   const update = { id: randomUUID().slice(0, 12), title, text: cleanText(body.text, 2000), version: cleanText(body.version, 24), ...(image ? { image } : {}), ...(taskId ? { taskId } : {}), createdAt: Date.now() };
   project.updates = [update, ...(project.updates || [])].slice(0, 50);
   project.lastUpdateAt = update.createdAt;
+  // A version shows in the feed once it has something of its own.
+  if (project.forkPending) delete project.forkPending;
   if (taskId) {
     const fromTask = new Set(D.tasks[taskId].feedback || []);
     for (const comment of project.comments) {

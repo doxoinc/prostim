@@ -551,3 +551,62 @@ test('promotion: paid in test mode, shown to others between posts, never to Plus
   const discounted = await viewer('POST', '/api/projects', { title: 'Мой', summary: 'Тест', category: 'apps', images: [] });
   assert.equal((await viewer('POST', '/api/promotions', { projectId: discounted.body.project.id, plan: 'week' })).body.payment.amount, 632, 'Plus takes 20% off');
 });
+
+test('versions: an open project is continued as its own post, and its code goes to the new author’s computer', async () => {
+  const maker = client();
+  const fan = client();
+  await maker('POST', '/api/auth/register', { handle: 'forkmaker', name: 'Автор', password: 'secret12' }, { 'X-Forwarded-For': '10.9.1.1' });
+  await fan('POST', '/api/auth/register', { handle: 'forkfan', name: 'Фанат', password: 'secret12' }, { 'X-Forwarded-For': '10.9.1.2' });
+  const closed = (await maker('POST', '/api/projects', { title: 'Закрытый', summary: 'код не открыт', category: 'tools', links: ['https://github.com/maker/closed'] })).body.project;
+  const open = (await maker('POST', '/api/projects', { title: 'Заметки', summary: 'простые заметки', category: 'apps', pricing: 'open', links: ['https://github.com/maker/notes/tree/main'] })).body.project;
+  assert.equal(closed.forkable, false, 'a repository link alone is not an invitation');
+  assert.equal(open.forkable, true);
+  assert.equal((await fan('POST', `/api/projects/${closed.id}/fork`)).status, 409);
+  assert.equal((await maker('POST', `/api/projects/${open.id}/fork`)).status, 400, 'no version of your own project');
+
+  const made = await fan('POST', `/api/projects/${open.id}/fork`, { title: 'Заметки с тёмной темой' });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const version = made.body.project;
+  assert.deepEqual([version.title, version.forkOf.id, version.forkOf.handle, version.forkPending, version.links], ['Заметки с тёмной темой', open.id, 'forkmaker', true, ['https://github.com/maker/notes']]);
+  assert.equal((await fan('POST', `/api/projects/${open.id}/fork`)).body.existing, true, 'one version per person');
+  const parent = (await fan('GET', '/api/bootstrap')).body.projects.find(item => item.id === open.id);
+  assert.deepEqual([parent.forks, parent.myFork], [1, version.id]);
+  assert.equal((await maker('GET', '/api/notifications')).body.items[0].type, 'fork');
+
+  // The code: the agent clones the original into a new folder, which gets linked to the version.
+  assert.equal((await fan('POST', `/api/projects/${version.id}/fork/code`, { deviceId: 'nope' })).status, 404);
+  const { code } = (await fan('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.1.3' }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const agent = (url, body) => fetch(`${base}${url}`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(response => response.json());
+  const first = await agent('/api/agent/hello', { version: '0.3.0', engines: [], workspaces: [{ key: 'old', name: 'old' }], allow: 'edit' });
+  assert.equal((await fan('POST', `/api/projects/${version.id}/fork/code`, { deviceId: first.deviceId })).status, 426, 'an old agent cannot clone');
+  await agent('/api/agent/hello', { version: '0.4.0', engines: [], workspaces: [{ key: 'old', name: 'old' }], allow: 'edit' });
+  const stream = await fetch(`${base}/api/agent/stream`, { headers: { Authorization: `Bearer ${claim.token}` } });
+  const reader = stream.body.getReader();
+  const answer = (async () => {
+    let text = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      text += new TextDecoder().decode(value);
+      const match = text.match(/event: cmd\ndata: (.+)\n/);
+      if (!match) continue;
+      const command = JSON.parse(match[1]);
+      assert.deepEqual([command.type, command.repo], ['clone', 'https://github.com/maker/notes']);
+      await agent('/api/agent/hello', { version: '0.4.0', engines: [], workspaces: [{ key: 'old', name: 'old' }, { key: 'cloned', name: command.name }], allow: 'edit' });
+      await agent('/api/agent/reply', { id: command.id, ok: true, data: { key: 'cloned', name: command.name } });
+      return command;
+    }
+  })();
+  const linked = await fan('POST', `/api/projects/${version.id}/fork/code`, { deviceId: first.deviceId });
+  await answer;
+  await reader.cancel();
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  assert.ok(linked.body.project.workspaceId);
+  const folders = (await fan('GET', '/api/bootstrap')).body.workspaces.map(item => item.name);
+  assert.ok(folders.includes('Zametki-s-temnoy-temoy'), `the cloned folder is a project of the computer: ${folders}`);
+
+  // The first update brings the version into the feed.
+  await fan('POST', `/api/projects/${version.id}/updates`, { title: 'Тёмная тема' });
+  assert.equal((await fan('GET', '/api/bootstrap')).body.projects.find(item => item.id === version.id).forkPending, false);
+});

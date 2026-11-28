@@ -99,6 +99,30 @@ export function linkKind(value) {
   return found ? { kind: found[0], label: found[1], icon: found[2], host, url } : { kind: 'site', label: host, icon: 'globe', host, url };
 }
 
+// Versions of a project: a post marked «Открытый код» with a link to its public repository can be
+// continued by anyone — the version gets its own post and a copy of the code on its author's computer.
+const REPO_HOSTS = ['github.com', 'gitlab.com', 'codeberg.org'];
+
+export function repoUrl(value) {
+  const url = normalizeUrl(value);
+  if (!url) return '';
+  const parsed = new URL(url);
+  const host = parsed.hostname.replace(/^www\./, '');
+  if (!REPO_HOSTS.includes(host)) return '';
+  const [owner, name] = parsed.pathname.split('/').filter(Boolean);
+  if (!/^[\w.-]+$/.test(owner || '') || !/^[\w.-]+$/.test(name || '')) return '';
+  return `https://${host}/${owner}/${name.replace(/\.git$/i, '')}`;
+}
+
+export function forkSource(project) {
+  if (project?.pricing !== 'open') return '';
+  for (const link of [...(project.links || []), project.url]) {
+    const repo = repoUrl(link);
+    if (repo) return repo;
+  }
+  return '';
+}
+
 export function cleanString(value, max) {
   return String(value ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 }

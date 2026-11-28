@@ -825,15 +825,37 @@ function buildFeedOrder() {
     const ranked = rankFeed(list, { ...rankOptions(feedSeed, pinnedProjectId), mode: feedMode });
     entries = [...(empty ? [{ sep: 'empty' }] : []), ...ranked.map(feedEntry)];
   }
-  feedOrder = { key: feedKey(), rounds: 1, done: false, adState, entries: placeAds(entries, feedAds(), adState) };
+  feedOrder = { key: feedKey(), rounds: 1, done: false, adState, entries: placeAds(entries, feedAds(), adState, houseAds()) };
 }
 
-// Promoted posts the server picked for this viewer (none for Plus subscribers). Now and then про.стим
-// takes one of these slots to offer its own subscription.
+// Promoted posts the server picked for this viewer (none for Plus subscribers).
 function feedAds() {
   if (!online) return [];
-  const ads = (remote?.ads || []).filter(ad => projectById(ad.projectId));
-  return hasPlusNow() ? ads : [...ads, { id: 'plus', projectId: '' }];
+  return (remote?.ads || []).filter(ad => projectById(ad.projectId));
+}
+
+// про.стим's own cards, in turn: Plus, ИИ-мир and publishing in Steam. Plus means no ads, these included.
+function houseAds() {
+  if (!online || hasPlusNow()) return [];
+  return ['plus', 'house-ai', 'house-steam'];
+}
+
+const houseCards = {
+  'house-ai': {
+    kind: 'ai', icon: 'sparkle', title: 'ИИ-мир', label: 'Реклама про.стим: ИИ-мир', href: '#/ai', cta: 'Открыть ИИ-мир',
+    perks: ['Отзыв из комментария — сразу задача для ИИ', 'Claude Code и Codex работают в папке твоего проекта', 'Видно каждый шаг: файлы, правки, команды']
+  },
+  'house-steam': {
+    kind: 'steam', icon: 'gamepad', title: 'Выпустим твою игру в Steam', label: 'Реклама про.стим: издательство в Steam', href: '#/steam', cta: 'Подробнее об издательстве',
+    perks: () => [`Берём ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam`, 'Права на игру остаются у тебя', 'Steam, договор и выплаты — на нас']
+  }
+};
+
+function houseFeedItem(id) {
+  const card = houseCards[id];
+  if (!card) return '';
+  const perks = (typeof card.perks === 'function' ? card.perks() : card.perks).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
+  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}">${boostSkipHtml()}<div class="plus-promo-art" aria-hidden="true"><i></i><i></i><i></i><span class="plus-promo-mark">${icon(card.icon)}</span></div><div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
 }
 
 // «Пропустить» sits on the picture itself: on a computer the card also holds the button rail, and the
@@ -896,7 +918,7 @@ function adGlowHtml() {
 const adReported = new Set();
 function reportAd(id, event) {
   const key = `${event}:${id}`;
-  if (!online || !id || id === 'plus' || adReported.has(key) || typeof fetch !== 'function') return;
+  if (!online || !id || id === 'plus' || houseCards[id] || adReported.has(key) || typeof fetch !== 'function') return;
   adReported.add(key);
   fetch(`/api/boosts/${encodeURIComponent(id)}/${event}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
 }
@@ -915,9 +937,9 @@ function skipAd(from) {
 // What an ad is and who pays for it, from the «Реклама» label on the card.
 function openAdInfo(id) {
   const project = id && id !== 'plus' ? projectById(id) : null;
-  const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>про.стим</b><small>Реклама собственной подписки</small></span></div>`;
+  const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>про.стим</b><small>${id === 'house-ai' || id === 'house-steam' ? 'Реклама собственного сервиса' : 'Реклама собственной подписки'}</small></span></div>`;
   const noAds = hasPlusNow() ? '' : `<button class="gift-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>Лента без рекламы</b><small>С ${plusPlan.title}</small></span>${icon('chevronRight')}</button>`;
-  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение про.стим.' : 'про.стим рассказывает о своей подписке.'} Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.</p>${who}${noAds}</div>`, { kind: 'boost-info' });
+  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение про.стим.' : `про.стим рассказывает о своей ${id === 'house-ai' ? 'платформе ИИ-мир' : id === 'house-steam' ? 'издательской программе' : 'подписке'}.`} Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.</p>${who}${noAds}</div>`, { kind: 'boost-info' });
 }
 
 // The feed never ends: after the new posts a card says so, and then round after round of what is there,
@@ -943,7 +965,7 @@ function extendFeedNear(item) {
     const lastId = [...feedOrder.entries].reverse().find(entry => entry.id)?.id;
     if (added.length > 1 && added[0].id === lastId) [added[0], added[1]] = [added[1], added[0]];
     if (feedOrder.rounds === 2) added.unshift({ sep: 'end' });
-    added = placeAds(added, feedAds(), feedOrder.adState ||= { since: 0, next: 0 });
+    added = placeAds(added, feedAds(), feedOrder.adState ||= { since: 0, next: 0 }, houseAds());
   }
   feedOrder.entries.push(...added);
   feed.insertAdjacentHTML?.('beforeend', added.map(feedEntryHtml).join(''));
@@ -962,6 +984,7 @@ function feedEndHtml(kind) {
 function feedEntryHtml(entry) {
   if (entry.sep) return feedEndHtml(entry.sep);
   if (entry.ad === 'plus') return plusFeedItem();
+  if (houseCards[entry.ad]) return houseFeedItem(entry.ad);
   const project = projectById(entry.id);
   return project && visibleInFeed(project) ? feedItem(project, entry.reason, entry.ad) : '';
 }
@@ -980,9 +1003,9 @@ function feedItem(project, reason = '', ad = '') {
 
 // Posts carry no «new», «for you» or «again» labels: the feed just shows them. Only an ad is marked,
 // as the law on advertising requires: «Реклама» and who pays for it, with a tap for the details.
-function adLabelHtml(project) {
+function adLabelHtml(project, house = 'plus') {
   const handle = project ? escapeHtml(project.handle) : '';
-  return `<button class="boost-label" data-action="boost-info" data-id="${project ? escapeHtml(project.id) : 'plus'}" aria-label="Рекламный пост${project ? ` от @${handle}` : ' про.стим'}. Подробнее">${icon('megaphone')}<b>Реклама</b><span>${project ? `@${handle}` : 'про.стим'}</span><i aria-hidden="true">i</i></button>`;
+  return `<button class="boost-label" data-action="boost-info" data-id="${project ? escapeHtml(project.id) : escapeHtml(house)}" aria-label="Рекламный пост${project ? ` от @${handle}` : ' про.стим'}. Подробнее">${icon('megaphone')}<b>Реклама</b><span>${project ? `@${handle}` : 'про.стим'}</span><i aria-hidden="true">i</i></button>`;
 }
 
 /* Attention: how long each post holds the screen, and what people do with it */
@@ -2754,7 +2777,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${storeLinksHtml(project)}${storeFactsHtml(project)}${visibleTags(project).length ? `<div class="chips">${visibleTags(project).map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<div class="sheet-actions">${edit}${watchButton(project)}${write}${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="vote" data-id="${projectId}" aria-pressed="${state.votes.includes(project.id)}" aria-label="Поддержать">${icon('up')}</button>`}<button class="btn btn-ghost btn-square" data-action="share" data-id="${projectId}" aria-label="Поделиться">${icon('share')}</button>${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="post-menu" data-id="${projectId}" aria-label="Ещё" title="Ещё">${icon('more')}</button>`}${remove}</div><h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${forkStripHtml(project)}${storeLinksHtml(project)}${storeFactsHtml(project)}${visibleTags(project).length ? `<div class="chips">${visibleTags(project).map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<div class="sheet-actions">${edit}${watchButton(project)}${write}${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="vote" data-id="${projectId}" aria-pressed="${state.votes.includes(project.id)}" aria-label="Поддержать">${icon('up')}</button>`}<button class="btn btn-ghost btn-square" data-action="share" data-id="${projectId}" aria-label="Поделиться">${icon('share')}</button>${mine ? '' : `<button class="btn btn-ghost btn-square" data-action="post-menu" data-id="${projectId}" aria-label="Ещё" title="Ещё">${icon('more')}</button>`}${remove}</div><h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
 }
@@ -3838,6 +3861,10 @@ document.addEventListener('click', async event => {
   else if (action === 'look') openLookEditor();
   else if (action === 'voice-stop') stopVoice(true);
   else if (action === 'chat-voice') startVoice('', id);
+  else if (action === 'house-open') closeDialog?.();
+  else if (action === 'fork') openFork(id);
+  else if (action === 'fork-code') openForkCode(id);
+  else if (action === 'fork-versions') openForkVersions(id);
   else if (action === 'voice-cancel') stopVoice(false);
   else if (action === 'play-voice') playVoice(target);
   else if (action === 'vote' || action === 'save') {
@@ -4353,6 +4380,10 @@ document.addEventListener('submit', async event => {
     }
     render();
     openTopic(id);
+  } else if (form.id === 'fork-form') {
+    await submitFork(form);
+  } else if (form.id === 'fork-code-form') {
+    await submitForkCode(form);
   } else if (form.id === 'dm-form') {
     if (!value('text')) return;
     dictation?.stop();
@@ -6178,7 +6209,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { follow: 'user', like: 'up', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle' };
+const noticeIcons = { follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -6418,7 +6449,7 @@ function feedPrefs() {
 }
 
 function visibleInFeed(project) {
-  return Boolean(project) && !hiddenLocally.has(project.id) && !blockedList().includes(project.handle) && !hiddenByPrefs(project, feedPrefs());
+  return Boolean(project) && !project.forkPending && !hiddenLocally.has(project.id) && !blockedList().includes(project.handle) && !hiddenByPrefs(project, feedPrefs());
 }
 
 // Posts reposted by people I follow: project id → the first such person.
@@ -6447,6 +6478,114 @@ function cardUpdateHtml(project) {
   const update = project.updates?.[0];
   if (!update || Date.now() - update.createdAt > 14 * 864e5) return '';
   return `<button class="card-update" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('sparkle')}<span>${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${escapeHtml(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
+}
+
+/* Versions: anyone can continue a project whose author opened the code */
+
+function forkStripHtml(project) {
+  const id = escapeHtml(project.id);
+  const mine = isMine(project.handle);
+  const parts = [];
+  if (project.forkOf) {
+    parts.push(project.forkOf.gone
+      ? `<span class="fork-line">${icon('branch')} Версия удалённого проекта</span>`
+      : `<button class="fork-line" data-action="open-project" data-id="${escapeHtml(project.forkOf.id)}">${icon('branch')}<span>Версия «${escapeHtml(project.forkOf.title)}»${project.forkOf.handle ? ` <small>@${escapeHtml(project.forkOf.handle)}</small>` : ''}</span></button>`);
+  }
+  if (project.forks) parts.push(`<button class="fork-count" data-action="fork-versions" data-id="${id}">${icon('branch')} Версий: ${project.forks}</button>`);
+  if (online && !mine && project.forkable) {
+    parts.push(project.myFork
+      ? `<button class="btn btn-ghost btn-sm" data-action="open-project" data-id="${escapeHtml(project.myFork)}">${icon('branch')} Моя версия</button>`
+      : `<button class="btn btn-ghost btn-sm fork-btn" data-action="fork" data-id="${id}">${icon('branch')} Своя версия</button>`);
+  }
+  const owner = mine && online && project.forkOf ? `${project.forkPending ? '<p class="fork-hint">В ленте версия появится с первым обновлением — когда в ней будет что-то своё.</p>' : ''}${project.workspaceId ? '' : `<button class="btn btn-ghost btn-sm" data-action="fork-code" data-id="${id}">${icon('download')} Скачать код на компьютер</button>`}` : '';
+  return parts.length || owner ? `<div class="fork-strip">${parts.join('')}${owner}</div>` : '';
+}
+
+// The user's own computers, from their folders in ИИ-мир.
+function myComputers() {
+  const seen = new Map();
+  for (const workspace of remote?.workspaces || []) {
+    if (workspace.role === 'owner' && workspace.device && !seen.has(workspace.device.id)) seen.set(workspace.device.id, workspace.device);
+  }
+  return [...seen.values()].sort((left, right) => Number(right.online) - Number(left.online));
+}
+
+function computerPickHtml() {
+  const list = myComputers();
+  if (!list.length) return `<p class="fork-note">${icon('code')}<span>Чтобы код скачался к тебе и ИИ мог его менять, <a class="text-link inline" href="#/ai/connect">подключи компьютер в ИИ-мире</a>. Версию можно сделать и без этого — код скачаешь позже со страницы версии.</span></p>`;
+  const firstOnline = list.find(device => device.online)?.id || '';
+  return `<div class="fork-computers" role="radiogroup" aria-label="Куда скачать код">${list.map(device => `<label class="fork-computer ${device.online ? '' : 'off'}"><input type="radio" name="fork-device" value="${escapeHtml(device.id)}" ${device.id === firstOnline ? 'checked' : ''} ${device.online ? '' : 'disabled'}><span>${icon('code')}<b>${escapeHtml(device.name || 'Компьютер')}</b><small>${device.online ? versionAtLeast(device.version, '0.4.0') ? 'в сети' : 'нужно обновить агент' : 'не в сети'}</small></span></label>`).join('')}<label class="fork-computer"><input type="radio" name="fork-device" value="" ${firstOnline ? '' : 'checked'}><span>${icon('clock')}<b>Потом</b><small>скачаю позже</small></span></label></div>`;
+}
+
+function openFork(id) {
+  const project = projectById(id);
+  if (!project || needLogin('Чтобы сделать свою версию, войди в аккаунт')) return;
+  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('branch')}</span><h2 id="modal-title">Своя версия</h2><p class="hub-hint">«${escapeHtml(project.title)}» — открытый проект @${escapeHtml(project.handle)}. Твоя версия — отдельный пост со ссылкой на оригинал. Код скачается к тебе на компьютер, а дальше его меняешь ты или ИИ по твоим задачам.</p><form id="fork-form" class="form" data-id="${escapeHtml(id)}"><label class="field-label" for="fork-title">Название версии</label><input id="fork-title" name="fork-title" class="field" maxlength="80" value="${escapeHtml(`${project.title} — моя версия`.slice(0, 80))}"><span class="field-label">Куда скачать код</span>${computerPickHtml()}<p class="fine">В ленте версия появится с первым обновлением. У оригинала будет видно, сколько у него версий, а его автор узнает о твоей.</p><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('branch')} Сделать версию</button></form></div>`, { kind: 'fork', id });
+}
+
+async function downloadForkCode(projectId, deviceId, status) {
+  status?.('Скачиваем код на компьютер… Это может занять пару минут');
+  const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/fork/code`, { deviceId });
+  replaceProject(result.project);
+  refreshWorkspaces();
+  return result;
+}
+
+const forkBusy = text => `<span class="spinner" aria-hidden="true"></span> ${escapeHtml(text)}`;
+
+async function submitFork(form) {
+  const id = form.dataset.id;
+  const button = form.querySelector('button[type="submit"]');
+  const error = form.querySelector('.form-error');
+  const deviceId = form.querySelector('[name="fork-device"]:checked')?.value || '';
+  const status = text => { if (button) button.innerHTML = forkBusy(text); };
+  if (button) button.disabled = true;
+  if (error) error.textContent = '';
+  try {
+    status('Создаём версию…');
+    const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/fork`, { title: form.querySelector('[name="fork-title"]')?.value || '' });
+    replaceProject(project);
+    const parent = projectById(id);
+    if (parent) replaceProject({ ...parent, forks: (parent.forks || 0) + (parent.myFork ? 0 : 1), myFork: project.id });
+    let codeError = '';
+    if (deviceId && !project.workspaceId) {
+      try { await downloadForkCode(project.id, deviceId, status); } catch (failure) { codeError = failure.message; }
+    }
+    navigateToProject(project.id);
+    toast(codeError ? `Версия создана, но код не скачался: ${codeError}` : deviceId ? 'Версия готова, код у тебя на компьютере' : 'Версия создана');
+  } catch (failure) {
+    if (error) error.textContent = failure.message;
+    if (button) { button.disabled = false; button.innerHTML = `${icon('branch')} Сделать версию`; }
+  }
+}
+
+function openForkCode(id) {
+  const project = projectById(id);
+  if (!project) return;
+  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('download')}</span><h2 id="modal-title">Скачать код</h2><p class="hub-hint">Агент про.стим скачает открытый код в новую папку <code>~/prostim-projects</code> и свяжет её с «${escapeHtml(project.title)}». Ничего не запускается.</p><form id="fork-code-form" class="form" data-id="${escapeHtml(id)}"><span class="field-label">На какой компьютер</span>${computerPickHtml()}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('download')} Скачать</button></form></div>`, { kind: 'fork', id });
+}
+
+async function submitForkCode(form) {
+  const button = form.querySelector('button[type="submit"]');
+  const error = form.querySelector('.form-error');
+  const deviceId = form.querySelector('[name="fork-device"]:checked')?.value || '';
+  if (!deviceId) { if (error) error.textContent = 'Выбери компьютер в сети'; return; }
+  if (button) button.disabled = true;
+  try {
+    await downloadForkCode(form.dataset.id, deviceId, text => { if (button) button.innerHTML = forkBusy(text); });
+    openProject(form.dataset.id);
+    toast('Код скачан и связан с версией');
+  } catch (failure) {
+    if (error) error.textContent = failure.message;
+    if (button) { button.disabled = false; button.innerHTML = `${icon('download')} Скачать`; }
+  }
+}
+
+function openForkVersions(id) {
+  const project = projectById(id);
+  const list = projects().filter(item => item.forkOf?.id === id);
+  const rows = list.map(item => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(item.id)}">${avatar(userByHandle(item.handle) || item)}<span><b>${escapeHtml(item.title)}</b><small>@${escapeHtml(item.handle)}${item.forkPending ? ' · пока без обновлений' : item.lastUpdateAt ? ` · обновлена ${timeAgo(item.lastUpdateAt)}` : ''}</small></span>${icon('chevronRight')}</button>`).join('');
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Версии «${escapeHtml(project?.title || '')}»</h2><p class="hub-hint">Люди продолжают этот проект по-своему: каждая версия — отдельный пост со своим кодом.</p>${rows || '<p class="muted-line">Версий пока нет</p>'}</div>`, { kind: 'fork-versions', id });
 }
 
 function watchButton(project) {

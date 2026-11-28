@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -382,10 +382,35 @@ async function gitReport(workspace) {
   };
 }
 
+// «Своя версия» on the site: the original's public repository is cloned into a new folder next to the
+// other projects (~/prostim-projects/…), which becomes a project of this computer. Nothing is run.
+const CLONE_HOSTS = /^https:\/\/(github\.com|gitlab\.com|codeberg\.org)\/[\w.-]+\/[\w.-]+$/;
+
+async function cloneProject(command) {
+  if (config.allow === 'read') throw new Error('На этом компьютере разрешено только чтение: запусти агент с --allow edit');
+  const repo = String(command.repo || '');
+  if (!CLONE_HOSTS.test(repo)) throw new Error('Скачать можно только открытый репозиторий GitHub, GitLab или Codeberg');
+  const base = path.join(os.homedir(), 'prostim-projects');
+  await fs.mkdir(base, { recursive: true });
+  const slug = String(command.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
+  let dir = path.join(base, slug);
+  for (let index = 2; existsSync(dir); index += 1) dir = path.join(base, `${slug}-${index}`);
+  console.log(`⇣ Скачиваю ${repo} → ${dir}`);
+  const result = await run('git', ['clone', '--depth', '50', '--', `${repo}.git`, dir], { timeout: 180000 });
+  if (!result.ok) throw new Error(`Не получилось скачать код: ${clip(result.stderr || result.stdout, 400)}`);
+  const real = await fs.realpath(dir);
+  const entry = { key: keyFor(real), dir: real, name: path.basename(real) };
+  config.workspaces.push(entry);
+  await saveConfig(config);
+  await hello();
+  return { key: entry.key, name: entry.name };
+}
+
 async function handleCommand(command) {
   const reply = (ok, data, error) => api('/api/agent/reply', { id: command.id, ok, data, error }).catch(() => {});
   try {
     if (command.type === 'task') return enqueueTask(command);
+    if (command.type === 'clone') return reply(true, await cloneProject(command));
     if (command.type === 'cancel') {
       const task = tasks.get(command.taskId);
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });

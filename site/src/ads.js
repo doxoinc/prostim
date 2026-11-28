@@ -46,20 +46,37 @@ export function boostPrice(plan, plus = false) {
 // Weaves ads into a run of feed entries. After every AD_EVERY posts the next ad in rotation goes in,
 // never next to the same post. `state` carries the count and rotation into the next run, so ads keep
 // their rhythm when the feed grows.
-export function placeAds(entries, ads, state = { since: 0, next: 0 }) {
-  if (!ads?.length) return entries;
+//
+// `house` are про.стим's own cards (Plus, ИИ-мир, publishing in Steam). They take the second slot and
+// then every HOUSE_EVERY-th, whatever the number of paid ads. Before, Plus was simply last in the paid
+// rotation: with four campaigns running it came up only on the fifth slot, some 30 posts down, and
+// nobody saw it.
+export const HOUSE_EVERY = 3;
+
+export function placeAds(entries, ads, state = { since: 0, next: 0 }, house = []) {
+  if (!ads?.length && !house?.length) return entries;
+  state.slot ??= 0;
+  state.house ??= 0;
   const placed = [];
   entries.forEach((entry, index) => {
     placed.push(entry);
     if (!entry.id || entry.ad) return;
     state.since += 1;
     if (state.since < AD_EVERY) return;
+    if (house?.length && (!ads?.length || state.slot % HOUSE_EVERY === 1)) {
+      placed.push({ id: '', ad: house[state.house % house.length], reason: 'ad' });
+      state.house += 1;
+      state.slot += 1;
+      state.since = 0;
+      return;
+    }
     const following = entries.slice(index + 1).find(item => item.id)?.id;
     for (let step = 0; step < ads.length; step += 1) {
       const ad = ads[(state.next + step) % ads.length];
       if (ad.projectId === entry.id || ad.projectId === following) continue;
       placed.push({ id: ad.projectId, ad: ad.id, reason: 'ad' });
       state.next = (state.next + step + 1) % ads.length;
+      state.slot += 1;
       state.since = 0;
       break;
     }
