@@ -951,3 +951,20 @@ test('Plus reminds before it ends and says when it has ended, once each', async 
   notes = await plusNotes();
   assert.deepEqual(notes.map(item => item.type), ['plus-ended', 'plus-ending'], 'and once when it has ended');
 });
+
+test('behind CloudFront the session cookie is Secure and the viewer address is the one limited', async () => {
+  const register = (handle, headers) => fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ handle, name: 'Облако', password: 'secret12' }) });
+  const viaCloudFront = await register('cfsecure', { 'CloudFront-Forwarded-Proto': 'https', 'CloudFront-Viewer-Address': '203.0.113.7:51234' });
+  assert.equal(viaCloudFront.status, 200);
+  assert.match(viaCloudFront.headers.get('set-cookie'), /; Secure/);
+  const plain = await register('cfplain', { 'X-Forwarded-For': '10.9.8.2' });
+  assert.equal(plain.status, 200);
+  assert.doesNotMatch(plain.headers.get('set-cookie'), /Secure/);
+  // A made-up X-Forwarded-For on every try must not reset the sign-in limit of one viewer.
+  const statuses = [];
+  for (let attempt = 0; attempt < 22; attempt += 1) {
+    const response = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'CloudFront-Viewer-Address': '198.51.100.23:40000', 'X-Forwarded-For': `10.77.0.${attempt}` }, body: JSON.stringify({ handle: 'cfsecure', password: 'wrong-pass' }) });
+    statuses.push(response.status);
+  }
+  assert.equal(statuses.at(-1), 429);
+});

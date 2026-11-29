@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Product documentation lives in `docs/`. The web service lives in `site/`: browser code in `site/src/`, the Node.js server in `site/server/`, the device agent in `site/agent/`, tests in `site/tests/`. `render.yaml` at the root describes hosting on Render. See [site/README.md](site/README.md) for details.
+Product documentation lives in `docs/`. The web service lives in `site/`: browser code in `site/src/`, the Node.js server in `site/server/`, the device agent in `site/agent/`, tests in `site/tests/`. Production runs on AWS: `deploy/aws/` (systemd unit, settings from SSM, deploy script) and `.github/workflows/deploy.yml` (every push to `main` deploys). `render.yaml` keeps the old Render service, which now only redirects to the new address. See [site/README.md](site/README.md) for details.
 
 ## Build, Test, and Development Commands
 
@@ -88,6 +88,8 @@ Where this guidance conflicts with the project's own instructions, the project's
 - help_level (required): LOW, MEDIUM, or HIGH. While a user is building, you MUST ask the user: "How much guidance would you like from me? Low (I only flag security risks), medium (I ask a couple of clarifying questions if something seems off), or high (I explain what I'm doing, suggest alternatives, and flag best practices)."
 
 You CAN update this rule file to save a user's help_level.
+
+Saved help_level: **LOW** (chosen by the user on 2026-11-29).
 
 Constraints for each level:
 

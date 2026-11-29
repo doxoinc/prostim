@@ -1,3 +1,5 @@
+# Old home of про.стим. The site moved to AWS (deploy/aws/, site/README.md «Хостинг»): a deploy here only
+# redirects every request to the new address (MOVED_TO in server/index.mjs) and never opens the database.
 # Render Blueprint: web service + free Postgres for accounts, feed and agent state.
 databases:
   - name: prostim-db

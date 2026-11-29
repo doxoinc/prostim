@@ -1,0 +1,28 @@
+# про.стим web server on the AWS EC2 instance (installed by deploy/aws/deploy.sh).
+[Unit]
+Description=про.стим web server
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/prostim
+
+[Service]
+Type=simple
+User=prostim
+Group=prostim
+WorkingDirectory=/opt/prostim/site
+Environment=NODE_ENV=production HOST=0.0.0.0 PORT=8080 DATA_DIR=/var/lib/prostim
+# Keys and settings from SSM Parameter Store (/prostim/env/*) and the deployed commit, fresh on every start.
+ExecStartPre=+/bin/bash /opt/prostim/deploy/aws/env.sh
+EnvironmentFile=-/etc/prostim/env
+ExecStart=/usr/bin/node server/index.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

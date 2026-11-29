@@ -34,6 +34,24 @@ const SESSION_DAYS = 60;
 const MODES = ['read', 'edit', 'full'];
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
+const deployedCommit = () => String(process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || '').slice(0, 7);
+
+// про.стим moved from Render to AWS. A copy still deployed on Render only sends everyone to the new address
+// and never opens the old database, so nobody signs up or posts on the old site by mistake.
+const MOVED_TO = String(process.env.MOVED_TO ?? (process.env.RENDER ? 'https://d2pkpkgmgzhbfy.cloudfront.net' : '')).replace(/\/$/, '');
+if (MOVED_TO) {
+  http.createServer((request, response) => {
+    if (request.url === '/healthz') {
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return response.end(JSON.stringify({ ok: true, commit: deployedCommit(), movedTo: MOVED_TO }));
+    }
+    response.writeHead(308, { Location: `${MOVED_TO}${request.url}`, 'Cache-Control': 'no-store' });
+    response.end();
+  }).listen(PORT, HOST, () => console.log(`про.стим переехал: все запросы уходят на ${MOVED_TO}`));
+  // Everything below is the real site; on the old address the module stops here for good.
+  await new Promise(() => {});
+}
+
 const db = await openDatabase({ directory: DATA_DIR, url: process.env.DATABASE_URL });
 const mailer = createMailer(process.env, DATA_DIR);
 // With a real mailbox every new account confirms its e-mail; REQUIRE_EMAIL=0 or 1 overrides that.
@@ -461,12 +479,15 @@ function sendJson(response, status, body, headers = {}) {
   response.end(text);
 }
 
+// Behind CloudFront the viewer's own address comes in CloudFront-Viewer-Address («ip:port»): the first
+// X-Forwarded-For entry is whatever the browser sent, so it could dodge the sign-in limit or the cloud's region check.
 function clientIp(request) {
-  return String(request.headers['x-forwarded-for'] || request.socket.remoteAddress || '').split(',')[0].trim();
+  const viewer = String(request.headers['cloudfront-viewer-address'] || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return viewer || String(request.headers['x-forwarded-for'] || request.socket.remoteAddress || '').split(',')[0].trim();
 }
 
 function isSecure(request) {
-  return request.headers['x-forwarded-proto'] === 'https' || Boolean(request.socket.encrypted);
+  return request.headers['cloudfront-forwarded-proto'] === 'https' || request.headers['x-forwarded-proto'] === 'https' || Boolean(request.socket.encrypted);
 }
 
 function sessionCookie(request, value, maxAge) {
@@ -2783,8 +2804,8 @@ const server = http.createServer(async (request, response) => {
     }
     return;
   }
-  // The commit Render built (RENDER_GIT_COMMIT): a deploy check asks this, not the whole bundle.
-  if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: String(process.env.RENDER_GIT_COMMIT || '').slice(0, 7) });
+  // The deployed commit (GIT_COMMIT on AWS, RENDER_GIT_COMMIT on Render): a deploy check asks this, not the whole bundle.
+  if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit() });
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
