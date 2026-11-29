@@ -8,7 +8,8 @@ state=/var/lib/prostim-deploy
 mkdir -p "$state"
 cd /opt/prostim
 as_app() { runuser -u prostim -- "$@"; }
-target=$(as_app git ls-remote --quiet origin refs/heads/main | cut -f1)
+# Read-only and once a minute: run as root so the idle check does not log a runuser session each time.
+target=$(git -c safe.directory=/opt/prostim ls-remote --quiet origin refs/heads/main | cut -f1)
 [ -n "$target" ] || { echo "update: GitHub did not answer" >&2; exit 1; }
 deployed=$(cat "$state/deployed" 2>/dev/null || true)
 [ "$target" = "$deployed" ] && exit 0
