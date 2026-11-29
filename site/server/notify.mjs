@@ -10,7 +10,8 @@ export const noticeGroups = {
   comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
   likes: { label: 'Поддержка и репосты', hint: 'Кто поддержал, поделился или сделал свою версию', types: ['like', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
-  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'demo-ready'] }
+  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'demo-ready'] },
+  account: { label: 'Плюс', hint: 'Когда Плюс скоро закончится и когда закончился', types: ['plus-ending', 'plus-ended'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
 const LIST_LIMIT = 150;
@@ -69,6 +70,8 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за принятый отчёт +20 искр`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
     case 'demo-ready': return `Новая веб-версия «${title}» собрана — поставь её в пост`;
+    case 'plus-ending': return `Плюс закончится ${item.snippet || 'скоро'}. Продли, чтобы не потерять оформление, ленту без рекламы и облако ИИ-мира — сам он не продлевается и денег не списывает`;
+    case 'plus-ended': return 'Плюс закончился: оформление профиля, лента без рекламы и облако Плюса выключены. Продлить можно в любой момент';
     default: return item.snippet || 'Новое событие';
   }
 }

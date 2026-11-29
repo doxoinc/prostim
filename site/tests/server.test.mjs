@@ -101,7 +101,7 @@ test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-test-'));
   const mockUrl = await startOauthMock();
   oauthMockUrl = mockUrl;
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1', CLOUD_TEST_TOPUP: '1' }, stdio: 'pipe' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1', CLOUD_TEST_TOPUP: '1', PLUS_REMIND_TEST: '1' }, stdio: 'pipe' });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -930,3 +930,23 @@ test('site files go compressed with an ETag, and a returning browser gets 304', 
   assert.equal(typeof health.commit, 'string');
 });
 
+
+test('Plus reminds before it ends and says when it has ended, once each', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'plusremind', name: 'Напомни', password: 'secret12' }, { 'X-Forwarded-For': '10.9.8.1' });
+  await owner('POST', '/api/plus/trial');
+  const plusNotes = async () => (await owner('GET', '/api/notifications')).body.items.filter(item => item.type.startsWith('plus-'));
+  const round = now => owner('POST', '/api/test/remind-plus', { now });
+  await round(Date.now());
+  assert.equal((await plusNotes()).length, 0, 'a fresh trial day: nothing yet');
+  await round(Date.now() + 22 * 3600e3);
+  await round(Date.now() + 22.5 * 3600e3);
+  let notes = await plusNotes();
+  assert.deepEqual(notes.map(item => item.type), ['plus-ending'], 'three hours before the end of a trial day, once');
+  assert.match(notes[0].text, /^Плюс закончится через 2 часа/);
+  assert.equal(notes[0].url, '/#/plus');
+  await round(Date.now() + 25 * 3600e3);
+  await round(Date.now() + 26 * 3600e3);
+  notes = await plusNotes();
+  assert.deepEqual(notes.map(item => item.type), ['plus-ended', 'plus-ending'], 'and once when it has ended');
+});

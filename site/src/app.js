@@ -2960,7 +2960,10 @@ function openBoost(projectId) {
 
 // A quiet row in the profile settings; the loud offer only ever appears as an ad slot in the feed.
 function plusRowHtml() {
-  if (hasPlusNow()) return `<button class="plus-row on" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Активен до ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
+  if (hasPlusNow()) {
+    const ending = remote.account.plusUntil - Date.now() < 3 * 864e5;
+    return `<button class="plus-row on ${ending ? 'ending' : ''}" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>${ending ? 'Заканчивается' : 'Активен до'} ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
+  }
   return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Без рекламы · ${rub(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
 }
 
@@ -5185,7 +5188,17 @@ modal.addEventListener('close', () => {
   document.querySelectorAll?.('.feed-item.in-view').forEach(syncFeedVideo);
 });
 modal.addEventListener('cancel', event => { event.preventDefault(); closeAnimated(); });
+// #/plus — a link from a notification: the profile with the Plus sheet open.
+function openPlusFromLink() {
+  if (location.hash !== '#/plus') return false;
+  history.replaceState?.(null, '', '#/me');
+  render();
+  openPlus();
+  return true;
+}
+
 window.addEventListener('hashchange', () => {
+  if (openPlusFromLink()) return;
   connectionVersion += 1;
   if (modal.open) modal.close();
   dialogContext = null;
@@ -6422,7 +6435,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle' };
+const noticeIcons = { 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -7853,6 +7866,7 @@ async function boot() {
   const params = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '') : null;
   if (params?.has('auth_error')) toast(params.get('auth_error'));
   if (params?.has('payment') && online) checkReturnedPayment(params.get('payment'));
+  if (online && me) openPlusFromLink();
   if (params?.has('auth_error') || params?.has('payment')) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
 }
 

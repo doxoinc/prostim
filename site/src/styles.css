@@ -3691,3 +3691,8 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .topup-prices th { font-weight: 650; }
 .topup-sheet .fine { text-align: left; }
 
+/* Plus about to end: the row in the profile turns amber */
+.plus-row.on.ending small { color: var(--amber); }
+.plus-row.on.ending em { color: var(--amber); }
+.notice-kind.kind-plus-ending, .notice-kind.kind-plus-ended { background: var(--grad); color: #fff; }
+

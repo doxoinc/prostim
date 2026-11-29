@@ -855,6 +855,38 @@ on('POST', '/api/plus/sparks', async ({ user }) => {
   return { plusUntil: user.plus.until, sparks: user.sparks };
 });
 
+// Plus ends at a known moment and never renews by itself: people hear about it before (3 days before a
+// month ends, 3 hours before a trial day ends) and when it has ended. Each is sent once per end date.
+const plural = (count, forms) => forms[count % 10 === 1 && count % 100 !== 11 ? 0 : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20) ? 1 : 2];
+function plusLeftText(left) {
+  if (left >= 864e5) { const days = Math.round(left / 864e5); return `через ${days} ${plural(days, ['день', 'дня', 'дней'])}`; }
+  const hours = Math.max(1, Math.round(left / 3600e3));
+  return `через ${hours} ${plural(hours, ['час', 'часа', 'часов'])}`;
+}
+function remindPlus(now = Date.now()) {
+  let changed = false;
+  for (const user of Object.values(D.users)) {
+    const plus = user.plus;
+    if (!plus?.until) continue;
+    const left = plus.until - now;
+    const lead = plus.trial ? 3 * 3600e3 : 3 * 864e5;
+    if (left > 0 && left <= lead && plus.remindedFor !== plus.until) {
+      plus.remindedFor = plus.until;
+      notifier.notify(user.id, { type: 'plus-ending', snippet: plusLeftText(left), url: '/#/plus' });
+      changed = true;
+    } else if (left <= 0 && plus.endedFor !== plus.until && now - plus.until < 7 * 864e5) {
+      plus.endedFor = plus.until;
+      notifier.notify(user.id, { type: 'plus-ended', url: '/#/plus' });
+      changed = true;
+    }
+  }
+  if (changed) db.save();
+}
+setInterval(() => remindPlus(), 10 * 60 * 1000).unref();
+// Tests move the clock of the round forward (PLUS_REMIND_TEST=1): POST /api/test/remind-plus { now }.
+if (process.env.PLUS_REMIND_TEST === '1') on('POST', '/api/test/remind-plus', async ({ body }) => { remindPlus(Number(body.now) || Date.now()); return { ok: true }; });
+setTimeout(() => remindPlus(), 5000).unref();
+
 function plusTrialOpen(user) {
   return Boolean(user && !user.plus && !user.plusTrialAt);
 }
