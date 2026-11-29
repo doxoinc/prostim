@@ -2233,6 +2233,35 @@ function agentUpdateCommand() {
   return /win/i.test(navigator.platform || '') ? `iwr ${origin}/agent.mjs -OutFile $HOME\\prostim-agent.mjs; node $HOME\\prostim-agent.mjs` : `curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs`;
 }
 
+// The cloud this month: what was spent and on what, prices per million tokens, the balance and the last tasks.
+async function openCloudUsage() {
+  if (!online || !me) return;
+  showDialog(`<div class="sheet-body usage-sheet"><h2 id="modal-title">Расход облака</h2><div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div></div>`, { kind: 'cloud-usage' });
+  let cloud = remote?.cloud;
+  try { cloud = (await apiCall('GET', '/api/cloud')).cloud; if (remote) remote.cloud = cloud; } catch {}
+  if (!modal.open || dialogContext?.kind !== 'cloud-usage') return;
+  const monthName = new Date().toLocaleDateString('ru-RU', { month: 'long' });
+  const usage = cloud?.usage || [];
+  const ours = usage.reduce((sum, line) => sum + line.usd, 0);
+  const own = usage.reduce((sum, line) => sum + line.ownUsd, 0);
+  const total = { input: 0, output: 0, cacheRead: 0, requests: 0 };
+  for (const line of usage) { total.input += line.input + line.cacheWrite; total.output += line.output; total.cacheRead += line.cacheRead; total.requests += line.requests; }
+  const plusShare = cloud?.limitUsd ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
+  const cards = [
+    [icon('coins'), 'Потрачено', moneyText(ours), `в ${monthName} · по ценам облака`],
+    ...(cloud?.limitUsd ? [[icon('crown'), cloud.plus ? 'Из Плюса' : 'Бесплатно', `${plusShare}%`, `включено в месяц · дальше списывается с баланса`]] : []),
+    [icon('sparkle'), 'Баланс', moneyText(cloud?.balanceUsd), cloud?.topup ? '<button class="text-link inline" data-action="cloud-topup">пополнить</button>' : 'на оплату облака'],
+    ...(own ? [[icon('lock'), 'Свой ключ', moneyText(own), 'платишь провайдеру напрямую']] : [])
+  ].map(([mark, label, value, hint]) => `<div class="usage-card">${mark}<small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
+  const rows = usage.length ? `<table class="usage-table"><thead><tr><th>Модель</th><th>Запросов</th><th>Вход</th><th>Выход</th><th>Из кэша</th><th>Стоимость</th></tr></thead><tbody>${usage.map(line => `<tr><td>${escapeHtml(shortModel(line.name))}</td><td>${line.requests}</td><td>${tokensText(line.input + line.cacheWrite)}</td><td>${tokensText(line.output)}</td><td>${tokensText(line.cacheRead)}</td><td>${moneyText(line.usd + line.ownUsd)}${line.ownUsd && !line.usd ? '<small> свой ключ</small>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td>Всего</td><td>${total.requests}</td><td>${tokensText(total.input)}</td><td>${tokensText(total.output)}</td><td>${tokensText(total.cacheRead)}</td><td>${moneyText(ours + own)}</td></tr></tfoot></table>` : '<p class="muted-line">В этом месяце облако ещё не работало.</p>';
+  const ownKey = (cloud?.models || []).some(item => item.own);
+  const prices = (cloud?.models || []).length ? `<table class="usage-table prices"><thead><tr><th>Модель</th><th>Вход</th><th>Выход</th><th>Чтение кэша</th><th>Запись в кэш</th></tr></thead><tbody>${cloud.models.map(item => `<tr><td>${escapeHtml(shortModel(item.name))}</td><td>$${item.input}</td><td>$${item.output}</td><td>$${item.cacheRead}</td><td>$${item.cacheWrite}</td></tr>`).join('')}</tbody></table><p class="hub-hint">Цены за миллион токенов${ownKey ? ' — цены Anthropic: облако идёт на твоём ключе, деньги списывает провайдер.' : ', с наценкой облака. Повторно прочитанный контекст (кэш) стоит в десятки раз дешевле обычного входа.'} Чем выше уровень рассуждений, тем больше выходных токенов и выше цена задачи.</p>` : '';
+  const tasks = (cloud?.tasks || []).map(task => `<a class="usage-task" href="#/ai/w/${encodeURIComponent(task.workspaceId)}" data-action="close-modal"><span><b>${escapeHtml(task.prompt || 'Задача')}</b><small>${escapeHtml([task.folder, shortModel(task.model), effortNames[task.effort] ? effortNames[task.effort].toLowerCase() : '', `${tokensText(task.input + task.output)} токенов`, timeAgo(task.at)].filter(Boolean).join(' · '))}</small></span><em>${moneyText(task.usd)}</em></a>`).join('');
+  const paused = cloud?.paused?.claude || cloud?.paused?.gpt ? `<p class="run-issue">${icon('coins')}<span><b>Облако на паузе:</b> у ключа сервиса закончились деньги у ${cloud.paused.claude ? 'Anthropic' : 'OpenAI'}. Это не твой баланс.</span></p>` : '';
+  const body = modal.querySelector?.('.usage-sheet');
+  if (body) body.innerHTML = `<h2 id="modal-title">Расход облака</h2><p class="hub-hint">Сколько облако про.стим потратило в ${monthName}, на какие модели и задачи. Сначала тратится то, что включено в Плюс, потом — баланс.</p>${paused}<div class="usage-cards">${cards}</div><h3 class="set-title">По моделям</h3>${rows}${prices ? `<h3 class="set-title">Цены</h3>${prices}` : ''}${tasks ? `<h3 class="set-title">Последние задачи</h3><div class="usage-tasks">${tasks}</div>` : ''}`;
+}
+
 // What this computer can run and, for everything it cannot, why and what to do.
 function openEngines(workspaceId) {
   const detail = ai.details.get(workspaceId) || (ai.workspaces || []).find(item => item.id === workspaceId);
@@ -2243,7 +2272,7 @@ function openEngines(workspaceId) {
   const outdated = agentOutdated(device);
   const agent = `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент про.стим ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с про.стим и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
   const keysNeeded = engines.some(engine => !engine.ok && /ключ|облак/i.test(`${engine.note} ${engine.label}`));
-  showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
+  showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${remote?.cloud ? `<button class="btn btn-ghost btn-sm" data-action="cloud-usage">${icon('coins')} Расход и цены</button>` : ''}${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
 }
 
 function workspaceCard(workspace) {
@@ -2379,6 +2408,7 @@ async function refreshWorkspaces() {
   if (layer?.open && layer.dataset.kind === 'guide' && guideDraft) drawGuide();
   if (modal.open && dialogContext?.kind === 'project' && dialogContext.id) rerenderHub(dialogContext.id);
   if (modal.open && dialogContext?.kind === 'engines' && dialogContext.id) openEngines(dialogContext.id);
+  if (modal.open && dialogContext?.kind === 'engine-picker' && dialogContext.id) openEnginePicker(dialogContext.id);
 }
 
 // Every answer re-renders the page, and a render asks for what is missing: a request that failed must
@@ -2515,6 +2545,106 @@ function accessHtml(detail) {
   return `<div class="access"><form id="share-form" class="share-form" data-id="${escapeHtml(detail.id)}"><label class="handle-field"><span>@</span><input name="handle" placeholder="ник" maxlength="21" autocomplete="off" autocapitalize="none" aria-label="Ник пользователя" required></label><select name="role" aria-label="Права"><option value="view">Смотреть</option><option value="run">Ставить задачи</option></select><button class="btn btn-primary btn-sm" type="submit">Открыть</button></form><div class="share-list">${shares}</div><p class="fine">Задачи от приглашённых выполняются на твоём компьютере и расходуют твой лимит Claude или Codex. Полный доступ — только для тебя. Для открытого публичного доступа подключай движок через API-ключ по условиям провайдера.</p><h3 class="sheet-sub">Компьютер</h3><div class="device-row">${icon('code')}<span><b>${escapeHtml(detail.device?.name || 'Компьютер')}</b><small>${escapeHtml(detail.device?.platform || '')} · предел: ${escapeHtml(modeNames[detail.device?.allow] || '')} · ${lastSeenText(detail.device)}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(detail.device?.id || '')}">Отвязать</button></div></div>`;
 }
 
+/* The engine of a task: where it runs and, in the cloud, which model and how hard it thinks */
+
+const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt';
+const CLOUD_CHOICE_AGENT = '0.7.0';
+const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
+const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена' };
+const shortModel = name => String(name || '').replace(/^Claude /, '');
+const cloudEngineLabel = label => String(label || '').replace(/^Облако про\.стим · /, '');
+
+function moneyText(usd) {
+  const value = Number(usd) || 0;
+  if (!value) return '$0';
+  return value < 0.01 ? '<$0.01' : `$${value < 10 ? value.toFixed(2) : Math.round(value)}`;
+}
+
+function tokensText(count) {
+  const value = Number(count) || 0;
+  if (value >= 1e6) return `${(value / 1e6).toFixed(value >= 1e7 ? 0 : 1).replace('.', ',')} млн`;
+  if (value >= 1e3) return `${(value / 1e3).toFixed(value >= 1e4 ? 0 : 1).replace('.', ',')} тыс.`;
+  return String(value);
+}
+
+// What this month in the cloud cost, on our key and on own keys together.
+function cloudMonthUsd(cloud = remote?.cloud) {
+  return (cloud?.usage || []).reduce((sum, line) => sum + (Number(line.usd) || 0) + (Number(line.ownUsd) || 0), 0);
+}
+
+// The choice in the task field is one button: where the task runs and, in the cloud, the model and how
+// hard it thinks. The values go with the form as hidden fields.
+function cloudChoiceOf(detail, engine) {
+  const models = engine === 'cloud' ? remote?.cloud?.models || [] : [];
+  const fresh = agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
+  const model = models.some(item => item.id === ai.model?.[detail.id]) ? ai.model[detail.id] : models[0]?.id || '';
+  const effort = effortNames[ai.effort?.[detail.id]] ? ai.effort[detail.id] : 'high';
+  return { models, fresh, model, effort, modelName: models.find(item => item.id === model)?.name || '' };
+}
+
+function enginePickerHtml(detail, engines, engine) {
+  const current = engines.find(item => item.id === engine) || engines[0];
+  const inCloud = isCloudEngine(engine);
+  const choice = inCloud ? cloudChoiceOf(detail, engine) : null;
+  const label = !current ? 'Демо' : inCloud
+    ? (choice.fresh && choice.modelName ? `${shortModel(choice.modelName)} · ${effortNames[choice.effort].toLowerCase()}` : choice.fresh && engine === 'cloud-gpt' ? `GPT · ${effortNames[choice.effort].toLowerCase()}` : cloudEngineLabel(current.label))
+    : current.label;
+  const hidden = `<input type="hidden" name="task-engine" value="${escapeHtml(current?.id || 'demo')}">${inCloud && choice.fresh ? `${choice.model ? `<input type="hidden" name="task-model" value="${escapeHtml(choice.model)}">` : ''}<input type="hidden" name="task-effort" value="${escapeHtml(choice.effort)}">` : ''}`;
+  return `${hidden}<button type="button" class="engine-chip ${inCloud ? 'cloud' : ''}" data-action="engine-pick" data-id="${escapeHtml(detail.id)}" aria-label="Где и чем выполнить задачу: ${escapeHtml(label)}">${icon(inCloud ? 'cloud' : 'monitor')}<span>${escapeHtml(label)}</span>${icon('chevronDown')}</button>${inCloud ? usageChipHtml() : ''}`;
+}
+
+// The picker: on the computer, in the cloud (Claude with its models, GPT), the scale of reasoning and the month.
+function openEnginePicker(workspaceId) {
+  const detail = ai.details.get(workspaceId);
+  if (!detail) return;
+  const all = detail.device?.engines || [];
+  const ready = all.filter(item => item.ok);
+  const engine = ready.some(item => item.id === ai.engine[detail.id]) ? ai.engine[detail.id] : ready[0]?.id || 'demo';
+  const choice = cloudChoiceOf(detail, 'cloud');
+  const effort = effortNames[ai.effort?.[detail.id]] ? ai.effort[detail.id] : 'high';
+  const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
+  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(item.id === 'claude' ? 'sparkle' : item.id === 'codex' ? 'code' : item.id === 'demo' ? 'play' : 'cloud')}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? (item.id === 'demo' ? 'показывает шаги без модели' : isCloudEngine(item.id) ? 'через облако про.стим' : 'на этом компьютере') : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
+  const local = all.filter(item => !isCloudEngine(item.id));
+  const claude = all.find(item => item.id === 'cloud');
+  const gpt = all.find(item => item.id === 'cloud-gpt');
+  let cloudPart = '';
+  if (claude) {
+    if (claude.ok && choice.fresh && choice.models.length) {
+      const kind = id => id.includes('opus') ? 'самая сильная' : id.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
+      cloudPart += `<div class="pick-provider"><b>${icon('cloud')} ${escapeHtml(cloudEngineLabel(claude.label))}</b><div class="pick-models">${choice.models.map(item => `<button class="pick-model ${engine === 'cloud' && item.id === choice.model ? 'on' : ''}" ${attrs('cloud', `data-model="${escapeHtml(item.id)}"`)}><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em></button>`).join('')}</div><small class="pick-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small></div>`;
+    } else {
+      cloudPart += row(claude);
+      if (claude.ok && !choice.fresh) cloudPart += `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`;
+    }
+  }
+  if (gpt) cloudPart += row(gpt);
+  const inCloud = isCloudEngine(engine);
+  const keys = Object.keys(effortNames);
+  const scale = inCloud && choice.fresh ? `<div class="pick-effort"><b>Рассуждения</b><div class="effort-scale" role="radiogroup" aria-label="Уровень рассуждений">${Object.entries(effortNames).map(([key, label], index) => `<button role="radio" aria-checked="${key === effort}" class="${key === effort ? 'on' : ''} ${keys.indexOf(effort) >= index ? 'lit' : ''}" data-action="effort-choose" data-id="${escapeHtml(workspaceId)}" data-effort="${key}"><i></i><span>${label}</span></button>`).join('')}</div><small class="pick-note">${escapeHtml(effortHints[effort])}. Выше уровень — дольше думает и дороже задача${engine === 'cloud-gpt' ? '; у GPT три уровня, два верхних работают как «высокое»' : ''}.</small></div>` : '';
+  const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако про.стим</h3><div class="pick-list">${cloudPart}</div>` : ''}${scale}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+}
+
+function chooseEngine(workspaceId, engine, model) {
+  ai.engine[workspaceId] = engine;
+  if (model) ai.model = { ...(ai.model || {}), [workspaceId]: model };
+  renderKeepingInput();
+  openEnginePicker(workspaceId);
+}
+
+function chooseEffort(workspaceId, effort) {
+  if (!effortNames[effort]) return;
+  ai.effort = { ...(ai.effort || {}), [workspaceId]: effort };
+  renderKeepingInput();
+  openEnginePicker(workspaceId);
+}
+
+function usageChipHtml() {
+  const cloud = remote?.cloud;
+  if (!cloud) return '';
+  return `<button type="button" class="cloud-chip" data-action="cloud-usage" title="Расход облака, цены и баланс">${icon('coins')}<span>${moneyText(cloudMonthUsd(cloud))}</span></button>`;
+}
+
 function composerHtml(detail) {
   if (!canRun(detail)) return '<p class="composer-note">У тебя доступ только на просмотр</p>';
   const modes = allowedModes(detail);
@@ -2525,7 +2655,7 @@ function composerHtml(detail) {
   const notReady = (detail.device?.engines || []).filter(item => !item.ok && item.note);
   const post = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = post && ai.mode !== 'read' ? `<label class="to-update ${ai.publish?.[detail.id] ? 'on' : ''}" title="Когда задача закончится, результат станет обновлением поста, подписчики получат уведомление"><input type="checkbox" name="task-publish" ${ai.publish?.[detail.id] ? 'checked' : ''}>${icon('bell')}<span>В обновления «${escapeHtml(post.title)}»</span></label>` : '';
-  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${engines.length > 1 ? `<select name="task-engine" aria-label="Движок">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select>` : `<span class="engine-name">${escapeHtml(engines[0]?.label || 'Демо')}</span>`}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
+  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
 }
 
 // Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
@@ -2533,7 +2663,17 @@ function composerHtml(detail) {
 function turnExtrasHtml(task, detail) {
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = linked && task.status === 'done' && !(task.autoPublish && task.publishedUpdate && !['nothing', 'skipped'].includes(task.publishedUpdate)) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}">${icon('send')} Опубликовать как обновление «${escapeHtml(linked.title)}»</button>` : '';
-  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${autoPublishHtml(task, linked)}${publish}</div>`;
+  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
+}
+
+function taskCostHtml(task) {
+  const issue = task.cloudIssue === 'credit'
+    ? `<p class="run-issue">${icon('coins')}<span><b>У облака про.стим закончились деньги у Anthropic.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери Codex или добавь свой ключ API, задача не списала ничего.</span></p>`
+    : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе Anthropic закончились деньги.</b> Пополни баланс на console.anthropic.com или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако про.стим.</span></p>` : '';
+  const spent = task.cloud;
+  if (!spent) return issue;
+  const parts = [shortModel(spent.model ? (remote?.cloud?.models || []).find(item => item.id === spent.model)?.name || spent.model : ''), effortNames[task.effort] ? `рассуждения: ${effortNames[task.effort].toLowerCase()}` : '', `${tokensText(spent.input + spent.output)} токенов`].filter(Boolean);
+  return `${issue}<button class="run-cost" data-action="cloud-usage">${icon('coins')}<span>${escapeHtml(parts.join(' · '))}</span><b>${moneyText(spent.usd)}${spent.own ? ' · свой ключ' : ''}</b></button>`;
 }
 
 function runsHtml(detail) {
@@ -2816,12 +2956,13 @@ async function submitTask(form) {
   ai.engine[id] = engine;
   const continueChat = data.has('task-continue') ? data.get('task-continue') === 'on' : false;
   const publish = data.get('task-publish') === 'on';
+  const cloudChoice = isCloudEngine(engine) ? { ...(data.get('task-model') ? { model: String(data.get('task-model')) } : {}), ...(data.get('task-effort') ? { effort: String(data.get('task-effort')) } : {}) } : {};
   dictation?.stop();
   try {
     const files = ai.attachments[id] || [];
     await Promise.all(files.filter(item => item.task).map(item => item.task));
     if (files.some(item => item.status === 'error')) throw new Error('Убери файлы с ошибкой');
-    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, continue: continueChat, attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}) });
+    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, continue: continueChat, attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
     if (!detail.tasks.some(item => item.id === task.id)) detail.tasks.push(task);
     for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
     ai.attachments[id] = [];
@@ -4003,6 +4144,10 @@ document.addEventListener('click', async event => {
   else if (action === 'guide') openGuide();
   else if (action === 'folder-publish') publishFromFolder(id);
   else if (action === 'engines-info') openEngines(id);
+  else if (action === 'cloud-usage') openCloudUsage();
+  else if (action === 'engine-pick') openEnginePicker(id);
+  else if (action === 'engine-choose') chooseEngine(id, target.dataset.engine, target.dataset.model);
+  else if (action === 'effort-choose') chooseEffort(id, target.dataset.effort);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
@@ -4843,6 +4988,8 @@ document.addEventListener('change', async event => {
   else if (target.name === 'pair-os') { ai.pairOs = target.value; renderKeepingInput(); }
   else if (target.name === 'task-mode') ai.mode = target.value;
   else if (target.name === 'task-engine') { ai.engine[route().extra] = target.value; renderKeepingInput(); }
+  else if (target.name === 'task-model') ai.model = { ...(ai.model || {}), [route().extra]: target.value };
+  else if (target.name === 'task-effort') { ai.effort = { ...(ai.effort || {}), [route().extra]: target.value }; target.title = effortHints[target.value] || ''; }
   else if (target.name === 'task-continue') ai.continueChat = target.checked;
   else if (target.name === 'task-publish') {
     const id = target.closest?.('form')?.dataset.id;
@@ -6498,7 +6645,7 @@ function haptic(kind = 'tap') {
 
 // Which taps answer with which tick. Everything else stays silent: a buzz on every button tires.
 const hapticActions = {
-  vote: 'tap', save: 'tap', gift: 'tap', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
+  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'effort-choose': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
   'comment-accept': 'success', 'playtest-join': 'tap', 'pin-comment': 'tap', 'plus-trial': 'tap',
   'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'

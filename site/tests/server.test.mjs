@@ -58,6 +58,7 @@ function startOauthMock() {
       const sent = JSON.parse(body || '{}');
       anthropicCalls.push({ path: url.pathname, key: request.headers['x-api-key'] || String(request.headers.authorization || '').replace(/^Bearer /, ''), beta: request.headers['anthropic-beta'] || '', version: request.headers['anthropic-version'] || '', body: sent });
       if (url.pathname.endsWith('/count_tokens')) return json({ input_tokens: 42 });
+      if (JSON.stringify(sent.messages || []).includes('NO_CREDIT')) { response.writeHead(400, { 'Content-Type': 'application/json' }); return response.end('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'); }
       const usage = { input_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
       if (!sent.stream) return json({ id: 'msg_1', type: 'message', role: 'assistant', model: sent.model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { ...usage, output_tokens: 500 } });
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -970,7 +971,7 @@ test('behind CloudFront the session cookie is Secure and the viewer address is t
 });
 
 // The real agent against this server: a new project from the guide, commit times and the repository link.
-test('agent 0.6.0: «Новый проект» makes a folder and runs the first task; git reports times and the repository', async t => {
+test('the agent: «Новый проект» makes a folder and runs the first task; git reports times and the repository', async t => {
   try { execFileSync('git', ['--version'], { stdio: 'ignore' }); } catch { t.skip('git is not installed'); return; }
   const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-agent-'));
   const existing = path.join(home, 'existing');
@@ -995,7 +996,7 @@ test('agent 0.6.0: «Новый проект» makes a folder and runs the first
   };
   try {
     const folder = await until(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'existing'), 'agent online');
-    assert.equal(folder.device.version, '0.6.0');
+    assert.equal(folder.device.version, /const VERSION = '([\d.]+)'/.exec(await readFile(path.join(root, 'agent/prostim-agent.mjs'), 'utf8'))[1]);
     assert.equal(folder.remote, 'https://github.com/qa-example/game', 'the repository comes without the login and the token');
     const report = (await owner('GET', `/api/workspaces/${folder.id}/git`)).body;
     assert.equal(report.remote, 'https://github.com/qa-example/game');
@@ -1042,4 +1043,42 @@ test('engines of a computer: all of them are kept, and an agent without the clou
   assert.deepEqual(freshDevice.engines.map(engine => engine.id), ['cloud', 'codex', 'cloud-gpt', 'demo', 'claude'], 'the fifth engine is no longer dropped');
   assert.equal(freshDevice.engines.find(engine => engine.id === 'claude').ok, true);
   assert.match((await owner('GET', '/api/bootstrap')).body.config.agent, /^\d+\.\d+\.\d+$/, 'the site knows the newest agent');
+});
+
+// Last on purpose: running out of money pauses the cloud on our key for everyone for a while.
+test('cloud per task: the chosen model and level of reasoning, what the task cost, and a pause when money ran out', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'modelowner', name: 'Модели', password: 'secret12' }, { 'X-Forwarded-For': '10.3.0.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.3.0.2' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.7.0', engines: [{ id: 'cloud', label: 'Облако · Claude', ok: true }], workspaces: [{ key: 'm', name: 'm' }], allow: 'edit' }) }).then(response => response.json());
+  const workspaceId = hello.workspaces.m;
+  const made = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай меню', mode: 'edit', engine: 'cloud', model: 'claude-sonnet-5-5', effort: 'high' });
+  assert.equal(made.body.task.model, 'claude-sonnet-5-5');
+  assert.equal(made.body.task.effort, 'high');
+  const odd = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'edit', engine: 'cloud', model: 'claude-fable-5-2', effort: 'turbo' });
+  assert.equal(odd.body.task.model, '', 'only the cloud models');
+  assert.equal(odd.body.task.effort, '', 'only known levels');
+  const call = (text, modelId = 'claude-opus-5-5') => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}~${made.body.task.id}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: modelId, max_tokens: 64, messages: [{ role: 'user', content: text }] }) });
+  assert.equal((await call('x')).status, 200);
+  assert.equal(anthropicCalls.at(-1).body.model, 'claude-sonnet-5-5', 'the task chose Sonnet');
+  assert.equal(anthropicCalls.at(-1).body.output_config.effort, 'high');
+  await (await call('кратко', 'claude-3-5-haiku-latest')).json();
+  assert.equal(anthropicCalls.at(-1).body.model, 'claude-haiku-5-5', 'background calls stay on Haiku');
+  assert.equal(anthropicCalls.at(-1).body.output_config, undefined);
+  const task = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
+  assert.equal(task.cloud.requests, 2);
+  assert.ok(task.cloud.usd > 0, 'the task knows what it cost');
+  const sheet = (await owner('GET', '/api/cloud')).body.cloud;
+  assert.deepEqual(sheet.models.map(item => item.id), ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+  assert.ok(sheet.models[0].input > 4, 'our price per million is above the list price');
+  assert.ok(sheet.usage.some(line => line.id === 'claude-sonnet-5-5' && line.requests === 1 && line.input === 1000));
+  assert.equal(sheet.tasks[0].id, made.body.task.id);
+  const broke = await call('NO_CREDIT');
+  assert.equal(broke.status, 400);
+  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id).cloudIssue, 'credit');
+  assert.equal((await owner('GET', '/api/cloud')).body.cloud.paused.claude, true);
+  const refused = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud' });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.error, /на паузе.*не твой баланс/);
 });

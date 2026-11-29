@@ -517,3 +517,21 @@ test('a computer that just left says so in words, and an old agent is noticed', 
   assert.equal(runInContext("agentOutdated({ version: '0.6.0' })", app.context), false);
   assert.equal(runInContext("agentOutdated({ version: '' })", app.context), false, 'no version, no claim');
 });
+
+test('the engine button: a cloud task carries its model and level, an old agent is told, money reads short', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { config: { agent: '0.7.0' }, cloud: { models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5', input: 4.8, output: 24 }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', input: 0.12, output: 0.6 }], usage: [{ usd: 0.4, ownUsd: 0.02 }] } }; ai.model = { w1: 'claude-haiku-5-5' }; ai.effort = { w1: 'xhigh' };`, app.context);
+  const engines = JSON.stringify([{ id: 'codex', label: 'Codex', ok: true }, { id: 'cloud', label: 'Облако про.стим · Claude', ok: true }]);
+  const fresh = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.7.0' } }, ${engines}, 'cloud')`, app.context);
+  assert.match(fresh, /name="task-model" value="claude-haiku-5-5"/);
+  assert.match(fresh, /name="task-effort" value="xhigh"/);
+  assert.match(fresh, /Haiku 5\.5 · очень высокое/);
+  assert.match(fresh, /data-action="cloud-usage"[^>]*>.*\$0\.42/, 'the month on our key and own keys together');
+  const old = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.6.0' } }, ${engines}, 'cloud')`, app.context);
+  assert.doesNotMatch(old, /task-model|task-effort/, 'an agent before 0.7.0 cannot pass a model on');
+  const local = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.7.0' } }, ${engines}, 'codex')`, app.context);
+  assert.match(local, /name="task-engine" value="codex"/);
+  assert.doesNotMatch(local, /task-model|cloud-usage/);
+  assert.equal(runInContext('moneyText(0.004)', app.context), '<$0.01');
+  assert.equal(runInContext('tokensText(1234567)', app.context), '1,2 млн');
+});

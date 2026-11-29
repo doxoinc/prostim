@@ -64,6 +64,11 @@ function openaiCost(env, usage = {}) {
 }
 
 const MODEL_NAMES = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5' };
+// The models a task in the cloud may ask for, strongest first, and the levels of reasoning (output_config.effort).
+export const CLOUD_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+export const CLOUD_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Codex speaks the Responses API, whose reasoning has three levels: the top two of ours become its highest.
+const GPT_EFFORT = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' };
 const PROVIDERS = ['claude', 'gpt'];
 // What a key of each provider looks like, so a typo is caught before the provider is asked.
 const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/ };
@@ -197,7 +202,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   const userTag = userId => createHmac('sha256', secret()).update(`user:${userId}`).digest('hex').slice(0, 32);
 
   function deviceOf(token) {
-    const match = /^pc_([\w-]+)\.([\w-]+)$/.exec(String(token || ''));
+    const match = /^pc_([\w-]+)\.([\w-]+?)(?:~[\w-]+)?$/.exec(String(token || ''));
     if (!match) return null;
     const expected = Buffer.from(sign(match[1]));
     const given = Buffer.from(match[2]);
@@ -205,6 +210,20 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const device = D.devices?.[match[1]];
     return device && !device.revoked ? device : null;
   }
+
+  // The task a model call belongs to: only a task of the same computer counts.
+  function taskOf(token, device) {
+    const id = /~([\w-]+)$/.exec(String(token || ''))?.[1];
+    const task = id ? D.tasks?.[id] : null;
+    return task && D.workspaces?.[task.workspaceId]?.deviceId === device.id ? task : null;
+  }
+
+  // When Anthropic or OpenAI says the service's own account has no money left, the cloud on our key is
+  // off for a while for everyone, so tasks are not sent only to fail. A new key and a restart clear it.
+  const creditOut = { claude: 0, gpt: 0 };
+  const CREDIT_PAUSE = 10 * 60 * 1000;
+  const outOfCredit = provider => Date.now() - creditOut[provider] < CREDIT_PAUSE;
+  const creditMessage = error => /credit balance|insufficient_quota|billing/i.test(JSON.stringify(error || {}));
 
   const blockedCountry = address => {
     const country = countryOf(address);
@@ -218,9 +237,23 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
 
   const limitFor = user => (!hasPlus(user) ? limits.free() : paidPlus(user) ? limits.plus() : limits.trial());
 
-  function record(userId, modelId, usage, cost = cloudCost(modelId, usage), own = false) {
+  function record(userId, modelId, usage, cost = cloudCost(modelId, usage), own = false, task = null) {
     if (!usage) return;
     const entry = usageOf(userId);
+    // Per model, for the usage sheet: what went in, what came out and what it cost the person.
+    const input = Number(usage.input_tokens) || 0;
+    const output = Number(usage.output_tokens) || 0;
+    const cacheRead = Number(usage.cache_read_input_tokens) || Number(usage.input_tokens_details?.cached_tokens) || 0;
+    const cacheWrite = Number(usage.cache_creation_input_tokens) || 0;
+    const paid = own ? cost : ours(cost);
+    entry.models ||= {};
+    const line = entry.models[modelId || 'unknown'] ||= { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, usd: 0, ownUsd: 0 };
+    Object.assign(line, { requests: line.requests + 1, input: line.input + input, output: line.output + output, cacheRead: line.cacheRead + cacheRead, cacheWrite: line.cacheWrite + cacheWrite });
+    if (own) line.ownUsd = round(line.ownUsd + paid, 6); else line.usd = round(line.usd + paid, 6);
+    if (task) {
+      const spent = task.cloud ||= { usd: 0, input: 0, output: 0, cacheRead: 0, requests: 0, own };
+      Object.assign(spent, { usd: round(spent.usd + paid, 6), input: spent.input + input + cacheWrite, output: spent.output + output, cacheRead: spent.cacheRead + cacheRead, requests: spent.requests + 1, model: modelId || spent.model || '' });
+    }
     // Calls on the person's own key are counted for them to see, apart from our budget.
     if (own) {
       entry.ownUsd = Math.round(((entry.ownUsd || 0) + cost) * 1e6) / 1e6;
@@ -267,8 +300,34 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       needsPay: included - entry.usd <= 0 && balanceOf(user) <= 0,
       balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
       includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(),
-      own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100
+      own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100,
+      models: modelList(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
+      paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt') }
     };
+  }
+
+  // The Claude models a task may ask for and their price per million tokens: ours on our key, the
+  // provider's on the person's own key (they pay it there).
+  function modelList(userId) {
+    const own = ownEntry(userId, 'claude');
+    if (own?.base) return [];
+    if (!own && !key()) return [];
+    return CLOUD_MODELS.map(id => {
+      const price = PRICES[id];
+      const at = value => round(own ? value : ours(value), 3);
+      return { id, name: MODEL_NAMES[id], input: at(price.input), output: at(price.output), cacheRead: at(price.cacheRead), cacheWrite: at(price.input * 1.25), own: Boolean(own) };
+    });
+  }
+
+  function usageLines(entry) {
+    return Object.entries(entry.models || {}).map(([id, line]) => ({ id, name: MODEL_NAMES[id] || id, ...line, usd: round(line.usd, 4), ownUsd: round(line.ownUsd, 4) })).sort((left, right) => (right.usd + right.ownUsd) - (left.usd + left.ownUsd));
+  }
+
+  // The person's last tasks that used the cloud this month: what each one cost.
+  function recentTasks(userId) {
+    const since = Date.parse(`${month()}-01T00:00:00Z`);
+    return Object.values(D.tasks || {}).filter(task => task.userId === userId && task.cloud && task.createdAt >= since).sort((left, right) => right.createdAt - left.createdAt).slice(0, 12)
+      .map(task => ({ id: task.id, workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', prompt: String(task.prompt || '').split('\n')[0].slice(0, 90), model: MODEL_NAMES[task.cloud.model] || task.cloud.model || '', effort: task.effort || '', usd: round(task.cloud.usd, 4), input: task.cloud.input, output: task.cloud.output, own: Boolean(task.cloud.own), at: task.createdAt }));
   }
 
   // Our prices per million tokens in dollars, for the models the cloud runs.
@@ -290,6 +349,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако про.стим пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
     if (own) return '';
+    if (outOfCredit(provider)) return `Облако про.стим · ${provider === 'gpt' ? 'GPT' : 'Claude'} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
     // The month's included amount first, then the balance; refused only when both are spent.
     if (user && usageOf(user.id).usd >= limitFor(user) && balanceOf(user) <= 0) {
       if (!hasPlus(user) && limits.free() <= 0) return 'Облако про.стим — по балансу или в Плюсе: пополни баланс или подключи Плюс';
@@ -388,6 +448,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   }
 
   // Claude Code may ask for any model; the cloud runs ours, and Haiku for its small background calls.
+  // Without a task's choice (an agent before 0.7.0) the cloud runs the server's model.
   function pickModel(requested) {
     const allowed = new Set([model(), 'claude-haiku-5-5']);
     if (allowed.has(requested)) return requested;
@@ -435,7 +496,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const user = D.users[device.ownerId];
     const why = refusal(user, clientIp(request), provider);
     if (why) { fail(403, 'permission_error', why); return null; }
-    return { device, user, own: ownEntry(user?.id, provider) };
+    return { device, user, own: ownEntry(user?.id, provider), task: taskOf(request.headers['x-api-key'] || bearer, device) };
   }
 
   // Codex → OpenAI Responses API, with our key. The model is the one Codex asks for, unless the server
@@ -452,6 +513,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     // Another service names its models its own way; to OpenAI only GPT models go.
     if (!own?.base && !/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако про.стим работает только с моделями GPT');
     if (!own?.base) body.safety_identifier = userTag(who.user.id);
+    if (who.task?.effort && !own?.base) body.reasoning = { ...(body.reasoning || {}), effort: GPT_EFFORT[who.task.effort] || 'medium' };
     if (own?.base && !(await publicHost(own.base))) return openaiError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');
     const abort = new AbortController();
     request.on('close', () => { if (!response.writableEnded) abort.abort(); });
@@ -487,9 +549,22 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       if (!abort.signal.aborted) console.error('cloud gpt stream:', error?.message || error);
     }
     response.end();
-    if (upstream.status >= 400) return;
+    if (upstream.status >= 400) {
+      if (!streamed && creditMessage(Buffer.concat(chunks).toString('utf8'))) noteCredit('gpt', own, who.task);
+      return;
+    }
     if (!streamed) { try { usage = JSON.parse(Buffer.concat(chunks).toString('utf8')).usage || null; } catch {} }
-    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage), Boolean(own));
+    if (usage) record(who.user.id, body.model, usage, openaiCost(env, usage), Boolean(own), who.task);
+  }
+
+  // Money ran out at the provider: on our key the cloud pauses for everyone and the server log says so;
+  // either way the task learns whose balance it was, so the person is told what to do.
+  function noteCredit(provider, own, task) {
+    if (!own) {
+      if (!outOfCredit(provider)) console.error(`cloud: на ключе ${PROVIDER_NAMES[provider]} у сервиса закончились деньги — пополни счёт или замени ключ (SSM /prostim/env/${provider === 'gpt' ? 'CLOUD_OPENAI_API_KEY' : 'CLOUD_ANTHROPIC_API_KEY'})`);
+      creditOut[provider] = Date.now();
+    }
+    if (task) { task.cloudIssue = own ? 'own-credit' : 'credit'; save(); }
   }
 
   async function handle(request, response, pathname) {
@@ -498,11 +573,16 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (request.method !== 'POST' || !route) return anthropicError(response, 404, 'not_found_error', 'Не найдено');
     const who = admit(request, response, 'claude');
     if (!who) return;
-    const { user, own } = who;
+    const { user, own, task } = who;
     let body;
     try { body = JSON.parse(await readBody(request)); } catch (error) { return anthropicError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
-    // On the person's own key the model is theirs to choose; on ours it is the one we run.
-    body.model = own ? own.model || body.model || model() : pickModel(body.model);
+    // The task may name a model and a level of reasoning (agent 0.7.0 and newer). Claude Code's small
+    // background calls (Haiku) stay as they are.
+    const chosen = CLOUD_MODELS.includes(task?.model) ? task.model : '';
+    const background = /haiku/i.test(String(body.model || '')) && chosen !== 'claude-haiku-5-5';
+    // On the person's own key the model is theirs to choose; on ours it is one of the models we run.
+    body.model = own ? own.model || (chosen && !background && !own.base ? chosen : body.model) || model() : background ? 'claude-haiku-5-5' : chosen || pickModel(body.model);
+    if (route === 'messages' && task?.effort && CLOUD_EFFORTS.includes(task.effort) && !background && !own?.base) body.output_config = { ...(body.output_config || {}), effort: task.effort };
     // Our tag and our extras go to Anthropic only; another service may not know them.
     if (route === 'messages' && !own?.base) body.metadata = { ...(body.metadata || {}), user_id: userTag(user.id) };
     if (own?.base && !(await publicHost(own.base))) return anthropicError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');
@@ -525,6 +605,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     } catch (error) {
       if (abort.signal.aborted) return response.end();
       if (error?.status) {
+        if (creditMessage(error.error || error.message)) noteCredit('claude', own, task);
         response.writeHead(error.status, { 'Content-Type': 'application/json; charset=utf-8' });
         return response.end(JSON.stringify(error.error || { type: 'error', error: { type: 'api_error', message: error.message } }));
       }
@@ -550,9 +631,9 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (upstream.status >= 400) return;
     if (streamed) {
       const { modelId, usage } = meter.result();
-      record(user.id, modelId || body.model, usage, undefined, Boolean(own));
+      record(user.id, modelId || body.model, usage, undefined, Boolean(own), task);
     } else {
-      try { const message = JSON.parse(Buffer.concat(chunks).toString('utf8')); record(user.id, message.model || body.model, message.usage, undefined, Boolean(own)); } catch {}
+      try { const message = JSON.parse(Buffer.concat(chunks).toString('utf8')); record(user.id, message.model || body.model, message.usage, undefined, Boolean(own), task); } catch {}
     }
   }
 

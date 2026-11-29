@@ -20,7 +20,7 @@ import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO
 import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
-import { createCloud } from './cloud.mjs';
+import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
 import { embeddable, linkDraft, safeFetch } from './linkpreview.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
@@ -309,7 +309,8 @@ function workspaceAudience(workspace) {
 
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '' };
+  return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
+    model: task.model || '', effort: task.effort || '', cloud: task.cloud ? { usd: task.cloud.usd, input: task.cloud.input, output: task.cloud.output, cacheRead: task.cloud.cacheRead || 0, requests: task.cloud.requests, model: task.cloud.model || '', own: Boolean(task.cloud.own) } : null, cloudIssue: task.cloudIssue || '' };
 }
 
 // The newest agent, read from the file the site hands out: the site can say when a computer runs an older one.
@@ -397,7 +398,7 @@ function deliverTask(task) {
   const device = workspace && D.devices[workspace.deviceId];
   const stream = device && agentStreams.get(device.id);
   if (!stream) return false;
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [] });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}) });
   return true;
 }
 
@@ -955,6 +956,12 @@ on('POST', '/api/plus', async ({ request, user, body }) => {
   const first = !user.plusPaidAt;
   const payment = await startPayment(request, user, { kind: 'plus', amount: plusPriceFor(user), description: `${plusPlan.title} · ${plusPlan.days} дней${first ? ' · первый месяц со скидкой' : ''}`, title: plusPlan.title, ref: plusPlan.id, method: body.method });
   return { payment: paymentView(payment) };
+});
+
+// The cloud as the usage sheet shows it, fresh: the month by model, prices and the last tasks.
+on('GET', '/api/cloud', async ({ request, user }) => {
+  needUser(user);
+  return { cloud: { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } };
 });
 
 on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
@@ -2664,6 +2671,11 @@ function createTask(user, workspaceId, body, extra = {}) {
     const why = cloud.refusal(D.users[device.ownerId], '', engine === 'cloud-gpt' ? 'gpt' : 'claude');
     if (why) fail(403, why);
   }
+  // A model and a level of reasoning for the cloud: the server enforces them on every model call.
+  const cloudChoice = engine === 'cloud' || engine === 'cloud-gpt' ? {
+    ...(engine === 'cloud' && CLOUD_MODELS.includes(body.model) ? { model: body.model } : {}),
+    ...(CLOUD_EFFORTS.includes(body.effort) ? { effort: body.effort } : {})
+  } : {};
   let resumeSessionId = null;
   if (body.continue) {
     const previous = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id && task.engine === engine && task.sessionId).sort((left, right) => right.createdAt - left.createdAt)[0];
@@ -2677,7 +2689,7 @@ function createTask(user, workspaceId, body, extra = {}) {
   // «В обновления поста»: when the task is done, its result becomes an update of the post linked to the folder.
   const post = body.publish === true && mode !== 'read' ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === user.id) : null;
   const auto = post ? { projectId: post.id, autoPublish: true } : {};
-  const task = { id: `k-${randomUUID().slice(0, 12)}`, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
+  const task = { id: `k-${randomUUID().slice(0, 12)}`, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
   D.tasks[task.id] = task;
   const delivered = deliverTask(task);
   updateTask(task, { status: delivered ? 'sent' : 'waiting' });

@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -333,14 +333,18 @@ async function hello(first = false) {
 // token is good only for that; the user's own Anthropic key or login are kept out of the way.
 let cloudAccess = null;
 
-function cloudEnv() {
+// The cloud token carries the task after «~»: the site then applies the task's model and level of
+// reasoning to every model call and counts what the task cost.
+const cloudToken = taskId => (taskId ? `${cloudAccess.token}~${taskId}` : cloudAccess.token);
+
+function cloudEnv(command = {}) {
   if (!cloudAccess?.base) return null;
   return {
     ANTHROPIC_BASE_URL: new URL(cloudAccess.base, config.server).href.replace(/\/$/, ''),
-    ANTHROPIC_AUTH_TOKEN: cloudAccess.token,
+    ANTHROPIC_AUTH_TOKEN: cloudToken(command.taskId),
     ANTHROPIC_API_KEY: '',
     CLAUDE_CODE_OAUTH_TOKEN: '',
-    ANTHROPIC_MODEL: cloudAccess.model || '',
+    ANTHROPIC_MODEL: command.model || cloudAccess.model || '',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
   };
 }
@@ -580,7 +584,7 @@ async function runTask(command, workspace, emitter) {
   let status;
   if (engine.id === 'claude') status = await runClaude(command, workspace, mode, engine, emitter);
   else if (engine.id === 'cloud') {
-    const env = cloudEnv();
+    const env = cloudEnv(command);
     if (env) status = await runClaude(command, workspace, mode, engine, emitter, env);
     else { emitter.push({ kind: 'error', text: 'Облачный режим сейчас недоступен для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
   }
@@ -736,7 +740,9 @@ function codexCloudArgs(access) {
 async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
   const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
-  const provider = cloud ? codexCloudArgs(cloud) : [];
+  // Codex has three levels of reasoning: the top two of the site's become its highest.
+  const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];
+  const provider = cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : [];
   const args = command.sessionId
     ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
     : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
@@ -764,7 +770,7 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
     else if (event.type === 'item.completed' && item.type === 'error' && !/unrecognized configuration|deprecated/i.test(item.message || '')) emitter.push({ kind: 'notice', text: clip(item.message, 2000) });
     else if (event.type === 'turn.completed') { finished = 'done'; emitter.push({ kind: 'done', ok: true, text: clip(lastMessage, 12000), durationMs: Date.now() - started, tokens: (event.usage?.input_tokens || 0) + (event.usage?.output_tokens || 0), sessionId }); }
     else if (event.type === 'turn.failed' || event.type === 'error') { finished = 'error'; const text = event.error?.message || event.message || 'Ошибка Codex'; emitter.push({ kind: 'error', text: clip(text, 3000), hint: loginHint.test(text) ? 'Выполни «codex login» на компьютере.' : '' }); }
-  }, cloud ? { PROSTIM_CLOUD_TOKEN: cloud.token } : null);
+  }, cloud ? { PROSTIM_CLOUD_TOKEN: cloudToken(command.taskId) } : null);
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000) }); return 'error'; }
   return finished;
