@@ -566,7 +566,7 @@ test('promotion: paid in test mode, shown to others between posts, never to Plus
   assert.equal((await owner('POST', '/api/promotions', { projectId: project.id, plan: 'forever' })).status, 400);
   const bought = await owner('POST', '/api/promotions', { projectId: project.id, plan: 'week' });
   assert.equal(bought.status, 200);
-  assert.equal(bought.body.payment.amount, 790);
+  assert.equal(bought.body.payment.amount, 7.99);
   assert.equal(bought.body.payment.mode, 'test');
   assert.equal(bought.body.promotion.status, 'pending');
   const bought_ = list => list.filter(ad => !ad.id.startsWith('ad-demo-'));
@@ -591,14 +591,14 @@ test('promotion: paid in test mode, shown to others between posts, never to Plus
   assert.equal(stats.shown, 2, 'each viewer counts once, the author not at all');
   assert.equal(stats.clicks, 2);
   const plus = await viewer('POST', '/api/plus');
-  assert.equal(plus.body.payment.amount, 149, 'the first month is at half price');
+  assert.equal(plus.body.payment.amount, 0.99, 'the first month is cheaper');
   await viewer('POST', `/api/payments/${plus.body.payment.id}/test`);
   const after = (await viewer('GET', '/api/bootstrap')).body;
   assert.deepEqual(after.ads, [], 'Plus means no ads');
   assert.ok(after.account.plusUntil > Date.now() + 29 * 864e5);
   assert.equal(after.users.find(user => user.handle === 'adviewer').plus, true);
   const discounted = await viewer('POST', '/api/projects', { title: 'Мой', summary: 'Тест', category: 'apps', images: [] });
-  assert.equal((await viewer('POST', '/api/promotions', { projectId: discounted.body.project.id, plan: 'week' })).body.payment.amount, 632, 'Plus takes 20% off');
+  assert.equal((await viewer('POST', '/api/promotions', { projectId: discounted.body.project.id, plan: 'week' })).body.payment.amount, 6.39, 'Plus takes 20% off');
 });
 
 test('versions: an open project is continued as its own post, and its code goes to the new author’s computer', async () => {
@@ -872,13 +872,14 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   const ip = { 'X-Forwarded-For': '10.9.6.1' };
   await owner('POST', '/api/auth/register', { handle: 'balanceuser', name: 'Баланс', password: 'secret12' }, ip);
   assert.equal((await owner('POST', '/api/cloud/topup', { amount: 123 })).status, 400, 'only the offered amounts');
-  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 300 }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not from a region the cloud does not serve');
-  const { payment } = (await owner('POST', '/api/cloud/topup', { amount: 300 }, ip)).body;
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 10 }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not from a region the cloud does not serve');
+  const { payment } = (await owner('POST', '/api/cloud/topup', { amount: 10 }, ip)).body;
   assert.equal(payment.kind, 'cloud');
-  assert.equal(payment.amount, 300);
+  assert.equal(payment.amount, 10);
+  assert.equal(payment.currency, 'USD');
   await owner('POST', `/api/payments/${payment.id}/test`);
   let cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
-  assert.equal(cloud.balanceRub, 300);
+  assert.equal(cloud.balanceUsd, 10);
   assert.ok(cloud.prices.length >= 2);
 
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
@@ -888,13 +889,13 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   // Each answer of the stand-in costs $0.014 at list price; the free amount here is $0.02.
   await call();
   cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
-  assert.equal(cloud.balanceRub, 300, 'the free amount pays first');
+  assert.equal(cloud.balanceUsd, 10, 'the free amount pays first');
   await call();
   await call();
   cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
-  // $0.042 in all: $0.02 free, $0.022 × 1.2 × 100 = 2.64 ₽ from the balance.
-  assert.equal(cloud.paidRub, 2.64);
-  assert.equal(cloud.balanceRub, 297.36);
+  // $0.042 in all: $0.02 free, $0.022 × 1.2 = $0.0264 from the balance.
+  assert.equal(cloud.paidUsd, 0.03);
+  assert.equal(cloud.balanceUsd, 9.97);
   assert.equal(cloud.usedUsd, 0.02);
   assert.equal(cloud.needsPay, false);
   assert.equal(cloud.topup, true);

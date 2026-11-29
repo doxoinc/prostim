@@ -3696,3 +3696,8 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .plus-row.on.ending em { color: var(--amber); }
 .notice-kind.kind-plus-ending, .notice-kind.kind-plus-ended { background: var(--grad); color: #fff; }
 
+/* Waiting for a payment made in Telegram */
+.pay-wait { text-align: center; }
+.pay-wait-state { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 16px; color: var(--muted); font-size: 14px; }
+.pay-wait-state .spin { flex: none; }
+

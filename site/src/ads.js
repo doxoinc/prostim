@@ -5,18 +5,18 @@
 export const AD_EVERY = 5;
 
 export const boostPlans = [
-  { id: 'day', title: '1 день', days: 1, impressions: 300, price: 149 },
-  { id: 'week', title: '7 дней', days: 7, impressions: 3000, price: 790, best: true },
-  { id: 'month', title: '30 дней', days: 30, impressions: 15000, price: 2490 }
+  { id: 'day', title: '1 день', days: 1, impressions: 300, price: 1.99 },
+  { id: 'week', title: '7 дней', days: 7, impressions: 3000, price: 7.99, best: true },
+  { id: 'month', title: '30 дней', days: 30, impressions: 15000, price: 24.99 }
 ];
 
 export const PLUS_DISCOUNT = 0.2;
 
-// Top-ups of the ИИ-мир cloud balance, in rubles.
-export const cloudPacks = [300, 1000, 3000];
+// Top-ups of the ИИ-мир cloud balance, in US dollars (all prices are).
+export const cloudPacks = [3, 10, 30];
 
 export const plusPlan = {
-  id: 'plus', title: 'про.стим Плюс', price: 299, firstPrice: 149, trialHours: 24, days: 30,
+  id: 'plus', title: 'про.стим Плюс', price: 2.99, firstPrice: 0.99, trialHours: 24, days: 30,
   perks: ['Лента без рекламы', `Скидка ${PLUS_DISCOUNT * 100}% на продвижение и день продвижения бесплатно каждый месяц`, 'ИИ-мир: облако про.стим каждый месяц включено (сверх — по балансу), до 6 компьютеров, файлы до 100 МБ', 'Тест-задания: до 50 тестеров и место выше в списке заданий', 'Steam: заявку смотрят первой, проверка документов бесплатно', 'Оформление профиля: 18 живых тем, украшения аватарки, эффекты имени и статус', 'Значок Плюс и новые функции первым']
 };
 
@@ -43,7 +43,7 @@ export function boostPlan(id) {
 }
 
 export function boostPrice(plan, plus = false) {
-  return Math.round(plan.price * (plus ? 1 - PLUS_DISCOUNT : 1));
+  return Math.round(plan.price * (plus ? 1 - PLUS_DISCOUNT : 1) * 100) / 100;
 }
 
 // Weaves ads into a run of feed entries. After every AD_EVERY posts the next ad in rotation goes in,

@@ -1,43 +1,170 @@
-// Payments for promotion and the subscription.
-//   YOOKASSA_SHOP_ID + YOOKASSA_SECRET_KEY — real payments through ЮKassa (cards, СБП, SberPay, ЮMoney).
-//     Notifications: <site>/api/payments/yookassa (event payment.succeeded and payment.canceled).
-//   Without them the site runs in test mode: the same steps, a «test payment» button, no money moves.
-//   PAYMENTS_TEST=0 turns the test mode off, so nothing can be bought until ЮKassa is connected.
+// Payments for promotion, Plus and the ИИ-мир cloud balance, in US dollars. A provider is on when its
+// keys are set; with several, the buyer picks one. Without any, the site runs in test mode (a «test
+// payment» button, no money moves); PAYMENTS_TEST=0 turns that off as well.
+//
+//   Telegram Stars  TELEGRAM_BOT_TOKEN — a bot of its own: the server points the bot's webhook at
+//                   <site>/api/payments/telegram. STARS_PER_USD — stars per dollar of price (77).
+//   CryptoBot       CRYPTOPAY_TOKEN — Crypto Pay API (CRYPTOPAY_TESTNET=1: the test network).
+//                   Webhook in @CryptoBot → Crypto Pay → the app: <site>/api/payments/cryptobot.
+//   NOWPayments     NOWPAYMENTS_API_KEY + NOWPAYMENTS_IPN_SECRET (NOWPAYMENTS_SANDBOX=1: the sandbox).
+//                   IPN goes to <site>/api/payments/nowpayments, set per invoice.
+//   PayPal          PAYPAL_CLIENT_ID + PAYPAL_CLIENT_SECRET (PAYPAL_SANDBOX=1: the sandbox).
+//                   No webhook: the buyer comes back and the server captures the approved order.
+//
+// A payment counts only when the provider says so itself: a notification is checked by its signature,
+// and then the status is asked from the provider (for PayPal, the server's own capture).
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
-const API = 'https://api.yookassa.ru/v3/payments';
+const METHODS = {
+  stars: { label: 'Telegram Stars', hint: 'звёздами в Telegram', icon: 'star', ready: env => Boolean(env.TELEGRAM_BOT_TOKEN) },
+  cryptobot: { label: 'Криптовалюта · CryptoBot', hint: 'USDT, TON и другие монеты в Telegram', icon: 'send', ready: env => Boolean(env.CRYPTOPAY_TOKEN) },
+  nowpayments: { label: 'Криптовалюта · NOWPayments', hint: 'BTC, ETH, USDT и ещё сотни монет', icon: 'coins', ready: env => Boolean(env.NOWPAYMENTS_API_KEY && env.NOWPAYMENTS_IPN_SECRET) },
+  paypal: { label: 'PayPal', hint: 'карта или аккаунт PayPal', icon: 'globe', ready: env => Boolean(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET) }
+};
+
+export const payMethods = (env = process.env) => Object.entries(METHODS).filter(([, method]) => method.ready(env)).map(([id, method]) => ({ id, label: method.label, hint: method.hint, icon: method.icon }));
 
 export function paymentsMode(env = process.env) {
-  if (env.YOOKASSA_SHOP_ID && env.YOOKASSA_SECRET_KEY) return 'yookassa';
+  if (payMethods(env).length) return 'live';
   return env.PAYMENTS_TEST === '0' ? '' : 'test';
 }
 
-function auth(env) {
-  return `Basic ${Buffer.from(`${env.YOOKASSA_SHOP_ID}:${env.YOOKASSA_SECRET_KEY}`).toString('base64')}`;
+const base = {
+  telegram: env => String(env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, ''),
+  cryptobot: env => String(env.CRYPTOPAY_API_URL || (env.CRYPTOPAY_TESTNET === '1' ? 'https://testnet-pay.crypt.bot/api' : 'https://pay.crypt.bot/api')).replace(/\/$/, ''),
+  nowpayments: env => String(env.NOWPAYMENTS_API_URL || (env.NOWPAYMENTS_SANDBOX === '1' ? 'https://api-sandbox.nowpayments.io/v1' : 'https://api.nowpayments.io/v1')).replace(/\/$/, ''),
+  paypal: env => String(env.PAYPAL_API_URL || (env.PAYPAL_SANDBOX === '1' ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com')).replace(/\/$/, '')
+};
+
+const cents = amount => (Math.round(amount * 100) / 100).toFixed(2);
+const enough = (paid, asked) => Number(paid) + 0.005 >= Number(asked);
+
+async function call(url, options, who) {
+  const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(20000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(`${who} ответил ${response.status}`), { status: response.status, data });
+  return data;
 }
 
-// Creates the payment at ЮKassa and returns where to send the buyer.
-export async function createYookassaPayment(payment, returnUrl, env = process.env) {
-  const response = await fetch(API, {
-    method: 'POST',
-    headers: { Authorization: auth(env), 'Idempotence-Key': payment.id, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      amount: { value: payment.amount.toFixed(2), currency: 'RUB' },
-      capture: true,
-      confirmation: { type: 'redirect', return_url: returnUrl },
-      description: payment.description.slice(0, 128),
-      metadata: { paymentId: payment.id }
-    }),
-    signal: AbortSignal.timeout(20000)
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.id) throw new Error(data.description || `ЮKassa ответила ${response.status}`);
-  return { providerId: data.id, confirmationUrl: data.confirmation?.confirmation_url || '' };
+const sameText = (given, expected) => {
+  const left = Buffer.from(String(given || ''));
+  const right = Buffer.from(expected);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+
+/* Telegram Stars */
+
+export const starsFor = (amount, env = process.env) => Math.max(1, Math.round(amount * Number(env.STARS_PER_USD || 77)));
+// The secret Telegram repeats in every webhook call: derived from the bot token, nothing to configure.
+const telegramSecret = env => createHash('sha256').update(`prostim-telegram:${env.TELEGRAM_BOT_TOKEN}`).digest('hex').slice(0, 48);
+export const telegramWebhookOk = (env, header) => Boolean(env.TELEGRAM_BOT_TOKEN) && sameText(header, telegramSecret(env));
+
+async function telegram(env, method, body) {
+  const data = await call(`${base.telegram(env)}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 'Telegram');
+  if (!data.ok) throw new Error(data.description || 'Telegram не принял запрос');
+  return data.result;
 }
 
-// The status always comes from ЮKassa itself, never from what a notification claims.
-export async function yookassaStatus(providerId, env = process.env) {
-  const response = await fetch(`${API}/${encodeURIComponent(providerId)}`, { headers: { Authorization: auth(env) }, signal: AbortSignal.timeout(20000) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`ЮKassa ответила ${response.status}`);
-  return { status: data.status, paid: data.status === 'succeeded' && data.paid !== false, amount: Number(data.amount?.value) || 0, paymentId: data.metadata?.paymentId || '' };
+let telegramHook = '';
+async function ensureTelegramHook(env, origin) {
+  if (telegramHook === origin) return;
+  await telegram(env, 'setWebhook', { url: `${origin}/api/payments/telegram`, secret_token: telegramSecret(env), allowed_updates: ['pre_checkout_query', 'message'] });
+  telegramHook = origin;
+}
+
+export const answerPreCheckout = (env, id, ok, message = '') => telegram(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: id, ok, ...(ok ? {} : { error_message: message }) });
+
+/* CryptoBot: Crypto Pay API */
+
+const cryptoHeaders = env => ({ 'Crypto-Pay-API-Token': env.CRYPTOPAY_TOKEN, 'Content-Type': 'application/json' });
+// The body's HMAC-SHA256 with the SHA-256 of the token as the key.
+export function cryptoPayWebhookOk(env, rawBody, signature) {
+  if (!env.CRYPTOPAY_TOKEN) return false;
+  const key = createHash('sha256').update(env.CRYPTOPAY_TOKEN).digest();
+  return sameText(signature, createHmac('sha256', key).update(rawBody).digest('hex'));
+}
+
+/* NOWPayments */
+
+const sortDeep = value => (Array.isArray(value) ? value.map(sortDeep) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sortDeep(value[key])])) : value);
+// The IPN's HMAC-SHA512 over its JSON with keys in order, with the IPN secret as the key.
+export function nowPaymentsWebhookOk(env, body, signature) {
+  if (!env.NOWPAYMENTS_IPN_SECRET) return false;
+  return sameText(String(signature || '').toLowerCase(), createHmac('sha512', env.NOWPAYMENTS_IPN_SECRET).update(JSON.stringify(sortDeep(body))).digest('hex'));
+}
+
+/* PayPal: Orders v2 */
+
+let paypalToken = { value: '', until: 0 };
+async function paypalAuth(env) {
+  if (paypalToken.value && paypalToken.until > Date.now() + 60000) return paypalToken.value;
+  const data = await call(`${base.paypal(env)}/v1/oauth2/token`, { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${env.PAYPAL_CLIENT_ID}:${env.PAYPAL_CLIENT_SECRET}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials' }, 'PayPal');
+  paypalToken = { value: data.access_token, until: Date.now() + (Number(data.expires_in) || 300) * 1000 };
+  return paypalToken.value;
+}
+const paypalHeaders = async (env, extra = {}) => ({ Authorization: `Bearer ${await paypalAuth(env)}`, 'Content-Type': 'application/json', ...extra });
+
+/* One interface for all */
+
+// Creates the payment at the provider: where to send the buyer, and the provider's id of it.
+export async function createProviderPayment(method, payment, { returnUrl, origin, env = process.env }) {
+  if (method === 'stars') {
+    await ensureTelegramHook(env, origin);
+    const stars = starsFor(payment.amount, env);
+    const title = String(payment.title || 'про.стим').slice(0, 32);
+    const link = await telegram(env, 'createInvoiceLink', { title, description: payment.description.slice(0, 255), payload: payment.id, currency: 'XTR', prices: [{ label: title, amount: stars }] });
+    return { providerId: payment.id, confirmationUrl: link, stars };
+  }
+  if (method === 'cryptobot') {
+    const data = await call(`${base.cryptobot(env)}/createInvoice`, { method: 'POST', headers: cryptoHeaders(env), body: JSON.stringify({ currency_type: 'fiat', fiat: 'USD', amount: cents(payment.amount), description: payment.description.slice(0, 1024), payload: payment.id, paid_btn_name: 'callback', paid_btn_url: returnUrl, allow_comments: false, expires_in: 3600 }) }, 'CryptoBot');
+    if (!data.ok || !data.result?.invoice_id) throw new Error('CryptoBot не создал счёт');
+    return { providerId: String(data.result.invoice_id), confirmationUrl: data.result.bot_invoice_url || data.result.mini_app_invoice_url || data.result.web_app_invoice_url || '' };
+  }
+  if (method === 'nowpayments') {
+    const data = await call(`${base.nowpayments(env)}/invoice`, { method: 'POST', headers: { 'x-api-key': env.NOWPAYMENTS_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ price_amount: Number(cents(payment.amount)), price_currency: 'usd', order_id: payment.id, order_description: payment.description.slice(0, 200), ipn_callback_url: `${origin}/api/payments/nowpayments`, success_url: returnUrl, cancel_url: returnUrl }) }, 'NOWPayments');
+    if (!data.id || !data.invoice_url) throw new Error('NOWPayments не создал счёт');
+    return { providerId: String(data.id), confirmationUrl: data.invoice_url };
+  }
+  if (method === 'paypal') {
+    const data = await call(`${base.paypal(env)}/v2/checkout/orders`, {
+      method: 'POST',
+      headers: await paypalHeaders(env, { 'PayPal-Request-Id': `create-${payment.id}` }),
+      body: JSON.stringify({
+        intent: 'CAPTURE',
+        purchase_units: [{ reference_id: payment.id, custom_id: payment.id, description: payment.description.slice(0, 127), amount: { currency_code: 'USD', value: cents(payment.amount) } }],
+        payment_source: { paypal: { experience_context: { brand_name: 'про.стим', user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: returnUrl, cancel_url: returnUrl } } }
+      })
+    }, 'PayPal');
+    const link = (data.links || []).find(item => item.rel === 'payer-action' || item.rel === 'approve');
+    if (!data.id || !link) throw new Error('PayPal не создал заказ');
+    return { providerId: data.id, confirmationUrl: link.href };
+  }
+  throw new Error('Такой способ оплаты не подключён');
+}
+
+// Whether the provider has the money: { paid, canceled }. Stars report through the webhook only.
+export async function providerStatus(payment, env = process.env) {
+  if (payment.method === 'cryptobot') {
+    const data = await call(`${base.cryptobot(env)}/getInvoices?invoice_ids=${encodeURIComponent(payment.providerId)}`, { headers: cryptoHeaders(env) }, 'CryptoBot');
+    const invoice = data.result?.items?.[0];
+    if (!invoice || invoice.payload !== payment.id) return { paid: false, canceled: false };
+    return { paid: invoice.status === 'paid' && invoice.fiat === 'USD' && enough(invoice.amount, payment.amount), canceled: invoice.status === 'expired' };
+  }
+  if (payment.method === 'nowpayments') {
+    if (!payment.providerPaymentId) return { paid: false, canceled: false };
+    const data = await call(`${base.nowpayments(env)}/payment/${encodeURIComponent(payment.providerPaymentId)}`, { headers: { 'x-api-key': env.NOWPAYMENTS_API_KEY } }, 'NOWPayments');
+    const ours = String(data.order_id || '') === payment.id && String(data.price_currency || '').toLowerCase() === 'usd';
+    return { paid: ours && data.payment_status === 'finished' && enough(data.price_amount, payment.amount), canceled: ours && ['failed', 'expired', 'refunded'].includes(data.payment_status) };
+  }
+  if (payment.method === 'paypal') {
+    const url = `${base.paypal(env)}/v2/checkout/orders/${encodeURIComponent(payment.providerId)}`;
+    let order = await call(url, { headers: await paypalHeaders(env) }, 'PayPal');
+    // Approved by the buyer: the money moves only when the server captures it, once (the request id).
+    if (order.status === 'APPROVED') order = await call(`${url}/capture`, { method: 'POST', headers: await paypalHeaders(env, { 'PayPal-Request-Id': `capture-${payment.id}`, Prefer: 'return=representation' }), body: '{}' }, 'PayPal');
+    const unit = order.purchase_units?.[0] || {};
+    const capture = unit.payments?.captures?.[0];
+    const ours = (unit.custom_id || unit.reference_id) === payment.id;
+    return { paid: ours && order.status === 'COMPLETED' && capture?.status === 'COMPLETED' && capture.amount?.currency_code === 'USD' && enough(capture.amount?.value, payment.amount), canceled: order.status === 'VOIDED' };
+  }
+  return { paid: false, canceled: false };
 }

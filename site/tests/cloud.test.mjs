@@ -71,16 +71,16 @@ test('another service’s address must be a public https host: the server never 
 });
 
 test('a prepaid balance opens the cloud without Plus, and our prices are the list price with the margin', () => {
-  const cloud = cloudWith({ CLOUD_ANTHROPIC_API_KEY: 'sk-x', CLOUD_OPENAI_API_KEY: 'sk-y', CLOUD_MARKUP: '1.5', CLOUD_RUB_PER_USD: '90' });
-  const free = { id: 'free', cloudBalance: 120 };
+  const cloud = cloudWith({ CLOUD_ANTHROPIC_API_KEY: 'sk-x', CLOUD_OPENAI_API_KEY: 'sk-y', CLOUD_MARKUP: '1.5' });
+  const free = { id: 'free', cloudUsd: 12 };
   assert.equal(cloud.refusal(free, ''), '', 'money on the balance is enough');
   const view = cloud.view(free, '');
   assert.equal(view.needsPay, false);
-  assert.equal(view.balanceRub, 120);
-  assert.deepEqual(view.prices[0], { name: 'Claude Opus 5.5', input: 540, output: 2700 }, '4 and 20 dollars × 1.5 × 90');
+  assert.equal(view.balanceUsd, 12);
+  assert.deepEqual(view.prices[0], { name: 'Claude Opus 5.5', input: 6, output: 30 }, '4 and 20 dollars × 1.5');
   assert.equal(view.prices.at(-1).name, 'GPT (Codex)');
-  assert.equal(view.includedRub, 675, 'Plus includes 5 dollars of list price, at our prices');
-  assert.match(cloud.refusal({ id: 'free', cloudBalance: -0.3 }, ''), /пополни баланс/, 'a balance run below zero by the last call');
+  assert.equal(view.includedUsd, 7.5, 'Plus includes 5 dollars of list price, at our prices');
+  assert.match(cloud.refusal({ id: 'free', cloudUsd: -0.03 }, ''), /пополни баланс/, 'a balance run below zero by the last call');
 });
 
 test('every Plus has the cloud: paid Plus the monthly amount, a trial or a week for sparks a small one', () => {
@@ -91,6 +91,6 @@ test('every Plus has the cloud: paid Plus the monthly amount, a trial or a week 
   assert.equal(cloud.refusal(trial, ''), '', 'a trial day opens the cloud');
   assert.deepEqual([cloud.view(trial, '').plus, cloud.view(trial, '').plusPaid, cloud.view(trial, '').limitUsd], [true, false, 0.5]);
   assert.deepEqual([cloud.view(paid, '').plusPaid, cloud.view(paid, '').limitUsd], [true, 5]);
-  assert.equal(cloud.view(trial, '').trialRub, 60);
+  assert.equal(cloud.view(trial, '').trialUsd, 0.6);
 });
 

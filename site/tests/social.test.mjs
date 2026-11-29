@@ -571,19 +571,19 @@ test('a publisher notices a game people hold on to', async () => {
 test('Plus: a free day once for people who never had it, the first paid month at half price; who follows whom', async () => {
   const fresh = await person('trialfresh');
   let account = (await fresh('GET', '/api/bootstrap')).body.account;
-  assert.deepEqual([account.plusTrial, account.plusPrice, account.plusUntil], [true, 149, 0]);
+  assert.deepEqual([account.plusTrial, account.plusPrice, account.plusUntil], [true, 0.99, 0]);
   const trial = (await fresh('POST', '/api/plus/trial')).body;
   assert.ok(trial.plusUntil > Date.now() + 23 * 3600 * 1000 && trial.plusUntil <= Date.now() + 24 * 3600 * 1000);
   account = (await fresh('GET', '/api/bootstrap')).body.account;
   assert.deepEqual([account.plusTrial, account.plusTrialNow], [false, true]);
   assert.equal((await fresh('POST', '/api/plus/trial')).status, 409, 'only once');
   const first = (await fresh('POST', '/api/plus')).body.payment;
-  assert.equal(first.amount, 149);
+  assert.equal(first.amount, 0.99);
   await fresh('POST', `/api/payments/${first.id}/test`);
   account = (await fresh('GET', '/api/bootstrap')).body.account;
-  assert.deepEqual([account.plusPrice, account.plusTrialNow], [299, false]);
+  assert.deepEqual([account.plusPrice, account.plusTrialNow], [2.99, false]);
   assert.ok(account.plusUntil > Date.now() + 30 * 864e5, 'the paid month adds to the free day');
-  assert.equal((await fresh('POST', '/api/plus')).body.payment.amount, 299);
+  assert.equal((await fresh('POST', '/api/plus')).body.payment.amount, 2.99);
 
   const fan = await person('peoplefan');
   const other = await person('peopleother');

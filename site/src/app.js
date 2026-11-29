@@ -234,7 +234,10 @@ function persist() {
 function toast(text) {
   if (!text) return;
   clearTimeout(toastTimer);
-  const host = modal.open ? modal : document.body;
+  // A modal dialog sits above everything else: the toast goes inside the topmost open one, or it would
+  // be hidden behind it (a payment error under the Plus window said nothing).
+  const openDialogs = () => { try { return [commentMenuHost, layer, modal]; } catch { return [modal]; } };
+  const host = openDialogs().find(dialog => dialog?.open) || document.body;
   if (toastElement.parentNode !== host) host.appendChild?.(toastElement);
   toastElement.textContent = text;
   toastElement.classList.add('visible');
@@ -889,7 +892,7 @@ function boostSkipHtml() {
 
 function plusFeedItem() {
   const perks = plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${remote?.account?.plusPrice || plusPlan.price} ₽`}</button></div></div></article></section>`;
+  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
 }
 
 // The card before an ad gets a pearly wave along its bottom edge and a «skip» pill, so the ad never
@@ -2154,7 +2157,7 @@ function logoLoaderHtml(text = '') {
 function moneySplitHtml() {
   const ours = Math.round(PUBLISHER_FEE * 100);
   const yours = 100 - ours;
-  return `<section class="money-split"><div class="split-glow">${liquidHtml('small')}</div><p class="split-kicker">${icon('coins')} С каждой выплаты Steam за игру</p><div class="split-nums"><div class="split-num yours"><b class="chrome-text" data-count="${yours}">${yours}%</b><span>получаешь <em>ты</em></span></div><div class="split-num ours"><b class="iri-text">${ours}%</b><span>берём <em>мы</em></span></div></div><div class="split-bar" aria-hidden="true"><i style="--w:${yours}%"></i><i style="--w:${ours}%"></i></div><ul class="split-facts"><li><b>0 ₽</b>за заявку</li><li><b>1</b>прозрачный договор</li><li><b>${ours}%</b>и больше ничего</li></ul>${wavesSvg('split-waves')}</section>`;
+  return `<section class="money-split"><div class="split-glow">${liquidHtml('small')}</div><p class="split-kicker">${icon('coins')} С каждой выплаты Steam за игру</p><div class="split-nums"><div class="split-num yours"><b class="chrome-text" data-count="${yours}">${yours}%</b><span>получаешь <em>ты</em></span></div><div class="split-num ours"><b class="iri-text">${ours}%</b><span>берём <em>мы</em></span></div></div><div class="split-bar" aria-hidden="true"><i style="--w:${yours}%"></i><i style="--w:${ours}%"></i></div><ul class="split-facts"><li><b>$0</b>за заявку</li><li><b>1</b>прозрачный договор</li><li><b>${ours}%</b>и больше ничего</li></ul>${wavesSvg('split-waves')}</section>`;
 }
 
 function gamesHtml() {
@@ -2659,21 +2662,21 @@ function cloudCardHtml() {
   }
   const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
   const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
-  const balance = `<div class="cloud-balance"><span>Баланс <b>${rubles(cloud.balanceRub)}</b></span><button class="btn btn-ghost btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить</button></div>`;
+  const balance = `<div class="cloud-balance"><span>Баланс <b>${dollars(cloud.balanceUsd)}</b></span><button class="btn btn-ghost btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить</button></div>`;
   if (cloud.needsPay) {
-    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${rubles(cloud.includedRub)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
+    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${dollars(cloud.includedUsd)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
   }
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
   const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? (cloud.plusPaid ? 'Из Плюса' : 'Из пробного Плюса') : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
-  const paid = cloud.paidRub ? `<small>С баланса в этом месяце: ${rubles(cloud.paidRub)}</small>` : '';
-  const more = cloud.plusPaid ? '' : cloud.plus ? `<small>В пробном Плюсе облако на ${rubles(cloud.trialRub)}, в <button class="text-link inline" data-action="plus">оплаченном</button> — на ${rubles(cloud.includedRub)} в месяц.</small>` : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${rubles(cloud.includedRub)} в месяц включено.</small>`;
+  const paid = cloud.paidUsd ? `<small>С баланса в этом месяце: ${dollars(cloud.paidUsd)}</small>` : '';
+  const more = cloud.plusPaid ? '' : cloud.plus ? `<small>В пробном Плюсе облако на ${dollars(cloud.trialUsd)}, в <button class="text-link inline" data-action="plus">оплаченном</button> — на ${dollars(cloud.includedUsd)} в месяц.</small>` : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${dollars(cloud.includedUsd)} в месяц включено.</small>`;
   return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
 }
 
-// Money with kopecks while it is small: a balance of 0.6 ₽ still works and should not read as 0.
-const rubles = value => {
+// The cloud's money: cents always shown below $100, so a balance of $0.60 does not read as nothing.
+const dollars = value => {
   const amount = Math.max(0, Number(value) || 0);
-  return `${amount.toLocaleString('ru-RU', { minimumFractionDigits: amount && amount < 100 && amount % 1 ? 2 : 0, maximumFractionDigits: amount < 100 ? 2 : 0 })} ₽`;
+  return `$${amount >= 100 && Number.isInteger(Math.round(amount)) ? Math.round(amount) : amount.toFixed(2)}`;
 };
 
 // Top-up of the cloud balance: the amounts, our prices per million tokens and how it is spent.
@@ -2681,8 +2684,8 @@ function openCloudTopup() {
   const cloud = remote?.cloud;
   if (!cloud) return;
   const mode = cloud.topup ? remote?.config?.payments : '';
-  const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${rubles(price.input)}</td><td>${rubles(price.output)}</td></tr>`).join('');
-  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${rubles(cloud.balanceRub)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${rubles(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${rubles(cloud.includedRub)} в месяц), потом баланс.` : `С Плюсом облако на ${rubles(cloud.includedRub)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату через ЮKassa.</p>'}</div>`, { kind: 'payment' });
+  const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${dollars(price.input)}</td><td>${dollars(price.output)}</td></tr>`).join('');
+  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${dollars(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}</div>`, { kind: 'payment' });
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.
@@ -2925,7 +2928,11 @@ function openProject(id) {
 
 /* Promotion and Plus: buying reach, and what it shows */
 
-const rub = value => `${Number(value).toLocaleString('ru-RU')} ₽`;
+// Prices are in US dollars: $2.99, $10.
+const usd = value => {
+  const amount = Number(value) || 0;
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+};
 const shortDate = time => new Date(time).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 const hasPlusNow = () => Boolean(remote?.account?.plusUntil > Date.now());
 const plusEndText = until => (until - Date.now() < 3 * 864e5 ? `${shortDate(until)}, ${new Date(until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : shortDate(until));
@@ -2944,7 +2951,7 @@ function promotionHtml(project) {
     return `<div class="promo-status"><div class="promo-top"><span class="promo-live"><i></i>Продвигается</span><small>до ${shortDate(promotion.endsAt)}</small></div><div class="promo-bar"><i style="width:${share}%"></i></div><div class="promo-nums"><span><b>${promotion.shown.toLocaleString('ru-RU')}</b> из ${promotion.impressions.toLocaleString('ru-RU')} показов</span><span><b>${promotion.clicks}</b> переходов</span></div></div>`;
   }
   if (promotion?.status === 'pending') return `<div class="promo-status pending"><div class="promo-top"><span class="promo-live wait"><i></i>Ждёт оплаты</span><button class="link-btn" data-action="boost" data-id="${id}">Оплатить</button></div></div>`;
-  return `<button class="promo-offer" data-action="boost" data-id="${id}"><span class="promo-icon">${icon('megaphone')}</span><span><b>Продвинуть пост</b><small>Покажем его в ленте между постами — от ${rub(boostPrice(boostPlans[0], hasPlusNow()))}</small></span>${icon('chevronRight')}</button>`;
+  return `<button class="promo-offer" data-action="boost" data-id="${id}"><span class="promo-icon">${icon('megaphone')}</span><span><b>Продвинуть пост</b><small>Покажем его в ленте между постами — от ${usd(boostPrice(boostPlans[0], hasPlusNow()))}</small></span>${icon('chevronRight')}</button>`;
 }
 
 function openBoost(projectId) {
@@ -2952,10 +2959,10 @@ function openBoost(projectId) {
   const project = projectById(projectId);
   if (!project) return;
   const plus = hasPlusNow();
-  const plans = boostPlans.map(plan => `<label class="plan"><input type="radio" name="plan" value="${plan.id}" data-price="${boostPrice(plan, plus)}" ${plan.best ? 'checked' : ''}><span class="plan-card">${plan.best ? '<i class="plan-best">Выгодно</i>' : ''}<b>${plan.title}</b><em>до ${plan.impressions.toLocaleString('ru-RU')} показов</em><strong>${rub(boostPrice(plan, plus))}</strong>${plus ? `<s>${rub(plan.price)}</s>` : ''}</span></label>`).join('');
+  const plans = boostPlans.map(plan => `<label class="plan"><input type="radio" name="plan" value="${plan.id}" data-price="${boostPrice(plan, plus)}" ${plan.best ? 'checked' : ''}><span class="plan-card">${plan.best ? '<i class="plan-best">Выгодно</i>' : ''}<b>${plan.title}</b><em>до ${plan.impressions.toLocaleString('ru-RU')} показов</em><strong>${usd(boostPrice(plan, plus))}</strong>${plus ? `<s>${usd(plan.price)}</s>` : ''}</span></label>`).join('');
   const chosen = boostPlans.find(plan => plan.best) || boostPlans[0];
   const mode = remote?.config?.payments;
-  showDialog(`<div class="sheet-body boost"><span class="boost-mark">${icon('megaphone')}</span><h2 id="modal-title">Продвинуть «${escapeHtml(project.title)}»</h2>${boostGiftsHtml(project)}<p class="lead">Пост будет появляться в ленте у других людей после каждых ${AD_EVERY} постов, с пометкой «Реклама». Перед ним край ленты подсвечивается и рекламу можно пропустить — смотрят те, кому интересно.</p><form id="boost-form" class="form" data-id="${escapeHtml(project.id)}"><div class="plan-grid">${plans}</div><p class="fine">Показ засчитывается один раз на человека за полчаса. Подписчики Плюс рекламу не видят.${plus ? ' Твоя скидка Плюс уже учтена.' : ''}</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${mode ? '' : 'disabled'}>${mode ? `Оплатить <span data-boost-price>${rub(boostPrice(chosen, plus))}</span>` : 'Оплата скоро появится'}</button></form></div>`, { kind: 'boost', id: projectId });
+  showDialog(`<div class="sheet-body boost"><span class="boost-mark">${icon('megaphone')}</span><h2 id="modal-title">Продвинуть «${escapeHtml(project.title)}»</h2>${boostGiftsHtml(project)}<p class="lead">Пост будет появляться в ленте у других людей после каждых ${AD_EVERY} постов, с пометкой «Реклама». Перед ним край ленты подсвечивается и рекламу можно пропустить — смотрят те, кому интересно.</p><form id="boost-form" class="form" data-id="${escapeHtml(project.id)}"><div class="plan-grid">${plans}</div><p class="fine">Показ засчитывается один раз на человека за полчаса. Подписчики Плюс рекламу не видят.${plus ? ' Твоя скидка Плюс уже учтена.' : ''}</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${mode ? '' : 'disabled'}>${mode ? `Оплатить <span data-boost-price>${usd(boostPrice(chosen, plus))}</span>` : 'Оплата скоро появится'}</button></form></div>`, { kind: 'boost', id: projectId });
 }
 
 // A quiet row in the profile settings; the loud offer only ever appears as an ad slot in the feed.
@@ -2964,7 +2971,7 @@ function plusRowHtml() {
     const ending = remote.account.plusUntil - Date.now() < 3 * 864e5;
     return `<button class="plus-row on ${ending ? 'ending' : ''}" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>${ending ? 'Заканчивается' : 'Активен до'} ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
   }
-  return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Без рекламы · ${rub(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
+  return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Без рекламы · ${usd(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
 }
 
 const paywallReasons = {
@@ -2985,7 +2992,7 @@ function openPaywall(reason = 'plus', after = null) {
   const mode = remote?.config?.payments;
   const perks = [['crown', 'Значок Плюса у имени'], ['palette', '18 живых тем профиля, украшения аватарки, эффекты имени, статус, GIF или видео на аватарке'], ['mic', 'Голосовые комментарии'], ['eyeOff', 'Лента без рекламы'], ['megaphone', `−${Math.round(PLUS_DISCOUNT * 100)}% на продвижение и день в подарок каждый месяц`], ['users', `До ${playtestSlots.plus} тестеров в тест-задании и место выше в списке`], ['monitor', 'ИИ-мир и Steam: больше компьютеров, заявка без очереди']];
   const trial = account.plusTrial ? `<button class="btn btn-grad btn-block pw-trial" data-action="plus-trial">${icon('sparkle')} Попробовать бесплатно · ${plusPlan.trialHours} часа</button><small class="pw-fine">Без карты. Через сутки Плюс просто выключится — ничего не спишется.</small>` : '';
-  const buy = mode ? `<button class="pw-buy ${trial ? '' : 'main'}" data-action="plus-pay"><span><b>${discount ? 'Первый месяц' : 'Месяц'} за ${rub(price)}</b><small>${discount ? `<s>${rub(plusPlan.price)}</s> дальше ${rub(plusPlan.price)} в месяц` : `${plusPlan.days} дней, без автопродления`}</small></span>${discount ? `<em>−${discount}%</em>` : icon('chevronRight')}</button>` : '<p class="pw-fine">Оплата скоро появится</p>';
+  const buy = mode ? `<button class="pw-buy ${trial ? '' : 'main'}" data-action="plus-pay"><span><b>${discount ? 'Первый месяц' : 'Месяц'} за ${usd(price)}</b><small>${discount ? `<s>${usd(plusPlan.price)}</s> дальше ${usd(plusPlan.price)} в месяц` : `${plusPlan.days} дней, без автопродления`}</small></span>${discount ? `<em>−${discount}%</em>` : icon('chevronRight')}</button>` : '<p class="pw-fine">Оплата скоро появится</p>';
   const sparks = sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : '';
   openLayer(`<div class="paywall"><button class="icon-btn pw-close" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><div class="pw-hero"><i class="pw-orb a"></i><i class="pw-orb b"></i><i class="pw-orb c"></i><span class="pw-crown">${icon(iconName)}</span><span class="pw-kicker">${icon('crown')} ${escapeHtml(plusPlan.title)}</span><h2 id="layer-title">${escapeHtml(title)}</h2><p>${escapeHtml(text)}</p></div><ul class="pw-perks">${perks.map(([name, label], index) => `<li style="--i:${index}">${icon(name)}<span>${escapeHtml(label)}</span></li>`).join('')}</ul><details class="plus-more pw-compare"><summary>Сравнить: без Плюса и с Плюсом</summary>${plusCompareHtml()}</details><div class="pw-offer">${trial}${buy}${sparks}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: деньги не списываются.</p>` : ''}</div></div>`, 'paywall');
 }
@@ -3014,14 +3021,66 @@ function openPlus() {
   closeLayer();
   const mode = remote?.config?.payments;
   const until = hasPlusNow() ? `<p class="fine">Сейчас Плюс действует до ${plusEndText(remote.account.plusUntil)} — новый месяц добавится сверху.</p>` : '';
-  showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${rub(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul><details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${rub(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
+  showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${usd(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul><details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${usd(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
 }
 
-// Real payments leave for the bank page; in test mode a stand-in step confirms without money.
+// The methods the server has on: with one there is nothing to choose; with several a small menu asks.
+let payPick = null;
+function pickPayMethod(anchor) {
+  const methods = remote?.config?.payMethods || [];
+  if (methods.length <= 1) return Promise.resolve(methods[0]?.id || '');
+  return new Promise(resolve => {
+    payPick = resolve;
+    const host = menuHost('Чем заплатить');
+    const main = `<div class="cmenu-preview"><b>Чем заплатить</b><p>Цены в долларах; сервис оплаты пересчитает в свою валюту.</p></div><div class="cmenu-group">${methods.map(method => `<button role="menuitem" data-action="pay-method" data-method="${escapeHtml(method.id)}">${icon(method.icon || 'coins')}<span>${escapeHtml(method.label)}<small>${escapeHtml(method.hint || '')}</small></span></button>`).join('')}</div>`;
+    host.panels = { main };
+    host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
+    host.addEventListener('close', () => setTimeout(() => { if (payPick === resolve) { payPick = null; resolve(''); } }, 0), { once: true });
+    if (!host.open) host.showModal();
+    commentMenuAt = Date.now();
+    const rect = anchor?.getBoundingClientRect?.();
+    host.point = rect ? { x: rect.left, y: rect.top - 8 } : null;
+    placeCommentMenu();
+  });
+}
+
+// Buys through the server: asks the method when there is a choice, then follows the payment.
+async function buy(anchor, path, body = {}) {
+  const mode = remote?.config?.payments;
+  const method = mode === 'live' ? await pickPayMethod(anchor) : '';
+  if (mode === 'live' && !method) return null;
+  const { payment } = await apiCall('POST', path, { ...body, ...(method ? { method } : {}) });
+  handlePayment(payment);
+  return payment;
+}
+
+// A payment in Telegram (Stars, CryptoBot) opens there; the page waits and checks until it settles.
+async function waitForPayment(payment) {
+  const telegram = /^https:\/\/t\.me\//.test(payment.confirmationUrl);
+  const where = payment.method === 'stars' ? `${payment.stars} ⭐ в Telegram` : telegram ? 'счёт в Telegram' : 'страница оплаты';
+  showDialog(`<div class="sheet-body pay-wait"><span class="boost-mark">${icon(payment.method === 'stars' ? 'star' : 'coins')}</span><h2 id="modal-title">Оплата ${usd(payment.amount)}</h2><p class="lead">${escapeHtml(payment.description)}</p><p class="pay-wait-state"><i class="spin"></i><span>Открыли ${escapeHtml(where)}. Оплати там — эта страница обновится сама.</span></p><a class="btn btn-grad btn-block" href="${escapeHtml(payment.confirmationUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')} Открыть оплату ещё раз</a><button class="link-btn" data-action="close-modal">Закрыть</button></div>`, { kind: 'payment' });
+  for (let attempt = 0; attempt < 200 && modal.open; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    try {
+      const { payment: now } = await apiCall('GET', `/api/payments/${encodeURIComponent(payment.id)}`);
+      if (now.status === 'succeeded') { haptic('success'); await afterPayment(now); return; }
+      if (now.status === 'canceled') { toast('Счёт отменён или истёк — начни оплату заново'); if (modal.open) modal.close(); return; }
+    } catch {}
+  }
+}
+
+// Real payments: Telegram ones open in Telegram while this page waits; PayPal and NOWPayments lead to
+// their page and back. In test mode a stand-in step confirms without money.
 function handlePayment(payment) {
   if (payment.status === 'succeeded') { haptic('success'); afterPayment(payment); return; }
-  if (payment.mode === 'yookassa' && payment.confirmationUrl) { location.href = payment.confirmationUrl; return; }
-  showDialog(`<div class="sheet-body pay-test"><span class="boost-mark">${icon('lock')}</span><h2 id="modal-title">Оплата ${rub(payment.amount)}</h2><p class="lead">${escapeHtml(payment.description)}</p><p class="test-note">${icon('lock')} Тестовый режим: ЮKassa ещё не подключена, деньги не списываются.</p><button class="btn btn-grad btn-block" data-action="pay-test" data-id="${escapeHtml(payment.id)}">Оплатить (тест)</button><button class="link-btn" data-action="close-modal">Отмена</button></div>`, { kind: 'payment' });
+  if (payment.mode === 'live' && payment.confirmationUrl) {
+    if (/^https:\/\/t\.me\//.test(payment.confirmationUrl) || payment.method === 'stars' || payment.method === 'cryptobot') {
+      window.open?.(payment.confirmationUrl, '_blank', 'noopener');
+      waitForPayment(payment);
+    } else location.href = payment.confirmationUrl;
+    return;
+  }
+  showDialog(`<div class="sheet-body pay-test"><span class="boost-mark">${icon('lock')}</span><h2 id="modal-title">Оплата ${usd(payment.amount)}</h2><p class="lead">${escapeHtml(payment.description)}</p><p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p><button class="btn btn-grad btn-block" data-action="pay-test" data-id="${escapeHtml(payment.id)}">Оплатить (тест)</button><button class="link-btn" data-action="close-modal">Отмена</button></div>`, { kind: 'payment' });
 }
 
 async function payTest(paymentId, button) {
@@ -3044,11 +3103,11 @@ async function afterPayment(payment) {
     const promotion = (remote?.promotions || []).find(item => item.paymentId === payment.id);
     if (promotion) openProject(promotion.projectId);
     toast('Готово: пост продвигается в ленте');
-  } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${rubles(payment.amount)}`);
+  } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${usd(payment.amount)}`);
   else toast('Плюс подключён — лента без рекламы');
 }
 
-// Back from the bank page: ask the server (it asks ЮKassa) until the payment settles.
+// Back from the payment page: ask the server (it asks the provider; PayPal: captures) until the payment settles.
 async function checkReturnedPayment(paymentId) {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
@@ -3843,8 +3902,9 @@ document.addEventListener('click', async event => {
   else if (action === 'pay-test') payTest(id, target);
   else if (action === 'plus-pay') {
     target.disabled = true;
-    apiCall('POST', '/api/plus').then(({ payment }) => { closeLayer(); handlePayment(payment); }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/plus').then(payment => { target.disabled = false; if (payment) closeLayer(); }).catch(error => { target.disabled = false; toast(error.message); });
   }
+  else if (action === 'pay-method') { const resolve = payPick; payPick = null; resolve?.(target.dataset.method); }
   else if (action === 'home') {
     const feed = document.querySelector('#feed');
     if (route().section === 'feed' && feed) {
@@ -4285,7 +4345,7 @@ document.addEventListener('click', async event => {
   } else if (action === 'cloud-topup') openCloudTopup();
   else if (action === 'cloud-pack') {
     target.disabled = true;
-    apiCall('POST', '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(({ payment }) => handlePayment(payment)).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -4366,8 +4426,8 @@ document.addEventListener('submit', async event => {
   if (form.id === 'boost-form') {
     if (submit) submit.disabled = true;
     try {
-      const { payment } = await apiCall('POST', '/api/promotions', { projectId: form.dataset.id, plan: data.get('plan') });
-      handlePayment(payment);
+      await buy(submit, '/api/promotions', { projectId: form.dataset.id, plan: data.get('plan') });
+      if (submit) submit.disabled = false;
     } catch (error) {
       formError(form, error.message);
       if (submit) submit.disabled = false;
@@ -4625,7 +4685,7 @@ document.addEventListener('submit', async event => {
 document.addEventListener('input', event => {
   if (event.target.name === 'plan' && event.target.form?.id === 'boost-form') {
     const price = event.target.form.querySelector?.('[data-boost-price]');
-    if (price) price.textContent = rub(event.target.dataset.price);
+    if (price) price.textContent = usd(event.target.dataset.price);
     return;
   }
   // The code field keeps digits only and sends itself once all six are in (also when pasted or autofilled).

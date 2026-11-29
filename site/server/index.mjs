@@ -13,7 +13,7 @@ import { cleanDemoUrl, cleanFocus, cleanPostFields, forkSource, normalizeUrl } f
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
-import { createYookassaPayment, paymentsMode, yookassaStatus } from './payments.mjs';
+import { answerPreCheckout, createProviderPayment, cryptoPayWebhookOk, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, telegramWebhookOk } from './payments.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
@@ -724,8 +724,8 @@ function hasPlus(user) {
 
 // Money that is real: a payment through the bank. Test payments count only where the server says so
 // (CLOUD_TEST_TOPUP=1, for tests), because the cloud spends real money with the providers.
-const paidForReal = payment => payment.mode === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
-const cloudTopupOpen = () => paymentsMode() === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
+const paidForReal = payment => payment.mode === 'live' || payment.mode === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
+const cloudTopupOpen = () => paymentsMode() === 'live' || process.env.CLOUD_TEST_TOPUP === '1';
 
 // The cloud included in Plus costs us real money: Plus paid through the bank gets the full monthly amount;
 // a trial day, a week for sparks or a payment in test mode is Plus too, with a small amount of the cloud.
@@ -751,7 +751,7 @@ function promotionView(item) {
 }
 
 function paymentView(payment) {
-  return { id: payment.id, kind: payment.kind, amount: payment.amount, status: payment.status, mode: payment.mode, description: payment.description, confirmationUrl: payment.confirmationUrl || '' };
+  return { id: payment.id, kind: payment.kind, amount: payment.amount, currency: payment.currency || 'RUB', status: payment.status, mode: payment.mode, method: payment.method || '', stars: payment.stars || 0, description: payment.description, confirmationUrl: payment.confirmationUrl || '' };
 }
 
 // Money arrived: the post starts showing, or Plus is extended by a month on top of what is left.
@@ -766,7 +766,7 @@ function activatePayment(payment) {
   } else if (payment.kind === 'cloud') {
     // The ИИ-мир cloud balance: the whole sum goes on it (our margin is in the price per token).
     const user = D.users[payment.userId];
-    if (user && paidForReal(payment)) user.cloudBalance = Math.round(((Number(user.cloudBalance) || 0) + payment.amount) * 1e4) / 1e4;
+    if (user && paidForReal(payment)) user.cloudUsd = Math.round(((Number(user.cloudUsd) || 0) + payment.amount) * 1e4) / 1e4;
   } else if (payment.kind === 'plus') {
     const user = D.users[payment.userId];
     if (user) {
@@ -780,16 +780,20 @@ function activatePayment(payment) {
   pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
 }
 
-async function startPayment(request, user, { kind, amount, description, ref, back = '#/me' }) {
+// Prices are in US dollars. With real providers the buyer's method picks where they pay (see payments.mjs).
+async function startPayment(request, user, { kind, amount, description, title = 'про.стим', ref, back = '#/me', method = '' }) {
   const mode = paymentsMode();
   if (!mode) fail(503, 'Оплата пока не подключена');
-  const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, description, ref, mode, status: 'pending', createdAt: Date.now() };
-  if (mode === 'yookassa') {
+  const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, currency: 'USD', description, title, ref, mode, status: 'pending', createdAt: Date.now() };
+  if (mode === 'live') {
+    const methods = payMethods().map(item => item.id);
+    payment.method = methods.includes(method) ? method : methods.length === 1 ? methods[0] : fail(400, 'Выбери способ оплаты');
+    const origin = siteOrigin(request);
     try {
-      Object.assign(payment, await createYookassaPayment(payment, `${siteOrigin(request)}/?payment=${payment.id}${back}`));
+      Object.assign(payment, await createProviderPayment(payment.method, payment, { returnUrl: `${origin}/?payment=${payment.id}${back}`, origin }));
     } catch (error) {
-      console.error('ЮKassa:', error.message);
-      fail(502, 'Платёжный сервис не ответил, попробуй ещё раз');
+      console.error(`payment ${payment.method}:`, error.message);
+      fail(502, 'Платёжный сервис не ответил, попробуй ещё раз или выбери другой способ');
     }
   }
   D.payments[payment.id] = payment;
@@ -797,11 +801,12 @@ async function startPayment(request, user, { kind, amount, description, ref, bac
   return payment;
 }
 
+// The provider is asked, never trusted from a notification alone; Stars come only by their webhook.
 async function refreshPayment(payment) {
-  if (payment.mode !== 'yookassa' || payment.status !== 'pending' || !payment.providerId) return payment;
-  const remote = await yookassaStatus(payment.providerId).catch(() => null);
-  if (remote?.paid && remote.amount >= payment.amount) activatePayment(payment);
-  else if (remote?.status === 'canceled') {
+  if (payment.mode !== 'live' || payment.status !== 'pending' || !payment.providerId) return payment;
+  const remote = await providerStatus(payment).catch(error => { console.error(`payment ${payment.method} status:`, error.message); return null; });
+  if (remote?.paid) activatePayment(payment);
+  else if (remote?.canceled) {
     payment.status = 'canceled';
     const promotion = payment.kind === 'promotion' ? D.promotions.find(item => item.id === payment.ref) : null;
     if (promotion?.status === 'pending') promotion.status = 'canceled';
@@ -836,7 +841,7 @@ on('POST', '/api/promotions', async ({ request, user, body }) => {
     return { promotion: promotionView(promotion), payment: null };
   }
   D.promotions.push(promotion);
-  const payment = await startPayment(request, user, { kind: 'promotion', amount: boostPrice(plan, hasPlus(user)), description: `Продвижение «${clip(project.title, 60)}» · ${plan.title}`, ref: promotion.id });
+  const payment = await startPayment(request, user, { kind: 'promotion', amount: boostPrice(plan, hasPlus(user)), description: `Продвижение «${clip(project.title, 60)}» · ${plan.title}`, title: `Продвижение · ${plan.title}`, ref: promotion.id, method: body.method });
   promotion.paymentId = payment.id;
   db.save();
   return { promotion: promotionView(promotion), payment: paymentView(payment) };
@@ -905,10 +910,10 @@ on('POST', '/api/plus/trial', async ({ user }) => {
   return { plusUntil: user.plus.until };
 });
 
-on('POST', '/api/plus', async ({ request, user }) => {
+on('POST', '/api/plus', async ({ request, user, body }) => {
   needUser(user);
   const first = !user.plusPaidAt;
-  const payment = await startPayment(request, user, { kind: 'plus', amount: plusPriceFor(user), description: `${plusPlan.title} · ${plusPlan.days} дней${first ? ' · первый месяц со скидкой' : ''}`, ref: plusPlan.id });
+  const payment = await startPayment(request, user, { kind: 'plus', amount: plusPriceFor(user), description: `${plusPlan.title} · ${plusPlan.days} дней${first ? ' · первый месяц со скидкой' : ''}`, title: plusPlan.title, ref: plusPlan.id, method: body.method });
   return { payment: paymentView(payment) };
 });
 
@@ -919,7 +924,7 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   // A test payment would hand out real model calls for nothing.
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат оплату через ЮKassa');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако про.стим недоступно в твоём регионе — пополнять баланс не нужно');
-  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на ${amount} ₽`, ref: 'cloud', back: '#/ai/connect' });
+  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${amount}`, title: `Облако ИИ-мира · $${amount}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
   return { payment: paymentView(payment) };
 });
 
@@ -940,11 +945,60 @@ on('POST', '/api/payments/:id/test', async ({ user, params }) => {
   return { payment: paymentView(payment) };
 });
 
-// ЮKassa notification. Its body is only a hint: the status is asked from ЮKassa directly.
-on('POST', '/api/payments/yookassa', async ({ body }) => {
-  const providerId = String(body?.object?.id || '');
-  const payment = providerId ? Object.values(D.payments).find(item => item.providerId === providerId) : null;
+/* Provider notifications: each is checked by its signature, then the status is asked from the provider */
+
+async function rawBody(request, limit = 256 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) fail(413, 'Слишком большой запрос');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+const parseOr = text => { try { return JSON.parse(text); } catch { return null; } };
+
+on('POST', '/api/payments/cryptobot', async ({ request }) => {
+  const raw = await rawBody(request);
+  if (!cryptoPayWebhookOk(process.env, raw, request.headers['crypto-pay-api-signature'])) fail(401, 'Подпись не сошлась');
+  const invoiceId = String(parseOr(raw)?.payload?.invoice_id || '');
+  const payment = invoiceId ? Object.values(D.payments).find(item => item.method === 'cryptobot' && item.providerId === invoiceId) : null;
   if (payment) await refreshPayment(payment);
+  return { ok: true };
+});
+
+on('POST', '/api/payments/nowpayments', async ({ request }) => {
+  const raw = await rawBody(request);
+  const body = parseOr(raw);
+  if (!body || !nowPaymentsWebhookOk(process.env, body, request.headers['x-nowpayments-sig'])) fail(401, 'Подпись не сошлась');
+  const payment = D.payments[String(body.order_id || '')];
+  if (payment?.method === 'nowpayments' && body.payment_id) {
+    payment.providerPaymentId = String(body.payment_id);
+    await refreshPayment(payment);
+  }
+  return { ok: true };
+});
+
+// Telegram Stars: the bot's webhook. Before the money moves Telegram asks whether the order still
+// stands (answered within seconds); after it, the message with successful_payment is the payment.
+on('POST', '/api/payments/telegram', async ({ request }) => {
+  if (!telegramWebhookOk(process.env, request.headers['x-telegram-bot-api-secret-token'])) fail(401, 'Не тот секрет');
+  const update = parseOr(await rawBody(request)) || {};
+  const query = update.pre_checkout_query;
+  if (query) {
+    const payment = D.payments[String(query.invoice_payload || '')];
+    const ok = Boolean(payment && payment.method === 'stars' && payment.status === 'pending' && query.currency === 'XTR' && Number(query.total_amount) === payment.stars);
+    await answerPreCheckout(process.env, query.id, ok, 'Этот счёт уже оплачен или устарел — начни оплату заново на сайте').catch(error => console.error('stars:', error.message));
+  }
+  const paid = update.message?.successful_payment;
+  if (paid) {
+    const payment = D.payments[String(paid.invoice_payload || '')];
+    if (payment?.method === 'stars' && payment.status === 'pending' && paid.currency === 'XTR' && Number(paid.total_amount) >= payment.stars) {
+      payment.chargeId = String(paid.telegram_payment_charge_id || '');
+      activatePayment(payment);
+    }
+  }
   return { ok: true };
 });
 
@@ -1069,7 +1123,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
-    config: { email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
+    config: { email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
 });
 
@@ -2717,7 +2771,7 @@ const server = http.createServer(async (request, response) => {
       const formPost = request.method === 'POST' && /^\/api\/auth\/oauth\/[^/]+\/callback$/.test(pathname);
       if (!isAgent && !formPost && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
-      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname));
+      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname));
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request) : {};
       const result = await route.handler({ request, response, params, query: url.searchParams, body, user: isAgent ? null : currentUser(request), device: isAgent ? currentDevice(request) : null });
       if (result === null) return;

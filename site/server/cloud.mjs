@@ -8,8 +8,8 @@
 // The providers do not serve some countries, and serving people there through our key would get the key
 // blocked for everyone: requests from those addresses are refused (CLOUD_BLOCKED, by IP, see geo.mjs).
 // Spending is counted per account and month in dollars at list prices. Plus includes an amount each
-// month; past it, or without Plus, calls are paid from a prepaid balance in rubles at our prices: the
-// list price × CLOUD_MARKUP × CLOUD_RUB_PER_USD per million tokens.
+// month; past it, or without Plus, calls are paid from a prepaid balance in dollars at our prices: the
+// list price × CLOUD_MARKUP per million tokens.
 //
 // Own keys: a person may give про.стим their own Anthropic or OpenAI API key. Their tasks then go through
 // the same proxy and the same region rules, but on their key: they pay the provider, and neither Plus nor
@@ -101,12 +101,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   const blockedList = () => String(env.CLOUD_BLOCKED ?? 'RU,BY,CN,KP,IR,SY,CU').split(',').map(code => code.trim().toUpperCase()).filter(Boolean);
   // The cloud is part of Plus: without it there is no budget unless the server sets one (CLOUD_FREE_USD).
   const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5), trial: () => Number(env.CLOUD_TRIAL_USD ?? 0.5) };
-  // Our prices: dollars of list price to rubles of the balance, with our margin.
+  // Our prices: dollars of list price with our margin, in dollars of the balance.
   const markup = () => Number(env.CLOUD_MARKUP ?? 1.2);
-  const rubPerUsd = () => Number(env.CLOUD_RUB_PER_USD ?? 100);
-  const toRub = usd => usd * markup() * rubPerUsd();
+  const ours = usd => usd * markup();
   const round = (value, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits;
-  const balanceOf = user => Number(user?.cloudBalance) || 0;
+  const balanceOf = user => Number(user?.cloudUsd) || 0;
   let clientPromise = null;
   const anthropicOptions = apiKey => ({ apiKey, ...(env.CLOUD_ANTHROPIC_BASE_URL ? { baseURL: env.CLOUD_ANTHROPIC_BASE_URL } : {}), maxRetries: 0 });
 
@@ -235,9 +234,9 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const covered = Math.min(cost, Math.max(0, (user ? limitFor(user) : 0) - entry.usd));
     entry.usd = Math.round((entry.usd + covered) * 1e6) / 1e6;
     if (user && cost > covered) {
-      const rub = toRub(cost - covered);
-      user.cloudBalance = round(balanceOf(user) - rub);
-      entry.paidRub = round((entry.paidRub || 0) + rub);
+      const usd = ours(cost - covered);
+      user.cloudUsd = round(balanceOf(user) - usd);
+      entry.paidUsd = round((entry.paidUsd || 0) + usd);
     }
     entry.input += (Number(usage.input_tokens) || 0) + (Number(usage.cache_creation_input_tokens) || 0) + (Number(usage.cache_read_input_tokens) || 0);
     entry.output += Number(usage.output_tokens) || 0;
@@ -266,22 +265,22 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: included, requests: entry.requests, plus: hasPlus(user), plusPaid: Boolean(hasPlus(user) && paidPlus(user)),
       // Nothing to pay with: no Plus, no free amount, no money on the balance.
       needsPay: included - entry.usd <= 0 && balanceOf(user) <= 0,
-      balanceRub: Math.max(0, round(balanceOf(user), 2)), paidRub: round(entry.paidRub || 0, 2),
-      includedRub: Math.round(toRub(limits.plus())), trialRub: Math.round(toRub(limits.trial())), prices: priceList(),
+      balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
+      includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100
     };
   }
 
-  // Our prices per million tokens in rubles, for the models the cloud runs.
+  // Our prices per million tokens in dollars, for the models the cloud runs.
   function priceList() {
     const list = [];
     if (key()) {
       for (const id of [...new Set([model(), 'claude-haiku-5-5'])]) {
         const price = PRICES[id] || PRICES['claude-opus-5-5'];
-        list.push({ name: MODEL_NAMES[id] || id, input: Math.round(toRub(price.input)), output: Math.round(toRub(price.output)) });
+        list.push({ name: MODEL_NAMES[id] || id, input: round(ours(price.input), 2), output: round(ours(price.output), 2) });
       }
     }
-    if (openaiKey()) list.push({ name: env.CLOUD_OPENAI_MODEL || 'GPT (Codex)', input: Math.round(toRub(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2))), output: Math.round(toRub(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10))) });
+    if (openaiKey()) list.push({ name: env.CLOUD_OPENAI_MODEL || 'GPT (Codex)', input: round(ours(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), 2), output: round(ours(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)), 2) });
     return list;
   }
 
