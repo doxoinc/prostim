@@ -1,0 +1,10 @@
+# Deploys new commits of main (deploy/aws/update.sh); started every minute by prostim-update.timer.
+[Unit]
+Description=про.стим: deploy new commits from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/prostim/deploy/aws/update.sh
+TimeoutStartSec=15min

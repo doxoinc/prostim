@@ -1,15 +1,18 @@
 #!/bin/bash
 # Installs the commit already checked out in /opt/prostim and restarts про.стим, then waits until /healthz
-# reports it. Run as root; GitHub Actions calls it through SSM Run Command after `git checkout <sha>`.
+# reports it. Run as root by update.sh after `git checkout <sha>`; also installs the systemd units.
 set -euo pipefail
 sha=${1:?usage: deploy.sh <commit>}
 cd /opt/prostim/site
 install -d -o prostim -g prostim /var/cache/prostim-npm
 runuser -u prostim -- env HOME=/var/cache/prostim-npm npm_config_cache=/var/cache/prostim-npm \
   npm ci --omit=dev --no-audit --no-fund --loglevel=error
-install -m 644 /opt/prostim/deploy/aws/prostim.service /etc/systemd/system/prostim.service
+for unit in prostim.service prostim-update.service prostim-update.timer; do
+  install -m 644 "/opt/prostim/deploy/aws/$unit" "/etc/systemd/system/$unit"
+done
 systemctl daemon-reload
-systemctl enable --quiet prostim
+systemctl enable --quiet prostim prostim-update.timer
+systemctl start prostim-update.timer
 systemctl restart prostim
 for attempt in $(seq 1 40); do
   commit=$(curl -fsS http://127.0.0.1:8080/healthz 2>/dev/null | node -e 'let t = ""; process.stdin.on("data", c => t += c).on("end", () => { try { process.stdout.write(JSON.parse(t).commit || ""); } catch {} })' || true)
