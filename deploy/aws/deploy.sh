@@ -6,7 +6,7 @@ sha=${1:?usage: deploy.sh <commit>}
 cd /opt/prostim/site
 install -d -o prostim -g prostim /var/cache/prostim-npm
 runuser -u prostim -- env HOME=/var/cache/prostim-npm npm_config_cache=/var/cache/prostim-npm \
-  npm ci --omit=dev --no-audit --no-fund --loglevel=error
+  npm ci --omit=dev --no-audit --no-fund --update-notifier=false --loglevel=error
 for unit in prostim.service prostim-update.service prostim-update.timer; do
   install -m 644 "/opt/prostim/deploy/aws/$unit" "/etc/systemd/system/$unit"
 done

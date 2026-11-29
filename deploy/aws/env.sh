@@ -3,6 +3,8 @@
 # secrets as SecureString) plus GIT_COMMIT, the commit /healthz reports. Runs as root before each start.
 set -euo pipefail
 umask 077
+# systemd gives this root step the service user's HOME (the data disk): keep the AWS CLI's files out of it.
+export HOME=/root
 mkdir -p /etc/prostim
 target=/etc/prostim/env
 next=$(mktemp /etc/prostim/env.XXXXXX)
