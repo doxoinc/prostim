@@ -9,6 +9,7 @@ import { renderRun, runMeta, isActive, modeNames, modeHints, statusNames, unifie
 import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
+import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { postStages, postPlatforms, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
 
 const main = document.querySelector('main');
@@ -103,7 +104,8 @@ const photos = {
 };
 const categoryNames = { games: 'Игры', apps: 'Приложения', tools: 'Инструменты' };
 const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
-const services = [['feed', 'Лента'], ['steam', 'Steam'], ['ai', 'ИИ-мир']];
+// Лента and ИИ-мир come first: they are what про.стим is about now; Steam publishing is the last tab.
+const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
 const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
 const number = new Intl.NumberFormat('ru-RU');
@@ -539,7 +541,7 @@ function placeServicesBar() {
   servicesBarX = x;
 }
 
-const routeOrder = { feed: 0, steam: 1, ai: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, u: 6 };
+const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, u: 6 };
 
 // New content slides in from the side we are moving to; inside a section it just fades up.
 function animateRoute(before, after) {
@@ -739,7 +741,9 @@ function mediaHtml(item, title, mode) {
 function rawMediaHtml(item, title, mode) {
   if (item.type === 'video') {
     const poster = uploadUrl(item.poster);
-    if (mode === 'still') return poster ? `<div class="scene photo upload"><img src="${poster}" alt="${escapeHtml(title)}" loading="lazy" draggable="false"><span class="play-mark">${icon('play')}</span></div>` : `<div class="scene photo upload"><video src="${item.url}#t=0.5" muted playsinline preload="metadata"></video><span class="play-mark">${icon('play')}</span></div>`;
+    // A thumbnail shows no big play button in the middle: like TikTok, a small mark at the bottom says it is
+    // a video (thumbKindHtml), and the frame stays clean.
+    if (mode === 'still') return poster ? `<div class="scene photo upload"><img src="${poster}" alt="${escapeHtml(title)}" loading="lazy" draggable="false"></div>` : `<div class="scene photo upload"><video src="${item.url}#t=0.5" muted playsinline preload="metadata"></video></div>`;
     if (mode === 'player') return `<div class="scene photo upload player"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} controls playsinline preload="metadata"></video></div>`;
     if (mode === 'preview') return `<div class="scene photo upload">${poster ? `<img src="${poster}" alt="${escapeHtml(title)}" draggable="false">` : `<video src="${item.url}#t=0.1" muted playsinline preload="metadata"></video>`}<span class="play-mark">${icon('play')}</span></div>`;
     return `<div class="scene photo upload video"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} muted loop playsinline preload="metadata" data-feed-video></video>${soundButtonHtml()}</div>`;
@@ -864,17 +868,37 @@ const houseCards = {
   }
 };
 
-// The picture of an own ad card: a big moving scene in the upper half instead of a small tile. Drawn by
-// CSS: glowing orbs under a turning sheen, and per card a code window that types itself (ИИ-мир),
-// a gamepad with launch arrows and rings (Steam) or a crown on an orbit with sparkles (Plus).
+// The picture of an own ad card: a big moving scene in the upper half. Each card has its own colours and
+// its own lines that keep moving across the whole card, drawn as SVG and animated by CSS:
+// Steam — dark Steam blue, streaks running along curved pipes and the real Steam logo inside turning rings;
+// Plus — pearl, iridescent ribbons flowing sideways and a ring of pearls around the crown;
+// ИИ-мир — violet, a neural net with pulses running along its links and a code window that types itself.
+const promoLine = (d, extra = '') => `<path d="${d}" pathLength="100" ${extra}/>`;
+
+function promoFlowHtml(kind) {
+  if (kind === 'steam') {
+    const pipes = ['M-20 70 C 90 20 170 140 420 50', 'M-20 160 C 120 100 240 230 420 140', 'M-20 300 C 110 240 260 370 420 270', 'M-20 400 C 140 350 250 470 420 380', 'M-20 500 C 90 450 300 560 420 470'];
+    return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none">${pipes.map(d => promoLine(d, 'class="pl-base"')).join('')}${pipes.map((d, index) => promoLine(d, `class="pl-streak" style="--d:${-index * 0.7}s;--t:${2.8 + (index % 3) * 0.5}s"`)).join('')}</svg>`;
+  }
+  if (kind === 'ai') {
+    const nodes = [[40, 70], [140, 34], [260, 64], [366, 40], [84, 176], [204, 140], [334, 168], [30, 292], [150, 268], [272, 300], [382, 276], [96, 410], [224, 392], [344, 424], [60, 520], [300, 528]];
+    const links = [[0, 1], [1, 2], [2, 3], [0, 4], [1, 5], [2, 5], [3, 6], [4, 5], [5, 6], [4, 7], [4, 8], [5, 8], [5, 9], [6, 9], [6, 10], [7, 8], [8, 9], [9, 10], [7, 11], [8, 11], [8, 12], [9, 12], [10, 13], [11, 12], [12, 13], [11, 14], [12, 15], [13, 15]];
+    const line = ([a, b]) => `M${nodes[a][0]} ${nodes[a][1]} L${nodes[b][0]} ${nodes[b][1]}`;
+    return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none">${links.map(link => promoLine(line(link), 'class="pl-base"')).join('')}${links.filter((link, index) => index % 2 === 0).map((link, index) => promoLine(line(link), `class="pl-pulse ${index % 3 === 0 ? 'cyan' : ''}" style="--d:${-index * 0.45}s;--t:${2.2 + (index % 4) * 0.4}s"`)).join('')}${nodes.map(([x, y], index) => `<circle class="pl-node" cx="${x}" cy="${y}" r="3" style="--d:${-index * 0.3}s"/>`).join('')}</svg>`;
+  }
+  const waves = [90, 128, 166, 372, 410, 448];
+  return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none"><defs><linearGradient id="pl-pearl" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="400" y2="0" spreadMethod="reflect"><stop offset="0" stop-color="#ffc9e6"/><stop offset=".22" stop-color="#dccbff"/><stop offset=".44" stop-color="#bfe6ff"/><stop offset=".66" stop-color="#c8ffe8"/><stop offset=".86" stop-color="#fff0c4"/><stop offset="1" stop-color="#ffc9e6"/><animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="800 0" dur="7s" repeatCount="indefinite"/></linearGradient></defs>${waves.map((y, index) => promoLine(`M-40 ${y} C 60 ${y - 46} 140 ${y + 46} 200 ${y} S 340 ${y - 46} 440 ${y}`, `class="pl-ribbon" style="--d:${-index * 0.9}s;--t:${5 + (index % 3)}s;--o:${[0.85, 0.5, 0.3, 0.3, 0.5, 0.85][index]}"`)).join('')}</svg>`;
+}
+
 function promoArtHtml(kind) {
   const rings = '<span class="hero-ring"></span><span class="hero-ring"></span><span class="hero-ring"></span>';
+  const circle = (r, cls, style = '') => `<circle cx="100" cy="100" r="${r}" class="${cls}" ${style ? `style="${style}"` : ''}/>`;
   const scenes = {
-    ai: `<div class="promo-hero hero-ai">${rings}<div class="hero-window"><b class="hero-dots"><b></b><b></b><b></b></b>${[72, 48, 86, 60, 38, 78, 54, 82, 44].map((width, index) => `<b class="code-line" style="--w:${width}%;--d:${index * 0.28}s"></b>`).join('')}</div><span class="hero-badge">${icon('sparkle')}</span></div>`,
-    steam: `<div class="promo-hero hero-steam"><span class="hero-stripes"></span>${rings}<span class="hero-arrows"><b></b><b></b><b></b></span><span class="hero-tile">${icon('gamepad')}</span></div>`,
-    plus: `<div class="promo-hero hero-plus">${rings}<span class="hero-orbit"><b></b><b></b></span><span class="hero-tile">${icon('crown')}</span><span class="hero-sparks"><b>✦</b><b>✦</b><b>✦</b><b>✦</b></span></div>`
+    ai: `<div class="promo-hero hero-ai"><svg class="hero-rings" viewBox="0 0 200 200">${circle(97, 'spin dots', '--t:40s')}${circle(84, 'spin back arcs', '--t:18s')}${circle(91, 'spin comet', '--t:5s')}</svg><div class="hero-window"><b class="hero-dots"><b></b><b></b><b></b></b>${[72, 48, 86, 60, 38, 78, 54, 82, 44].map((width, index) => `<b class="code-line" style="--w:${width}%;--d:${index * 0.28}s"></b>`).join('')}</div><span class="hero-badge">${icon('sparkle')}</span></div>`,
+    steam: `<div class="promo-hero hero-steam">${rings}<svg class="hero-rings" viewBox="0 0 200 200">${circle(97, 'spin dots', '--t:36s')}${circle(80, 'spin back arcs', '--t:14s')}${circle(89, 'spin comet', '--t:4.5s')}<g class="spin" style="--t:7s"><circle cx="100" cy="11" r="3.2" class="bead"/></g><g class="spin back" style="--t:11s"><circle cx="100" cy="20" r="2.4" class="bead"/></g></svg><span class="hero-tile steam-tile">${icon('steam')}</span></div>`,
+    plus: `<div class="promo-hero hero-plus"><svg class="hero-rings" viewBox="0 0 200 200">${circle(94, 'spin pearls', '--t:24s')}${circle(80, 'spin back dots', '--t:34s')}${circle(87, 'spin comet', '--t:6s')}</svg><span class="hero-tile">${icon('crown')}</span><span class="hero-sparks"><b>✦</b><b>✦</b><b>✦</b><b>✦</b></span></div>`
   };
-  return `<div class="plus-promo-art" aria-hidden="true"><i></i><i></i><i></i><span class="promo-sheen"></span>${scenes[kind] || scenes.plus}</div>`;
+  return `<div class="plus-promo-art promo-${kind in scenes ? kind : 'plus'}" aria-hidden="true"><i></i><i></i><i></i><span class="promo-sheen"></span>${promoFlowHtml(kind)}${scenes[kind] || scenes.plus}</div>`;
 }
 
 function houseFeedItem(id) {
@@ -892,7 +916,7 @@ function boostSkipHtml() {
 
 function plusFeedItem() {
   const perks = plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
+  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo house-plus">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
 }
 
 // The card before an ad gets a pearly wave along its bottom edge and a «skip» pill, so the ad never
@@ -1149,8 +1173,7 @@ function mediaInner(project, reason = '') {
     : '';
   const from = slideFrom.has(project.id) ? slideFrom.get(project.id) : -1;
   const dots = count > 1 ? `<div class="slide-dots" role="img" aria-label="Слайд ${slide + 1} из ${count}">${Array.from({ length: count }, (_, index) => `<i class="${index === slide ? 'on' : index === from ? 'was' : ''}"></i>`).join('')}</div>` : '';
-  const author = userByHandle(project.handle);
-  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}<button class="card-author" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(author || project, 'xs')}<b>${isMine(project.handle) ? 'Вы' : escapeHtml(project.author || `@${project.handle}`)}</b>${plusBadge(author)}<span>· ${escapeHtml(categoryNames[project.category])}</span></button><button class="card-title" data-action="open-project" data-id="${id}">${escapeHtml(project.title)}</button><p class="card-summary">${escapeHtml(project.summary)}</p>${cardUpdateHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
+  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${escapeHtml(project.title)}</button><p class="card-summary">${escapeHtml(project.summary)}</p>${cardUpdateHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
 }
 
 // The post's own call to action, right on the card: «Играть» for a demo that runs in the browser,
@@ -1315,8 +1338,22 @@ async function toggleFollow(handle, target) {
 
 /* Search */
 
+// What a post is, in the corner of its thumbnail: a small triangle for a video, two pictures for photos.
+function thumbKind(project) {
+  const media = projectMedia(project);
+  if (media[0]?.type === 'video') return 'video';
+  return media.some(item => item.type === 'image') ? 'photos' : '';
+}
+
+function thumbKindHtml(project) {
+  const kind = thumbKind(project);
+  if (!kind) return '';
+  const count = projectMedia(project).length;
+  return `<i class="thumb-kind ${kind}" aria-label="${kind === 'video' ? 'Видео' : `Фото: ${count}`}">${icon(kind === 'video' ? 'play' : 'photos')}</i>`;
+}
+
 function thumbsHtml(list) {
-  return `<div class="thumb-grid">${list.map(project => `<button class="thumb" data-action="open-project" data-id="${escapeHtml(project.id)}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="thumb-title">${escapeHtml(project.title)}</span><span class="thumb-meta">${icon('up')}${voteCount(project)}</span></button>`).join('')}</div>`;
+  return `<div class="thumb-grid">${list.map(project => `<button class="thumb" data-action="open-project" data-id="${escapeHtml(project.id)}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="thumb-title">${escapeHtml(project.title)}</span><span class="thumb-meta">${thumbKindHtml(project)}<span class="thumb-votes">${icon('up')}${voteCount(project)}</span></span></button>`).join('')}</div>`;
 }
 
 function searchResults() {
@@ -2550,6 +2587,7 @@ function accessHtml(detail) {
 const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt';
 const CLOUD_CHOICE_AGENT = '0.7.0';
 const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
+const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
 const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена' };
 const shortModel = name => String(name || '').replace(/^Claude /, '');
 const cloudEngineLabel = label => String(label || '').replace(/^Облако про\.стим · /, '');
@@ -2574,26 +2612,118 @@ function cloudMonthUsd(cloud = remote?.cloud) {
 
 // The choice in the task field is one button: where the task runs and, in the cloud, the model and how
 // hard it thinks. The values go with the form as hidden fields.
+// GPT through Codex has three levels of reasoning (the Responses API); Claude has all five.
+const effortLevels = engine => engine === 'cloud-gpt' ? ['low', 'medium', 'high'] : Object.keys(effortNames);
+
+function effortOf(detail, engine) {
+  const levels = effortLevels(engine);
+  const chosen = ai.effort?.[detail.id];
+  if (levels.includes(chosen)) return chosen;
+  return effortNames[chosen] && levels.length < 5 ? levels[levels.length - 1] : 'high';
+}
+
 function cloudChoiceOf(detail, engine) {
   const models = engine === 'cloud' ? remote?.cloud?.models || [] : [];
   const fresh = agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
   const model = models.some(item => item.id === ai.model?.[detail.id]) ? ai.model[detail.id] : models[0]?.id || '';
-  const effort = effortNames[ai.effort?.[detail.id]] ? ai.effort[detail.id] : 'high';
+  const effort = effortOf(detail, engine);
   return { models, fresh, model, effort, modelName: models.find(item => item.id === model)?.name || '' };
 }
 
+// GPT in the cloud: the model is the one the server runs (or Codex picks); its name and price come with the prices.
+function gptModelInfo() {
+  const line = (remote?.cloud?.prices || []).find(item => !/^Claude/i.test(item.name || ''));
+  return { name: line?.name && line.name !== 'GPT (Codex)' ? line.name : 'GPT · Codex', input: line?.input, output: line?.output };
+}
+
+// The task field has two buttons for the engine: the first says where the task runs (this computer or the
+// cloud, Claude or GPT); the second, only in the cloud, picks that engine's model and how hard it thinks,
+// with a slider, right above the field. The values go with the form as hidden fields.
 function enginePickerHtml(detail, engines, engine) {
   const current = engines.find(item => item.id === engine) || engines[0];
   const inCloud = isCloudEngine(engine);
   const choice = inCloud ? cloudChoiceOf(detail, engine) : null;
-  const label = !current ? 'Демо' : inCloud
-    ? (choice.fresh && choice.modelName ? `${shortModel(choice.modelName)} · ${effortNames[choice.effort].toLowerCase()}` : choice.fresh && engine === 'cloud-gpt' ? `GPT · ${effortNames[choice.effort].toLowerCase()}` : cloudEngineLabel(current.label))
-    : current.label;
+  const label = !current ? 'Демо' : inCloud ? `Облако · ${cloudEngineLabel(current.label)}` : current.label;
   const hidden = `<input type="hidden" name="task-engine" value="${escapeHtml(current?.id || 'demo')}">${inCloud && choice.fresh ? `${choice.model ? `<input type="hidden" name="task-model" value="${escapeHtml(choice.model)}">` : ''}<input type="hidden" name="task-effort" value="${escapeHtml(choice.effort)}">` : ''}`;
-  return `${hidden}<button type="button" class="engine-chip ${inCloud ? 'cloud' : ''}" data-action="engine-pick" data-id="${escapeHtml(detail.id)}" aria-label="Где и чем выполнить задачу: ${escapeHtml(label)}">${icon(inCloud ? 'cloud' : 'monitor')}<span>${escapeHtml(label)}</span>${icon('chevronDown')}</button>${inCloud ? usageChipHtml() : ''}`;
+  const tune = inCloud && choice.fresh ? tuneChipHtml(detail, engine, choice) : '';
+  return `${hidden}<span class="engine-pair"><button type="button" class="engine-chip ${inCloud ? 'cloud' : ''}" data-action="engine-pick" data-id="${escapeHtml(detail.id)}" aria-label="Где выполнить задачу: ${escapeHtml(label)}">${icon(inCloud ? 'cloud' : 'monitor')}<span>${escapeHtml(label)}</span>${icon('chevronDown')}</button>${tune}${inCloud ? usageChipHtml() : ''}</span>`;
 }
 
-// The picker: on the computer, in the cloud (Claude with its models, GPT), the scale of reasoning and the month.
+function tuneMeterHtml(engine, effort) {
+  const levels = effortLevels(engine);
+  const at = levels.indexOf(effort);
+  return `<span class="tune-meter" aria-hidden="true">${levels.map((key, index) => `<i class="${index <= at ? 'lit' : ''}"></i>`).join('')}</span>`;
+}
+
+function tuneChipHtml(detail, engine, choice) {
+  const name = engine === 'cloud-gpt' ? 'GPT' : shortModel(choice.modelName) || 'Claude';
+  const open = ai.tuneOpen === detail.id;
+  return `<button type="button" class="tune-chip ${open ? 'open' : ''}" data-action="tune-pick" data-id="${escapeHtml(detail.id)}" aria-expanded="${open}" aria-haspopup="dialog" aria-label="Модель и рассуждения: ${escapeHtml(name)}, ${escapeHtml(effortNames[choice.effort].toLowerCase())}"><b>${escapeHtml(name)}</b>${tuneMeterHtml(engine, choice.effort)}${icon('chevronUp')}</button>`;
+}
+
+// The panel above the task field: the models of the chosen engine and a slider for the reasoning.
+function tunePopHtml(detail, engine) {
+  if (ai.tuneOpen !== detail.id || !isCloudEngine(engine)) return '';
+  const choice = cloudChoiceOf(detail, engine);
+  if (!choice.fresh) return '';
+  const id = escapeHtml(detail.id);
+  const levels = effortLevels(engine);
+  const at = Math.max(0, levels.indexOf(choice.effort));
+  const kind = model => model.includes('opus') ? 'самая сильная' : model.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
+  const gpt = gptModelInfo();
+  const models = engine === 'cloud'
+    ? (choice.models.length ? `<div class="tune-models" role="radiogroup" aria-label="Модель Claude">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em>${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small>` : '<small class="tune-note">Модель выбирает Claude Code — по твоему ключу</small>')
+    : `<div class="tune-models one"><span class="tune-model on static"><b>${escapeHtml(gpt.name)}</b><small>модель облака про.стим</small>${gpt.input !== undefined ? `<em>$${gpt.input} / $${gpt.output}</em>` : ''}</span></div>`;
+  const fill = levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100;
+  return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'cloud' ? 'sparkle' : 'code')}<b>${engine === 'cloud' ? 'Claude' : 'GPT'}</b><small>облако про.стим</small><button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button></div>${models}<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[choice.effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[choice.effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(choice.effort))}</small></div></div>`;
+}
+
+const effortHintLine = effort => `${effortHints[effort].replace(/^./, letter => letter.toUpperCase())}. Выше — дольше думает и дороже задача.`;
+
+function toggleTune(workspaceId, open = ai.tuneOpen !== workspaceId) {
+  const was = ai.tuneOpen;
+  ai.tuneOpen = open ? workspaceId : null;
+  if (was === ai.tuneOpen) return;
+  if (!open) {
+    document.querySelector?.('.tune-pop')?.remove?.();
+    document.querySelectorAll?.('.tune-chip').forEach(chip => { chip.classList?.remove('open'); chip.setAttribute?.('aria-expanded', 'false'); });
+    return;
+  }
+  renderKeepingInput();
+}
+
+function chooseTuneModel(workspaceId, model) {
+  ai.model = { ...(ai.model || {}), [workspaceId]: model };
+  renderKeepingInput();
+}
+
+// The slider moves without redrawing the page: the label, hint, chip and hidden field follow it.
+function setTuneEffort(workspaceId, engine, effort) {
+  const levels = effortLevels(engine);
+  if (!levels.includes(effort)) return;
+  ai.effort = { ...(ai.effort || {}), [workspaceId]: effort };
+  const at = levels.indexOf(effort);
+  const form = document.querySelector?.(`#task-form[data-id="${workspaceId}"]`);
+  if (!form) return;
+  const range = form.querySelector?.('.tune-range');
+  if (range) {
+    if (Number(range.value) !== at) range.value = String(at);
+    range.style?.setProperty?.('--fill', `${levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100}%`);
+    range.setAttribute?.('aria-valuetext', effortNames[effort]);
+  }
+  const value = form.querySelector?.('[data-tune-value]');
+  if (value) value.textContent = effortNames[effort];
+  const hint = form.querySelector?.('[data-tune-hint]');
+  if (hint) hint.textContent = effortHintLine(effort);
+  form.querySelectorAll?.('.tune-ticks button').forEach((button, index) => button.classList?.toggle('on', index === at));
+  const meter = form.querySelector?.('.tune-chip .tune-meter');
+  if (meter) meter.outerHTML = tuneMeterHtml(engine, effort);
+  const hidden = form.querySelector?.('input[name="task-effort"]');
+  if (hidden) hidden.value = effort;
+}
+
+// The picker: on the computer or in the cloud, Claude or GPT, and what the cloud cost this month. The model and
+// the reasoning are chosen with the second button in the task field.
 function openEnginePicker(workspaceId) {
   const detail = ai.details.get(workspaceId);
   if (!detail) return;
@@ -2601,42 +2731,26 @@ function openEnginePicker(workspaceId) {
   const ready = all.filter(item => item.ok);
   const engine = ready.some(item => item.id === ai.engine[detail.id]) ? ai.engine[detail.id] : ready[0]?.id || 'demo';
   const choice = cloudChoiceOf(detail, 'cloud');
-  const effort = effortNames[ai.effort?.[detail.id]] ? ai.effort[detail.id] : 'high';
   const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
   const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(item.id === 'claude' ? 'sparkle' : item.id === 'codex' ? 'code' : item.id === 'demo' ? 'play' : 'cloud')}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? (item.id === 'demo' ? 'показывает шаги без модели' : isCloudEngine(item.id) ? 'через облако про.стим' : 'на этом компьютере') : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
   const local = all.filter(item => !isCloudEngine(item.id));
   const claude = all.find(item => item.id === 'cloud');
   const gpt = all.find(item => item.id === 'cloud-gpt');
   let cloudPart = '';
-  if (claude) {
-    if (claude.ok && choice.fresh && choice.models.length) {
-      const kind = id => id.includes('opus') ? 'самая сильная' : id.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
-      cloudPart += `<div class="pick-provider"><b>${icon('cloud')} ${escapeHtml(cloudEngineLabel(claude.label))}</b><div class="pick-models">${choice.models.map(item => `<button class="pick-model ${engine === 'cloud' && item.id === choice.model ? 'on' : ''}" ${attrs('cloud', `data-model="${escapeHtml(item.id)}"`)}><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em></button>`).join('')}</div><small class="pick-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small></div>`;
-    } else {
-      cloudPart += row(claude);
-      if (claude.ok && !choice.fresh) cloudPart += `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`;
-    }
-  }
+  if (claude) cloudPart += row(claude);
   if (gpt) cloudPart += row(gpt);
-  const inCloud = isCloudEngine(engine);
-  const keys = Object.keys(effortNames);
-  const scale = inCloud && choice.fresh ? `<div class="pick-effort"><b>Рассуждения</b><div class="effort-scale" role="radiogroup" aria-label="Уровень рассуждений">${Object.entries(effortNames).map(([key, label], index) => `<button role="radio" aria-checked="${key === effort}" class="${key === effort ? 'on' : ''} ${keys.indexOf(effort) >= index ? 'lit' : ''}" data-action="effort-choose" data-id="${escapeHtml(workspaceId)}" data-effort="${key}"><i></i><span>${label}</span></button>`).join('')}</div><small class="pick-note">${escapeHtml(effortHints[effort])}. Выше уровень — дольше думает и дороже задача${engine === 'cloud-gpt' ? '; у GPT три уровня, два верхних работают как «высокое»' : ''}.</small></div>` : '';
+  const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако про.стим</h3><div class="pick-list">${cloudPart}</div>` : ''}${scale}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако про.стим</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
+// Picking where the task runs closes the picker; in the cloud the second button then holds the model.
 function chooseEngine(workspaceId, engine, model) {
   ai.engine[workspaceId] = engine;
   if (model) ai.model = { ...(ai.model || {}), [workspaceId]: model };
+  if (!isCloudEngine(engine)) ai.tuneOpen = null;
+  closeAnimated();
   renderKeepingInput();
-  openEnginePicker(workspaceId);
-}
-
-function chooseEffort(workspaceId, effort) {
-  if (!effortNames[effort]) return;
-  ai.effort = { ...(ai.effort || {}), [workspaceId]: effort };
-  renderKeepingInput();
-  openEnginePicker(workspaceId);
 }
 
 function usageChipHtml() {
@@ -2655,14 +2769,30 @@ function composerHtml(detail) {
   const notReady = (detail.device?.engines || []).filter(item => !item.ok && item.note);
   const post = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = post && ai.mode !== 'read' ? `<label class="to-update ${ai.publish?.[detail.id] ? 'on' : ''}" title="Когда задача закончится, результат станет обновлением поста, подписчики получат уведомление"><input type="checkbox" name="task-publish" ${ai.publish?.[detail.id] ? 'checked' : ''}>${icon('bell')}<span>В обновления «${escapeHtml(post.title)}»</span></label>` : '';
-  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
+  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${tunePopHtml(detail, engine)}${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
 }
 
 // Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
 // own box so a status change can redraw it without the whole page.
+// Files the task changed (the agent compares the folder before and after; committed files count too).
+function taskChangedFiles(task) {
+  return (task.events || []).filter(event => event.kind === 'changes').reduce((sum, event) => sum + (event.files?.length || 0), 0);
+}
+
+// Whether this task's result is already an update of the post: by hand from the button or by itself.
+function taskPublished(task, linked) {
+  return (linked?.updates || []).some(update => update.taskId === task.id) || Boolean(task.publishedUpdate && !['nothing', 'skipped', 'pending'].includes(task.publishedUpdate));
+}
+
 function turnExtrasHtml(task, detail) {
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
-  const publish = linked && task.status === 'done' && !(task.autoPublish && task.publishedUpdate && !['nothing', 'skipped'].includes(task.publishedUpdate)) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}">${icon('send')} Опубликовать как обновление «${escapeHtml(linked.title)}»</button>` : '';
+  // «Опубликовать» stays grey until there is something to publish: a task that changed no files, or one
+  // already in the updates, has nothing new for the post.
+  const changed = taskChangedFiles(task);
+  const published = linked ? taskPublished(task, linked) : false;
+  const ready = changed > 0 && !published;
+  const why = published ? 'Результат этой задачи уже в обновлениях поста' : 'Задача не изменила ни одного файла — публиковать пока нечего';
+  const publish = linked && task.status === 'done' && !(task.autoPublish && published) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish ${ready ? '' : 'idle'}" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}" ${ready ? '' : `disabled aria-disabled="true" title="${escapeHtml(why)}"`}>${icon(published ? 'check' : 'send')}<span>${published ? `Уже в обновлениях «${escapeHtml(linked.title)}»` : `Опубликовать как обновление «${escapeHtml(linked.title)}»`}</span></button>${ready ? '' : `<small class="turn-publish-why">${escapeHtml(why)}</small>`}` : '';
   return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
 }
 
@@ -3486,15 +3616,18 @@ function mediaStateHtml(item, big = false) {
   if (item.status === 'error') return `<span class="tile-state error" data-action="media-error" data-id="${item.id}">${icon('close')}${big ? `<small>${escapeHtml(item.error || 'Не загрузилось')}</small>${item.retry ? `<button type="button" class="tile-retry" data-action="media-retry" data-id="${item.id}">Повторить</button>` : ''}` : ''}</span>`;
   if (item.status === 'done') return item.url && item.file ? `<span class="tile-state done" aria-label="Загружено">${icon('check')}</span>` : '';
   const percent = Math.round((item.progress || 0) * 100);
-  return `<span class="tile-state busy ${item.status === 'processing' ? 'spin' : ''}" style="--p:${item.status === 'processing' ? 25 : percent}"><i></i><small>${item.status === 'processing' ? 'Готовим' : `${percent}%`}</small></span>`;
+  // A video is first compressed on the device («Сжимаем»), then uploaded (the percent alone).
+  const label = item.status === 'processing' ? 'Готовим' : item.status === 'compressing' ? `Сжимаем ${percent}%` : `${percent}%`;
+  return `<span class="tile-state busy ${item.status === 'processing' ? 'spin' : ''} ${item.status === 'compressing' ? 'squeeze' : ''}" style="--p:${item.status === 'processing' ? 25 : percent}"><i></i><small>${label}</small></span>`;
 }
 
 function pickStatusHtml() {
-  const busy = publishMedia.filter(item => item.status === 'processing' || item.status === 'uploading').length;
+  const busy = publishMedia.filter(item => ['processing', 'compressing', 'uploading'].includes(item.status)).length;
+  const squeezing = publishMedia.some(item => item.status === 'compressing');
   const failed = publishMedia.filter(item => item.status === 'error').length;
   const summary = failed
     ? `<span class="pick-summary error">${icon('close')} Не загрузилось: ${failed}</span>`
-    : busy ? `<span class="pick-summary">${icon('refresh')} Загружаем: ${busy} из ${publishMedia.length}</span>`
+    : busy ? `<span class="pick-summary">${icon('refresh')} ${squeezing ? 'Сжимаем видео' : 'Загружаем'}: ${busy} из ${publishMedia.length}</span>`
     : `<span class="pick-summary done">${icon('check')} Готово: ${publishMedia.length} ${plural(publishMedia.length, 'файл', 'файла', 'файлов')}</span>`;
   return `<p class="pick-status">${summary}${publishMedia.length > 1 ? '<span>Нажми на миниатюру — она станет обложкой</span>' : ''}</p>`;
 }
@@ -3622,8 +3755,25 @@ async function prepareMedia(item) {
   try {
     if (!item.kind) throw new Error('Это не фото и не видео');
     if (item.kind === 'video') {
-      if (item.file.size > 40 * MB) throw new Error(`Видео ${sizeText(item.file.size)}, можно до 40 МБ. Обрежь его или вставь ссылку на YouTube`);
-      item.blob = item.file;
+      if (!item.blob) {
+        // Like TikTok and Reels: the phone compresses the video before it goes up (see src/compress.js).
+        item.status = 'compressing';
+        renderPicker();
+        const result = await compressVideo(item.file, { holder: item, onProgress: progress => {
+          item.progress = progress;
+          const state = modal.querySelector?.(`[data-media="${item.id}"] .tile-state`);
+          if (state) state.outerHTML = mediaStateHtml(item, item === publishMedia[0]);
+        } });
+        if (!publishMedia.includes(item)) return;
+        if (result.blob.size > VIDEO_UPLOAD_LIMIT) {
+          const error = new Error(`Видео ${sizeText(result.blob.size)}, можно до ${VIDEO_UPLOAD_LIMIT / MB} МБ${result.reason === 'unsupported' || result.reason === 'failed' ? '. Этот браузер не смог его сжать — открой сайт в свежем Chrome или Safari, обрежь ролик или дай ссылку на YouTube' : '. Обрежь его или дай ссылку на YouTube'}`);
+          error.final = true;
+          throw error;
+        }
+        item.blob = result.blob;
+        item.progress = 0;
+        if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
+      }
       if (!item.poster) videoPoster(item.file).then(poster => {
         if (!poster || !publishMedia.includes(item)) return;
         item.poster = poster;
@@ -3651,7 +3801,7 @@ async function prepareMedia(item) {
     if (!publishMedia.includes(item)) return;
     item.status = 'error';
     item.error = error.message || 'Не загрузилось';
-    item.retry = !/можно до|не фото|не похож|Нужн/i.test(item.error);
+    item.retry = !error.final && !/можно до|не фото|не похож|Нужн/i.test(item.error);
     toast(item.error);
   }
   renderPicker();
@@ -3686,7 +3836,7 @@ function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
 }
 
 async function waitForMedia(submit) {
-  const pending = publishMedia.filter(item => item.task && (item.status === 'processing' || item.status === 'uploading'));
+  const pending = publishMedia.filter(item => item.task && ['processing', 'compressing', 'uploading'].includes(item.status));
   if (!pending.length) return;
   if (submit) submit.textContent = 'Дожидаемся загрузки файлов…';
   await Promise.all(pending.map(item => item.task));
@@ -3695,6 +3845,8 @@ async function waitForMedia(submit) {
 function clearPublishMedia() {
   for (const item of publishMedia) {
     item.request?.abort?.();
+    item.cancelled = true;
+    item.cancel?.();
     if (item.file) URL.revokeObjectURL(item.preview);
     if (item.posterPreview) URL.revokeObjectURL(item.posterPreview);
   }
@@ -3965,7 +4117,8 @@ async function addPageMedia(file, type) {
   if (!file || !postDraft) return;
   const kind = mediaKind(file) || type;
   const limit = kind === 'video' ? 40 : file.type === 'image/gif' ? 8 : 25;
-  if (file.size > limit * MB) { toast(`${kind === 'video' ? 'Видео' : 'Файл'} ${sizeText(file.size)}, можно до ${limit} МБ`); return; }
+  // A video is compressed first (src/compress.js), so only a picture is held to the limit right away.
+  if (kind !== 'video' && file.size > limit * MB) { toast(`${kind === 'video' ? 'Видео' : 'Файл'} ${sizeText(file.size)}, можно до ${limit} МБ`); return; }
   const block = addBlock(kind === 'video' ? 'video' : 'image');
   if (!block) return;
   block.uploading = true;
@@ -3973,7 +4126,14 @@ async function addPageMedia(file, type) {
   block.preview = URL.createObjectURL(file);
   renderPageEditor();
   try {
-    const blob = kind === 'image' && file.type !== 'image/gif' ? await imageToBlob(file, 2000) : file;
+    const label = () => modal.querySelector?.(`.peb[data-block="${postDraft?.blocks.indexOf(block)}"] .pe-uploading`);
+    let blob = kind === 'image' && file.type !== 'image/gif' ? await imageToBlob(file, 2000) : file;
+    if (kind === 'video') {
+      const result = await compressVideo(file, { onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
+      if (result.blob.size > VIDEO_UPLOAD_LIMIT) throw new Error(`Видео ${sizeText(result.blob.size)}, можно до ${limit} МБ — обрежь его или дай ссылку на YouTube`);
+      blob = result.blob;
+      if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
+    }
     block.url = await uploadBlob(blob, kind, progress => {
       block.progress = progress;
       const label = modal.querySelector?.(`.peb[data-block="${postDraft?.blocks.indexOf(block)}"] .pe-uploading`);
@@ -4254,7 +4414,10 @@ document.addEventListener('click', async event => {
   else if (action === 'cloud-usage') openCloudUsage();
   else if (action === 'engine-pick') openEnginePicker(id);
   else if (action === 'engine-choose') chooseEngine(id, target.dataset.engine, target.dataset.model);
-  else if (action === 'effort-choose') chooseEffort(id, target.dataset.effort);
+  else if (action === 'tune-pick') toggleTune(id);
+  else if (action === 'tune-close') toggleTune(id, false);
+  else if (action === 'tune-model') chooseTuneModel(id, target.dataset.model);
+  else if (action === 'tune-effort') setTuneEffort(id, target.dataset.engine, target.dataset.effort);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
@@ -4619,6 +4782,7 @@ document.addEventListener('click', async event => {
   } else if (action === 'remove-image') {
     const [removed] = publishMedia.splice(Number(target.dataset.index), 1);
     removed?.request?.abort?.();
+    if (removed) { removed.cancelled = true; removed.cancel?.(); }
     if (removed?.file) URL.revokeObjectURL(removed.preview);
     renderPicker();
   } else if (action === 'copy') copyText(target.dataset.copy || '');
@@ -4662,6 +4826,8 @@ document.addEventListener('click', async event => {
     } catch (error) { toast(error.message); }
   } else if (action === 'cloud-topup') openCloudTopup();
   else if (action === 'cloud-pack') {
+    // The chosen amount stays marked while the payment method is picked and the payment opens.
+    target.parentElement?.querySelectorAll?.('.topup-pack').forEach(pack => { pack.classList?.toggle('on', pack === target); pack.setAttribute?.('aria-pressed', String(pack === target)); });
     target.disabled = true;
     buy(target, '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
@@ -5007,6 +5173,11 @@ document.addEventListener('submit', async event => {
 });
 
 document.addEventListener('input', event => {
+  if (event.target.name === 'tune-effort') {
+    const engine = event.target.dataset.engine;
+    setTuneEffort(event.target.dataset.id, engine, effortLevels(engine)[Number(event.target.value)]);
+    return;
+  }
   if (event.target.name === 'plan' && event.target.form?.id === 'boost-form') {
     const price = event.target.form.querySelector?.('[data-boost-price]');
     if (price) price.textContent = usd(event.target.dataset.price);
@@ -5280,9 +5451,14 @@ document.addEventListener('click', event => {
   if (!event.target?.closest?.('.mode-menu, [data-action="feed-modes"]')) toggleModeMenu(false);
 });
 
+// So does the model and reasoning panel above the task field.
+document.addEventListener('pointerdown', event => {
+  if (ai.tuneOpen && !event.target?.closest?.('.tune-pop, .tune-chip')) toggleTune(ai.tuneOpen, false);
+});
+
 document.addEventListener('keydown', event => {
   const target = event.target;
-  if (event.key === 'Escape') toggleModeMenu(false);
+  if (event.key === 'Escape') { toggleModeMenu(false); if (ai.tuneOpen) toggleTune(ai.tuneOpen, false); }
   if (target?.name === 'importUrl' && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault();
     const button = modal.querySelector?.('[data-action="import-link"]');
@@ -6782,7 +6958,7 @@ function haptic(kind = 'tap') {
 
 // Which taps answer with which tick. Everything else stays silent: a buzz on every button tires.
 const hapticActions = {
-  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'effort-choose': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
+  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
   'comment-accept': 'success', 'playtest-join': 'tap', 'pin-comment': 'tap', 'plus-trial': 'tap',
   'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'

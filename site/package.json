@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "mediabunny": "1.65.2",
     "pg": "^8.23.1"
   }
 }

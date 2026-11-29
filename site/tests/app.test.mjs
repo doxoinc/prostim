@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 
-const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
+const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'compress.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
   .map(content => content.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''))
   .join('\n');
 
@@ -540,13 +540,65 @@ test('the engine button: a cloud task carries its model and level, an old agent 
   const fresh = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.7.0' } }, ${engines}, 'cloud')`, app.context);
   assert.match(fresh, /name="task-model" value="claude-haiku-5-5"/);
   assert.match(fresh, /name="task-effort" value="xhigh"/);
-  assert.match(fresh, /Haiku 5\.5 · очень высокое/);
+  assert.match(fresh, /class="engine-chip cloud"[^>]*>.*Облако · Claude/, 'the first button says where the task runs');
+  assert.match(fresh, /class="tune-chip[^"]*"[^>]*aria-label="Модель и рассуждения: Haiku 5\.5, очень высокое"><b>Haiku 5\.5<\/b>/, 'the second one holds the model and the level');
+  assert.equal((fresh.match(/<i class="lit"><\/i>/g) || []).length, 4, 'four of five bars lit for «очень высокое»');
   assert.match(fresh, /data-action="cloud-usage"[^>]*>.*\$0\.42/, 'the month on our key and own keys together');
   const old = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.6.0' } }, ${engines}, 'cloud')`, app.context);
-  assert.doesNotMatch(old, /task-model|task-effort/, 'an agent before 0.7.0 cannot pass a model on');
+  assert.doesNotMatch(old, /task-model|task-effort|tune-chip/, 'an agent before 0.7.0 cannot pass a model on');
   const local = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.7.0' } }, ${engines}, 'codex')`, app.context);
   assert.match(local, /name="task-engine" value="codex"/);
-  assert.doesNotMatch(local, /task-model|cloud-usage/);
+  assert.doesNotMatch(local, /task-model|cloud-usage|tune-chip/);
   assert.equal(runInContext('moneyText(0.004)', app.context), '<$0.01');
   assert.equal(runInContext('tokensText(1234567)', app.context), '1,2 млн');
+});
+
+test('the model and reasoning panel sits by the task field: models of the engine and a slider of its levels', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { config: { agent: '0.7.0' }, cloud: { models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5', input: 6, output: 30 }, { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', input: 3.6, output: 18 }], prices: [{ name: 'gpt-5.5-codex', input: 2.4, output: 12 }] } }; ai.effort = { w1: 'max' };`, app.context);
+  const detail = "{ id: 'w1', device: { version: '0.7.0' } }";
+  assert.equal(runInContext(`tunePopHtml(${detail}, 'cloud')`, app.context), '', 'closed until the second button is pressed');
+  runInContext("ai.tuneOpen = 'w1'", app.context);
+  const claude = runInContext(`tunePopHtml(${detail}, 'cloud')`, app.context);
+  assert.match(claude, /class="tune-range" type="range" name="tune-effort"[^>]*max="4"[^>]*value="4"/, 'five levels, «Максимум» chosen');
+  assert.match(claude, /aria-checked="true" class="tune-model on"[^>]*data-model="claude-opus-5-5"/, 'the first model when none was picked');
+  assert.match(claude, /Sonnet 5\.5/);
+  const gpt = runInContext(`tunePopHtml(${detail}, 'cloud-gpt')`, app.context);
+  assert.match(gpt, /max="2"[^>]*value="2"/, 'GPT has three levels; «Максимум» reads as its highest');
+  assert.match(gpt, /gpt-5\.5-codex/);
+  assert.doesNotMatch(gpt, /data-model=/, 'no Claude models for GPT');
+  assert.equal(runInContext(`cloudChoiceOf(${detail}, 'cloud-gpt').effort`, app.context), 'high', 'and the task asks GPT for «high»');
+  assert.equal(runInContext(`tunePopHtml(${detail}, 'codex')`, app.context), '', 'nothing to tune on the computer');
+});
+
+test('«Опубликовать как обновление» is grey until the task changed files, and after it is published', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [{ id: 'p1', handle: 'm', title: 'Игра', workspaceId: 'w1', updates: [{ id: 'u1', taskId: 't3' }] }] };`, app.context);
+  const extras = task => runInContext(`turnExtrasHtml(${JSON.stringify(task)}, { id: 'w1' })`, app.context);
+  const idle = extras({ id: 't1', status: 'done', events: [{ kind: 'text', text: 'Готово' }] });
+  assert.match(idle, /class="btn btn-ghost btn-sm turn-publish idle"[^>]*disabled/);
+  assert.match(idle, /не изменила ни одного файла/);
+  const ready = extras({ id: 't2', status: 'done', events: [{ kind: 'changes', files: [{ path: 'a.js', status: 'M' }] }] });
+  assert.match(ready, /data-action="task-to-update" data-id="t2" data-project="p1" >/, 'a task with changes can be published');
+  assert.doesNotMatch(ready, /turn-publish idle|disabled/);
+  const done = extras({ id: 't3', status: 'done', events: [{ kind: 'changes', files: [{ path: 'a.js', status: 'M' }] }] });
+  assert.match(done, /Уже в обновлениях/);
+  assert.match(done, /disabled/);
+});
+
+test('thumbnails mark a video with a small triangle and photos with two pictures, not a button in the middle', () => {
+  const app = createApp();
+  runInContext('online = true;', app.context);
+  const video = runInContext(`thumbsHtml([{ id: 'v', title: 'В', handle: 'a', media: [{ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/p.jpg' }] }])`, app.context);
+  assert.doesNotMatch(video, /play-mark/);
+  assert.match(video, /class="thumb-meta"><i class="thumb-kind video" aria-label="Видео">/);
+  const photos = runInContext(`thumbsHtml([{ id: 'f', title: 'Ф', handle: 'a', media: [{ type: 'image', url: '/uploads/1.jpg' }, { type: 'image', url: '/uploads/2.jpg' }] }])`, app.context);
+  assert.match(photos, /thumb-kind photos" aria-label="Фото: 2"/);
+  const plain = runInContext(`thumbsHtml([{ id: 'n', title: 'Н', handle: 'a', media: [] }])`, app.context);
+  assert.doesNotMatch(plain, /thumb-kind/);
+});
+
+test('the top bar puts Лента and ИИ-мир first, Steam last', () => {
+  const app = createApp();
+  assert.equal(runInContext('services.map(([id]) => id).join()', app.context), 'feed,ai,steam');
 });

@@ -28,6 +28,8 @@ import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTex
 const root = fileURLToPath(new URL('../', import.meta.url));
 const staticRoot = path.join(root, 'src');
 const agentFile = path.join(root, 'agent', 'prostim-agent.mjs');
+// Compresses videos in the browser before upload (src/compress.js loads it only when a video is picked).
+const mediabunnyFile = path.join(root, 'node_modules', 'mediabunny', 'dist', 'bundles', 'mediabunny.min.mjs');
 const PORT = Number(process.env.PORT) || Number(process.argv[process.argv.indexOf('--port') + 1]) || 4173;
 const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -223,7 +225,7 @@ function projectView(project, meId) {
     playtest: project.playtest?.open !== false || project.ownerId === meId ? playtestView(project, meId) : null,
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
     lastUpdateAt: project.lastUpdateAt || 0,
-    updates: (project.updates || []).map(update => ({ id: update.id, title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', createdAt: update.createdAt })),
+    updates: (project.updates || []).map(update => ({ id: update.id, title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', ...(update.taskId ? { taskId: update.taskId } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
@@ -2956,6 +2958,7 @@ const server = http.createServer(async (request, response) => {
   // The deployed commit (GIT_COMMIT on AWS, RENDER_GIT_COMMIT on Render): a deploy check asks this, not the whole bundle.
   if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit() });
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
+  if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
     if (!/^[\w.-]+$/.test(name) || name.startsWith('f-')) return sendJson(response, 404, { error: 'Файл не найден' });
