@@ -865,6 +865,7 @@ function buildFeedOrder() {
     entries = [...(empty ? [{ sep: 'empty' }] : []), ...ranked.map(feedEntry)];
   }
   feedOrder = { key: feedKey(), rounds: 1, done: false, adState, entries: placeAds(entries, feedAds(), adState, houseAds()) };
+  feedOrder.drawn = feedOrder.entries.length;
 }
 
 // Promoted posts the server picked for this viewer (none for Plus subscribers).
@@ -1038,9 +1039,15 @@ function openAdInfo(id) {
 function extendFeedNear(item) {
   const feed = document.querySelector('#feed');
   const items = feed?.querySelectorAll?.('.feed-item');
-  if (!items?.length || !feedOrder || feedOrder.done) return;
+  if (!items?.length || !feedOrder) return;
   if (Array.prototype.indexOf.call(items, item) < items.length - 2) return;
-  const added = growFeedOrder();
+  // Posts the grid already lined up come first, a few at a time; only then a new round.
+  let added = feedOrder.entries.slice(feedOrder.drawn ?? feedOrder.entries.length, (feedOrder.drawn ?? feedOrder.entries.length) + FEED_CHUNK);
+  if (!added.length) {
+    if (feedOrder.done) return;
+    added = growFeedOrder();
+  }
+  feedOrder.drawn = (feedOrder.drawn ?? 0) + added.length;
   feed.insertAdjacentHTML?.('beforeend', added.map(feedEntryHtml).join(''));
   markNextAds(feed);
   observeFeedItems(feed);
@@ -1087,10 +1094,26 @@ function feedEntryHtml(entry) {
   return project && visibleInFeed(project) ? feedItem(project, entry.reason, entry.ad) : '';
 }
 
+// The feed draws only what it needs: what it showed before, or up to the post a grid tile opens and a few
+// after. The grid can line up dozens of posts ahead; drawing them all at once (with their videos) is what
+// made the move from the grid to the feed stutter. The rest come as the feed is scrolled.
+const FEED_CHUNK = 8;
+function feedDrawCount() {
+  const total = feedOrder.entries.length;
+  let count = Math.min(total, feedOrder.drawn ?? total);
+  if (feedJump) {
+    let seen = 0;
+    const index = feedOrder.entries.findIndex(entry => entry.id === feedJump.id && !entry.ad && projectById(entry.id) && visibleInFeed(projectById(entry.id)) && seen++ === feedJump.nth);
+    if (index >= 0) count = Math.max(count, Math.min(total, index + 1 + FEED_CHUNK));
+  }
+  return count;
+}
+
 function renderFeed() {
   if (!feedOrder || feedOrder.key !== feedKey()) buildFeedOrder();
   if (feedLayout > 1) return renderFeedGrid();
-  const items = feedOrder.entries.map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
+  feedOrder.drawn = feedDrawCount();
+  const items = feedOrder.entries.slice(0, feedOrder.drawn).map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
   const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
   return `<h1 class="sr-only">Лента проектов</h1><div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div><div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
 }
@@ -1118,7 +1141,7 @@ function gridTilesHtml(entries, counts = new Map()) {
     const still = gridStillHtml(project);
     // A tile with a picture is grey with a soft sheen until the picture arrives, then the picture fades in.
     // The kind and the title are there at once, so the grid reads before it has loaded.
-    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta">${thumbKindHtml(project)}<b>${escapeHtml(project.title)}</b></span></button>`;
+    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${escapeHtml(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}</small></span></button>`;
   }).join('');
 }
 
@@ -1301,6 +1324,7 @@ function relayoutGrid(layout, point) {
     const rect = tile.getBoundingClientRect();
     if (rect.bottom > view.top - 200 && rect.top < view.bottom + 200) before.set(tile.dataset.key, rect);
   });
+  dropPinchScale(grid);
   feedLayout = layout;
   gridColumns = layout;
   grid.classList.remove('cols-2', 'cols-3');
@@ -1370,19 +1394,55 @@ function shrinkToTile(grid, tile, rect) {
 let pinch = null;
 const pinchArea = target => !modal.open && target?.closest?.('#feed, #feed-grid');
 const touchGap = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+const PINCH_OUT = 0.72; // fingers this much closer: one step out (more columns)
+const PINCH_IN = 1.38; // this much farther apart: one step in
+
+// How big the feed or grid looks under the fingers. Toward a step it follows the fingers at half speed;
+// where there is no next step (3 columns zooming out, the feed zooming in) it gives a little and then
+// resists more and more, like the iPhone's rubber band — it never stops dead.
+function pinchVisual(ratio, layout = feedLayout) {
+  if (ratio < 1) return layout < 3 ? 1 - (1 - ratio) * 0.55 : 1 - 0.1 * (1 - 1 / (1 + (1 - ratio) * 3.2));
+  return layout > 1 ? 1 + (ratio - 1) * 0.5 : 1 + 0.08 * (1 - 1 / (1 + (ratio - 1) * 2.4));
+}
 
 function pinchStep(ratio, point) {
-  if (ratio < 0.7 && feedLayout < 3) { setFeedLayout(feedLayout + 1, point); return true; }
-  if (ratio > 1.42 && feedLayout > 1) { setFeedLayout(feedLayout - 1, point); return true; }
+  if (ratio < PINCH_OUT && feedLayout < 3) { setFeedLayout(feedLayout + 1, point); return true; }
+  if (ratio > PINCH_IN && feedLayout > 1) { setFeedLayout(feedLayout - 1, point); return true; }
   return false;
 }
 
-function pinchFeedback(scale, point) {
+// The scale is set on the feed or grid itself, around the point between the fingers (in its own
+// coordinates, measured before it is scaled), on its own compositor layer while the fingers are down.
+function pinchOrigin(point) {
+  const area = document.querySelector('#feed-grid, #feed');
+  if (!area?.getBoundingClientRect || !point) return '';
+  const box = area.getBoundingClientRect();
+  return `${Math.round(point.x - box.left)}px ${Math.round(point.y - box.top)}px`;
+}
+
+function pinchFeedback(scale, origin = '') {
   const area = document.querySelector('#feed-grid, #feed');
   if (!area?.style) return;
-  area.style.transition = scale === 1 ? 'transform .3s cubic-bezier(.2, .8, .2, 1)' : 'none';
-  area.style.transformOrigin = point ? `${point.x}px ${point.y}px` : '';
-  area.style.transform = scale === 1 ? '' : `scale(${Math.max(0.88, Math.min(1.1, scale))})`;
+  if (scale === 1) {
+    // Letting go: back to full size like a spring that does not overshoot.
+    if (!area.style.transform) return;
+    area.style.transition = 'transform .46s cubic-bezier(.22, .9, .3, 1)';
+    area.style.transform = '';
+    setTimeout(() => { if (!pinch && !area.style.transform) { area.style.transition = ''; area.style.willChange = ''; } }, 480);
+    return;
+  }
+  area.style.transition = 'none';
+  area.style.willChange = 'transform';
+  if (origin) area.style.transformOrigin = origin;
+  area.style.transform = `scale(${scale.toFixed(4)})`;
+}
+
+// Before the layout changes the scale goes at once: the tiles are measured where they look, and then glide
+// from there — one movement, not a shrink and a jump on top of each other.
+function dropPinchScale(area = document.querySelector('#feed-grid, #feed')) {
+  if (!area?.style) return;
+  area.style.transition = 'none';
+  area.style.transform = '';
 }
 
 document.addEventListener('touchstart', event => {
@@ -1390,7 +1450,8 @@ document.addEventListener('touchstart', event => {
   releaseFeedHold();
   pullState = null;
   setPull(0);
-  pinch = { base: touchGap(event.touches) };
+  const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
+  pinch = { base: touchGap(event.touches), origin: pinchOrigin(point) };
 }, { passive: true });
 // The feed and the grid have touch-action: pan-y, so the browser leaves pinching to the page and this
 // listener can stay passive: scrolling never waits for it.
@@ -1398,8 +1459,14 @@ document.addEventListener('touchmove', event => {
   if (!pinch || event.touches.length !== 2) return;
   const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
   const gap = touchGap(event.touches);
-  if (pinchStep(gap / pinch.base, point)) { pinch.base = gap; pinchFeedback(1); return; }
-  pinchFeedback(gap / pinch.base, point);
+  const ratio = gap / pinch.base;
+  if (pinchStep(ratio, point)) {
+    // A new layout: the rest of the gesture starts from here, around the same point.
+    pinch.base = gap;
+    pinch.origin = pinchOrigin(point);
+    return;
+  }
+  pinchFeedback(pinchVisual(ratio), pinch.origin);
 }, { passive: true });
 ['touchend', 'touchcancel'].forEach(name => document.addEventListener(name, event => {
   if (!pinch || event.touches.length >= 2) return;
@@ -1407,34 +1474,44 @@ document.addEventListener('touchmove', event => {
   pinchFeedback(1);
 }));
 
-// Set on the feed and the grid only, so ordinary scrolling elsewhere is never held up by it.
-const wheelPinch = { sum: 0, until: 0, timer: 0 };
+// Set on the feed and the grid only, so ordinary scrolling elsewhere is never held up by it. A trackpad
+// pinch comes as a stream of small wheel steps: past a step it changes the layout; at the last layout it
+// gives like a rubber band and springs back when the fingers stop.
+const wheelPinch = { sum: 0, until: 0, timer: 0, origin: '' };
 function onPinchWheel(event) {
   if (!event.ctrlKey || modal.open) return;
   event.preventDefault();
+  const point = { x: event.clientX, y: event.clientY };
+  if (!wheelPinch.sum) wheelPinch.origin = pinchOrigin(point);
   wheelPinch.sum += event.deltaY;
   clearTimeout(wheelPinch.timer);
-  wheelPinch.timer = setTimeout(() => { wheelPinch.sum = 0; }, 240);
-  if (Date.now() < wheelPinch.until || Math.abs(wheelPinch.sum) < 40) return;
-  const point = { x: event.clientX, y: event.clientY };
-  if (wheelPinch.sum > 0 ? feedLayout < 3 : feedLayout > 1) setFeedLayout(feedLayout + (wheelPinch.sum > 0 ? 1 : -1), point);
-  wheelPinch.sum = 0;
-  wheelPinch.until = Date.now() + 450;
+  wheelPinch.timer = setTimeout(() => { wheelPinch.sum = 0; pinchFeedback(1); }, 160);
+  const ratio = Math.exp(-wheelPinch.sum / 160);
+  const possible = wheelPinch.sum > 0 ? feedLayout < 3 : feedLayout > 1;
+  if (possible && Date.now() >= wheelPinch.until && Math.abs(wheelPinch.sum) >= 40) {
+    setFeedLayout(feedLayout + (wheelPinch.sum > 0 ? 1 : -1), point);
+    wheelPinch.sum = 0;
+    wheelPinch.until = Date.now() + 450;
+    return;
+  }
+  if (!possible) pinchFeedback(pinchVisual(ratio), wheelPinch.origin);
 }
 
 let gesture = null;
 document.addEventListener('gesturestart', event => {
   if (!pinchArea(event.target)) return;
   event.preventDefault();
-  gesture = { base: 1 };
+  gesture = { base: 1, origin: pinchOrigin({ x: event.clientX, y: event.clientY }) };
 }, { passive: false });
 document.addEventListener('gesturechange', event => {
   if (!gesture) return;
   event.preventDefault();
   if (pinch) return; // a touch screen already handles it with touches
-  if (pinchStep(event.scale / gesture.base, { x: event.clientX, y: event.clientY })) gesture.base = event.scale;
+  const point = { x: event.clientX, y: event.clientY };
+  if (pinchStep(event.scale / gesture.base, point)) { gesture.base = event.scale; gesture.origin = pinchOrigin(point); return; }
+  pinchFeedback(pinchVisual(event.scale / gesture.base), gesture.origin);
 }, { passive: false });
-document.addEventListener('gestureend', () => { gesture = null; });
+document.addEventListener('gestureend', () => { gesture = null; if (!pinch) pinchFeedback(1); });
 
 // Holding a tile opens the post itself; a tap opens the feed on it.
 let tileHold = null;

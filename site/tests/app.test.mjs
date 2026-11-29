@@ -709,3 +709,32 @@ test('grid tiles use the small cover copy, stay grey until a picture arrives, an
   assert.equal(full.length, 6, 'full pictures only for the nearest few');
   assert.ok(full.every(url => Math.abs(Number(url.match(/full(\d+)/)[1]) - 15) <= 6), 'and those are the nearest');
 });
+
+test('pinching past the last layout gives like a rubber band: smooth, bounded, never a dead stop', () => {
+  const app = createApp();
+  const at = (ratio, layout) => runInContext(`pinchVisual(${ratio}, ${layout})`, app.context);
+  // Toward a possible step the grid follows the fingers.
+  assert.ok(at(0.8, 2) < 0.9 && at(0.8, 2) > 0.85);
+  // At 3 columns zooming out: it gives a little, then more and more resists, and keeps moving.
+  const out = [0.95, 0.85, 0.7, 0.5, 0.3].map(ratio => at(ratio, 3));
+  for (let index = 1; index < out.length; index += 1) assert.ok(out[index] < out[index - 1], 'still moving');
+  assert.ok(out.at(-1) > 0.9, 'but never more than a tenth');
+  assert.ok(out[1] - out[2] > out[3] - out[4], 'and harder the further it goes');
+  // In the feed zooming in: the same the other way.
+  const inward = [1.1, 1.4, 2, 3].map(ratio => at(ratio, 1));
+  for (let index = 1; index < inward.length; index += 1) assert.ok(inward[index] > inward[index - 1]);
+  assert.ok(inward.at(-1) < 1.08);
+  assert.equal(at(1, 3), 1);
+});
+
+test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
+  const app = createApp();
+  runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };
+    feedOrder = { key: feedKey(), rounds: 9, done: false, adState: {}, entries: Array.from({ length: 60 }, (_, index) => ({ id: 'r' + (index % 5) })), drawn: 10 };`, app.context);
+  assert.equal(runInContext('feedDrawCount()', app.context), 10, 'what it showed before');
+  runInContext("feedJump = { id: 'r2', nth: 6 };", app.context);
+  assert.equal(runInContext('feedDrawCount()', app.context), 32 + 1 + 8, 'up to the 7th r2 (entry 32) and eight after');
+  runInContext('feedJump = null;', app.context);
+  const tiles = runInContext("gridTilesHtml([{ id: 'r1' }])", app.context);
+  assert.match(tiles, /<span class="grid-meta"><b>R1<\/b><small>Игры<\/small><\/span>/, 'title and category in every tile');
+});
