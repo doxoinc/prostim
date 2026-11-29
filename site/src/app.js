@@ -924,7 +924,7 @@ function houseFeedItem(id) {
   const card = houseCards[id];
   if (!card) return '';
   const perks = (typeof card.perks === 'function' ? card.perks() : card.perks).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}">${boostSkipHtml()}${promoArtHtml(card.kind)}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
+  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}" data-action="house-tap">${boostSkipHtml()}${promoArtHtml(card.kind)}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
 }
 
 // «Пропустить» sits on the picture itself: on a computer the card also holds the button rail, and the
@@ -935,7 +935,7 @@ function boostSkipHtml() {
 
 function plusFeedItem() {
   const perks = plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo house-plus">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
+  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo house-plus" data-action="house-tap">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
 }
 
 // The card before an ad gets a pearly wave along its bottom edge and a «skip» pill, so the ad never
@@ -4570,6 +4570,9 @@ document.addEventListener('click', async event => {
   else if (action === 'voice-stop') stopVoice(true);
   else if (action === 'chat-voice') startVoice('', id);
   else if (action === 'house-open') closeDialog?.();
+  // A tap anywhere on an own ad card does what its button does: ИИ-мир opens ИИ-мир, Steam the Steam
+  // page, Plus the Plus sheet. «Пропустить», the ad label and the button keep their own actions.
+  else if (action === 'house-tap') target.querySelector?.('.plus-promo-cta')?.click?.();
   else if (action === 'fork') openFork(id);
   else if (action === 'fork-code') openForkCode(id);
   else if (action === 'fork-versions') openForkVersions(id);

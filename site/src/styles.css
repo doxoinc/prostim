@@ -3481,7 +3481,11 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 /* Own ad cards. No orbits or rings: wide ribbons of a finite length run off the card and drift a little,
    each card has its own background and its own mark in the middle. */
 .promo-hero { position: absolute; z-index: 2; top: 7%; left: 50%; width: min(70%, 340px); aspect-ratio: 1; margin-left: calc(min(70%, 340px) / -2); display: grid; place-items: center; }
-.hero-mark { display: grid; place-items: center; width: 50%; aspect-ratio: 1; animation: mark-float 6s ease-in-out infinite; }
+.hero-mark { position: relative; display: grid; place-items: center; width: 50%; aspect-ratio: 1; animation: mark-float 6s ease-in-out infinite; }
+/* The light behind each mark, in the card's colour; it breathes slowly */
+.promo-hero::before { content: ""; position: absolute; inset: 2%; border-radius: 50%; background: radial-gradient(circle, var(--bloom, transparent) 0%, transparent 66%); pointer-events: none; animation: bloom-breathe 4.5s ease-in-out infinite; }
+@keyframes bloom-breathe { 50% { opacity: .72; transform: scale(.94); } }
+.plus-promo[data-action="house-tap"] { cursor: pointer; }
 .hero-mark .i { width: 100%; height: 100%; }
 @keyframes mark-float { 50% { transform: translateY(-8px); } }
 .ribbon { position: absolute; z-index: 1; inset: -8%; width: 116%; height: 116%; overflow: visible; pointer-events: none; transform-origin: 50% 50%; animation: ribbon-drift var(--t, 12s) ease-in-out infinite alternate; animation-delay: var(--delay, 0s); will-change: transform; }
@@ -3496,35 +3500,41 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 /* Steam: flat dark navy, a fine grip texture like a gamepad's, flat game glyphs behind the Steam logo */
 .plus-promo.house-steam { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M7 3.2 10.4 9.4H3.6z' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E") 0 0 / 14px 14px, linear-gradient(180deg, #1b2838 0%, #16212e 55%, #111924 100%); }
 .house-steam .promo-pattern .pg { color: rgba(102, 192, 244, .16); }
-.steam-mark { width: 52%; color: #fff; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); }
+.promo-steam .promo-hero { --bloom: rgba(102, 192, 244, .42); }
+.steam-mark { width: 52%; color: #fff; filter: drop-shadow(0 0 14px rgba(140, 210, 255, .85)) drop-shadow(0 0 38px rgba(102, 192, 244, .55)); }
 .house-steam .plus-promo-cta { background: linear-gradient(90deg, #1a9fff, #66c0f4); color: #06121e; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
 .house-steam .plus-promo-perks .i { color: #66c0f4; }
 .house-steam .plus-promo-title { color: #eaf4fb; }
 
 /* ИИ-мир: violet, a dot grid with our sparkles, the sparkle mark on a violet tile */
-.plus-promo.house-ai { background: radial-gradient(rgba(185, 163, 255, .16) 1.2px, transparent 1.7px) 0 0 / 18px 18px, linear-gradient(165deg, #2b1b5c 0%, #1c1342 45%, #100b26 100%); }
-.house-ai .promo-pattern .pg { color: rgba(205, 188, 255, .22); animation: pg-twinkle 4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.plus-promo.house-ai { background: radial-gradient(rgba(200, 182, 255, .2) 1.2px, transparent 1.7px) 0 0 / 18px 18px, radial-gradient(75% 45% at 50% 26%, rgba(167, 139, 250, .5), transparent 72%), radial-gradient(60% 40% at 85% 8%, rgba(240, 171, 252, .26), transparent 70%), radial-gradient(55% 35% at 10% 55%, rgba(103, 232, 249, .16), transparent 70%), linear-gradient(165deg, #3a2580 0%, #26185a 45%, #140e33 100%); }
+.promo-ai .promo-hero { --bloom: rgba(196, 179, 255, .62); }
+.promo-ai .ribbon .ribbon-glow { opacity: .26; }
+.house-ai .promo-pattern .pg { color: rgba(225, 212, 255, .36); animation: pg-twinkle 4s ease-in-out infinite; animation-delay: var(--d, 0s); }
 @keyframes pg-twinkle { 50% { opacity: .35; transform: scale(.8); } }
-.ai-mark { width: 44%; border-radius: 30%; background: linear-gradient(140deg, #7c6cff, #a78bfa 55%, #d8cbff); color: #fff; box-shadow: 0 22px 50px rgba(20, 8, 60, .55), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.ai-mark { width: 44%; border-radius: 30%; background: linear-gradient(140deg, #8b7bff, #b39dff 55%, #e6dcff); color: #fff; box-shadow: 0 0 44px rgba(167, 139, 250, .7), 0 22px 50px rgba(20, 8, 60, .45), inset 0 1px 0 rgba(255, 255, 255, .55); }
 .ai-mark .i { width: 56%; height: 56%; }
 .house-ai .plus-promo-cta { background: linear-gradient(90deg, #7c6cff, #b9a3ff); color: #fff; box-shadow: 0 10px 26px rgba(48, 24, 120, .45); }
 .house-ai .plus-promo-perks .i { color: #c4b3ff; }
 
 /* Plus: pearl in everything — a nacre sheen over a dark pearl ground, pearl ribbons, tile, title and button */
-.plus-promo.house-plus { background: linear-gradient(155deg, #2e2839 0%, #272b3b 35%, #233039 65%, #302832 100%); }
+.plus-promo.house-plus { background: radial-gradient(70% 45% at 18% 16%, rgba(255, 120, 200, .42), transparent 68%), radial-gradient(70% 45% at 85% 20%, rgba(150, 120, 255, .48), transparent 68%), radial-gradient(60% 40% at 55% 62%, rgba(110, 215, 255, .3), transparent 70%), radial-gradient(60% 40% at 90% 92%, rgba(255, 176, 59, .26), transparent 70%), linear-gradient(155deg, #3b2350 0%, #2a2756 45%, #1d2f4a 75%, #3a2140 100%); }
+.promo-plus .promo-hero { --bloom: rgba(255, 226, 246, .6); }
 .pearl-sheen { position: absolute; z-index: 0; top: -20%; bottom: -20%; left: -100%; width: 300%; background: linear-gradient(100deg, rgba(255, 201, 230, .2), rgba(220, 203, 255, .24) 18%, rgba(191, 230, 255, .2) 34%, rgba(200, 255, 232, .18) 50%, rgba(255, 240, 196, .2) 66%, rgba(255, 201, 230, .2) 82%, rgba(220, 203, 255, .24)); animation: pearl-slide 16s ease-in-out infinite alternate; will-change: transform; }
 @keyframes pearl-slide { to { transform: translateX(33%); } }
-.house-plus .promo-pattern .pg { color: #fff4fb; opacity: .7; animation: pg-twinkle 3.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.plus-mark-tile { width: 46%; border-radius: 30%; background: linear-gradient(120deg, #ffd9ee, #e4d6ff 28%, #cdeaff 52%, #d6fff0 74%, #fff3d2); color: #3a2a55; box-shadow: 0 22px 50px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .8); }
+.house-plus .promo-pattern .pg { color: #fff4fb; opacity: .85; animation: pg-twinkle 3.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.plus-mark-tile { width: 46%; overflow: hidden; border-radius: 30%; background: linear-gradient(120deg, #ffd9ee, #e4d6ff 28%, #cdeaff 52%, #d6fff0 74%, #fff3d2); color: #3a2a55; box-shadow: 0 0 40px rgba(255, 214, 240, .7), 0 0 90px rgba(190, 170, 255, .45), 0 22px 50px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .85); }
+/* Shine: a bright band sweeps across the pearl tile every few seconds */
+.plus-mark-tile::after { content: ""; position: absolute; inset: -20%; background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .85) 50%, transparent 62%); transform: translateX(-110%); animation: tile-shine 3.6s ease-in-out infinite; pointer-events: none; }
+@keyframes tile-shine { 0%, 55% { transform: translateX(-110%); } 85%, 100% { transform: translateX(110%); } }
 .plus-mark-tile .i { width: 56%; height: 56%; stroke-width: 1.8; }
-.house-plus .plus-promo-title { background: linear-gradient(100deg, #ffe3f3, #e8deff 30%, #d6f0ff 58%, #e2fff4 80%, #fff4d8); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.house-plus .plus-promo-perks { color: rgba(246, 240, 255, .88); }
-.house-plus .plus-promo-perks .i { color: #e9dcff; }
-.house-plus .plus-promo-cta { background: linear-gradient(100deg, #ffc9e6, #dccbff 30%, #bfe6ff 56%, #c8ffe8 80%, #fff0c4); color: #2a1d3d; box-shadow: 0 10px 26px rgba(0, 0, 0, .3); }
+/* The text and the button of the Plus card are bright again (the brand gradient); pearl stays in the background and the crown */
+.house-plus .plus-promo-perks .i { color: #ffd36e; }
 
-body.scrolling :is(.ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen) { animation-play-state: paused; }
+body.scrolling :is(.ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen, .promo-hero, .plus-mark-tile) { animation-play-state: paused; }
+body.scrolling :is(.promo-hero, .plus-mark-tile)::before, body.scrolling .plus-mark-tile::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen { animation: none !important; }
+  .ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen, .promo-hero::before, .plus-mark-tile::after { animation: none !important; }
 }
 
 /* On a phone the card runs under the top bar: the scene starts below «Пропустить» and fills the free middle */
