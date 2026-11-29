@@ -232,6 +232,13 @@ test('media uploads: owner-only reuse, type sniffing and byte ranges for video',
   const created = await fetch(`${base}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ title: 'Видео', summary: 'Трейлер', media: [{ url: upload.url }], video: 'https://www.youtube.com/watch?v=abc' }) }).then(response => response.json());
   assert.deepEqual(created.project.media, [{ type: 'video', url: upload.url }]);
   assert.equal(created.project.video, 'https://www.youtube.com/watch?v=abc');
+  // The small copy of the cover for the feed's grid goes with the cover; someone else's is dropped, the post saves.
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+  const small = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'Content-Type': 'image/png', Cookie: cookie }, body: png }).then(response => response.json());
+  const withThumb = await fetch(`${base}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ title: 'С обложкой', summary: 'Сетка', media: [{ url: bigUpload.url, thumb: small.url }] }) }).then(response => response.json());
+  assert.deepEqual(withThumb.project.media, [{ type: 'video', url: bigUpload.url, thumb: small.url }]);
+  const unknownThumb = await fetch(`${base}/api/projects/${withThumb.project.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ title: 'С обложкой', summary: 'Сетка', media: [{ url: bigUpload.url, thumb: '/uploads/i-nobody.png' }] }) }).then(response => response.json());
+  assert.deepEqual(unknownThumb.project.media, [{ type: 'video', url: bigUpload.url, thumb: small.url }], 'an unknown copy is ignored and the old one stays');
 });
 
 test('feed events build post stats for everyone and a taste for the signed-in viewer', async () => {

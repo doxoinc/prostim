@@ -642,7 +642,7 @@ test('the feed as a grid: stills of posts without ads, repeats told apart, a cor
   const app = createApp();
   runInContext(`online = true; remote = { projects: [{ id: 'v1', title: 'Видео', handle: 'a', category: 'games', media: [{ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/p.jpg' }] }, { id: 'f1', title: 'Фото', handle: 'b', category: 'apps', media: [{ type: 'image', url: '/uploads/1.jpg' }, { type: 'image', url: '/uploads/2.jpg' }] }] };`, app.context);
   const tiles = runInContext(`gridTilesHtml([{ id: 'v1' }, { ad: 'plus' }, { id: 'f1', ad: 'boost-1' }, { sep: 'end' }, { id: 'f1' }, { id: 'v1', reason: 'again' }])`, app.context);
-  assert.equal((tiles.match(/class="grid-tile"/g) || []).length, 3, 'ads and separators stay out of the grid');
+  assert.equal((tiles.match(/class="grid-tile[ "]/g) || []).length, 3, 'ads and separators stay out of the grid');
   assert.match(tiles, /data-key="v1:0"/);
   assert.match(tiles, /data-key="v1:1"/, 'the second round of a post is its own tile');
   assert.match(tiles, /data-key="f1:0"/, 'a promoted copy does not count');
@@ -680,4 +680,32 @@ test('zooming out finds the neighbours ready: their stills load ahead, a 3-colum
   assert.ok(runInContext('fetched.length', app.context) <= 2, 'moving one post on fetches only what is new');
   runInContext('fetched.length = 0; dataSaver = true; warmedStills.clear(); warmGridStills(nodes[15]);', app.context);
   assert.equal(runInContext('fetched.length', app.context), 0, 'nothing ahead with «Экономия трафика»');
+});
+
+test('grid tiles use the small cover copy, stay grey until a picture arrives, and loading ahead stays light', () => {
+  const app = createApp();
+  runInContext(`online = true; dataSaver = false;
+    remote = { projects: [
+      { id: 't1', title: 'С копией', handle: 'a', media: [{ type: 'image', url: '/uploads/i-big.jpg', thumb: '/uploads/i-small.jpg' }] },
+      { id: 't2', title: 'Видео без копии', handle: 'a', media: [{ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/c.jpg' }] },
+      { id: 't3', title: 'Без картинок', handle: 'a', media: [] }
+    ] };`, app.context);
+  const tiles = runInContext(`gridTilesHtml([{ id: 't1' }, { id: 't2' }, { id: 't3' }])`, app.context);
+  assert.match(tiles, /<img src="\/uploads\/i-small\.jpg"/, 'the small copy, not the full picture');
+  assert.match(tiles, /<img src="\/uploads\/c\.jpg"/, 'a video without a copy shows its cover');
+  assert.doesNotMatch(tiles, /<video|i-big\.jpg/);
+  assert.match(tiles, /class="grid-tile " data-action="grid-open" data-id="t1"/, 'a tile with a picture starts grey');
+  assert.match(tiles, /class="grid-tile loaded" data-action="grid-open" data-id="t3"/, 'a drawn cover needs no waiting');
+  assert.match(tiles, /<b>Видео без копии<\/b>/, 'the title is there before the picture');
+  runInContext(`globalThis.fetched = [];
+    globalThis.Image = class { set src(value) { fetched.push(value); } };
+    remote.projects = Array.from({ length: 30 }, (_, index) => ({ id: 'q' + index, title: 'Q' + index, handle: 'a', media: [{ type: 'image', url: '/uploads/full' + index + '.jpg', ...(index % 2 ? { thumb: '/uploads/small' + index + '.jpg' } : {}) }] }));
+    const nodes = Array.from({ length: 30 }, (_, index) => ({ dataset: { project: 'q' + index }, classList: { contains: () => false } }));
+    nodes.forEach((node, index) => { node.previousElementSibling = nodes[index - 1] || null; node.nextElementSibling = nodes[index + 1] || null; });
+    warmGridStills(nodes[15]);`, app.context);
+  const fetched = JSON.parse(runInContext('JSON.stringify(fetched)', app.context));
+  const full = fetched.filter(url => url.includes('/full'));
+  assert.ok(fetched.filter(url => url.includes('/small')).length >= 9, 'small copies for the whole screen');
+  assert.equal(full.length, 6, 'full pictures only for the nearest few');
+  assert.ok(full.every(url => Math.abs(Number(url.match(/full(\d+)/)[1]) - 15) <= 6), 'and those are the nearest');
 });

@@ -1429,10 +1429,14 @@ function postMedia(list, user, current = []) {
   for (const item of Array.isArray(list) ? list.slice(0, 8) : []) {
     const focus = cleanFocus(item?.focus);
     const kept = current.find(existing => existing.url === item?.url);
-    if (kept) { const { focus: old, ...rest } = kept; media.push({ ...rest, ...(focus ? { focus } : {}) }); continue; }
+    // A small copy of the cover for the feed's grid (see coverThumb in src/app.js).
+    // It is optional: one that is not this person's picture is dropped, the post still saves.
+    let thumb = '';
+    if (typeof item?.thumb === 'string' && item.thumb && item.thumb !== kept?.thumb) { try { thumb = ownedUpload(item.thumb, user, 'image').url; } catch {} }
+    if (kept) { const { focus: old, ...rest } = kept; media.push({ ...rest, ...(thumb ? { thumb } : {}), ...(focus ? { focus } : {}) }); continue; }
     const upload = ownedUpload(item?.url, user);
     const poster = item?.poster && upload.type === 'video' ? ownedUpload(item.poster, user, 'image').url : '';
-    media.push({ type: upload.type, url: upload.url, ...(poster ? { poster } : {}), ...(focus ? { focus } : {}) });
+    media.push({ type: upload.type, url: upload.url, ...(poster ? { poster } : {}), ...(thumb ? { thumb } : {}), ...(focus ? { focus } : {}) });
   }
   return media;
 }

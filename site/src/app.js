@@ -1115,9 +1115,37 @@ function gridTilesHtml(entries, counts = new Map()) {
     const nth = counts.get(entry.id) || 0;
     counts.set(entry.id, nth + 1);
     const id = escapeHtml(project.id);
-    return `<button class="grid-tile" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="grid-meta">${thumbKindHtml(project)}<b>${escapeHtml(project.title)}</b></span></button>`;
+    const still = gridStillHtml(project);
+    // A tile with a picture is grey with a soft sheen until the picture arrives, then the picture fades in.
+    // The kind and the title are there at once, so the grid reads before it has loaded.
+    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta">${thumbKindHtml(project)}<b>${escapeHtml(project.title)}</b></span></button>`;
   }).join('');
 }
+
+// The picture of a tile: the small copy of the cover when the post has one, else the cover itself (a
+// video's frame, never the video). A post without pictures keeps its drawn cover.
+function thumbUrlOf(project) {
+  const first = project ? projectMedia(project)[0] : null;
+  return first ? uploadUrl(first.thumb) : '';
+}
+
+function gridStillHtml(project) {
+  const first = projectMedia(project)[0];
+  if (!first) return scene(project, 0, 'still');
+  const src = thumbUrlOf(project) || stillUrl(project);
+  if (!src) return '<div class="scene grid-blank"></div>';
+  return `<div class="scene photo upload"><img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async" draggable="false"${first.focus ? ` style="${focusStyle(first.focus)}"` : ''}></div>`;
+}
+
+// Pictures of tiles fade in as they arrive; one that fails leaves the grey tile with its title.
+function markTileImage(image) {
+  const tile = image?.closest?.('.grid-tile');
+  if (!tile) return;
+  image.classList?.add('ready');
+  tile.classList?.add('loaded');
+}
+document.addEventListener('load', event => { if (event.target?.tagName === 'IMG') markTileImage(event.target); }, true);
+document.addEventListener('error', event => { if (event.target?.tagName === 'IMG') event.target.closest?.('.grid-tile')?.classList?.add('loaded', 'missing'); }, true);
 
 function renderFeedGrid() {
   const tiles = gridTilesHtml(feedOrder.entries) || emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`);
@@ -1148,9 +1176,15 @@ function setupFeedGrid() {
   }, { passive: true });
 }
 
-// The grid keeps a couple of screens ahead, round after round, like the feed.
+// The grid keeps a couple of screens ahead, round after round, like the feed. With only a few posts a round
+// is short, so posts repeat until two screens of the 3-column grid are full — the grid never ends on gaps.
 function fillGrid(grid) {
-  for (let round = 0; round < 3 && grid.scrollHeight < grid.clientHeight * 2.5 && feedOrder && !feedOrder.done; round += 1) growGrid(grid);
+  const enough = gridReach() * 2;
+  for (let round = 0; round < 40 && feedOrder && !feedOrder.done; round += 1) {
+    const tiles = grid.querySelectorAll?.('.grid-tile').length || 0;
+    if (tiles >= enough && grid.scrollHeight >= grid.clientHeight * 2.5) break;
+    growGrid(grid);
+  }
 }
 
 function growGrid(grid) {
@@ -1183,6 +1217,7 @@ function watchGridTiles(grid) {
   grid.querySelectorAll('.grid-tile:not([data-watched])').forEach(tile => {
     tile.dataset.watched = '1';
     gridObserver.observe(tile);
+    tile.querySelectorAll?.('img').forEach(image => { if (image.complete && image.naturalWidth) markTileImage(image); });
   });
 }
 
@@ -4057,7 +4092,7 @@ function renderPicker() {
   savePublishDraft();
 }
 
-async function imageToBlob(file, maxSide = 1600, square = false) {
+async function imageToBlob(file, maxSide = 1600, square = false, quality = 0.85) {
   if (!file.type.startsWith('image/')) throw new Error('Это не картинка');
   const url = URL.createObjectURL(file);
   try {
@@ -4070,10 +4105,26 @@ async function imageToBlob(file, maxSide = 1600, square = false) {
     canvas.width = Math.max(1, Math.round(sourceWidth * scale));
     canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     canvas.getContext('2d').drawImage(image, (image.naturalWidth - sourceWidth) / 2, (image.naturalHeight - sourceHeight) / 2, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось сжать картинку')), 'image/jpeg', 0.85));
+    return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось сжать картинку')), 'image/jpeg', quality));
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// A small copy of the cover (the photo, or a video's frame) for the feed's grid and for loading ahead:
+// about 480 px and 30–50 KB instead of a full picture of hundreds. Only the cover gets one — the grid shows
+// nothing else. Without it the grid falls back to the full picture.
+const THUMB_SIDE = 480;
+async function coverThumb(item) {
+  if (item.thumbUrl) return item.thumbUrl;
+  const source = item.type === 'video' ? item.poster : item.blob;
+  if (!source?.type?.startsWith?.('image/') || source.type === 'image/gif') return '';
+  try {
+    item.thumbUrl = await uploadBlob(await imageToBlob(source, THUMB_SIDE, false, 0.72), 'image');
+  } catch {
+    item.thumbUrl = '';
+  }
+  return item.thumbUrl;
 }
 
 async function videoPoster(file) {
@@ -5368,9 +5419,10 @@ document.addEventListener('submit', async event => {
           throw new Error('Убери файлы с ошибкой или нажми «Повторить»');
         }
         const media = [];
-        for (const item of publishMedia) {
+        for (const [index, item] of publishMedia.entries()) {
           const poster = item.type === 'video' ? item.posterUrl || (item.poster ? (item.posterUrl = await uploadBlob(item.poster, 'image').catch(() => '')) : '') : '';
-          media.push({ url: item.url, ...(poster ? { poster } : {}), ...(item.focus ? { focus: item.focus } : {}) });
+          const thumb = index === 0 ? await coverThumb(item) : '';
+          media.push({ url: item.url, ...(poster ? { poster } : {}), ...(thumb ? { thumb } : {}), ...(item.focus ? { focus: item.focus } : {}) });
         }
         if (submit) submit.textContent = editing ? 'Сохраняем…' : 'Публикуем…';
         const { project } = await apiCall(editing ? 'PATCH' : 'POST', editing ? `/api/projects/${encodeURIComponent(editing)}` : '/api/projects', { ...fields, media, video: value('video') });
@@ -8395,10 +8447,22 @@ function postsAround(item, each) {
   return out;
 }
 
+// Small copies of the covers (30–50 KB) come for the whole screen; full pictures, for posts that have no small
+// copy yet, only for the nearest few (FULL_AHEAD) — the rest fill in on the grid's grey tiles as they arrive.
+// On a slow connection only the small copies.
+const FULL_AHEAD = 6;
+function slowConnection() {
+  const connection = globalThis.navigator?.connection;
+  return Boolean(connection?.saveData) || /(^|-)2g$/.test(String(connection?.effectiveType || ''));
+}
+
 function warmGridStills(item) {
   if (dataSaver || typeof Image !== 'function' || !item) return;
+  let full = slowConnection() ? 0 : FULL_AHEAD;
   for (const node of postsAround(item, Math.ceil(gridReach() / 2) + 3)) {
-    const url = stillUrl(projectById(node.dataset.project));
+    const project = projectById(node.dataset.project);
+    let url = thumbUrlOf(project);
+    if (!url && full > 0) { url = stillUrl(project); if (url) full -= 1; }
     if (!url || warmedStills.has(url)) continue;
     warmedStills.add(url);
     const image = new Image();
