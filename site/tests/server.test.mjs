@@ -867,3 +867,35 @@ test('a key of another compatible service goes to its address, with its model an
   assert.equal(cloud.ownRequests, 2);
 });
 
+test('cloud balance: a top-up through the payment, then calls past the included amount are paid from it', async () => {
+  const owner = client();
+  const ip = { 'X-Forwarded-For': '10.9.6.1' };
+  await owner('POST', '/api/auth/register', { handle: 'balanceuser', name: 'Баланс', password: 'secret12' }, ip);
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 123 })).status, 400, 'only the offered amounts');
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 300 }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not from a region the cloud does not serve');
+  const { payment } = (await owner('POST', '/api/cloud/topup', { amount: 300 }, ip)).body;
+  assert.equal(payment.kind, 'cloud');
+  assert.equal(payment.amount, 300);
+  await owner('POST', `/api/payments/${payment.id}/test`);
+  let cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.balanceRub, 300);
+  assert.ok(cloud.prices.length >= 2);
+
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }], workspaces: [{ key: 'b', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const call = () => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] }) }).then(response => response.json());
+  // Each answer of the stand-in costs $0.014 at list price; the free amount here is $0.02.
+  await call();
+  cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.balanceRub, 300, 'the free amount pays first');
+  await call();
+  await call();
+  cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  // $0.042 in all: $0.02 free, $0.022 × 1.2 × 100 = 2.64 ₽ from the balance.
+  assert.equal(cloud.paidRub, 2.64);
+  assert.equal(cloud.balanceRub, 297.36);
+  assert.equal(cloud.usedUsd, 0.02);
+  assert.equal(cloud.needsPay, false);
+});
+

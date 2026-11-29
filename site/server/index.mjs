@@ -13,7 +13,7 @@ import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { createYookassaPayment, paymentsMode, yookassaStatus } from './payments.mjs';
-import { aiLimits, boostPlan, boostPrice, plusPlan } from '../src/ads.js';
+import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
@@ -734,6 +734,10 @@ function activatePayment(payment) {
   if (payment.kind === 'promotion') {
     const promotion = D.promotions.find(item => item.id === payment.ref);
     if (promotion && promotion.status === 'pending') Object.assign(promotion, { status: 'active', startsAt: now, endsAt: now + promotion.days * 864e5 });
+  } else if (payment.kind === 'cloud') {
+    // The ИИ-мир cloud balance: the whole sum goes on it (our margin is in the price per token).
+    const user = D.users[payment.userId];
+    if (user) user.cloudBalance = Math.round(((Number(user.cloudBalance) || 0) + payment.amount) * 1e4) / 1e4;
   } else if (payment.kind === 'plus') {
     const user = D.users[payment.userId];
     if (user) {
@@ -745,13 +749,13 @@ function activatePayment(payment) {
   pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
 }
 
-async function startPayment(request, user, { kind, amount, description, ref }) {
+async function startPayment(request, user, { kind, amount, description, ref, back = '#/me' }) {
   const mode = paymentsMode();
   if (!mode) fail(503, 'Оплата пока не подключена');
   const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, description, ref, mode, status: 'pending', createdAt: Date.now() };
   if (mode === 'yookassa') {
     try {
-      Object.assign(payment, await createYookassaPayment(payment, `${siteOrigin(request)}/?payment=${payment.id}#/me`));
+      Object.assign(payment, await createYookassaPayment(payment, `${siteOrigin(request)}/?payment=${payment.id}${back}`));
     } catch (error) {
       console.error('ЮKassa:', error.message);
       fail(502, 'Платёжный сервис не ответил, попробуй ещё раз');
@@ -842,6 +846,15 @@ on('POST', '/api/plus', async ({ request, user }) => {
   needUser(user);
   const first = !user.plusPaidAt;
   const payment = await startPayment(request, user, { kind: 'plus', amount: plusPriceFor(user), description: `${plusPlan.title} · ${plusPlan.days} дней${first ? ' · первый месяц со скидкой' : ''}`, ref: plusPlan.id });
+  return { payment: paymentView(payment) };
+});
+
+on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
+  needUser(user);
+  const amount = Number(body.amount);
+  if (!cloudPacks.includes(amount)) fail(400, 'Нет такой суммы пополнения');
+  if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако про.стим недоступно в твоём регионе — пополнять баланс не нужно');
+  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на ${amount} ₽`, ref: 'cloud', back: '#/ai/connect' });
   return { payment: paymentView(payment) };
 });
 
@@ -1711,11 +1724,13 @@ on('POST', '/api/projects/:id/comments/:cid/label', async ({ user, params, body 
   return { project: projectView(project, user.id) };
 });
 
-// Plus: the AI reads the project (post, README, files, the thread) and turns a comment into a task.
+// The AI reads the project (post, README, files, the thread) and turns a comment into a task. Open to
+// every author; without Plus a day's number of AI write-ups is limited, past it the task comes from the
+// template (the same facts, without the AI's reading of them).
+const freePrompts = limiter(Number(process.env.PROMPT_FREE_DAY ?? 20), 24 * 60 * 60 * 1000);
 on('POST', '/api/projects/:id/comments/:cid/prompt', async ({ user, params }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
-  if (!hasPlus(user)) fail(402, 'Промпт с ИИ — в Плюсе');
   const comment = requireComment(project, params.cid);
   const { workspace, device } = linkedWorkspace(project, user);
   const rootId = comment.replyTo || comment.id;
@@ -1735,8 +1750,9 @@ on('POST', '/api/projects/:id/comments/:cid/prompt', async ({ user, params }) =>
   const view = { ...comment, ...personRef(comment.userId, comment.name), kind: commentKind(comment) };
   const plain = promptFromComment(project, view, { thread, files, readme });
   const material = `${plain}\n\nREADME целиком:\n${String(readme).slice(0, 8000)}\n\nОписание поста:\n${String(project.description || '').slice(0, 3000)}`;
-  const written = await aiCommentPrompt(process.env, material);
-  return { prompt: written?.prompt || plain, title: written?.title || '', source: written ? 'ai' : 'template', context: { files: files.length, readme: Boolean(readme), thread: thread.length } };
+  const allowed = hasPlus(user) || freePrompts(user.id);
+  const written = allowed ? await aiCommentPrompt(process.env, material) : null;
+  return { prompt: written?.prompt || plain, title: written?.title || '', source: written ? 'ai' : 'template', limited: !allowed, context: { files: files.length, readme: Boolean(readme), thread: thread.length } };
 });
 
 /* One project across the feed, ИИ-мир and Steam */

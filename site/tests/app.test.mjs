@@ -399,7 +399,7 @@ test('a refused pairing code is shown once, not asked again by every render (the
 test('own API keys on the connect page: an add button, then only the end of a saved key', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'k1', name: 'Ключ' }; ai.pair = { code: 'ABCD-EFGH', expiresAt: Date.now() + 600000 };
-    remote = { cloud: { available: true, claude: true, gpt: true, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, needsPlus: true, own: { claude: { hint: 'abcd', at: Date.now(), readable: true }, gpt: null }, ownRequests: 3, ownUsd: 0.42 } };`, app.context);
+    remote = { cloud: { available: true, claude: true, gpt: true, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, needsPay: true, balanceRub: 0, includedRub: 600, prices: [], own: { claude: { hint: 'abcd', at: Date.now(), readable: true }, gpt: null }, ownRequests: 3, ownUsd: 0.42 } };`, app.context);
   app.navigate('#/ai/connect');
   const page = app.elements.get('main').innerHTML;
   assert.match(page, /Свой ключ API/);
@@ -442,3 +442,24 @@ test('a project of mine shows its computer with a way to unlink it; my profile h
   assert.match(actions, /steam-apply/);
   assert.doesNotMatch(actions, /data-action="publish"/);
 });
+
+test('the cloud card: pay by balance or Plus when nothing is left, and the balance with a top-up otherwise', () => {
+  const app = createApp();
+  const card = cloud => {
+    runInContext(`online = true; me = { handle: 'b1', name: 'Баланс' }; remote = { config: { payments: 'test' }, cloud: ${JSON.stringify(cloud)} };`, app.context);
+    return runInContext('cloudCardHtml()', app.context);
+  };
+  const base = { available: true, claude: true, gpt: false, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, includedRub: 600, paidRub: 0, prices: [{ name: 'Claude Opus 5.5', input: 480, output: 2400 }], own: { claude: null, gpt: null } };
+  const empty = card({ ...base, needsPay: true, balanceRub: 0 });
+  assert.match(empty, /по балансу или в Плюсе/);
+  assert.match(empty, /data-action="cloud-topup"/);
+  assert.match(empty, /600 ₽ каждый месяц/);
+  const funded = card({ ...base, needsPay: false, balanceRub: 0.6 });
+  assert.match(funded, /Баланс <b>0,60 ₽<\/b>/, 'a small balance keeps its kopecks');
+  assert.doesNotMatch(funded, /cloud-meter/, 'no Plus, no free amount: nothing to meter');
+  const plus = card({ ...base, plus: true, limitUsd: 5, usedUsd: 5, needsPay: false, balanceRub: 812.4, paidRub: 3.2 });
+  assert.match(plus, /Из Плюса в этом месяце использовано 100% — дальше списывается с баланса/);
+  assert.match(plus, /Баланс <b>812 ₽<\/b>/);
+  assert.match(plus, /С баланса в этом месяце: 3,20 ₽/);
+});
+

@@ -3,7 +3,7 @@ import { icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
-import { AD_EVERY, boostPlans, boostPrice, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
+import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
 import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS } from './ecosystem.js';
@@ -2607,7 +2607,7 @@ function cloudFor(provider) {
   const cloud = online ? remote?.cloud : null;
   if (!cloud || cloud.region === 'blocked') return false;
   if (cloud.own?.[provider]?.readable) return true;
-  return Boolean((provider === 'gpt' ? cloud.gpt : cloud.claude) && !cloud.needsPlus);
+  return Boolean((provider === 'gpt' ? cloud.gpt : cloud.claude) && !cloud.needsPay);
 }
 const cloudOpen = () => cloudFor('claude') || cloudFor('gpt');
 
@@ -2649,12 +2649,30 @@ function cloudCardHtml() {
   }
   const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
   const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
-  if (cloud.needsPlus) {
-    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — в Плюсе</b><p>С Плюсом задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Без Плюса — свой Claude Code или Codex или свой ключ API ниже.</p><button class="btn btn-grad btn-sm" data-action="plus">${icon('crown')} Подключить Плюс</button></div></section>`;
+  const balance = `<div class="cloud-balance"><span>Баланс <b>${rubles(cloud.balanceRub)}</b></span><button class="btn btn-ghost btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить</button></div>`;
+  if (cloud.needsPay) {
+    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${rubles(cloud.includedRub)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
   }
-  const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 100;
-  const more = cloud.plus ? '' : `<button class="text-link inline" data-action="plus">С Плюсом лимит больше</button>`;
-  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude'} через про.стим: свой аккаунт и подписка не нужны, только ${cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code'} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p><div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано лимита облака"><i style="width:${share}%"></i></div><small>В этом месяце использовано ${share}% лимита${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}. ${more}</small></div></section>`;
+  const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
+  const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? 'Из Плюса' : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
+  const paid = cloud.paidRub ? `<small>С баланса в этом месяце: ${rubles(cloud.paidRub)}</small>` : '';
+  const more = cloud.plus ? '' : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${rubles(cloud.includedRub)} в месяц включено.</small>`;
+  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
+}
+
+// Money with kopecks while it is small: a balance of 0.6 ₽ still works and should not read as 0.
+const rubles = value => {
+  const amount = Math.max(0, Number(value) || 0);
+  return `${amount.toLocaleString('ru-RU', { minimumFractionDigits: amount && amount < 100 && amount % 1 ? 2 : 0, maximumFractionDigits: amount < 100 ? 2 : 0 })} ₽`;
+};
+
+// Top-up of the cloud balance: the amounts, our prices per million tokens and how it is spent.
+function openCloudTopup() {
+  const cloud = remote?.cloud;
+  if (!cloud) return;
+  const mode = remote?.config?.payments;
+  const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${rubles(price.input)}</td><td>${rubles(price.output)}</td></tr>`).join('');
+  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${rubles(cloud.balanceRub)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${rubles(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${rubles(cloud.includedRub)} в месяц), потом баланс.` : `С Плюсом облако на ${rubles(cloud.includedRub)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="fine">Оплата скоро появится.</p>'}</div>`, { kind: 'payment' });
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.
@@ -2936,7 +2954,6 @@ function plusRowHtml() {
 }
 
 const paywallReasons = {
-  prompt: ['sparkle', 'Промпт с ИИ — часть Плюса', 'ИИ прочитает README, файлы и обсуждение и превратит короткий отзыв в точную задачу для агента'],
   plus: ['crown', 'Больше возможностей во всех разделах', 'Лента без рекламы, ИИ-мир без тесных лимитов и заявки в Steam без очереди'],
   voice: ['mic', 'Голосовые комментарии — в Плюсе', 'Наговори отзыв до двух минут: автору проще понять, где ты застрял'],
   look: ['palette', 'Оформи профиль по-своему', '18 живых тем, украшения аватарки, эффекты имени, статус и свой цвет']
@@ -2952,7 +2969,7 @@ function openPaywall(reason = 'plus', after = null) {
   const price = account.plusPrice || plusPlan.price;
   const discount = price < plusPlan.price ? Math.round((1 - price / plusPlan.price) * 100) : 0;
   const mode = remote?.config?.payments;
-  const perks = [['crown', 'Значок Плюса у имени'], ['palette', '18 живых тем профиля, украшения аватарки, эффекты имени, статус, GIF или видео на аватарке'], ['mic', 'Голосовые комментарии'], ['sparkle', 'Промпт с ИИ из любого комментария'], ['eyeOff', 'Лента без рекламы'], ['megaphone', `−${Math.round(PLUS_DISCOUNT * 100)}% на продвижение и день в подарок каждый месяц`], ['users', `До ${playtestSlots.plus} тестеров в тест-задании и место выше в списке`], ['monitor', 'ИИ-мир и Steam: больше компьютеров, заявка без очереди']];
+  const perks = [['crown', 'Значок Плюса у имени'], ['palette', '18 живых тем профиля, украшения аватарки, эффекты имени, статус, GIF или видео на аватарке'], ['mic', 'Голосовые комментарии'], ['eyeOff', 'Лента без рекламы'], ['megaphone', `−${Math.round(PLUS_DISCOUNT * 100)}% на продвижение и день в подарок каждый месяц`], ['users', `До ${playtestSlots.plus} тестеров в тест-задании и место выше в списке`], ['monitor', 'ИИ-мир и Steam: больше компьютеров, заявка без очереди']];
   const trial = account.plusTrial ? `<button class="btn btn-grad btn-block pw-trial" data-action="plus-trial">${icon('sparkle')} Попробовать бесплатно · ${plusPlan.trialHours} часа</button><small class="pw-fine">Без карты. Через сутки Плюс просто выключится — ничего не спишется.</small>` : '';
   const buy = mode ? `<button class="pw-buy ${trial ? '' : 'main'}" data-action="plus-pay"><span><b>${discount ? 'Первый месяц' : 'Месяц'} за ${rub(price)}</b><small>${discount ? `<s>${rub(plusPlan.price)}</s> дальше ${rub(plusPlan.price)} в месяц` : `${plusPlan.days} дней, без автопродления`}</small></span>${discount ? `<em>−${discount}%</em>` : icon('chevronRight')}</button>` : '<p class="pw-fine">Оплата скоро появится</p>';
   const sparks = sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : '';
@@ -3012,7 +3029,8 @@ async function afterPayment(payment) {
     const promotion = (remote?.promotions || []).find(item => item.paymentId === payment.id);
     if (promotion) openProject(promotion.projectId);
     toast('Готово: пост продвигается в ленте');
-  } else toast('Плюс подключён — лента без рекламы');
+  } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${rubles(payment.amount)}`);
+  else toast('Плюс подключён — лента без рекламы');
 }
 
 // Back from the bank page: ask the server (it asks ЮKassa) until the payment settles.
@@ -4249,6 +4267,10 @@ document.addEventListener('click', async event => {
       Object.assign(ai.details.get(id), { shares: workspace.shares });
       render();
     } catch (error) { toast(error.message); }
+  } else if (action === 'cloud-topup') openCloudTopup();
+  else if (action === 'cloud-pack') {
+    target.disabled = true;
+    apiCall('POST', '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(({ payment }) => handlePayment(payment)).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -5211,7 +5233,7 @@ function hubCodeHtml(project) {
   }
   const task = linked.lastTask;
   const last = task ? `<div class="hub-task"><span class="hub-task-state ${escapeHtml(task.status)}"></span><span><b>${escapeHtml(task.prompt.split('\n')[0].slice(0, 90))}</b><small>${escapeHtml(statusNames[task.status] || task.status)} · ${timeAgo(task.createdAt) || ''}</small></span></div>` : '<p class="hub-hint">Задач пока не было.</p>';
-  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-actions"><button class="btn btn-ghost btn-sm" data-action="hub-demo-task" data-id="${pid}">${icon('play')} ${project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо'}</button>${commentCount(project) ? `<button class="btn btn-ghost btn-sm" data-action="hub-digest-task" data-id="${pid}">${icon('sparkle')} План по всем отзывам</button>` : ''}<button class="btn btn-ghost btn-sm" data-action="hub-link" data-id="${pid}" data-workspace="">${icon('close')} Отвязать</button></div><p class="hub-hint">Агент соберёт веб-версию и выложит её на GitHub Pages, itch.io или Netlify — ссылка сама предложится в пост. Удерживай комментарий игрока — его можно отдать агенту как есть или, с Плюсом, ИИ сначала разберёт его в контексте проекта.</p>`;
+  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-actions"><button class="btn btn-ghost btn-sm" data-action="hub-demo-task" data-id="${pid}">${icon('play')} ${project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо'}</button>${commentCount(project) ? `<button class="btn btn-ghost btn-sm" data-action="hub-digest-task" data-id="${pid}">${icon('sparkle')} План по всем отзывам</button>` : ''}<button class="btn btn-ghost btn-sm" data-action="hub-link" data-id="${pid}" data-workspace="">${icon('close')} Отвязать</button></div><p class="hub-hint">Агент соберёт веб-версию и выложит её на GitHub Pages, itch.io или Netlify — ссылка сама предложится в пост. Удерживай комментарий игрока — его можно отдать агенту как есть или сначала дать ИИ разобрать его в контексте проекта.</p>`;
 }
 
 function projectReadiness(project) {
@@ -7496,7 +7518,7 @@ function openCommentMenu(projectId, commentId, point = null) {
     !comment.replyTo ? row('pin-comment', 'pin', comment.pinned ? 'Открепить' : 'Закрепить сверху') : '',
     !comment.mine && project.workspaceId ? row('comment-task', 'code', comment.tasked ? 'Ещё задачу ИИ' : 'В задачу ИИ как есть') : '',
     !comment.mine && comment.handle && !comment.test ? row('playtest-invite', 'users', 'Позвать в тестеры', `data-handle="${escapeHtml(comment.handle)}"`) : '',
-    !comment.mine ? `<button role="menuitem" class="cmenu-plus" data-action="comment-prompt" ${attrs}>${icon('sparkle')}<span>Промпт с ИИ<small>разберёт отзыв в контексте проекта</small></span><i class="plus-chip">${icon('crown')}Плюс</i></button>` : ''
+    !comment.mine ? `<button role="menuitem" data-action="comment-prompt" ${attrs}>${icon('sparkle')}<span>Промпт с ИИ<small>разберёт отзыв в контексте проекта</small></span></button>` : ''
   ].join('') : '';
   const dangerRows = [
     comment.mine || own ? row('delete-comment', 'trash', 'Удалить', '', 'danger') : '',
@@ -7566,10 +7588,6 @@ async function openCommentPrompt(projectId, commentId) {
   const project = projectById(projectId);
   const comment = project?.comments?.find(item => item.id === commentId);
   if (!project || !comment) return;
-  if (!hasPlusNow()) {
-    openPaywall('prompt', () => openCommentPrompt(projectId, commentId));
-    return;
-  }
   if (!project.workspaceId) {
     toast('Сначала свяжи пост с папкой в ИИ-мире: блок проекта → «Код и ИИ»');
     hubTab = 'code';
@@ -7578,7 +7596,7 @@ async function openCommentPrompt(projectId, commentId) {
   }
   const workspace = linkedWorkspaceFor(project);
   const text = comment.text || (comment.review ? `Оценка демо: ${comment.review.stars} из 5` : 'Голосовой комментарий');
-  const dialog = openLayer(`<div class="crop comment-task prompt-task"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Промпт с ИИ</b><span class="plus-chip">${icon('crown')} Плюс</span></div><div class="prompt-quote"><b>${escapeHtml(comment.name)}</b><p>${escapeHtml(text)}</p></div><div class="prompt-state"><i class="spin"></i><span>ИИ читает README, файлы проекта и обсуждение…</span></div><textarea class="field" rows="10" maxlength="8000" aria-label="Текст задачи" hidden></textarea><small class="prompt-source"></small><div class="seg" role="radiogroup"><button role="radio" aria-checked="false" data-mode="read">Только план</button><button role="radio" aria-checked="true" class="on" data-mode="edit">Исправить</button></div><button class="btn btn-grad btn-block task-send" disabled>${icon('send')} Отправить и открыть папку</button></div>`, 'comment-task');
+  const dialog = openLayer(`<div class="crop comment-task prompt-task"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Промпт с ИИ</b><span></span></div><div class="prompt-quote"><b>${escapeHtml(comment.name)}</b><p>${escapeHtml(text)}</p></div><div class="prompt-state"><i class="spin"></i><span>ИИ читает README, файлы проекта и обсуждение…</span></div><textarea class="field" rows="10" maxlength="8000" aria-label="Текст задачи" hidden></textarea><small class="prompt-source"></small><div class="seg" role="radiogroup"><button role="radio" aria-checked="false" data-mode="read">Только план</button><button role="radio" aria-checked="true" class="on" data-mode="edit">Исправить</button></div><button class="btn btn-grad btn-block task-send" disabled>${icon('send')} Отправить и открыть папку</button></div>`, 'comment-task');
   let mode = 'edit';
   dialog.querySelectorAll('.seg button').forEach(button => button.addEventListener('click', () => {
     mode = button.dataset.mode;
@@ -7595,7 +7613,7 @@ async function openCommentPrompt(projectId, commentId) {
     state.remove();
     send.disabled = false;
     const seen = [result.context?.readme ? 'README' : '', result.context?.files ? `${result.context.files} ${plural(result.context.files, 'файл', 'файла', 'файлов')} в корне` : '', result.context?.thread > 1 ? `ветка из ${result.context.thread}` : ''].filter(Boolean).join(' · ');
-    dialog.querySelector('.prompt-source').textContent = `${result.source === 'ai' ? 'Написал Claude' : 'Собрано по шаблону — ИИ сейчас недоступен'}${seen ? `. Учтено: ${seen}` : ''}${result.context?.readme || result.context?.files ? '' : '. Компьютер не в сети — README и файлы не прочитаны'}. Текст можно поправить.`;
+    dialog.querySelector('.prompt-source').textContent = `${result.source === 'ai' ? 'Написал Claude' : result.limited ? 'Собрано по шаблону — разборы ИИ на сегодня закончились (с Плюсом без ограничения)' : 'Собрано по шаблону — ИИ сейчас недоступен'}${seen ? `. Учтено: ${seen}` : ''}${result.context?.readme || result.context?.files ? '' : '. Компьютер не в сети — README и файлы не прочитаны'}. Текст можно поправить.`;
   } catch (error) {
     state.innerHTML = `${icon('close')}<span>${escapeHtml(error.message)}</span>`;
     return;

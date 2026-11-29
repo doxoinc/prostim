@@ -506,8 +506,10 @@ test('the comment menu: labels, «Помогло» from the one who asked, a Plu
   assert.equal(view.comments.find(item => item.id === answer).accepted, true);
   assert.equal((await helper('GET', '/api/bootstrap')).body.account.sparks, 20);
 
-  // the prompt with AI is part of Plus; it reads the thread and the files on the computer
-  assert.equal((await author('POST', `/api/projects/${post.id}/comments/${question}/prompt`)).status, 402);
+  // the prompt with AI is open to every author, Plus or not; it reads the thread and the files on the computer
+  const free = await author('POST', `/api/projects/${post.id}/comments/${question}/prompt`);
+  assert.equal(free.status, 200, 'no Plus needed');
+  assert.equal(free.body.limited, false);
   const { payment } = (await author('POST', '/api/plus')).body;
   await author('POST', `/api/payments/${payment.id}/test`);
   const prompt = (await author('POST', `/api/projects/${post.id}/comments/${question}/prompt`)).body;

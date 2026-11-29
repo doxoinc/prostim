@@ -32,6 +32,11 @@ services:
         value: "0"
       - key: CLOUD_PLUS_USD
         value: "5"
+      # Our price of the cloud past what Plus includes: list price × markup × rubles per dollar.
+      - key: CLOUD_MARKUP
+        value: "1.2"
+      - key: CLOUD_RUB_PER_USD
+        value: "100"
       # Encrypts people's own API keys; generated once by Render. Changing it makes saved keys unreadable
       # (people are asked to add them again).
       - key: CLOUD_VAULT_KEY

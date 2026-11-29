@@ -7,7 +7,9 @@
 //
 // The providers do not serve some countries, and serving people there through our key would get the key
 // blocked for everyone: requests from those addresses are refused (CLOUD_BLOCKED, by IP, see geo.mjs).
-// Spending is counted per account and month in dollars at list prices: a small free amount, more with Plus.
+// Spending is counted per account and month in dollars at list prices. Plus includes an amount each
+// month; past it, or without Plus, calls are paid from a prepaid balance in rubles at our prices: the
+// list price × CLOUD_MARKUP × CLOUD_RUB_PER_USD per million tokens.
 //
 // Own keys: a person may give про.стим their own Anthropic or OpenAI API key. Their tasks then go through
 // the same proxy and the same region rules, but on their key: they pay the provider, and neither Plus nor
@@ -61,6 +63,7 @@ function openaiCost(env, usage = {}) {
   return ((input - cached) * price.input + cached * price.cached + output * price.output) / 1e6;
 }
 
+const MODEL_NAMES = { 'claude-opus-5-5': 'Claude Opus 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-haiku-5-5': 'Claude Haiku 5.5' };
 const PROVIDERS = ['claude', 'gpt'];
 // What a key of each provider looks like, so a typo is caught before the provider is asked.
 const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/ };
@@ -95,6 +98,12 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   const blockedList = () => String(env.CLOUD_BLOCKED ?? 'RU,BY,CN,KP,IR,SY,CU').split(',').map(code => code.trim().toUpperCase()).filter(Boolean);
   // The cloud is part of Plus: without it there is no budget unless the server sets one (CLOUD_FREE_USD).
   const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5) };
+  // Our prices: dollars of list price to rubles of the balance, with our margin.
+  const markup = () => Number(env.CLOUD_MARKUP ?? 1.2);
+  const rubPerUsd = () => Number(env.CLOUD_RUB_PER_USD ?? 100);
+  const toRub = usd => usd * markup() * rubPerUsd();
+  const round = (value, digits = 4) => Math.round(value * 10 ** digits) / 10 ** digits;
+  const balanceOf = user => Number(user?.cloudBalance) || 0;
   let clientPromise = null;
   const anthropicOptions = apiKey => ({ apiKey, ...(env.CLOUD_ANTHROPIC_BASE_URL ? { baseURL: env.CLOUD_ANTHROPIC_BASE_URL } : {}), maxRetries: 0 });
 
@@ -218,7 +227,15 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
       save();
       return;
     }
-    entry.usd = Math.round((entry.usd + cost) * 1e6) / 1e6;
+    // On our key the month's included amount (Plus, or a free one) goes first; the balance pays the rest.
+    const user = D.users[userId];
+    const covered = Math.min(cost, Math.max(0, (user ? limitFor(user) : 0) - entry.usd));
+    entry.usd = Math.round((entry.usd + covered) * 1e6) / 1e6;
+    if (user && cost > covered) {
+      const rub = toRub(cost - covered);
+      user.cloudBalance = round(balanceOf(user) - rub);
+      entry.paidRub = round((entry.paidRub || 0) + rub);
+    }
     entry.input += (Number(usage.input_tokens) || 0) + (Number(usage.cache_creation_input_tokens) || 0) + (Number(usage.cache_read_input_tokens) || 0);
     entry.output += Number(usage.output_tokens) || 0;
     entry.requests += 1;
@@ -240,7 +257,29 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   function view(user, address) {
     if (!user) return null;
     const entry = usageOf(user.id);
-    return { available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok', usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: limitFor(user), requests: entry.requests, plus: hasPlus(user), needsPlus: !hasPlus(user) && limits.free() <= 0, own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100 };
+    const included = limitFor(user);
+    return {
+      available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok',
+      usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: included, requests: entry.requests, plus: hasPlus(user),
+      // Nothing to pay with: no Plus, no free amount, no money on the balance.
+      needsPay: included - entry.usd <= 0 && balanceOf(user) <= 0,
+      balanceRub: Math.max(0, round(balanceOf(user), 2)), paidRub: round(entry.paidRub || 0, 2),
+      includedRub: Math.round(toRub(limits.plus())), prices: priceList(),
+      own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100
+    };
+  }
+
+  // Our prices per million tokens in rubles, for the models the cloud runs.
+  function priceList() {
+    const list = [];
+    if (key()) {
+      for (const id of [...new Set([model(), 'claude-haiku-5-5'])]) {
+        const price = PRICES[id] || PRICES['claude-opus-5-5'];
+        list.push({ name: MODEL_NAMES[id] || id, input: Math.round(toRub(price.input)), output: Math.round(toRub(price.output)) });
+      }
+    }
+    if (openaiKey()) list.push({ name: env.CLOUD_OPENAI_MODEL || 'GPT (Codex)', input: Math.round(toRub(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2))), output: Math.round(toRub(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10))) });
+    return list;
   }
 
   // Why a cloud task cannot start for this person right now, or '' when it can.
@@ -249,8 +288,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако про.стим пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
     if (own) return '';
-    if (user && !hasPlus(user) && limits.free() <= 0) return 'Облако про.стим входит в Плюс — подключи его, чтобы ИИ работал без своего аккаунта';
-    if (user && usageOf(user.id).usd >= limitFor(user)) return hasPlus(user) ? 'Лимит облачного режима на этот месяц исчерпан' : 'Бесплатный лимит облачного режима на этот месяц исчерпан — с Плюсом его больше';
+    // The month's included amount first, then the balance; refused only when both are spent.
+    if (user && usageOf(user.id).usd >= limitFor(user) && balanceOf(user) <= 0) {
+      if (!hasPlus(user) && limits.free() <= 0) return 'Облако про.стим — по балансу или в Плюсе: пополни баланс или подключи Плюс';
+      return hasPlus(user) ? 'Облако из Плюса на этот месяц израсходовано — пополни баланс, чтобы продолжить' : 'Бесплатный лимит облака на этот месяц исчерпан — пополни баланс или подключи Плюс';
+    }
     return '';
   }
 

@@ -14,13 +14,13 @@ test('the cloud is part of Plus unless the server gives free users a budget', ()
   const paid = { id: 'paid', plus: { until: Date.now() + 864e5 } };
   assert.match(cloud.refusal(free, ''), /Плюс/);
   assert.equal(cloud.refusal(paid, ''), '');
-  assert.equal(cloud.view(free, '').needsPlus, true);
-  assert.equal(cloud.view(paid, '').needsPlus, false);
+  assert.equal(cloud.view(free, '').needsPay, true);
+  assert.equal(cloud.view(paid, '').needsPay, false);
   assert.equal(cloud.view(paid, '').limitUsd, 5);
 
   const generous = cloudWith({ CLOUD_ANTHROPIC_API_KEY: 'sk-x', CLOUD_FREE_USD: '0.5' });
   assert.equal(generous.refusal(free, ''), '', 'a free budget opens it to everyone');
-  assert.equal(generous.view(free, '').needsPlus, false);
+  assert.equal(generous.view(free, '').needsPay, false);
 
   assert.match(cloudWith({}).refusal(paid, ''), /не включено.*свой ключ/, 'no key on the server: the cloud is off, an own key is the way');
 });
@@ -68,5 +68,18 @@ test('another service’s address must be a public https host: the server never 
   await assert.rejects(cloud.saveKey(user, 'gpt', 'has spaces in it 0000000', '', { base: 'https://10.0.0.5/v1' }), /без пробелов/);
   await assert.rejects(cloud.saveKey(user, 'gpt', key, '', { base: 'https://10.0.0.5/v1', model: 'two words' }), /модели/);
   assert.equal(D.cloudKeys.u, undefined, 'nothing kept');
+});
+
+test('a prepaid balance opens the cloud without Plus, and our prices are the list price with the margin', () => {
+  const cloud = cloudWith({ CLOUD_ANTHROPIC_API_KEY: 'sk-x', CLOUD_OPENAI_API_KEY: 'sk-y', CLOUD_MARKUP: '1.5', CLOUD_RUB_PER_USD: '90' });
+  const free = { id: 'free', cloudBalance: 120 };
+  assert.equal(cloud.refusal(free, ''), '', 'money on the balance is enough');
+  const view = cloud.view(free, '');
+  assert.equal(view.needsPay, false);
+  assert.equal(view.balanceRub, 120);
+  assert.deepEqual(view.prices[0], { name: 'Claude Opus 5.5', input: 540, output: 2700 }, '4 and 20 dollars × 1.5 × 90');
+  assert.equal(view.prices.at(-1).name, 'GPT (Codex)');
+  assert.equal(view.includedRub, 675, 'Plus includes 5 dollars of list price, at our prices');
+  assert.match(cloud.refusal({ id: 'free', cloudBalance: -0.3 }, ''), /пополни баланс/, 'a balance run below zero by the last call');
 });
 
