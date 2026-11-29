@@ -472,3 +472,38 @@ test('the end of Plus is shown with the hour when it is near, so a trial day say
   assert.match(runInContext('plusEndText(Date.now() + 5 * 3600 * 1000)', app.context), /, \d{2}:\d{2}$/);
   assert.doesNotMatch(runInContext('plusEndText(Date.now() + 20 * 864e5)', app.context), /:\d{2}/);
 });
+
+test('support on a post: gifts and the goal for visitors, a quiet start for the author, nothing offline', () => {
+  const app = createApp();
+  const html = (handle, funding, sparks = 40) => {
+    runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: { sparks: ${sparks} }, me: { handle: 'fan' } };`, app.context);
+    return runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle, funding })})`, app.context);
+  };
+  const funding = { goal: 1000, raised: 250, people: 3, text: 'Звук для второй главы', link: 'https://boosty.to/rover', investors: true, supporters: [{ handle: 'a', name: 'Аня', amount: 200 }], recent: [{ handle: 'a', name: 'Аня', gift: 'flame', amount: 100, text: 'Жду!', at: 1 }] };
+  const visitor = html('author', funding);
+  assert.match(visitor, /<b>250<\/b>/);
+  assert.match(visitor, /aria-valuenow="25"/, '250 of 1000 is a quarter');
+  assert.equal((visitor.match(/data-action="gift"/g) || []).length, 5, 'five gifts');
+  assert.match(visitor, /class="gift short" data-action="gift" data-id="p1" data-gift="build"/, 'a gift above the balance looks out of reach');
+  assert.match(visitor, /boosty\.to/);
+  assert.match(visitor, /data-action="invest-contact"/);
+  assert.match(visitor, /«Жду!»/);
+  const author = html('fan', funding);
+  assert.doesNotMatch(author, /data-action="gift"/, 'no gifts to yourself');
+  assert.match(author, /data-action="funding-edit"/);
+  const empty = html('fan', { goal: 0, raised: 0, people: 0 });
+  assert.match(empty, /Включить поддержку проекта/);
+  runInContext('online = false;', app.context);
+  assert.equal(runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', handle: 'author', funding })})`, app.context), '');
+});
+
+test('a task «в обновления поста» says what happened after it finished', () => {
+  const app = createApp();
+  const say = task => runInContext(`autoPublishHtml(${JSON.stringify(task)}, { id: 'p1', title: 'Ровер' })`, app.context);
+  assert.match(say({ autoPublish: true, status: 'running' }), /станет обновлением «Ровер»/);
+  assert.match(say({ autoPublish: true, status: 'done', publishedUpdate: 'u-1' }), /Опубликовано обновлением/);
+  assert.match(say({ autoPublish: true, status: 'done', publishedUpdate: 'nothing' }), /Изменений нет/);
+  assert.equal(say({ status: 'done' }), '', 'a plain task says nothing');
+  assert.equal(runInContext("agentAtLeast('0.5.9', '0.6.0')", app.context), false);
+  assert.equal(runInContext("agentAtLeast('0.10.0', '0.6.0')", app.context), true);
+});
