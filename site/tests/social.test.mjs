@@ -374,9 +374,8 @@ test('one project across the feed, ИИ-мир and Steam: links, tasks from comm
   assert.match(tasked.task.prompt, /^Игрок @ecofan пишет в комментариях к «Маяк»/);
   assert.equal(tasked.workspaceId, device.workspaceId);
   assert.equal(tasked.project.comments.find(item => item.id === comment).tasked, true);
-  await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`);
-  await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`);
-  await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`);
+  // «Помогло» from the author on an ordinary comment of a post without a test task (it used to fail with 500)
+  for (let time = 0; time < 3; time += 1) assert.equal((await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`)).status, 200);
   await author('POST', `/api/projects/${post.id}/comments/${comment}/pin`);
   const fanBoot = (await fan('GET', '/api/bootstrap')).body;
   assert.equal(fanBoot.account.sparks, 40, '10 for the task, 20 for the accepted report once, 10 for the pin');

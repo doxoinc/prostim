@@ -912,3 +912,21 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   assert.equal(cloud.limitUsd, 5);
 });
 
+test('site files go compressed with an ETag, and a returning browser gets 304', async () => {
+  const first = await new Promise((resolve, reject) => http.get(`${base}/app.js`, { headers: { 'Accept-Encoding': 'br, gzip' } }, response => {
+    const chunks = [];
+    response.on('data', chunk => chunks.push(chunk));
+    response.on('end', () => resolve({ headers: response.headers, size: Buffer.concat(chunks).length }));
+  }).on('error', reject));
+  assert.equal(first.headers['content-encoding'], 'br');
+  assert.ok(first.size < 200 * 1024, `the bundle goes compressed (${first.size} bytes)`);
+  assert.match(first.headers.etag, /^"[\w-]+"$/);
+  const again = await fetch(`${base}/app.js`, { headers: { 'If-None-Match': first.headers.etag } });
+  assert.equal(again.status, 304, 'nothing changed: nothing sent');
+  const plain = await new Promise((resolve, reject) => http.get(`${base}/app.js`, response => { response.resume(); resolve(response.headers); }).on('error', reject));
+  assert.equal(plain['content-encoding'], undefined, 'a client that cannot unpack gets the file as is');
+  const health = await (await fetch(`${base}/healthz`)).json();
+  assert.equal(health.ok, true);
+  assert.equal(typeof health.commit, 'string');
+});
+

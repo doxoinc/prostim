@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -438,9 +439,26 @@ async function readJson(request, limit = 64 * 1024) {
   }
 }
 
+// Text goes out compressed when the browser accepts it. The hosting plan counts every byte sent: the
+// bundle shrinks to about a sixth, a feed's JSON to a fifth.
+function encodingFor(request) {
+  const accepted = String(request.headers['accept-encoding'] || '');
+  return /\bbr\b/.test(accepted) ? 'br' : /\bgzip\b/.test(accepted) ? 'gzip' : '';
+}
+const compress = (bytes, encoding, quality) => (encoding === 'br'
+  ? brotliCompressSync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality } })
+  : gzipSync(bytes, { level: Math.min(9, quality) }));
+
 function sendJson(response, status, body, headers = {}) {
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
-  response.end(JSON.stringify(body));
+  const text = JSON.stringify(body);
+  const base = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers };
+  if (response.encoding && text.length > 2048) {
+    const packed = compress(Buffer.from(text), response.encoding, 4);
+    response.writeHead(status, { ...base, 'Content-Encoding': response.encoding, 'Content-Length': packed.length, Vary: 'Accept-Encoding' });
+    return response.end(packed);
+  }
+  response.writeHead(status, base);
+  response.end(text);
 }
 
 function clientIp(request) {
@@ -1532,7 +1550,8 @@ const rewardLimit = limiter(15, 24 * 3600 * 1000);
 
 // The author's own reward for a test report: sparks move from the author to the tester, once per report.
 function payBounty(project, comment, owner) {
-  const amount = comment.test?.id === project.playtest?.id ? project.playtest.bounty || 0 : 0;
+  // Only a report on the current test task carries a reward (an ordinary comment has no test at all).
+  const amount = comment.test?.id && comment.test.id === project.playtest?.id ? project.playtest.bounty || 0 : 0;
   const tester = D.users[comment.userId];
   if (!amount || !tester) return '';
   tester.sparkRefs ||= [];
@@ -2604,12 +2623,32 @@ on('POST', '/api/agent/events', async ({ device, request }) => {
 
 /* Static files */
 
-async function serveFile(response, file, cache = 'no-cache') {
+// Site files: an ETag lets a returning browser get «304, nothing changed» instead of the whole bundle
+// again, and text files are compressed once per deploy and kept in memory.
+const textTypes = /^(text\/|application\/(json|javascript|manifest\+json)|image\/svg)/;
+const fileCache = new Map();
+async function serveFile(request, response, file, cache = 'no-cache') {
   try {
     const info = await stat(file);
     if (!info.isFile()) throw new Error('not a file');
-    response.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': cache, 'Content-Length': info.size });
-    response.end(await readFile(file));
+    const type = types[path.extname(file)] ?? 'application/octet-stream';
+    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    const headers = { 'Content-Type': type, 'Cache-Control': cache, ETag: etag, Vary: 'Accept-Encoding' };
+    if (request.headers['if-none-match'] === etag) { response.writeHead(304, headers); return response.end(); }
+    const text = textTypes.test(type);
+    let entry = text ? fileCache.get(file) : null;
+    if (!entry || entry.etag !== etag) {
+      entry = { etag, raw: await readFile(file) };
+      if (text) fileCache.set(file, entry);
+    }
+    const encoding = text && entry.raw.length > 1024 ? encodingFor(request) : '';
+    if (encoding) {
+      entry[encoding] ||= compress(entry.raw, encoding, 9);
+      response.writeHead(200, { ...headers, 'Content-Encoding': encoding, 'Content-Length': entry[encoding].length });
+      return response.end(entry[encoding]);
+    }
+    response.writeHead(200, { ...headers, 'Content-Length': entry.raw.length });
+    response.end(entry.raw);
   } catch {
     response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     response.end('Файл не найден');
@@ -2630,6 +2669,7 @@ const securityHeaders = {
 
 const server = http.createServer(async (request, response) => {
   for (const [name, value] of Object.entries(securityHeaders)) response.setHeader(name, value);
+  response.encoding = encodingFor(request);
   const url = new URL(request.url, 'http://localhost');
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { pathname = '/'; }
@@ -2657,8 +2697,9 @@ const server = http.createServer(async (request, response) => {
     }
     return;
   }
-  if (pathname === '/healthz') return sendJson(response, 200, { ok: true });
-  if (pathname === '/agent.mjs') return serveFile(response, agentFile);
+  // The commit Render built (RENDER_GIT_COMMIT): a deploy check asks this, not the whole bundle.
+  if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: String(process.env.RENDER_GIT_COMMIT || '').slice(0, 7) });
+  if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
     if (!/^[\w.-]+$/.test(name) || name.startsWith('f-')) return sendJson(response, 404, { error: 'Файл не найден' });
@@ -2686,7 +2727,7 @@ const server = http.createServer(async (request, response) => {
   }
   const file = inside(staticRoot, pathname === '/' ? '/index.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });
-  return serveFile(response, file);
+  return serveFile(request, response, file);
 });
 
 on('GET', '/api/events', async ({ request, response, user }) => {
