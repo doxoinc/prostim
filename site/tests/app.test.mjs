@@ -15,8 +15,9 @@ function createApp() {
     if (!elements.has(selector)) {
       elements.set(selector, {
         innerHTML: '', value: '', scrollTop: 0, open: false, dataset: {}, textContent: '',
-        classList: { add() {}, remove() {}, toggle() {} },
-        addEventListener() {}, setAttribute() {}, removeAttribute() {},
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        listeners: {},
+        addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }, setAttribute() {}, removeAttribute() {},
         showModal() { this.open = true; }, close() { this.open = false; }, focus() {}
       });
     }
@@ -181,6 +182,20 @@ test('a post opens as a themed store page; publishing has steps and no stock cov
   assert.match(form, /wizard-steps/);
   assert.match(form, /data-pane="3"/);
   assert.doesNotMatch(form, /cover-picker|Интерфейс/);
+});
+
+test('a file picker closed without a choice leaves the publish sheet open; Esc on an empty sheet closes it', () => {
+  const app = createApp();
+  app.context.me = { id: 'u1', handle: 'me' };
+  runInContext('openPublish()', app.context);
+  const modal = app.elements.get('#modal');
+  assert.equal(modal.open, true);
+  const cancel = target => { for (const listener of modal.listeners.cancel || []) listener({ target, preventDefault() {} }); };
+  cancel({ type: 'file', name: 'images' });
+  assert.equal(modal.open, true, 'the picker\'s own cancel bubbles up and is ignored');
+  assert.equal(runInContext('dialogContext?.kind', app.context), 'publish');
+  cancel(modal);
+  assert.equal(modal.open, false, 'the dialog\'s own cancel still closes an empty sheet');
 });
 
 test('profiles show the level and rating in the ring only: one thin arc, no level chip, no XP bar', () => {

@@ -2988,6 +2988,7 @@ function renderEditor() {
 
 function showDialog(content, context = null) {
   const wasOpen = modal.open;
+  if (modal.dataset.kind === 'publish' && context?.kind !== 'publish') forgetPublishDraft();
   dialogContext = context;
   modal.dataset.kind = context?.kind || '';
   modal.innerHTML = `<div class="grabber" aria-hidden="true"></div><button class="modal-close" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>${content}`;
@@ -3380,7 +3381,7 @@ function closeViewer(direction = 0) {
 function bindViewer(viewer) {
   let drag = null;
   viewer.addEventListener('scroll', () => syncViewer(viewer), { capture: true, passive: true });
-  viewer.addEventListener('cancel', event => { event.preventDefault(); closeViewer(); });
+  viewer.addEventListener('cancel', event => { if (event.target !== viewer) return; event.preventDefault(); closeViewer(); });
   viewer.addEventListener('click', event => {
     if (event.target.classList?.contains('viewer-slide') || event.target === viewer) closeViewer();
   });
@@ -3488,19 +3489,23 @@ function mediaStateHtml(item, big = false) {
   return `<span class="tile-state busy ${item.status === 'processing' ? 'spin' : ''}" style="--p:${item.status === 'processing' ? 25 : percent}"><i></i><small>${item.status === 'processing' ? 'Готовим' : `${percent}%`}</small></span>`;
 }
 
-function imagePickerHtml() {
-  const input = `<input class="file-cover" type="file" name="images" accept="${MEDIA_ACCEPT}" multiple aria-label="Фото, GIF или видео">`;
-  if (!online) return `<div class="drop offline"><span class="drop-icon">${icon('image')}</span><b>Обложкой станет название</b><small>Фото и видео можно загрузить на сайте с аккаунтом</small></div>`;
-  if (!publishMedia.length) return `<label class="drop">${input}<span class="drop-icon">${icon('upload')}</span><b>Добавь фото, GIF или видео</b><small>${isCompact() ? 'Нажми, чтобы выбрать' : 'Перетащи сюда или нажми'} · до 8 файлов</small><span class="drop-hint">Первое станет обложкой. Без файлов обложкой будет название на цвете страницы</span></label>`;
-  const [cover, ...rest] = publishMedia;
+function pickStatusHtml() {
   const busy = publishMedia.filter(item => item.status === 'processing' || item.status === 'uploading').length;
   const failed = publishMedia.filter(item => item.status === 'error').length;
   const summary = failed
     ? `<span class="pick-summary error">${icon('close')} Не загрузилось: ${failed}</span>`
     : busy ? `<span class="pick-summary">${icon('refresh')} Загружаем: ${busy} из ${publishMedia.length}</span>`
     : `<span class="pick-summary done">${icon('check')} Готово: ${publishMedia.length} ${plural(publishMedia.length, 'файл', 'файла', 'файлов')}</span>`;
-  const thumbs = rest.map((item, index) => `<span class="pick-thumb" data-media="${item.id}">${mediaVisual(item)}${mediaStateHtml(item)}<button type="button" class="pick-make-cover" data-action="media-cover" data-index="${index + 1}" aria-label="Сделать обложкой"></button><button type="button" class="pick-remove" data-action="remove-image" data-index="${index + 1}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
-  return `<div class="pick-cover" data-media="${cover.id}">${mediaVisual(cover)}<em>${icon('image')} Обложка</em><button type="button" class="pick-focus" data-action="media-focus" data-index="0">${icon('eye')} Кадр в ленте</button>${mediaStateHtml(cover, true)}<button type="button" class="pick-remove" data-action="remove-image" data-index="0" aria-label="Убрать">${icon('close')}</button></div><div class="pick-strip">${thumbs}${publishMedia.length < 8 ? `<label class="pick-add">${input}${icon('plus')}<small>Ещё</small></label>` : ''}</div><p class="pick-status">${summary}${rest.length ? '<span>Нажми на миниатюру — она станет обложкой</span>' : ''}</p>`;
+  return `<p class="pick-status">${summary}${publishMedia.length > 1 ? '<span>Нажми на миниатюру — она станет обложкой</span>' : ''}</p>`;
+}
+
+function imagePickerHtml() {
+  const input = `<input class="file-cover" type="file" name="images" accept="${MEDIA_ACCEPT}" multiple aria-label="Фото, GIF или видео">`;
+  if (!online) return `<div class="drop offline"><span class="drop-icon">${icon('image')}</span><b>Обложкой станет название</b><small>Фото и видео можно загрузить на сайте с аккаунтом</small></div>`;
+  if (!publishMedia.length) return `<label class="drop">${input}<span class="drop-icon">${icon('upload')}</span><b>Добавь фото, GIF или видео</b><small>${isCompact() ? 'Нажми, чтобы выбрать' : 'Перетащи сюда или нажми'} · до 8 файлов</small><span class="drop-hint">Первое станет обложкой. Без файлов обложкой будет название на цвете страницы</span></label>`;
+  const [cover, ...rest] = publishMedia;
+  const thumbs = rest.map((item, index) => `<span class="pick-thumb" data-media="${item.id}" data-look="${escapeHtml(mediaLook(item))}">${mediaVisual(item)}${mediaStateHtml(item)}<button type="button" class="pick-make-cover" data-action="media-cover" data-index="${index + 1}" aria-label="Сделать обложкой"></button><button type="button" class="pick-remove" data-action="remove-image" data-index="${index + 1}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
+  return `<div class="pick-cover" data-media="${cover.id}" data-look="${escapeHtml(mediaLook(cover))}">${mediaVisual(cover)}<em>${icon('image')} Обложка</em><button type="button" class="pick-focus" data-action="media-focus" data-index="0">${icon('eye')} Кадр в ленте</button>${mediaStateHtml(cover, true)}<button type="button" class="pick-remove" data-action="remove-image" data-index="0" aria-label="Убрать">${icon('close')}</button></div><div class="pick-strip">${thumbs}${publishMedia.length < 8 ? `<label class="pick-add">${input}${icon('plus')}<small>Ещё</small></label>` : ''}</div>${pickStatusHtml()}`;
 }
 
 function plural(count, one, few, many) {
@@ -3509,9 +3514,29 @@ function plural(count, one, few, many) {
   return tens > 10 && tens < 20 ? many : ones === 1 ? one : ones > 1 && ones < 5 ? few : many;
 }
 
+function mediaLook(item) {
+  return `${item.posterPreview || item.posterUrl || ''}|${item.preview || ''}|${item.focus ? JSON.stringify(item.focus) : ''}`;
+}
+
 function renderPicker() {
   const wrap = modal.querySelector?.('.image-pick-wrap');
-  if (wrap) wrap.innerHTML = imagePickerHtml();
+  if (!wrap) return;
+  const tiles = Array.from(wrap.querySelectorAll?.('[data-media]') || []);
+  const same = tiles.length > 0 && tiles.length === publishMedia.length && tiles.every((tile, index) => tile.dataset.media === publishMedia[index].id && tile.dataset.look === mediaLook(publishMedia[index]));
+  if (!same) {
+    wrap.innerHTML = imagePickerHtml();
+    savePublishDraft();
+    return;
+  }
+  tiles.forEach((tile, index) => {
+    tile.querySelector('.tile-state')?.remove();
+    const html = mediaStateHtml(publishMedia[index], index === 0);
+    const anchor = tile.querySelector('.pick-make-cover') || tile.querySelector('.pick-remove');
+    if (html && anchor) anchor.insertAdjacentHTML('beforebegin', html);
+  });
+  const status = wrap.querySelector('.pick-status');
+  if (status) status.outerHTML = pickStatusHtml();
+  savePublishDraft();
 }
 
 async function imageToBlob(file, maxSide = 1600, square = false) {
@@ -3633,14 +3658,21 @@ async function prepareMedia(item) {
 }
 
 // Upload with progress (fetch cannot report it). The server checks the real file type.
+const UPLOAD_STALL_MS = 45000;
 function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     if (holder) holder.request = request;
+    let moved = Date.now();
+    let stalled = false;
+    const watch = setInterval(() => { if (Date.now() - moved > UPLOAD_STALL_MS) { stalled = true; request.abort(); } }, 5000);
+    const stop = () => clearInterval(watch);
     request.open('POST', '/api/uploads');
     request.withCredentials = true;
     request.setRequestHeader('Content-Type', blob.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'));
-    request.upload.onprogress = event => { if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
+    request.upload.onprogress = event => { moved = Date.now(); if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
+    request.upload.onload = () => { moved = Date.now(); };
+    request.onloadend = stop;
     request.onload = () => {
       let data = {};
       try { data = JSON.parse(request.responseText || '{}'); } catch { data = {}; }
@@ -3648,7 +3680,7 @@ function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
       else reject(new Error(data.error || (request.status === 413 ? 'Файл слишком большой' : `Ошибка загрузки ${request.status}`)));
     };
     request.onerror = () => reject(new Error('Нет связи — нажми «Повторить»'));
-    request.onabort = () => reject(new Error('Загрузка отменена'));
+    request.onabort = () => reject(new Error(stalled ? 'Загрузка зависла — нажми «Повторить»' : 'Загрузка отменена'));
     request.send(blob);
   });
 }
@@ -3684,10 +3716,78 @@ function linkRowsHtml() {
   return `${rows}${postDraft.links.length < POST_LINK_LIMIT ? `<button type="button" class="add-link" data-action="link-add">${icon('plus')} Ещё ссылка</button>` : ''}`;
 }
 
+// While the publish sheet is open, what is filled in (fields, chips, links, blocks, finished uploads) is also kept in
+// this tab's session storage: if the phone reloads the page — short of memory after the gallery or the camera —
+// the sheet opens again as it was. The X, a published post and a new sheet forget it.
+const PUBLISH_DRAFT_KEY = 'prostim-publish-draft';
+const PUBLISH_DRAFT_TTL = 12 * 3600 * 1000;
+let publishSaveTimer = 0;
+
+function savePublishDraft() {
+  clearTimeout(publishSaveTimer);
+  publishSaveTimer = setTimeout(writePublishDraft, 300);
+}
+
+function writePublishDraft() {
+  const form = modal.querySelector?.('#publish-form');
+  if (!form || !postDraft || postDraft.saving || dialogContext?.kind !== 'publish' || !me) return;
+  const fields = {};
+  const checks = [];
+  for (const element of Array.from(form.elements || [])) {
+    if (!element.name || ['file', 'hidden', 'submit', 'button'].includes(element.type) || ['link', 'importUrl', 'images'].includes(element.name)) continue;
+    if (element.type === 'checkbox' || element.type === 'radio') { if (element.checked) checks.push([element.name, element.value]); }
+    else fields[element.name] = element.value;
+  }
+  const blocks = postDraft.blocks
+    .filter(block => !block.uploading && !block.error && (!['image', 'video'].includes(block.type) || block.url))
+    .map(({ preview, progress, uploading, error, ...block }) => block);
+  const media = publishMedia.filter(item => item.status === 'done' && item.url).map(item => ({ type: item.type, url: item.url, posterUrl: item.posterUrl || '', ...(item.focus ? { focus: item.focus } : {}) }));
+  const snapshot = { at: Date.now(), user: me.id, id: postDraft.id, workspaceId: postDraft.workspaceId || '', folder: postDraft.folder || '', step: postDraft.step, fields, checks, links: postDraft.links, theme: postDraft.theme, blocks, media };
+  try { globalThis.sessionStorage?.setItem(PUBLISH_DRAFT_KEY, JSON.stringify(snapshot)); } catch {}
+}
+
+function forgetPublishDraft() {
+  clearTimeout(publishSaveTimer);
+  try { globalThis.sessionStorage?.removeItem(PUBLISH_DRAFT_KEY); } catch {}
+}
+
+function restorePublishDraft() {
+  let snapshot = null;
+  try { snapshot = JSON.parse(globalThis.sessionStorage?.getItem(PUBLISH_DRAFT_KEY) || 'null'); } catch { snapshot = null; }
+  if (!snapshot) return false;
+  const usable = online && me && snapshot.user === me.id && Date.now() - (snapshot.at || 0) < PUBLISH_DRAFT_TTL && (!snapshot.id || projectById(snapshot.id));
+  if (!usable) { forgetPublishDraft(); return false; }
+  openPublish(snapshot.id || '', snapshot.workspaceId ? { workspaceId: snapshot.workspaceId, folder: snapshot.folder } : null);
+  const form = modal.querySelector?.('#publish-form');
+  if (!form || !postDraft) return false;
+  for (const [name, value] of Object.entries(snapshot.fields || {})) {
+    const field = form.elements?.[name];
+    if (field && field.tagName && typeof value === 'string') field.value = value;
+  }
+  const checks = Array.isArray(snapshot.checks) ? snapshot.checks : [];
+  for (const box of Array.from(form.querySelectorAll?.('input[type="checkbox"], input[type="radio"]') || [])) {
+    if (box.name === 'images') continue;
+    box.checked = checks.some(([name, value]) => name === box.name && value === box.value);
+  }
+  if (Array.isArray(snapshot.links) && snapshot.links.length) postDraft.links = snapshot.links.map(String).slice(0, POST_LINK_LIMIT);
+  if (snapshot.theme) postDraft.theme = cleanTheme(snapshot.theme);
+  if (Array.isArray(snapshot.blocks)) postDraft.blocks = snapshot.blocks;
+  if (Array.isArray(snapshot.media)) publishMedia = snapshot.media.filter(item => uploadUrl(item.url)).map(item => ({ id: `m${++mediaSeq}`, type: item.type, kind: item.type, url: item.url, preview: item.url, posterUrl: item.posterUrl || '', status: 'done', ...(item.focus ? { focus: item.focus } : {}) }));
+  const rows = modal.querySelector?.('.link-rows');
+  if (rows) rows.innerHTML = linkRowsHtml();
+  renderPicker();
+  autosizeFields(modal);
+  showWizardStep(Number(snapshot.step) || 1);
+  writePublishDraft();
+  toast('Вернули черновик публикации');
+  return true;
+}
+
 function openPublish(projectId = '', preset = null) {
   if (needLogin('Чтобы публиковать проекты, войди в аккаунт')) return;
   const project = projectId ? projectById(projectId) : null;
   if (projectId && (!project || !isMine(project.handle))) return;
+  forgetPublishDraft();
   clearPublishMedia();
   if (project) publishMedia = projectMedia(project).map(item => ({ id: `m${++mediaSeq}`, type: item.type, kind: item.type, url: item.url, preview: item.url, posterUrl: uploadUrl(item.poster), status: 'done', ...(item.focus ? { focus: item.focus } : {}) }));
   postDraft = {
@@ -3704,6 +3804,7 @@ function openPublish(projectId = '', preset = null) {
   autosizeFields(modal);
   if (preset?.workspaceId && !project) {
     postDraft.workspaceId = preset.workspaceId;
+    postDraft.folder = preset.folder || '';
     modal.querySelector?.('#modal-title')?.insertAdjacentHTML?.('afterend', `<p class="publish-linked">${icon('folder')}<span>Пост свяжется с папкой «${escapeHtml(preset.folder || '')}» в ИИ-мире: отзывы станут задачами для ИИ, а готовые задачи — обновлениями</span></p>`);
     const form = modal.querySelector?.('#publish-form');
     if (form) fillDraft(form, { title: preset.title, summary: preset.summary, category: preset.category, links: preset.links || [] });
@@ -3723,9 +3824,11 @@ function stepOneValid(form) {
   return true;
 }
 
-function setWizardStep(step) {
+const WIZARD_TAP_GAP = 450;
+function setWizardStep(step, { fromSubmit = false } = {}) {
   const form = modal.querySelector?.('#publish-form');
   if (!form || !postDraft) return;
+  if (fromSubmit && Date.now() - (postDraft.stepAt || 0) < WIZARD_TAP_GAP) return;
   const next = step === 'back' ? postDraft.step - 1 : Number(step);
   if (next > 1 && !stepOneValid(form)) return;
   showWizardStep(next);
@@ -3734,7 +3837,9 @@ function setWizardStep(step) {
 function showWizardStep(step) {
   const form = modal.querySelector?.('#publish-form');
   if (!form || !postDraft) return;
+  const before = postDraft.step;
   postDraft.step = Math.max(1, Math.min(3, step));
+  if (postDraft.step !== before) postDraft.stepAt = Date.now();
   form.dataset.step = String(postDraft.step);
   modal.querySelectorAll?.('.wstep').forEach(button => {
     const number = Number(button.dataset.step);
@@ -3743,8 +3848,9 @@ function showWizardStep(step) {
   });
   const submit = form.querySelector?.('button[type="submit"]');
   if (submit) submit.innerHTML = postDraft.step < 3 ? `Далее ${icon('chevronRight')}` : `${icon(postDraft.id ? 'check' : 'send')} ${postDraft.id ? 'Сохранить' : 'Опубликовать'}`;
-  if (postDraft.step === 3) renderPageEditor();
+  if (postDraft.step === 3 && before !== 3) renderPageEditor();
   modal.scrollTo?.({ top: 0, behavior: 'smooth' });
+  savePublishDraft();
 }
 
 /* Page editor: blocks the author styles and orders; the preview uses the page's own colours */
@@ -3879,6 +3985,7 @@ async function addPageMedia(file, type) {
   }
   delete block.uploading;
   renderPageEditor();
+  savePublishDraft();
 }
 
 function styleBlock(index, key, value) {
@@ -4670,8 +4777,9 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (form.id === 'publish-form') {
-    if (!postDraft) return;
-    if (postDraft.step < 3) { setWizardStep(postDraft.step + 1); return; }
+    if (!postDraft || postDraft.saving) return;
+    if (postDraft.step < 3) { setWizardStep(postDraft.step + 1, { fromSubmit: true }); return; }
+    if (Date.now() - (postDraft.stepAt || 0) < WIZARD_TAP_GAP * 1.5) return;
     if (!stepOneValid(form)) return;
     if (postDraft.blocks.some(block => block.uploading)) { formError(form, 'Подожди, файлы ещё загружаются'); return; }
     const brokenButton = postDraft.blocks.findIndex(block => block.type === 'button' && !linkKind(block.url));
@@ -4690,10 +4798,12 @@ document.addEventListener('submit', async event => {
       ...(postDraft.workspaceId && !postDraft.id ? { workspaceId: postDraft.workspaceId } : {})
     };
     const editing = postDraft.id;
-    const label = editing ? 'Сохранить' : 'Опубликовать';
+    const draft = postDraft;
+    const label = `${icon(editing ? 'check' : 'send')} ${editing ? 'Сохранить' : 'Опубликовать'}`;
     let savedId = editing;
     if (online) {
       if (submit) submit.disabled = true;
+      draft.saving = true;
       try {
         await waitForMedia(submit);
         if (publishMedia.some(item => item.status === 'error' || !item.url)) {
@@ -4710,8 +4820,9 @@ document.addEventListener('submit', async event => {
         replaceProject(project);
         savedId = project.id;
       } catch (error) {
+        draft.saving = false;
         formError(form, error.message);
-        if (submit) { submit.disabled = false; submit.textContent = label; }
+        if (submit) { submit.disabled = false; submit.innerHTML = label; }
         return;
       }
     } else {
@@ -4725,6 +4836,7 @@ document.addEventListener('submit', async event => {
     }
     clearPublishMedia();
     postDraft = null;
+    forgetPublishDraft();
     if (editing) {
       slides.delete(savedId);
       const saved = projectById(savedId);
@@ -5177,6 +5289,14 @@ document.addEventListener('keydown', event => {
     if (button && !button.disabled) importLink(button);
     return;
   }
+  if (event.key === 'Enter' && !event.isComposing && target?.tagName === 'INPUT' && target.form?.id === 'publish-form') {
+    event.preventDefault();
+    const pane = target.closest?.('.wpane') || target.form;
+    const fields = Array.from(pane.querySelectorAll?.('input, textarea') || []).filter(field => !['hidden', 'file', 'checkbox', 'radio', 'color'].includes(field.type) && field.offsetParent !== null);
+    const next = fields[fields.indexOf(target) + 1];
+    if (next) next.focus?.(); else target.blur?.();
+    return;
+  }
   if ((target?.id === 'prompt' || target?.name === 'task-prompt') && event.key === 'Enter' && !event.shiftKey && !event.isComposing && !isCompact()) {
     event.preventDefault();
     target.form?.requestSubmit?.();
@@ -5209,7 +5329,11 @@ document.addEventListener('wheel', event => {
 }, { passive: false });
 
 function sheetHasDraft() {
-  if (dialogContext?.kind === 'publish' && (publishMedia.some(item => item.blob) || postDraft?.blocks.some(block => !block.url && (block.text || block.items?.some(Boolean))))) return true;
+  if (dialogContext?.kind === 'publish' && postDraft) {
+    if (postDraft.step > 1 || (!postDraft.id && (publishMedia.length || postDraft.blocks.length))) return true;
+    if (publishMedia.some(item => item.blob) || postDraft.blocks.some(block => !block.url && (block.text || block.items?.some(Boolean)))) return true;
+    if (Array.from(modal.querySelectorAll?.('#publish-form input[type="checkbox"]') || []).some(box => box.checked !== box.defaultChecked)) return true;
+  }
   return Array.from(modal.querySelectorAll?.('input, textarea') || []).some(field => !['radio', 'checkbox', 'hidden', 'file', 'color'].includes(field.type) && field.value.trim() && field.value !== field.defaultValue);
 }
 
@@ -5369,6 +5493,7 @@ modal.addEventListener('click', event => {
   const block = event.target.closest?.('.peb');
   if (block && !event.target.closest?.('[data-action]')) selectBlock(Number(block.dataset.block));
 });
+for (const name of ['input', 'change', 'click']) modal.addEventListener(name, event => { if (event.target.closest?.('#publish-form')) savePublishDraft(); });
 // Desktop: files can be dropped onto the publish form.
 modal.addEventListener('dragover', event => {
   if (!event.target.closest?.('#publish-form') || !event.dataTransfer?.types?.includes?.('Files')) return;
@@ -5386,7 +5511,7 @@ modal.addEventListener('drop', event => {
   else addPublishFiles(event.dataTransfer.files);
 });
 
-modal.addEventListener('click', event => { if (event.target === modal) closeAnimated(); });
+modal.addEventListener('click', event => { if (event.target === modal) (dialogContext?.kind === 'publish' ? dismissSheet() : closeAnimated()); });
 
 // Chat gestures: double tap a message for ❤️, hold it (or right-click) for the reaction bar.
 let chatTap = { id: '', time: 0 };
@@ -5459,13 +5584,25 @@ document.addEventListener('click', event => {
   if (Date.now() - deviceMenuShownAt < 700 && event.target.closest?.('a[data-device-menu]')) event.preventDefault();
 }, true);
 modal.addEventListener('close', () => {
+  if (modal.dataset.kind === 'publish') forgetPublishDraft();
   closeCommentMenu();
   if (cardHost?.open) cardHost.close();
   resetSheet();
   modal.querySelectorAll?.('video').forEach(video => video.pause?.());
   document.querySelectorAll?.('.feed-item.in-view').forEach(syncFeedVideo);
 });
-modal.addEventListener('cancel', event => { event.preventDefault(); closeAnimated(); });
+// A file picker closed without a choice fires «cancel» on its input, and the event bubbles up here: only the
+// dialog's own cancel (Esc, the Android back gesture) closes it. In the publish sheet it steps back first.
+modal.addEventListener('cancel', event => {
+  if (event.target !== modal) return;
+  event.preventDefault();
+  if (dialogContext?.kind === 'publish' && postDraft) {
+    if (postDraft.step > 1) showWizardStep(postDraft.step - 1);
+    else dismissSheet();
+    return;
+  }
+  closeAnimated();
+});
 // #/plus — a link from a notification: the profile with the Plus sheet open.
 function openPlusFromLink() {
   if (location.hash !== '#/plus') return false;
@@ -8375,6 +8512,7 @@ async function boot() {
   if (online) connectEvents();
   registerWorker().then(() => checkPush());
   if (online && remote?.account?.onboarding) openOnboarding();
+  else if (online && me) restorePublishDraft();
   // Back from Google / Yandex / GitHub: show what went wrong, or greet, and tidy the address.
   const params = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '') : null;
   if (params?.has('auth_error')) toast(params.get('auth_error'));

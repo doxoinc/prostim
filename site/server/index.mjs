@@ -2999,6 +2999,10 @@ on('GET', '/api/events', async ({ request, response, user }) => {
   return null;
 });
 
+// A 40 MB video from a phone on a slow connection can take longer than Node's default five minutes for
+// one whole request; CloudFront streams the upload body straight through to here.
+server.requestTimeout = 15 * 60 * 1000;
+
 server.listen(PORT, HOST, () => {
   // How full the storage is, right in the Render logs; unused files are swept a minute after start and every 6 hours.
   storageReport('при старте');
