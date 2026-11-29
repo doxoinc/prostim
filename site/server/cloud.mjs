@@ -84,7 +84,10 @@ function privateAddress(address) {
   return true;
 }
 
-export function createCloud({ D, save, env, clientIp, hasPlus }) {
+// hasPlus: any Plus (paid, a trial day, a week for sparks, a test payment); paidPlus: Plus paid through
+// the bank. Every Plus has the cloud: paid Plus the full monthly amount, any other a small one, so a new
+// account cannot spend much of our money for nothing.
+export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlus }) {
   D.secrets ||= {};
   D.cloudUsage ||= {};
   D.cloudKeys ||= {};
@@ -97,7 +100,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
   const model = () => env.CLOUD_MODEL || 'claude-opus-5-5';
   const blockedList = () => String(env.CLOUD_BLOCKED ?? 'RU,BY,CN,KP,IR,SY,CU').split(',').map(code => code.trim().toUpperCase()).filter(Boolean);
   // The cloud is part of Plus: without it there is no budget unless the server sets one (CLOUD_FREE_USD).
-  const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5) };
+  const limits = { free: () => Number(env.CLOUD_FREE_USD ?? 0), plus: () => Number(env.CLOUD_PLUS_USD ?? 5), trial: () => Number(env.CLOUD_TRIAL_USD ?? 0.5) };
   // Our prices: dollars of list price to rubles of the balance, with our margin.
   const markup = () => Number(env.CLOUD_MARKUP ?? 1.2);
   const rubPerUsd = () => Number(env.CLOUD_RUB_PER_USD ?? 100);
@@ -214,7 +217,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     return entry?.month === month() ? entry : { month: month(), usd: 0, input: 0, output: 0, requests: 0 };
   }
 
-  const limitFor = user => (hasPlus(user) ? limits.plus() : limits.free());
+  const limitFor = user => (!hasPlus(user) ? limits.free() : paidPlus(user) ? limits.plus() : limits.trial());
 
   function record(userId, modelId, usage, cost = cloudCost(modelId, usage), own = false) {
     if (!usage) return;
@@ -260,11 +263,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus }) {
     const included = limitFor(user);
     return {
       available: anyKey(), claude: Boolean(key()), gpt: Boolean(openaiKey()), region: blockedCountry(address) ? 'blocked' : 'ok',
-      usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: included, requests: entry.requests, plus: hasPlus(user),
+      usedUsd: Math.round(entry.usd * 100) / 100, limitUsd: included, requests: entry.requests, plus: hasPlus(user), plusPaid: Boolean(hasPlus(user) && paidPlus(user)),
       // Nothing to pay with: no Plus, no free amount, no money on the balance.
       needsPay: included - entry.usd <= 0 && balanceOf(user) <= 0,
       balanceRub: Math.max(0, round(balanceOf(user), 2)), paidRub: round(entry.paidRub || 0, 2),
-      includedRub: Math.round(toRub(limits.plus())), prices: priceList(),
+      includedRub: Math.round(toRub(limits.plus())), trialRub: Math.round(toRub(limits.trial())), prices: priceList(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100
     };
   }

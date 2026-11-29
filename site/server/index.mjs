@@ -41,7 +41,7 @@ const D = db.data;
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
-const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus: cloudPlus });
+const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus, paidPlus: cloudPlus });
 
 // Keys and lists added after the first pilot data was written.
 function migrate() {
@@ -709,8 +709,8 @@ function hasPlus(user) {
 const paidForReal = payment => payment.mode === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
 const cloudTopupOpen = () => paymentsMode() === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
 
-// The cloud included in Plus costs us real money: only Plus paid through the bank opens it, not a
-// trial day, a week for sparks or a payment in test mode.
+// The cloud included in Plus costs us real money: Plus paid through the bank gets the full monthly amount;
+// a trial day, a week for sparks or a payment in test mode is Plus too, with a small amount of the cloud.
 function cloudPlus(user) {
   return hasPlus(user) && (Number(user.plus.paidUntil) || 0) > Date.now();
 }

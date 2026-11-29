@@ -457,9 +457,18 @@ test('the cloud card: pay by balance or Plus when nothing is left, and the balan
   const funded = card({ ...base, needsPay: false, balanceRub: 0.6 });
   assert.match(funded, /Баланс <b>0,60 ₽<\/b>/, 'a small balance keeps its kopecks');
   assert.doesNotMatch(funded, /cloud-meter/, 'no Plus, no free amount: nothing to meter');
-  const plus = card({ ...base, plus: true, limitUsd: 5, usedUsd: 5, needsPay: false, balanceRub: 812.4, paidRub: 3.2 });
+  const trial = card({ ...base, plus: true, plusPaid: false, trialRub: 60, limitUsd: 0.5, usedUsd: 0.1, needsPay: false, balanceRub: 0 });
+  assert.match(trial, /Из пробного Плюса в этом месяце использовано 20%/);
+  assert.match(trial, /В пробном Плюсе облако на 60 ₽, в <button[^>]*>оплаченном<\/button> — на 600 ₽ в месяц/);
+  const plus = card({ ...base, plus: true, plusPaid: true, limitUsd: 5, usedUsd: 5, needsPay: false, balanceRub: 812.4, paidRub: 3.2 });
   assert.match(plus, /Из Плюса в этом месяце использовано 100% — дальше списывается с баланса/);
   assert.match(plus, /Баланс <b>812 ₽<\/b>/);
   assert.match(plus, /С баланса в этом месяце: 3,20 ₽/);
 });
 
+
+test('the end of Plus is shown with the hour when it is near, so a trial day says when it ends', () => {
+  const app = createApp();
+  assert.match(runInContext('plusEndText(Date.now() + 5 * 3600 * 1000)', app.context), /, \d{2}:\d{2}$/);
+  assert.doesNotMatch(runInContext('plusEndText(Date.now() + 20 * 864e5)', app.context), /:\d{2}/);
+});

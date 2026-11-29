@@ -899,15 +899,16 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   assert.equal(cloud.needsPay, false);
   assert.equal(cloud.topup, true);
 
-  // A trial day of Plus is Plus for the rest, but not the cloud: that is real money with the providers.
+  // A trial day is Plus everywhere, the cloud included, but with the small trial amount of it.
   await owner('POST', '/api/plus/trial');
   cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
-  assert.equal(cloud.plus, false);
-  assert.equal(cloud.limitUsd, 0.02, 'the free amount, not the Plus one');
+  assert.equal(cloud.plus, true);
+  assert.equal(cloud.plusPaid, false);
+  assert.equal(cloud.limitUsd, 0.5, 'the trial amount of the cloud');
   const { payment: plus } = (await owner('POST', '/api/plus')).body;
   await owner('POST', `/api/payments/${plus.id}/test`);
   cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
-  assert.equal(cloud.plus, true, 'paid Plus (test payments count here only because the test server says so)');
+  assert.equal(cloud.plusPaid, true, 'paid Plus (test payments count here only because the test server says so)');
   assert.equal(cloud.limitUsd, 5);
 });
 

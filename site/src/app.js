@@ -130,6 +130,15 @@ async function apiCall(method, path, body) {
   return data;
 }
 
+// Plus ends at an exact moment (a trial day ends 24 hours after it started): the page reloads then, so
+// the badge, the looks, the feed without ads and the cloud all end together, without a manual refresh.
+let plusEndTimer = null;
+function watchPlusEnd() {
+  clearTimeout(plusEndTimer);
+  const left = (remote?.account?.plusUntil || 0) - Date.now();
+  if (left > 0 && left < 20 * 864e5) plusEndTimer = setTimeout(() => reloadAll(), left + 1500);
+}
+
 function applyBootstrap(data) {
   remote = data;
   me = data.me;
@@ -145,6 +154,7 @@ function applyBootstrap(data) {
 
 async function loadBootstrap() {
   applyBootstrap(await apiCall('GET', '/api/bootstrap'));
+  watchPlusEnd();
 }
 
 async function reloadAll({ rerender = true } = {}) {
@@ -2654,9 +2664,9 @@ function cloudCardHtml() {
     return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${rubles(cloud.includedRub)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
   }
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
-  const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? 'Из Плюса' : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
+  const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? (cloud.plusPaid ? 'Из Плюса' : 'Из пробного Плюса') : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
   const paid = cloud.paidRub ? `<small>С баланса в этом месяце: ${rubles(cloud.paidRub)}</small>` : '';
-  const more = cloud.plus ? '' : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${rubles(cloud.includedRub)} в месяц включено.</small>`;
+  const more = cloud.plusPaid ? '' : cloud.plus ? `<small>В пробном Плюсе облако на ${rubles(cloud.trialRub)}, в <button class="text-link inline" data-action="plus">оплаченном</button> — на ${rubles(cloud.includedRub)} в месяц.</small>` : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${rubles(cloud.includedRub)} в месяц включено.</small>`;
   return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
 }
 
@@ -2918,6 +2928,7 @@ function openProject(id) {
 const rub = value => `${Number(value).toLocaleString('ru-RU')} ₽`;
 const shortDate = time => new Date(time).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 const hasPlusNow = () => Boolean(remote?.account?.plusUntil > Date.now());
+const plusEndText = until => (until - Date.now() < 3 * 864e5 ? `${shortDate(until)}, ${new Date(until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : shortDate(until));
 
 function promotionFor(projectId) {
   const list = (remote?.promotions || []).filter(item => item.projectId === projectId);
@@ -2949,7 +2960,7 @@ function openBoost(projectId) {
 
 // A quiet row in the profile settings; the loud offer only ever appears as an ad slot in the feed.
 function plusRowHtml() {
-  if (hasPlusNow()) return `<button class="plus-row on" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Активен до ${shortDate(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
+  if (hasPlusNow()) return `<button class="plus-row on" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Активен до ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
   return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Без рекламы · ${rub(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
 }
 
@@ -2981,6 +2992,7 @@ async function startPlusTrial(button) {
   try {
     const result = await apiCall('POST', '/api/plus/trial');
     if (remote?.account) Object.assign(remote.account, { plusUntil: result.plusUntil, plusTrial: false, plusTrialNow: true });
+    watchPlusEnd();
     closeLayer();
     toast('Плюс включён на 24 часа — пробуй');
     const after = paywallAfter;
@@ -2998,7 +3010,7 @@ function openPlus() {
   if (!hasPlusNow()) { openPaywall('plus'); return; }
   closeLayer();
   const mode = remote?.config?.payments;
-  const until = hasPlusNow() ? `<p class="fine">Сейчас Плюс действует до ${shortDate(remote.account.plusUntil)} — новый месяц добавится сверху.</p>` : '';
+  const until = hasPlusNow() ? `<p class="fine">Сейчас Плюс действует до ${plusEndText(remote.account.plusUntil)} — новый месяц добавится сверху.</p>` : '';
   showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${rub(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul><details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${rub(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
 }
 

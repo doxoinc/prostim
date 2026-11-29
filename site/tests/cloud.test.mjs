@@ -83,3 +83,14 @@ test('a prepaid balance opens the cloud without Plus, and our prices are the lis
   assert.match(cloud.refusal({ id: 'free', cloudBalance: -0.3 }, ''), /пополни баланс/, 'a balance run below zero by the last call');
 });
 
+test('every Plus has the cloud: paid Plus the monthly amount, a trial or a week for sparks a small one', () => {
+  const D = { users: {}, devices: {} };
+  const trial = { id: 'trial', plus: { until: Date.now() + 864e5, trial: true } };
+  const paid = { id: 'paid', plus: { until: Date.now() + 864e5, paidUntil: Date.now() + 864e5 } };
+  const cloud = createCloud({ D, save() {}, env: { CLOUD_ANTHROPIC_API_KEY: 'sk-x' }, clientIp: () => '', hasPlus: user => Boolean(user?.plus?.until > Date.now()), paidPlus: user => Boolean(user?.plus?.paidUntil > Date.now()) });
+  assert.equal(cloud.refusal(trial, ''), '', 'a trial day opens the cloud');
+  assert.deepEqual([cloud.view(trial, '').plus, cloud.view(trial, '').plusPaid, cloud.view(trial, '').limitUsd], [true, false, 0.5]);
+  assert.deepEqual([cloud.view(paid, '').plusPaid, cloud.view(paid, '').limitUsd], [true, 5]);
+  assert.equal(cloud.view(trial, '').trialRub, 60);
+});
+
