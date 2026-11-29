@@ -316,7 +316,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (engine.id !== 'cloud' && engine.id !== 'cloud-gpt') return engine;
     const provider = engine.id === 'cloud-gpt' ? 'gpt' : 'claude';
     const own = user ? ownEntry(user.id, provider) : null;
+    // An agent too old for the cloud says so first: no key helps until it is updated.
+    if (engine.outdated) return { ...engine, ...(own ? { label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${own.base ? hostOf(own.base) : mine ? 'свой ключ' : 'ключ владельца'}` } : {}) };
     if (own) return { ...engine, label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${own.base ? hostOf(own.base) : mine ? 'свой ключ' : 'ключ владельца'}` };
+    // A key that was saved but cannot be read any more (the vault key changed): ask for it again by name.
+    if (user && D.cloudKeys[user.id]?.[provider] && engine.ok) return { ...engine, ok: false, note: `Свой ключ ${PROVIDER_NAMES[provider]} нужно добавить заново — сохранённый не читается. «ИИ-мир → Подключить» → «Свои ключи»` };
     const why = refusal(user, '', provider);
     return why && engine.ok ? { ...engine, ok: false, note: why } : engine;
   }

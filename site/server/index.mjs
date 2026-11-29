@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -311,6 +312,20 @@ function taskSummary(task) {
   return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '' };
 }
 
+// The newest agent, read from the file the site hands out: the site can say when a computer runs an older one.
+const AGENT_LATEST = (/const VERSION = '([\d.]+)'/.exec(readFileSync(agentFile, 'utf8')) || [])[1] || '';
+
+// What a computer can run, as its agent reported it. Agents before 0.5.0 do not know the cloud, and early
+// 0.5.0 ones know only its Claude: the missing ones are listed as unavailable, with the way to get them.
+function deviceEngines(device) {
+  const engines = [...(device.engines || [])];
+  if (!engines.length) return engines;
+  const update = `Обнови агент на компьютере${AGENT_LATEST ? ` до ${AGENT_LATEST}` : ''} — команда в «ИИ-мир → Подключить»`;
+  if (!engines.some(engine => engine.id === 'cloud')) engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', version: '', ok: false, note: update, outdated: true });
+  if (!engines.some(engine => engine.id === 'cloud-gpt')) engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', version: '', ok: false, note: update, outdated: true });
+  return engines;
+}
+
 function workspaceView(workspace, userId, detailed = false) {
   const device = D.devices[workspace.deviceId];
   const owner = D.users[workspace.ownerId];
@@ -318,7 +333,7 @@ function workspaceView(workspace, userId, detailed = false) {
   const view = {
     id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
-    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: (device.engines || []).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
+    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
     taskCount: tasks.length
   };
@@ -1148,7 +1163,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
-    config: { email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
+    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
 });
 
@@ -2786,7 +2801,7 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   if (!device) fail(401, 'Устройство не привязано');
   device.lastSeen = Date.now();
   device.allow = MODES.includes(body.allow) ? body.allow : device.allow;
-  device.engines = (Array.isArray(body.engines) ? body.engines : []).slice(0, 4).map(engine => ({ id: cleanText(engine.id, 20), label: cleanText(engine.label, 60), version: cleanText(engine.version, 40), ok: Boolean(engine.ok), note: cleanText(engine.note, 200) }));
+  device.engines = (Array.isArray(body.engines) ? body.engines : []).slice(0, 8).map(engine => ({ id: cleanText(engine.id, 20), label: cleanText(engine.label, 60), version: cleanText(engine.version, 40), ok: Boolean(engine.ok), note: cleanText(engine.note, 200) }));
   if (body.name) device.name = cleanText(body.name, 60);
   device.version = cleanText(body.version, 20);
   const reported = Array.isArray(body.workspaces) ? body.workspaces.slice(0, 30) : [];

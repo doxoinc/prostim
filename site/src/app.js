@@ -2219,7 +2219,31 @@ function renderAi(current) {
 function lastSeenText(device) {
   if (!device) return 'компьютер отключён';
   if (device.online) return 'в сети';
-  return device.lastSeen ? `не в сети · был ${timeAgo(device.lastSeen)}` : 'не в сети';
+  if (!device.lastSeen) return 'не в сети';
+  const ago = timeAgo(device.lastSeen);
+  return ago && ago !== 'сейчас' ? `не в сети · был ${ago}` : 'только что вышел из сети';
+}
+
+// The agent on a computer against the one the site hands out now.
+const latestAgent = () => remote?.config?.agent || '';
+const agentOutdated = device => Boolean(device?.version && latestAgent() && !agentAtLeast(device.version, latestAgent()));
+
+function agentUpdateCommand() {
+  const origin = location.origin;
+  return /win/i.test(navigator.platform || '') ? `iwr ${origin}/agent.mjs -OutFile $HOME\\prostim-agent.mjs; node $HOME\\prostim-agent.mjs` : `curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs`;
+}
+
+// What this computer can run and, for everything it cannot, why and what to do.
+function openEngines(workspaceId) {
+  const detail = ai.details.get(workspaceId) || (ai.workspaces || []).find(item => item.id === workspaceId);
+  const device = detail?.device;
+  if (!device) return;
+  const engines = device.engines || [];
+  const rows = engines.map(engine => `<div class="engine-row ${engine.ok ? 'ok' : ''}"><i class="engine-state">${icon(engine.ok ? 'check' : 'minus')}</i><span><b>${escapeHtml(engine.label)}</b><small>${engine.ok ? (engine.version ? `готов · ${escapeHtml(engine.version)}` : 'готов') : escapeHtml(engine.note || 'недоступен')}</small></span></div>`).join('');
+  const outdated = agentOutdated(device);
+  const agent = `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент про.стим ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с про.стим и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
+  const keysNeeded = engines.some(engine => !engine.ok && /ключ|облак/i.test(`${engine.note} ${engine.label}`));
+  showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
 }
 
 function workspaceCard(workspace) {
@@ -2258,7 +2282,7 @@ function myDevices() {
 function myDevicesHtml() {
   const list = myDevices();
   if (!list.length) return '';
-  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
+  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
 }
 
 function agentCommand() {
@@ -2329,6 +2353,8 @@ async function ensurePairCode(force = false) {
   if (route().section === 'ai' && ['connect', 'connections'].includes(route().page)) renderKeepingInput();
 }
 
+const engineSignature = device => device ? `${device.online}|${device.version}|${(device.engines || []).map(engine => `${engine.id}:${engine.ok}`).join(',')}` : '';
+
 async function refreshWorkspaces() {
   if (!online || !me) return;
   try {
@@ -2336,13 +2362,23 @@ async function refreshWorkspaces() {
     ai.workspaces = workspaces;
     for (const workspace of workspaces) {
       const detail = ai.details.get(workspace.id);
-      if (detail) Object.assign(detail, { device: workspace.device, branch: workspace.branch, dirty: workspace.dirty, present: workspace.present, name: workspace.name });
+      if (!detail) continue;
+      // The composer depends on the computer: online or not, and which engines it has.
+      const before = engineSignature(detail.device);
+      Object.assign(detail, { device: workspace.device, branch: workspace.branch, dirty: workspace.dirty, present: workspace.present, name: workspace.name, isGit: workspace.isGit, remote: workspace.remote, role: workspace.role });
+      if (before !== engineSignature(detail.device)) detail.engineChanged = true;
     }
   } catch {}
   const current = route();
   if (current.section === 'ai' && current.page !== 'editor') {
-    if (current.page === 'w') updateWorkspaceHead(current.extra); else renderKeepingInput();
+    const detail = current.page === 'w' ? ai.details.get(current.extra) : null;
+    if (detail?.engineChanged && !current.more) { detail.engineChanged = false; renderKeepingInput(); }
+    else if (current.page === 'w') updateWorkspaceHead(current.extra); else renderKeepingInput();
   }
+  // Open sheets that show computers: the new-project guide and the post's «Код и ИИ».
+  if (layer?.open && layer.dataset.kind === 'guide' && guideDraft) drawGuide();
+  if (modal.open && dialogContext?.kind === 'project' && dialogContext.id) rerenderHub(dialogContext.id);
+  if (modal.open && dialogContext?.kind === 'engines' && dialogContext.id) openEngines(dialogContext.id);
 }
 
 // Every answer re-renders the page, and a render asks for what is missing: a request that failed must
@@ -2489,7 +2525,7 @@ function composerHtml(detail) {
   const notReady = (detail.device?.engines || []).filter(item => !item.ok && item.note);
   const post = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = post && ai.mode !== 'read' ? `<label class="to-update ${ai.publish?.[detail.id] ? 'on' : ''}" title="Когда задача закончится, результат станет обновлением поста, подписчики получат уведомление"><input type="checkbox" name="task-publish" ${ai.publish?.[detail.id] ? 'checked' : ''}>${icon('bell')}<span>В обновления «${escapeHtml(post.title)}»</span></label>` : '';
-  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${engines.length > 1 ? `<select name="task-engine" aria-label="Движок">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select>` : `<span class="engine-name">${escapeHtml(engines[0]?.label || 'Демо')}</span>`}${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
+  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${engines.length > 1 ? `<select name="task-engine" aria-label="Движок">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select>` : `<span class="engine-name">${escapeHtml(engines[0]?.label || 'Демо')}</span>`}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
 }
 
 // Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
@@ -3966,6 +4002,7 @@ document.addEventListener('click', async event => {
   else if (action === 'invest-contact') contactInvestor(id);
   else if (action === 'guide') openGuide();
   else if (action === 'folder-publish') publishFromFolder(id);
+  else if (action === 'engines-info') openEngines(id);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');

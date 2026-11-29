@@ -507,3 +507,13 @@ test('a task «в обновления поста» says what happened after it 
   assert.equal(runInContext("agentAtLeast('0.5.9', '0.6.0')", app.context), false);
   assert.equal(runInContext("agentAtLeast('0.10.0', '0.6.0')", app.context), true);
 });
+
+test('a computer that just left says so in words, and an old agent is noticed', () => {
+  const app = createApp();
+  runInContext("online = true; me = { handle: 'm' }; remote = { config: { agent: '0.6.0' } };", app.context);
+  assert.equal(runInContext('lastSeenText({ online: false, lastSeen: Date.now() })', app.context), 'только что вышел из сети');
+  assert.match(runInContext('lastSeenText({ online: false, lastSeen: Date.now() - 3 * 3600 * 1000 })', app.context), /^не в сети · был /);
+  assert.equal(runInContext("agentOutdated({ version: '0.4.0' })", app.context), true);
+  assert.equal(runInContext("agentOutdated({ version: '0.6.0' })", app.context), false);
+  assert.equal(runInContext("agentOutdated({ version: '' })", app.context), false, 'no version, no claim');
+});

@@ -1019,3 +1019,27 @@ test('agent 0.6.0: «Новый проект» makes a folder and runs the first
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test('engines of a computer: all of them are kept, and an agent without the cloud is told to update', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'engowner', name: 'Движки', password: 'secret12' }, { 'X-Forwarded-For': '10.4.0.1' });
+  const claimFor = async () => {
+    const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+    return fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.4.0.9' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
+  };
+  const hello = (token, body) => fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(response => response.json());
+  const old = await claimFor();
+  const oldMap = await hello(old.token, { version: '0.4.0', engines: [{ id: 'claude', label: 'Claude Code', ok: false, note: 'Не выполнен вход' }, { id: 'codex', label: 'Codex', ok: true }, { id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'a', name: 'a' }] });
+  const view = id => owner('GET', '/api/workspaces').then(result => result.body.workspaces.find(item => item.id === id).device);
+  const oldDevice = await view(oldMap.workspaces.a);
+  assert.deepEqual(oldDevice.engines.map(engine => engine.id), ['claude', 'codex', 'demo', 'cloud', 'cloud-gpt'], 'the cloud is listed even when the agent does not know it');
+  assert.match(oldDevice.engines.find(engine => engine.id === 'cloud').note, /Обнови агент на компьютере до \d+\.\d+\.\d+/);
+  assert.equal(oldDevice.engines.find(engine => engine.id === 'cloud').ok, false);
+  const fresh = await claimFor();
+  const five = [{ id: 'cloud', label: 'Облако · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако · GPT', ok: true }, { id: 'demo', label: 'Демо', ok: true }, { id: 'claude', label: 'Claude Code', ok: true }];
+  const freshMap = await hello(fresh.token, { version: '0.6.0', engines: five, workspaces: [{ key: 'b', name: 'b' }] });
+  const freshDevice = await view(freshMap.workspaces.b);
+  assert.deepEqual(freshDevice.engines.map(engine => engine.id), ['cloud', 'codex', 'cloud-gpt', 'demo', 'claude'], 'the fifth engine is no longer dropped');
+  assert.equal(freshDevice.engines.find(engine => engine.id === 'claude').ok, true);
+  assert.match((await owner('GET', '/api/bootstrap')).body.config.agent, /^\d+\.\d+\.\d+$/, 'the site knows the newest agent');
+});

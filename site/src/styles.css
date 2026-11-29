@@ -3817,3 +3817,24 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
   .gift b { font-size: 10.5px; }
 }
 .changes-head .repo-link { display: inline-flex; align-items: center; gap: 5px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--accent); font-size: 12.5px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
+
+/* Engines of a computer: ready ones and why the rest are not */
+.engine-list { display: grid; gap: 6px; margin-top: 4px; }
+.engine-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.engine-row > span { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.engine-row small { color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+.engine-state { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-3); color: var(--dim); font-style: normal; }
+.engine-row.ok .engine-state { background: rgba(61, 220, 132, .16); color: #3ddc84; }
+.engine-row.ok small { color: var(--muted); }
+.engine-agent { display: flex; gap: 12px; margin-top: 14px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+.engine-agent > .i { flex: none; margin-top: 2px; color: #3ddc84; }
+.engine-agent.old { background: rgba(255, 176, 59, .1); }
+.engine-agent.old > .i { color: var(--amber); }
+.engine-agent > span { display: grid; gap: 3px; }
+.engine-agent small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.engines-sheet .code-block { margin-top: 8px; }
+.engine-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.engine-why { position: relative; }
+.engine-why.has-more::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.agent-old { display: block; margin-top: 2px; color: var(--amber); font-size: 12px; font-style: normal; }
+.agent-old .i { vertical-align: -2px; }
