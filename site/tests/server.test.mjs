@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -967,4 +967,55 @@ test('behind CloudFront the session cookie is Secure and the viewer address is t
     statuses.push(response.status);
   }
   assert.equal(statuses.at(-1), 429);
+});
+
+// The real agent against this server: a new project from the guide, commit times and the repository link.
+test('agent 0.6.0: «Новый проект» makes a folder and runs the first task; git reports times and the repository', async t => {
+  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); } catch { t.skip('git is not installed'); return; }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-agent-'));
+  const existing = path.join(home, 'existing');
+  await mkdir(existing);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=QA', '-c', 'user.email=qa@example.test', ...args], { cwd: existing, stdio: 'ignore' });
+  git('init', '-q');
+  execFileSync('git', ['remote', 'add', 'origin', 'https://qa:secret-token@github.com/qa-example/game.git'], { cwd: existing });
+  await writeFile(path.join(existing, 'README.md'), '# Игра\n');
+  git('add', 'README.md');
+  git('commit', '-q', '-m', 'Первая версия');
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'agentowner', name: 'Агент', password: 'secret12' }, { 'X-Forwarded-For': '10.5.0.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--server', base, '--code', code, '--dir', existing, '--allow', 'edit', '--name', 'Тест'], { env: { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: path.join(home, '.prostim', 'agent.json') }, stdio: 'ignore' });
+  const until = async (check, label) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const value = await check();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    throw new Error(`timed out: ${label}`);
+  };
+  try {
+    const folder = await until(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'existing'), 'agent online');
+    assert.equal(folder.device.version, '0.6.0');
+    assert.equal(folder.remote, 'https://github.com/qa-example/game', 'the repository comes without the login and the token');
+    const report = (await owner('GET', `/api/workspaces/${folder.id}/git`)).body;
+    assert.equal(report.remote, 'https://github.com/qa-example/game');
+    assert.ok(report.log[0].at > 1700000000, 'commits carry their time in seconds');
+    const made = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', idea: 'Марсоход собирает образцы', category: 'games', engine: 'demo' });
+    assert.equal(made.status, 200);
+    const dir = path.join(home, 'prostim-projects', 'Rover-na-Marse');
+    assert.match(await readFile(path.join(dir, 'README.md'), 'utf8'), /^# Ровер на Марсе\n\nМарсоход собирает образцы/);
+    assert.ok((await stat(path.join(dir, '.git'))).isDirectory(), 'a fresh Git repository');
+    const detail = await until(async () => {
+      const view = (await owner('GET', `/api/workspaces/${made.body.workspaceId}`)).body.workspace;
+      return view?.tasks?.[0]?.status === 'done' ? view : null;
+    }, 'first task done');
+    assert.equal(detail.guide.title, 'Ровер на Марсе');
+    assert.match(detail.tasks[0].prompt, /Создай с нуля игру «Ровер на Марсе»/);
+    const again = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', idea: 'Ещё раз', category: 'games', engine: 'demo' });
+    assert.equal(again.status, 200);
+    await stat(path.join(home, 'prostim-projects', 'Rover-na-Marse-2'));
+  } finally {
+    agent.kill('SIGTERM');
+    await rm(home, { recursive: true, force: true });
+  }
 });

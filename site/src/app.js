@@ -2467,7 +2467,8 @@ function changesHtml(id) {
   if (!git.isGit) return emptyState('branch', 'Папка без Git', '', 'Изменения видны в шагах задач. Чтобы видеть diff и историю, выполни в папке <code>git init</code>.');
   const filesList = git.files.length ? `<ul class="file-list">${git.files.map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b><button class="text-link inline" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(file.path)}">${escapeHtml(file.path)}</button></li>`).join('')}</ul>` : '<p class="muted-line">Нет незакоммиченных изменений</p>';
   const log = git.log?.length ? `<h3 class="sheet-sub">Последние коммиты</h3><ul class="commit-list">${git.log.map(commit => `<li><code>${escapeHtml(commit.hash)}</code><span>${escapeHtml(commit.subject)}</span><small>${escapeHtml(commit.when)}</small></li>`).join('')}</ul>` : '';
-  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span><button class="btn btn-ghost btn-xs" data-action="refresh-git" data-id="${escapeHtml(id)}">Обновить</button></div>${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
+  const remote = git.remote || ai.details.get(id)?.remote || '';
+  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="btn btn-ghost btn-xs" data-action="refresh-git" data-id="${escapeHtml(id)}">Обновить</button></div>${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
 }
 
 function accessHtml(detail) {
@@ -2491,15 +2492,21 @@ function composerHtml(detail) {
   return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${engines.length > 1 ? `<select name="task-engine" aria-label="Движок">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select>` : `<span class="engine-name">${escapeHtml(engines[0]?.label || 'Демо')}</span>`}${hasSession ? `<label class="continue"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''}><span>продолжить диалог</span></label>` : ''}<span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
 }
 
+// Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
+// own box so a status change can redraw it without the whole page.
+function turnExtrasHtml(task, detail) {
+  const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
+  const publish = linked && task.status === 'done' && !(task.autoPublish && task.publishedUpdate && !['nothing', 'skipped'].includes(task.publishedUpdate)) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}">${icon('send')} Опубликовать как обновление «${escapeHtml(linked.title)}»</button>` : '';
+  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${autoPublishHtml(task, linked)}${publish}</div>`;
+}
+
 function runsHtml(detail) {
   const tasks = detail.tasks || [];
   if (!tasks.length) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', 'Что изменилось в последних коммитах?'];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
-  const publish = task => linked && task.status === 'done' && !(task.autoPublish && task.publishedUpdate && !['nothing', 'skipped'].includes(task.publishedUpdate)) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}">${icon('send')} Опубликовать как обновление «${escapeHtml(linked.title)}»</button>` : '';
-  return tasks.map(task => `<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })}${autoPublishHtml(task, linked)}${publish(task)}</div>`).join('');
+  return tasks.map(task => `<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -2586,6 +2593,12 @@ function onTaskEvent({ workspaceId, task, events = [] }) {
   Object.assign(entry, task, { events: [...entry.events, ...events.filter(item => !item.seq || item.seq > known)] });
   if (!visible || current.more) return;
   if (isNew || !patchRun(entry, detail)) { renderKeepingInput(); scrollRunsToEnd(); }
+  else {
+    const extras = document.querySelector?.(`[data-turn-extras="${globalThis.CSS?.escape ? CSS.escape(task.id) : task.id}"]`);
+    if (extras) extras.outerHTML = turnExtrasHtml(entry, detail);
+    const banner = document.querySelector?.('.guide-banner');
+    if (banner) banner.outerHTML = guideBannerHtml(detail) || '<span hidden></span>';
+  }
   if (['done', 'error'].includes(task.status)) { ai.git.delete(workspaceId); if (ai.trees.has(workspaceId) && events.some(event => event.kind === 'changes')) loadTree(workspaceId, true); }
 }
 
@@ -3516,7 +3529,7 @@ function openPublish(projectId = '', preset = null) {
     postDraft.workspaceId = preset.workspaceId;
     modal.querySelector?.('#modal-title')?.insertAdjacentHTML?.('afterend', `<p class="publish-linked">${icon('folder')}<span>Пост свяжется с папкой «${escapeHtml(preset.folder || '')}» в ИИ-мире: отзывы станут задачами для ИИ, а готовые задачи — обновлениями</span></p>`);
     const form = modal.querySelector?.('#publish-form');
-    if (form) fillDraft(form, { title: preset.title, summary: preset.summary, category: preset.category });
+    if (form) fillDraft(form, { title: preset.title, summary: preset.summary, category: preset.category, links: preset.links || [] });
   }
 }
 
@@ -5904,10 +5917,10 @@ function guideHtml() {
   const kinds = `<div class="guide-kinds" role="radiogroup" aria-label="Что делаем">${guideKinds.map(([key, label, iconName]) => `<button type="button" role="radio" aria-checked="${draft.category === key}" class="${draft.category === key ? 'on' : ''}" data-guide-kind="${key}">${icon(iconName)}<span>${label}</span></button>`).join('')}</div>`;
   const stackChips = `<div class="guide-stacks">${[['', 'Пусть ИИ выберет'], ...stacks.map(stack => [stack, stack])].map(([value, label]) => `<button type="button" class="${draft.stack === value ? 'on' : ''}" data-guide-stack="${escapeHtml(value)}" aria-pressed="${draft.stack === value}">${escapeHtml(label)}</button>`).join('')}</div>`;
   const computer = devices.length
-    ? `<div class="guide-devices">${devices.map(item => `<button type="button" class="${item.id === device.id ? 'on' : ''}" data-guide-device="${escapeHtml(item.id)}" aria-pressed="${item.id === device.id}">${icon('monitor')}<span><b>${escapeHtml(item.name || 'Компьютер')}</b><small>${item.online ? 'в сети' : 'не в сети'}${item.version ? ` · агент ${escapeHtml(item.version)}` : ''}</small></span><i class="presence ${item.online ? 'on' : ''}"></i></button>`).join('')}</div>${old ? `<p class="guide-warn">${icon('refresh')}<span>Агенту на этом компьютере нужна версия ${GUIDE_AGENT}: он создаст папку проекта сам. Запусти команду подключения ещё раз — <a class="text-link inline" href="#/ai/connect">она здесь</a>.</span></p>` : device && !device.online ? '<p class="guide-note">Компьютер не в сети: папка создастся, когда агент подключится.</p>' : ''}`
+    ? `<div class="guide-devices">${devices.map(item => `<button type="button" class="${item.id === device.id ? 'on' : ''}" data-guide-device="${escapeHtml(item.id)}" aria-pressed="${item.id === device.id}">${icon('monitor')}<span><b>${escapeHtml(item.name || 'Компьютер')}</b><small>${item.online ? 'в сети' : 'не в сети'}${item.version ? ` · агент ${escapeHtml(item.version)}` : ''}</small></span><i class="presence ${item.online ? 'on' : ''}"></i></button>`).join('')}</div>${old ? `<p class="guide-warn">${icon('refresh')}<span>Агенту на этом компьютере нужна версия ${GUIDE_AGENT}: он создаст папку проекта сам. Запусти команду подключения ещё раз — <a class="text-link inline" href="#/ai/connect">она здесь</a>.</span></p>` : device && !device.online ? `<p class="guide-warn">${icon('monitor')}<span>Компьютер не в сети. Запусти на нём агент — <code>node ~/prostim-agent.mjs</code> — и выбери его снова.</span></p>` : ''}`
     : `<p class="guide-warn">${icon('monitor')}<span>Сначала подключи компьютер — проект будет жить в папке на нём. <a class="text-link inline" href="#/ai/connect">Подключить</a></span></p>`;
   const engine = engines.length > 1 ? `<label class="pt-label">Кто пишет код<select class="field" name="engine">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === draft.engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></label>` : '';
-  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Опиши идею — ИИ создаст папку на компьютере и соберёт первую версию. Потом проект можно выставить в ленту.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Идея в паре предложений<textarea class="field" name="idea" rows="4" maxlength="1200" required placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}${engine}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old ? 'disabled' : ''}>${icon('sparkle')} Создать и начать</button><p class="guide-note">Папка появится рядом с другими: <code>~/prostim-projects/</code>. Первая задача — в режиме «Правки», шаги будут видны в реальном времени.</p></form></div>`;
+  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Опиши идею — ИИ создаст папку на компьютере и соберёт первую версию. Потом проект можно выставить в ленту.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Идея в паре предложений<textarea class="field" name="idea" rows="4" maxlength="1200" required placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}${engine}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old || !device.online ? 'disabled' : ''}>${icon('sparkle')} Создать и начать</button><p class="guide-note">Папка появится рядом с другими: <code>~/prostim-projects/</code>. Первая задача — в режиме «Правки», шаги будут видны в реальном времени.</p></form></div>`;
 }
 
 function openGuide() {
@@ -5957,7 +5970,7 @@ function publishFromFolder(workspaceId) {
   if (!detail) return;
   const guide = detail.guide;
   const idea = String(guide?.idea || '').replace(/\s+/g, ' ').trim();
-  openPublish('', { workspaceId, folder: detail.name, title: guide?.title || detail.name || '', summary: idea.length > 140 ? `${idea.slice(0, 139)}…` : idea, category: guide?.category || '' });
+  openPublish('', { workspaceId, folder: detail.name, title: guide?.title || detail.name || '', summary: idea.length > 140 ? `${idea.slice(0, 139)}…` : idea, category: guide?.category || '', links: detail.remote ? [detail.remote] : [] });
 }
 
 // On a folder the guide made: what happens now, and the way to the feed once the first version is there.

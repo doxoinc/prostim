@@ -316,7 +316,7 @@ function workspaceView(workspace, userId, detailed = false) {
   const owner = D.users[workspace.ownerId];
   const tasks = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id).sort((left, right) => left.createdAt - right.createdAt);
   const view = {
-    id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit),
+    id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
     device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: (device.engines || []).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
@@ -2800,7 +2800,9 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
       workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now() };
       D.workspaces[workspace.id] = workspace;
     }
-    const next = { name: cleanText(item.name, 80) || 'Проект', branch: cleanText(item.branch, 120), dirty: Number(item.dirty) || 0, isGit: Boolean(item.isGit), present: true };
+    // Agents from 0.6.0 report the folder's public repository (origin on GitHub, GitLab, Codeberg, Bitbucket).
+    const remote = /^https:\/\/(github\.com|gitlab\.com|codeberg\.org|bitbucket\.org)\/[\w.-]+\/[\w.-]+$/.test(String(item.remote || '')) ? item.remote : '';
+    const next = { name: cleanText(item.name, 80) || 'Проект', branch: cleanText(item.branch, 120), dirty: Number(item.dirty) || 0, isGit: Boolean(item.isGit), remote, present: true };
     if (Object.entries(next).some(([name, value]) => workspace[name] !== value)) changed.push(workspace);
     Object.assign(workspace, next);
     mapping[key] = workspace.id;

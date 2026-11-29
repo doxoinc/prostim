@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -57,6 +57,9 @@ const help = `про.стим агент ${VERSION}
                       read — только чтение и план, edit — правки файлов, full — правки и команды без вопросов
   --engine claude|codex|demo   движок по умолчанию (иначе первый найденный)
   --name <имя>       как компьютер называется на сайте
+
+Новые проекты с сайта («ИИ-мир → Новый проект») и свои версии чужих проектов
+появляются в папке ~/prostim-projects.
   --list             показать сохранённые настройки
   --forget           отвязать компьютер и удалить настройки`;
 
@@ -292,14 +295,26 @@ async function gitInfo(dir) {
   const cached = gitCache.get(dir);
   if (cached && Date.now() - cached.at < 20000) return cached.value;
   const status = await run('git', ['status', '--porcelain=v1', '-b'], { cwd: dir, timeout: 8000 });
-  let value = { isGit: false, branch: '', dirty: 0 };
+  let value = { isGit: false, branch: '', dirty: 0, remote: '' };
   if (status.ok) {
     const lines = status.stdout.split('\n').filter(Boolean);
     const head = lines[0]?.startsWith('##') ? lines.shift().slice(3) : '';
-    value = { isGit: true, branch: head.split('...')[0].replace(/^No commits yet on /, ''), dirty: lines.length };
+    const origin = await run('git', ['remote', 'get-url', 'origin'], { cwd: dir, timeout: 5000 });
+    value = { isGit: true, branch: head.split('...')[0].replace(/^No commits yet on /, ''), dirty: lines.length, remote: origin.ok ? publicRepo(origin.stdout.trim()) : '' };
   }
   gitCache.set(dir, { at: Date.now(), value });
   return value;
+}
+
+// The repository as a public web address: only known code hosts, never a login or a token from the URL.
+// git@github.com:me/game.git, ssh://git@gitlab.com/me/game, https://me:token@github.com/me/game.git → https://host/me/game
+function publicRepo(url) {
+  const text = String(url || '').trim();
+  const match = /^(?:git@([\w.-]+):|ssh:\/\/(?:[^@/]+@)?([\w.-]+)(?::\d+)?\/|https?:\/\/(?:[^@/]+@)?([\w.-]+)\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(text);
+  if (!match) return '';
+  const host = (match[1] || match[2] || match[3]).toLowerCase();
+  if (!['github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org'].includes(host)) return '';
+  return `https://${host}/${match[4]}/${match[5]}`;
 }
 
 async function hello(first = false) {
@@ -396,14 +411,16 @@ async function gitReport(workspace) {
     run('git', ['status', '--porcelain=v1'], { cwd: dir }),
     run('git', ['diff', '--no-color', '--no-ext-diff'], { cwd: dir, timeout: 20000 }),
     run('git', ['diff', '--no-color', '--no-ext-diff', '--cached'], { cwd: dir, timeout: 20000 }),
-    run('git', ['log', '-8', '--pretty=format:%h%x09%s%x09%cr'], { cwd: dir })
+    run('git', ['log', '-8', '--pretty=format:%h%x09%s%x09%cr%x09%ct'], { cwd: dir })
   ]);
   return {
     isGit: true,
     branch: info.branch,
+    remote: info.remote || '',
     files: status.stdout.split('\n').filter(Boolean).slice(0, 300).map(line => ({ status: line.slice(0, 2).trim() || '?', path: line.slice(3) })),
     diff: clip(staged.stdout + diff.stdout, 160000),
-    log: log.stdout.split('\n').filter(Boolean).map(line => { const [hash, subject, when] = line.split('\t'); return { hash, subject, when }; })
+    // `at` — commit time in seconds: the site picks the commits a task made for an update of the post.
+    log: log.stdout.split('\n').filter(Boolean).map(line => { const [hash, subject, when, at] = line.split('\t'); return { hash, subject, when, at: Number(at) || 0 }; })
   };
 }
 
@@ -431,11 +448,36 @@ async function cloneProject(command) {
   return { key: entry.key, name: entry.name };
 }
 
+// «Новый проект» on the site: an empty folder next to the other projects (~/prostim-projects/…) with a
+// README of the idea and a fresh Git repository. The first task, sent right after, builds the project.
+async function createProject(command) {
+  if (config.allow === 'read') throw new Error('На этом компьютере разрешено только чтение: запусти агент с --allow edit');
+  const base = path.join(os.homedir(), 'prostim-projects');
+  await fs.mkdir(base, { recursive: true });
+  const slug = String(command.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
+  let dir = path.join(base, slug);
+  for (let index = 2; existsSync(dir); index += 1) dir = path.join(base, `${slug}-${index}`);
+  await fs.mkdir(dir);
+  const title = String(command.title || slug).replace(/\s+/g, ' ').trim().slice(0, 80) || slug;
+  const idea = clip(String(command.idea || '').trim(), 1200);
+  await fs.writeFile(path.join(dir, 'README.md'), `# ${title}\n\n${idea ? `${idea}\n\n` : ''}Проект создан в про.стим: ИИ-мир → Новый проект.\n`);
+  const init = await run('git', ['init', '-b', 'main'], { cwd: dir });
+  if (!init.ok) await run('git', ['init'], { cwd: dir });
+  const real = await fs.realpath(dir);
+  const entry = { key: keyFor(real), dir: real, name: path.basename(real) };
+  config.workspaces.push(entry);
+  await saveConfig(config);
+  console.log(`+ Новый проект «${title}» → ${real}`);
+  await hello();
+  return { key: entry.key, name: entry.name };
+}
+
 async function handleCommand(command) {
   const reply = (ok, data, error) => api('/api/agent/reply', { id: command.id, ok, data, error }).catch(() => {});
   try {
     if (command.type === 'task') return enqueueTask(command);
     if (command.type === 'clone') return reply(true, await cloneProject(command));
+    if (command.type === 'create') return reply(true, await createProject(command));
     if (command.type === 'cancel') {
       const task = tasks.get(command.taskId);
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });
