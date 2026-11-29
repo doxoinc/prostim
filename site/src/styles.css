@@ -1901,7 +1901,7 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 .boost-skip { position: absolute; z-index: 6; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px; border-radius: 99px; background: rgba(12, 12, 16, .55); border: 1px solid rgba(220, 203, 255, .4); color: #fff; font-size: 13px; font-weight: 700; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .boost-skip .i { font-size: 14px; }
 .feed-item.is-boosted .sound-btn { top: 58px; }
-body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo-art > i, .plus-promo-mark) { animation-play-state: paused; }
+body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo-mark) { animation-play-state: paused; }
 
 /* Promotion on the post, the package picker, Plus */
 .btn-grad { background: var(--grad); color: #fff; box-shadow: var(--grad-glow); }
@@ -1965,7 +1965,7 @@ body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo
   .plan-card strong { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .boost-glow, .boost-glow .glow-soft, .boost-next, .plus-mark, .plus-promo-art > i, .plus-promo-mark, .boost-frame, .boost-frame .frame-soft { animation: none !important; opacity: 1; }
+  .boost-glow, .boost-glow .glow-soft, .boost-next, .plus-mark, .plus-promo-mark, .boost-frame, .boost-frame .frame-soft { animation: none !important; opacity: 1; }
   .boost-frame { --reveal: 180deg; }
   .boost-frame .frame-comet { display: none; }
   .boost-frame .frame-soft { opacity: .42; }
@@ -1990,11 +1990,6 @@ body.scrolling .boost-frame .frame-soft { animation-play-state: paused; }
 /* про.стим advertising Plus in an ad slot of the feed */
 .plus-promo { background: radial-gradient(80% 55% at 75% 18%, rgba(124, 108, 255, .34), transparent 62%), radial-gradient(70% 50% at 15% 62%, rgba(255, 46, 99, .3), transparent 62%), radial-gradient(60% 45% at 85% 82%, rgba(255, 176, 59, .24), transparent 62%), #0c0a11; cursor: default; }
 .plus-promo-art { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
-.plus-promo-art > i { position: absolute; width: 55%; aspect-ratio: 1; border-radius: 50%; filter: blur(46px); opacity: .5; animation: plus-orb 10s ease-in-out infinite; }
-.plus-promo-art > i:nth-child(1) { left: 2%; top: 16%; background: #ff2e63; }
-.plus-promo-art > i:nth-child(2) { right: -4%; top: 26%; background: #7c6cff; animation-delay: -3.3s; }
-.plus-promo-art > i:nth-child(3) { left: 24%; top: 44%; background: #ffb03b; animation-delay: -6.6s; }
-@keyframes plus-orb { 50% { transform: translate(9%, -7%) scale(1.14); } }
 .plus-promo-mark { position: relative; top: -14%; width: 116px; height: 116px; display: grid; place-items: center; border-radius: 36px; background: var(--pearl); background-size: 200% 100%; color: #2a1d3d; font-size: 58px; box-shadow: 0 22px 60px rgba(220, 203, 255, .32), inset 0 1px 0 rgba(255, 255, 255, .7); animation: pearl-shift 8s linear infinite, ll-bob 4.4s ease-in-out infinite; }
 .plus-promo-title { margin-top: 8px; color: #fff; font-size: 32px; font-weight: 800; letter-spacing: -.04em; line-height: 1.05; }
 .plus-promo-perks { display: grid; gap: 7px; margin: 12px 0 16px; padding: 0; list-style: none; color: rgba(255, 255, 255, .86); font-size: 15px; font-weight: 600; }
@@ -3469,72 +3464,6 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* про.стим's own ads next to Plus: ИИ-мир and publishing in Steam, the same card in their own colours */
-/* ИИ-мир: violet and a little cyan, like the section itself */
-.plus-promo.house-ai { background: radial-gradient(80% 55% at 75% 18%, rgba(185, 163, 255, .34), transparent 62%), radial-gradient(70% 50% at 15% 62%, rgba(103, 232, 249, .16), transparent 62%), linear-gradient(180deg, #170f2e, #0c0916 75%); }
-.house-ai .plus-promo-art > i:nth-child(1) { background: #b9a3ff; }
-.house-ai .plus-promo-art > i:nth-child(2) { background: #7c6cff; }
-.house-ai .plus-promo-art > i:nth-child(3) { background: #67e8f9; opacity: .3; }
-/* Steam: its dark navy and light blue */
-.plus-promo.house-steam { background: radial-gradient(90% 60% at 70% 15%, rgba(102, 192, 244, .26), transparent 60%), radial-gradient(80% 55% at 10% 55%, rgba(42, 71, 94, .8), transparent 65%), linear-gradient(180deg, #1b2838 0%, #111a25 55%, #0a0f15 100%); }
-.house-steam .plus-promo-art > i:nth-child(1) { background: #66c0f4; }
-.house-steam .plus-promo-art > i:nth-child(2) { background: #1a9fff; }
-.house-steam .plus-promo-art > i:nth-child(3) { background: #2a475e; opacity: .9; }
-/* Plus: pearl — soft pink, lilac, sky, mint and cream on a dark ground */
-.plus-promo.house-plus { background: radial-gradient(80% 55% at 75% 18%, rgba(220, 203, 255, .3), transparent 62%), radial-gradient(70% 50% at 15% 62%, rgba(191, 230, 255, .2), transparent 62%), radial-gradient(60% 45% at 85% 82%, rgba(255, 201, 230, .2), transparent 62%), #110e16; }
-.house-plus .plus-promo-art > i:nth-child(1) { background: #dccbff; opacity: .42; }
-.house-plus .plus-promo-art > i:nth-child(2) { background: #bfe6ff; opacity: .36; }
-.house-plus .plus-promo-art > i:nth-child(3) { background: #ffc9e6; opacity: .36; }
-/* The button and the ticks of each card in its own colours */
-.house-steam .plus-promo-cta { background: linear-gradient(90deg, #1a9fff, #66c0f4); color: #06121e; box-shadow: 0 10px 30px rgba(26, 159, 255, .35); }
-.house-plus .plus-promo-cta { background: linear-gradient(100deg, #ffc9e6, #dccbff 30%, #bfe6ff 56%, #c8ffe8 80%, #fff0c4); color: #2a1d3d; box-shadow: 0 10px 30px rgba(220, 203, 255, .3); }
-.house-ai .plus-promo-cta { background: linear-gradient(90deg, #7c6cff, #b9a3ff); color: #fff; box-shadow: 0 10px 30px rgba(124, 108, 255, .4); }
-.house-steam .plus-promo-perks .i { color: #66c0f4; }
-.house-plus .plus-promo-perks .i { color: #e3d6ff; }
-.house-ai .plus-promo-perks .i { color: #b9a3ff; }
-.house-steam .plus-promo-title { color: #eaf4fb; }
-
-/* Lines that keep moving across the whole ad card */
-.promo-flow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.promo-flow path, .hero-rings circle { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
-@keyframes pl-run { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
-@keyframes pl-spin { to { transform: rotate(1turn); } }
-@keyframes pl-node { 50% { opacity: 1; r: 4.5; } }
-.promo-steam .pl-base { stroke: rgba(102, 192, 244, .16); stroke-width: 1.2; }
-.promo-steam .pl-streak { stroke: #8fd3ff; stroke-width: 2.4; stroke-dasharray: 16 84; animation: pl-run var(--t, 3s) linear infinite; animation-delay: var(--d, 0s); }
-.promo-ai .pl-base { stroke: rgba(185, 163, 255, .2); stroke-width: 1; }
-.promo-ai .pl-pulse { stroke: #e2d8ff; stroke-width: 2.2; stroke-dasharray: 9 91; stroke-dashoffset: 100; animation: pl-run var(--t, 2.4s) linear infinite; animation-delay: var(--d, 0s); }
-.promo-ai .pl-pulse.cyan { stroke: #8ff0ff; }
-.promo-ai .pl-node { fill: #b9a3ff; opacity: .55; animation: pl-node 2.6s ease-in-out infinite; animation-delay: var(--d, 0s); }
-.promo-plus .pl-ribbon { stroke: url(#pl-pearl); stroke-width: 2.2; stroke-dasharray: 34 16; opacity: var(--o, .6); animation: pl-run var(--t, 6s) linear infinite; animation-delay: var(--d, 0s); }
-/* Rings around the logo: dotted and dashed ones turning both ways, a bright comet arc, beads on orbits */
-.hero-rings { position: absolute; inset: -6%; width: 112%; height: 112%; overflow: visible; }
-.hero-rings .spin { transform-box: view-box; transform-origin: 50% 50%; animation: pl-spin var(--t, 20s) linear infinite; }
-.hero-rings .spin.back { animation-direction: reverse; }
-.hero-rings .dots { stroke-width: 1.6; stroke-dasharray: 1 7; }
-.hero-rings .arcs { stroke-width: 2.4; stroke-dasharray: 46 18 8 18; }
-.hero-rings .comet { stroke-width: 3; stroke-dasharray: 60 520; }
-.hero-rings .pearls { stroke: url(#pl-pearl); stroke-width: 7; stroke-dasharray: .1 15; }
-.hero-steam .hero-rings .dots, .hero-steam .hero-rings .arcs { stroke: rgba(102, 192, 244, .5); }
-.hero-steam .hero-rings .comet { stroke: #c7e9ff; }
-.hero-steam .hero-rings .bead { fill: #66c0f4; }
-.hero-plus .hero-rings .dots { stroke: rgba(233, 222, 255, .5); }
-.hero-plus .hero-rings .comet { stroke: #fff6e0; }
-.hero-ai .hero-rings .dots { stroke: rgba(185, 163, 255, .5); }
-.hero-ai .hero-rings .arcs { stroke: rgba(103, 232, 249, .45); }
-.hero-ai .hero-rings .comet { stroke: #e2d8ff; }
-/* Steam: the real logo on a round navy tile with a blue halo */
-.hero-tile.steam-tile { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2f5574, #1b2838 62%, #121b26); color: #fff; box-shadow: 0 0 0 2px rgba(102, 192, 244, .55), 0 0 46px rgba(102, 192, 244, .35), 0 26px 60px rgba(0, 0, 0, .5); animation: ll-bob 4.4s ease-in-out infinite; }
-.hero-tile.steam-tile .i { width: 66%; height: 66%; }
-.hero-steam .hero-ring { border-color: rgba(102, 192, 244, .3); }
-/* ИИ-мир: the code window and badge in violet */
-.hero-ai .hero-window { background: rgba(20, 13, 40, .78); box-shadow: 0 0 0 1px rgba(185, 163, 255, .28), 0 26px 70px rgba(0, 0, 0, .5); }
-.hero-ai .code-line { background: linear-gradient(90deg, #b9a3ff, #67e8f9); }
-.hero-ai .code-line:nth-of-type(3n) { background: linear-gradient(90deg, #7c6cff, #d4c6ff); }
-.hero-ai .hero-badge { background: linear-gradient(135deg, #b9a3ff, #67e8f9); color: #170f33; box-shadow: 0 18px 50px rgba(124, 108, 255, .45); animation: ll-bob 3.6s ease-in-out infinite reverse; }
-body.scrolling :is(.promo-flow *, .hero-rings .spin) { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) {
-  .promo-flow *, .hero-rings .spin { animation: none !important; }
-}
 .house-card .plus-promo-mark { color: #10131a; }
 .house-card .plus-promo-cta { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
@@ -3549,59 +3478,53 @@ body.scrolling :is(.promo-flow *, .hero-rings .spin) { animation-play-state: pau
   .hub-tabs .tab-count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
 }
 
-/* Own ad cards: a big moving scene. The orbs flow faster than before and a sheen turns over them. */
-.plus-promo-art > i { opacity: .62; animation-duration: 5.5s; }
-.promo-sheen { position: absolute; inset: -45%; background: conic-gradient(from 0deg, transparent 0 16%, rgba(255, 255, 255, .1) 23%, transparent 30% 56%, rgba(255, 255, 255, .07) 64%, transparent 72%); animation: promo-spin 9s linear infinite; mix-blend-mode: screen; }
-@keyframes promo-spin { to { transform: rotate(1turn); } }
-.promo-hero { position: absolute; top: 7%; left: 50%; width: min(70%, 340px); aspect-ratio: 1; margin-left: calc(min(70%, 340px) / -2); }
-.promo-hero b { display: block; }
-.hero-ring { position: absolute; inset: 4%; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .22); opacity: 0; animation: hero-pulse 3.6s ease-out infinite; }
-.hero-ring:nth-of-type(2) { animation-delay: -1.2s; }
-.hero-ring:nth-of-type(3) { animation-delay: -2.4s; }
-@keyframes hero-pulse { 0% { transform: scale(.5); opacity: 0; } 25% { opacity: .85; } 100% { transform: scale(1.14); opacity: 0; } }
-.hero-tile { position: absolute; top: 26%; left: 26%; width: 48%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 30%; background: var(--pearl); background-size: 200% 100%; color: #1d1830; box-shadow: 0 26px 70px rgba(220, 203, 255, .34), inset 0 1px 0 rgba(255, 255, 255, .75); animation: pearl-shift 6s linear infinite, ll-bob 4.4s ease-in-out infinite; }
-.hero-tile .i { width: 54%; height: 54%; stroke-width: 1.7; }
+/* Own ad cards. No orbits or rings: wide ribbons of a finite length run off the card and drift a little,
+   each card has its own background and its own mark in the middle. */
+.promo-hero { position: absolute; z-index: 2; top: 7%; left: 50%; width: min(70%, 340px); aspect-ratio: 1; margin-left: calc(min(70%, 340px) / -2); display: grid; place-items: center; }
+.hero-mark { display: grid; place-items: center; width: 50%; aspect-ratio: 1; animation: mark-float 6s ease-in-out infinite; }
+.hero-mark .i { width: 100%; height: 100%; }
+@keyframes mark-float { 50% { transform: translateY(-8px); } }
+.ribbon { position: absolute; z-index: 1; inset: -8%; width: 116%; height: 116%; overflow: visible; pointer-events: none; transform-origin: 50% 50%; animation: ribbon-drift var(--t, 12s) ease-in-out infinite alternate; animation-delay: var(--delay, 0s); will-change: transform; }
+.ribbon path { fill: none; stroke-linecap: round; }
+.ribbon .ribbon-glow { opacity: .16; }
+@keyframes ribbon-drift { to { transform: translate(var(--dx, 2%), var(--dy, -1%)) rotate(var(--rot, 2deg)); } }
+.promo-pattern { position: absolute; z-index: 0; inset: -6%; animation: pattern-drift 18s ease-in-out infinite alternate; will-change: transform; }
+.promo-pattern .pg { position: absolute; display: block; }
+.promo-pattern .pg .i { display: block; width: 100%; height: 100%; }
+@keyframes pattern-drift { to { transform: translate(-22px, -30px); } }
 
-/* ИИ-мир: a code window that types itself, a sparkle badge on its corner */
-.hero-window { position: absolute; top: 20%; left: 5%; right: 5%; bottom: 20%; display: grid; align-content: start; gap: 9px; padding: 14px 16px; border-radius: 20px; background: rgba(8, 14, 16, .74); box-shadow: 0 0 0 1px rgba(255, 255, 255, .13), 0 26px 70px rgba(0, 0, 0, .45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); rotate: -4deg; animation: ll-bob 5s ease-in-out infinite; }
-.hero-dots { display: flex !important; gap: 6px; margin-bottom: 4px; }
-.hero-dots b { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
-.hero-dots b:nth-child(2) { background: #febc2e; }
-.hero-dots b:nth-child(3) { background: #28c840; }
-.code-line { width: 0; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3ddc84, #67e8f9); animation: type-line 5.2s steps(18) infinite; animation-delay: var(--d); }
-.code-line:nth-of-type(3n) { background: linear-gradient(90deg, #b78cff, #6cb8ff); margin-left: 14%; }
-.code-line:nth-of-type(3n + 1) { background: rgba(255, 255, 255, .55); margin-left: 7%; }
-@keyframes type-line { 0% { width: 0; opacity: 1; } 45%, 86% { width: var(--w); opacity: 1; } 100% { width: var(--w); opacity: 0; } }
-.hero-badge { position: absolute; top: 9%; right: 1%; width: 30%; aspect-ratio: 1; display: grid; place-items: center; border-radius: 30%; background: var(--pearl); background-size: 200% 100%; color: #1d1830; box-shadow: 0 18px 50px rgba(103, 232, 249, .35); animation: pearl-shift 6s linear infinite, ll-bob 3.6s ease-in-out infinite reverse; }
-.hero-badge .i { width: 52%; height: 52%; }
+/* Steam: flat dark navy, a fine grip texture like a gamepad's, flat game glyphs behind the Steam logo */
+.plus-promo.house-steam { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M7 3.2 10.4 9.4H3.6z' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E") 0 0 / 14px 14px, linear-gradient(180deg, #1b2838 0%, #16212e 55%, #111924 100%); }
+.house-steam .promo-pattern .pg { color: rgba(102, 192, 244, .16); }
+.steam-mark { width: 52%; color: #fff; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); }
+.house-steam .plus-promo-cta { background: linear-gradient(90deg, #1a9fff, #66c0f4); color: #06121e; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
+.house-steam .plus-promo-perks .i { color: #66c0f4; }
+.house-steam .plus-promo-title { color: #eaf4fb; }
 
-/* Steam: a gamepad with launch arrows rising and stripes running behind */
-.hero-stripes { position: absolute; top: 38%; left: -30%; right: -30%; height: 24%; background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .1) 0 10px, transparent 10px 24px); background-size: 34px 34px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(90deg, transparent, #000 30%, #000 70%, transparent); animation: stripes-run 1.2s linear infinite; }
-@keyframes stripes-run { to { background-position: 34px 0; } }
-.hero-arrows { position: absolute; top: -6%; left: 50%; width: 22%; height: 46%; margin-left: -11%; }
-.hero-arrows b { position: absolute; left: 50%; width: 30px; height: 30px; margin-left: -15px; border-top: 4px solid #6cb8ff; border-left: 4px solid #6cb8ff; border-radius: 4px 0 0; rotate: 45deg; opacity: 0; filter: drop-shadow(0 0 8px rgba(108, 184, 255, .8)); animation: arrow-rise 2.1s linear infinite; }
-.hero-arrows b:nth-child(2) { animation-delay: -.7s; }
-.hero-arrows b:nth-child(3) { animation-delay: -1.4s; }
-@keyframes arrow-rise { 0% { top: 100%; opacity: 0; } 30% { opacity: 1; } 100% { top: 0; opacity: 0; } }
+/* ИИ-мир: violet, a dot grid with our sparkles, the sparkle mark on a violet tile */
+.plus-promo.house-ai { background: radial-gradient(rgba(185, 163, 255, .16) 1.2px, transparent 1.7px) 0 0 / 18px 18px, linear-gradient(165deg, #2b1b5c 0%, #1c1342 45%, #100b26 100%); }
+.house-ai .promo-pattern .pg { color: rgba(205, 188, 255, .22); animation: pg-twinkle 4s ease-in-out infinite; animation-delay: var(--d, 0s); }
+@keyframes pg-twinkle { 50% { opacity: .35; transform: scale(.8); } }
+.ai-mark { width: 44%; border-radius: 30%; background: linear-gradient(140deg, #7c6cff, #a78bfa 55%, #d8cbff); color: #fff; box-shadow: 0 22px 50px rgba(20, 8, 60, .55), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.ai-mark .i { width: 56%; height: 56%; }
+.house-ai .plus-promo-cta { background: linear-gradient(90deg, #7c6cff, #b9a3ff); color: #fff; box-shadow: 0 10px 26px rgba(48, 24, 120, .45); }
+.house-ai .plus-promo-perks .i { color: #c4b3ff; }
 
-/* Plus: a crown on an orbit, sparkles twinkling around */
-.hero-orbit { position: absolute; inset: 9%; border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, .26); animation: promo-spin 12s linear infinite; }
-.hero-orbit b { position: absolute; top: -6px; left: 50%; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 14px #fff, 0 0 26px #ffd36e; }
-.hero-orbit b:nth-child(2) { top: auto; bottom: -6px; background: #ffd36e; }
-.hero-sparks b { position: absolute; color: #fff3c4; font-size: 22px; text-shadow: 0 0 12px rgba(255, 211, 110, .9); opacity: 0; animation: spark-twinkle 2.4s ease-in-out infinite; }
-.hero-sparks b:nth-child(1) { top: 6%; left: 12%; }
-.hero-sparks b:nth-child(2) { top: 14%; right: 8%; font-size: 16px; animation-delay: -.6s; }
-.hero-sparks b:nth-child(3) { bottom: 10%; left: 6%; font-size: 15px; animation-delay: -1.2s; }
-.hero-sparks b:nth-child(4) { bottom: 4%; right: 16%; animation-delay: -1.8s; }
-@keyframes spark-twinkle { 0%, 100% { opacity: 0; transform: scale(.5) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+/* Plus: pearl in everything — a nacre sheen over a dark pearl ground, pearl ribbons, tile, title and button */
+.plus-promo.house-plus { background: linear-gradient(155deg, #2e2839 0%, #272b3b 35%, #233039 65%, #302832 100%); }
+.pearl-sheen { position: absolute; z-index: 0; top: -20%; bottom: -20%; left: -100%; width: 300%; background: linear-gradient(100deg, rgba(255, 201, 230, .2), rgba(220, 203, 255, .24) 18%, rgba(191, 230, 255, .2) 34%, rgba(200, 255, 232, .18) 50%, rgba(255, 240, 196, .2) 66%, rgba(255, 201, 230, .2) 82%, rgba(220, 203, 255, .24)); animation: pearl-slide 16s ease-in-out infinite alternate; will-change: transform; }
+@keyframes pearl-slide { to { transform: translateX(33%); } }
+.house-plus .promo-pattern .pg { color: #fff4fb; opacity: .7; animation: pg-twinkle 3.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
+.plus-mark-tile { width: 46%; border-radius: 30%; background: linear-gradient(120deg, #ffd9ee, #e4d6ff 28%, #cdeaff 52%, #d6fff0 74%, #fff3d2); color: #3a2a55; box-shadow: 0 22px 50px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .8); }
+.plus-mark-tile .i { width: 56%; height: 56%; stroke-width: 1.8; }
+.house-plus .plus-promo-title { background: linear-gradient(100deg, #ffe3f3, #e8deff 30%, #d6f0ff 58%, #e2fff4 80%, #fff4d8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.house-plus .plus-promo-perks { color: rgba(246, 240, 255, .88); }
+.house-plus .plus-promo-perks .i { color: #e9dcff; }
+.house-plus .plus-promo-cta { background: linear-gradient(100deg, #ffc9e6, #dccbff 30%, #bfe6ff 56%, #c8ffe8 80%, #fff0c4); color: #2a1d3d; box-shadow: 0 10px 26px rgba(0, 0, 0, .3); }
 
-body.scrolling :is(.promo-sheen, .hero-ring, .hero-tile, .code-line, .hero-window, .hero-badge, .hero-stripes, .hero-arrows b, .hero-orbit, .hero-sparks b) { animation-play-state: paused; }
+body.scrolling :is(.ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen) { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
-  .promo-sheen, .hero-ring, .hero-tile, .hero-window, .hero-badge, .hero-stripes, .hero-arrows b, .hero-orbit, .hero-sparks b { animation: none !important; }
-  .hero-ring { opacity: .4; transform: scale(.9); }
-  .code-line { animation: none !important; width: var(--w); }
-  .hero-arrows b, .hero-sparks b { opacity: .8; }
-  .hero-arrows b:nth-child(1) { top: 10%; } .hero-arrows b:nth-child(2) { top: 40%; } .hero-arrows b:nth-child(3) { top: 70%; }
+  .ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen { animation: none !important; }
 }
 
 /* On a phone the card runs under the top bar: the scene starts below «Пропустить» and fills the free middle */

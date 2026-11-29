@@ -602,3 +602,22 @@ test('the top bar puts Лента and ИИ-мир first, Steam last', () => {
   const app = createApp();
   assert.equal(runInContext('services.map(([id]) => id).join()', app.context), 'feed,ai,steam');
 });
+
+test('own ad cards: Steam shows the Steam logo, ИИ-мир the sparkle, Plus the crown; ribbons, no orbits', () => {
+  const app = createApp();
+  runInContext('online = true;', app.context);
+  const card = id => runInContext(`houseFeedItem('${id}')`, app.context);
+  const steam = card('house-steam');
+  assert.match(steam, /class="hero-mark steam-mark"><svg[^>]*><path d="M11\.979 0C5\.678/, 'the Steam logo in the middle');
+  assert.doesNotMatch(steam, /M4 17\.5 3 7\.5l5 4/, 'no crown on the Steam ad');
+  assert.match(steam, /class="promo-pattern">.*class="pg"/, 'flat game glyphs behind it');
+  const ai = card('house-ai');
+  assert.match(ai, /class="hero-mark ai-mark">/);
+  const plus = runInContext('plusFeedItem()', app.context);
+  assert.match(plus, /class="hero-mark plus-mark-tile"><svg[^>]*><path d="M4 17\.5 3 7\.5l5 4/, 'the crown is Plus only');
+  assert.match(plus, /pearl-sheen/);
+  for (const html of [steam, ai, plus]) {
+    assert.ok((html.match(/class="ribbon"/g) || []).length >= 2, 'wide ribbons');
+    assert.doesNotMatch(html, /hero-ring|hero-orbit|hero-rings|spin|comet/, 'no orbits or rings');
+  }
+});

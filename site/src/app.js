@@ -868,37 +868,56 @@ const houseCards = {
   }
 };
 
-// The picture of an own ad card: a big moving scene in the upper half. Each card has its own colours and
-// its own lines that keep moving across the whole card, drawn as SVG and animated by CSS:
-// Steam — dark Steam blue, streaks running along curved pipes and the real Steam logo inside turning rings;
-// Plus — pearl, iridescent ribbons flowing sideways and a ring of pearls around the crown;
-// ИИ-мир — violet, a neural net with pulses running along its links and a code window that types itself.
-const promoLine = (d, extra = '') => `<path d="${d}" pathLength="100" ${extra}/>`;
+// The picture of an own ad card. No orbits or rings: wide glowing ribbons of a finite length whose two ends
+// run off the card (one comes up from the bottom, the other leaves at a side) and drift a little, a background
+// of the card's own, and the service's mark in the middle.
+// Steam — flat dark navy with a fine grip texture like a gamepad's and flat game glyphs drifting slowly behind
+//         the Steam logo; ribbons in Steam blues.
+// ИИ-мир — violet: a dot grid with our sparkles drifting, ribbons from violet to pink and cyan, the sparkle mark.
+// Plus — pearl in everything: a nacre sheen, pastel pearl ribbons, the crown on a pearl tile, pearl title and button.
+const PEARL_STOPS = [[0, '#ffc9e6'], [0.22, '#dccbff'], [0.45, '#bfe6ff'], [0.68, '#c8ffe8'], [0.86, '#fff0c4'], [1, '#ffc9e6']];
+const promoRibbons = {
+  steam: [
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 34, stops: [[0, '#1a9fff', 0.55], [0.5, '#66c0f4', 0.85], [1, '#1a9fff', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
+    { d: 'M-70 700 C -20 560 50 430 130 450 S 200 600 270 560 S 340 380 480 360', width: 46, stops: [[0, '#1a9fff', 0], [0.3, '#1a9fff', 0.95], [0.7, '#66c0f4', 1], [1, '#c7d5e0', 0.5]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:11s;--delay:-4s' }
+  ],
+  ai: [
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#7c6cff', 0.55], [0.5, '#c4b3ff', 0.9], [1, '#67e8f9', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#7c6cff', 0.2], [0.4, '#a78bfa', 0.95], [0.75, '#f0abfc', 0.9], [1, '#67e8f9', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' },
+    { d: 'M-60 120 C 40 40 120 200 200 120 S 360 40 460 130', width: 16, stops: [[0, '#b9a3ff', 0], [0.5, '#e0d4ff', 0.75], [1, '#67e8f9', 0]], move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
+  ],
+  plus: [
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: PEARL_STOPS.map(([at, color]) => [at, color, 0.85]), move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
+    { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 46, stops: PEARL_STOPS.map(([at, color]) => [at, color, 0.95]), move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' },
+    { d: 'M-60 110 C 40 30 120 190 200 110 S 360 30 460 120', width: 14, stops: PEARL_STOPS.map(([at, color]) => [at, color, 0.6]), move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
+  ]
+};
 
-function promoFlowHtml(kind) {
-  if (kind === 'steam') {
-    const pipes = ['M-20 70 C 90 20 170 140 420 50', 'M-20 160 C 120 100 240 230 420 140', 'M-20 300 C 110 240 260 370 420 270', 'M-20 400 C 140 350 250 470 420 380', 'M-20 500 C 90 450 300 560 420 470'];
-    return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none">${pipes.map(d => promoLine(d, 'class="pl-base"')).join('')}${pipes.map((d, index) => promoLine(d, `class="pl-streak" style="--d:${-index * 0.7}s;--t:${2.8 + (index % 3) * 0.5}s"`)).join('')}</svg>`;
-  }
-  if (kind === 'ai') {
-    const nodes = [[40, 70], [140, 34], [260, 64], [366, 40], [84, 176], [204, 140], [334, 168], [30, 292], [150, 268], [272, 300], [382, 276], [96, 410], [224, 392], [344, 424], [60, 520], [300, 528]];
-    const links = [[0, 1], [1, 2], [2, 3], [0, 4], [1, 5], [2, 5], [3, 6], [4, 5], [5, 6], [4, 7], [4, 8], [5, 8], [5, 9], [6, 9], [6, 10], [7, 8], [8, 9], [9, 10], [7, 11], [8, 11], [8, 12], [9, 12], [10, 13], [11, 12], [12, 13], [11, 14], [12, 15], [13, 15]];
-    const line = ([a, b]) => `M${nodes[a][0]} ${nodes[a][1]} L${nodes[b][0]} ${nodes[b][1]}`;
-    return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none">${links.map(link => promoLine(line(link), 'class="pl-base"')).join('')}${links.filter((link, index) => index % 2 === 0).map((link, index) => promoLine(line(link), `class="pl-pulse ${index % 3 === 0 ? 'cyan' : ''}" style="--d:${-index * 0.45}s;--t:${2.2 + (index % 4) * 0.4}s"`)).join('')}${nodes.map(([x, y], index) => `<circle class="pl-node" cx="${x}" cy="${y}" r="3" style="--d:${-index * 0.3}s"/>`).join('')}</svg>`;
-  }
-  const waves = [90, 128, 166, 372, 410, 448];
-  return `<svg class="promo-flow" viewBox="0 0 400 640" preserveAspectRatio="none"><defs><linearGradient id="pl-pearl" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="400" y2="0" spreadMethod="reflect"><stop offset="0" stop-color="#ffc9e6"/><stop offset=".22" stop-color="#dccbff"/><stop offset=".44" stop-color="#bfe6ff"/><stop offset=".66" stop-color="#c8ffe8"/><stop offset=".86" stop-color="#fff0c4"/><stop offset="1" stop-color="#ffc9e6"/><animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="800 0" dur="7s" repeatCount="indefinite"/></linearGradient></defs>${waves.map((y, index) => promoLine(`M-40 ${y} C 60 ${y - 46} 140 ${y + 46} 200 ${y} S 340 ${y - 46} 440 ${y}`, `class="pl-ribbon" style="--d:${-index * 0.9}s;--t:${5 + (index % 3)}s;--o:${[0.85, 0.5, 0.3, 0.3, 0.5, 0.85][index]}"`)).join('')}</svg>`;
+// A ribbon is its own element, so it drifts on the compositor; light slides along it through its gradient,
+// and a wider faint copy underneath makes it glow.
+function promoRibbonsHtml(kind) {
+  return promoRibbons[kind].map(({ d, width, stops, move }, index) => {
+    const id = `rb-${kind}-${index}`;
+    return `<svg class="ribbon" viewBox="0 0 400 640" preserveAspectRatio="xMidYMid slice" style="${move}"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-80" y1="0" x2="480" y2="0" spreadMethod="reflect">${stops.map(([at, color, alpha = 1]) => `<stop offset="${at}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" values="0 0;160 0;0 0" dur="${9 + index * 2}s" repeatCount="indefinite"/></linearGradient></defs><path class="ribbon-glow" d="${d}" stroke="url(#${id})" stroke-width="${width + 28}"/><path d="${d}" stroke="url(#${id})" stroke-width="${width}"/></svg>`;
+  }).join('');
+}
+
+// Background glyphs: [icon, left %, top %, size px, turn °]
+const promoGlyphs = {
+  steam: [['gPad', 4, 3, 34, -14], ['gTri', 30, 6, 20, 12], ['gBlaster', 58, 2, 36, 8], ['gDpad', 84, 7, 26, -6], ['gCoin', 16, 17, 22, 0], ['gSword', 44, 15, 30, -20], ['gX', 72, 19, 18, 0], ['gHeart', 92, 25, 20, 10], ['gStick', 2, 31, 30, 6], ['gRing', 28, 30, 18, 0], ['gTrophy', 66, 33, 28, -8], ['gAim', 86, 42, 28, 0], ['gDice', 10, 47, 24, 16], ['gBomb', 38, 46, 26, -10], ['gSquare', 58, 50, 18, 12], ['gPotion', 78, 58, 26, 8], ['gPad', 20, 61, 32, 12], ['gTri', 46, 64, 18, -18], ['gDpad', 4, 74, 24, 10], ['gBlaster', 64, 72, 34, -12], ['gX', 32, 80, 18, 0], ['gCoin', 88, 80, 22, 0], ['gSword', 12, 89, 28, 24], ['gStick', 50, 88, 30, -6], ['gHeart', 74, 92, 20, -10]],
+  ai: [['sparkle', 6, 4, 22, 0], ['sparkle', 38, 9, 14, 0], ['sparkle', 70, 5, 26, 0], ['sparkle', 90, 18, 16, 0], ['sparkle', 18, 22, 16, 0], ['sparkle', 56, 26, 12, 0], ['sparkle', 4, 40, 26, 0], ['sparkle', 84, 40, 22, 0], ['sparkle', 30, 50, 14, 0], ['sparkle', 66, 56, 18, 0], ['sparkle', 12, 66, 18, 0], ['sparkle', 46, 72, 24, 0], ['sparkle', 88, 70, 14, 0], ['sparkle', 26, 86, 16, 0], ['sparkle', 72, 88, 22, 0]],
+  plus: [['sparkle', 12, 10, 18, 0], ['sparkle', 82, 14, 24, 0], ['sparkle', 6, 46, 14, 0], ['sparkle', 90, 50, 16, 0], ['sparkle', 70, 6, 12, 0]]
+};
+
+function promoPatternHtml(kind) {
+  const glyphs = promoGlyphs[kind].map(([name, left, top, size, turn], index) => `<span class="pg" style="left:${left}%;top:${top}%;width:${size}px;height:${size}px;rotate:${turn}deg;--d:${-index * 0.4}s">${icon(name)}</span>`).join('');
+  return `${kind === 'plus' ? '<span class="pearl-sheen"></span>' : ''}<div class="promo-pattern">${glyphs}</div>`;
 }
 
 function promoArtHtml(kind) {
-  const rings = '<span class="hero-ring"></span><span class="hero-ring"></span><span class="hero-ring"></span>';
-  const circle = (r, cls, style = '') => `<circle cx="100" cy="100" r="${r}" class="${cls}" ${style ? `style="${style}"` : ''}/>`;
-  const scenes = {
-    ai: `<div class="promo-hero hero-ai"><svg class="hero-rings" viewBox="0 0 200 200">${circle(97, 'spin dots', '--t:40s')}${circle(84, 'spin back arcs', '--t:18s')}${circle(91, 'spin comet', '--t:5s')}</svg><div class="hero-window"><b class="hero-dots"><b></b><b></b><b></b></b>${[72, 48, 86, 60, 38, 78, 54, 82, 44].map((width, index) => `<b class="code-line" style="--w:${width}%;--d:${index * 0.28}s"></b>`).join('')}</div><span class="hero-badge">${icon('sparkle')}</span></div>`,
-    steam: `<div class="promo-hero hero-steam">${rings}<svg class="hero-rings" viewBox="0 0 200 200">${circle(97, 'spin dots', '--t:36s')}${circle(80, 'spin back arcs', '--t:14s')}${circle(89, 'spin comet', '--t:4.5s')}<g class="spin" style="--t:7s"><circle cx="100" cy="11" r="3.2" class="bead"/></g><g class="spin back" style="--t:11s"><circle cx="100" cy="20" r="2.4" class="bead"/></g></svg><span class="hero-tile steam-tile">${icon('steam')}</span></div>`,
-    plus: `<div class="promo-hero hero-plus"><svg class="hero-rings" viewBox="0 0 200 200">${circle(94, 'spin pearls', '--t:24s')}${circle(80, 'spin back dots', '--t:34s')}${circle(87, 'spin comet', '--t:6s')}</svg><span class="hero-tile">${icon('crown')}</span><span class="hero-sparks"><b>✦</b><b>✦</b><b>✦</b><b>✦</b></span></div>`
-  };
-  return `<div class="plus-promo-art promo-${kind in scenes ? kind : 'plus'}" aria-hidden="true"><i></i><i></i><i></i><span class="promo-sheen"></span>${promoFlowHtml(kind)}${scenes[kind] || scenes.plus}</div>`;
+  const scene = promoRibbons[kind] ? kind : 'plus';
+  const mark = scene === 'steam' ? `<span class="hero-mark steam-mark">${icon('steam')}</span>` : scene === 'ai' ? `<span class="hero-mark ai-mark">${icon('sparkle')}</span>` : `<span class="hero-mark plus-mark-tile">${icon('crown')}</span>`;
+  return `<div class="plus-promo-art promo-${scene}" aria-hidden="true">${promoPatternHtml(scene)}${promoRibbonsHtml(scene)}<div class="promo-hero">${mark}</div></div>`;
 }
 
 function houseFeedItem(id) {
