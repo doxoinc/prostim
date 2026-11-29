@@ -3504,7 +3504,7 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 /* The glow lies under the logo: a navy disc behind it fills the cut-outs of the mark, and the light comes
    from the disc's edge, so it shines around the logo and never through it. */
 .steam-mark { width: 52%; color: #fff; }
-.steam-mark::before { content: ""; position: absolute; z-index: -1; inset: 2%; border-radius: 50%; background: #1b2838; box-shadow: 0 0 22px 4px rgba(120, 200, 255, .55), 0 0 64px 10px rgba(102, 192, 244, .32); }
+.steam-mark::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: #1b2838; box-shadow: 0 0 22px 4px rgba(120, 200, 255, .55), 0 0 64px 10px rgba(102, 192, 244, .32); }
 .house-steam .plus-promo-cta { background: linear-gradient(90deg, #1a9fff, #66c0f4); color: #06121e; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
 .house-steam .plus-promo-perks .i { color: #66c0f4; }
 .house-steam .plus-promo-title { color: #eaf4fb; }
