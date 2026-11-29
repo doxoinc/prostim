@@ -101,7 +101,7 @@ test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-test-'));
   const mockUrl = await startOauthMock();
   oauthMockUrl = mockUrl;
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1' }, stdio: 'pipe' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1', CLOUD_TEST_TOPUP: '1' }, stdio: 'pipe' });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -897,5 +897,17 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   assert.equal(cloud.balanceRub, 297.36);
   assert.equal(cloud.usedUsd, 0.02);
   assert.equal(cloud.needsPay, false);
+  assert.equal(cloud.topup, true);
+
+  // A trial day of Plus is Plus for the rest, but not the cloud: that is real money with the providers.
+  await owner('POST', '/api/plus/trial');
+  cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.plus, false);
+  assert.equal(cloud.limitUsd, 0.02, 'the free amount, not the Plus one');
+  const { payment: plus } = (await owner('POST', '/api/plus')).body;
+  await owner('POST', `/api/payments/${plus.id}/test`);
+  cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
+  assert.equal(cloud.plus, true, 'paid Plus (test payments count here only because the test server says so)');
+  assert.equal(cloud.limitUsd, 5);
 });
 

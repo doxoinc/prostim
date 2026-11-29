@@ -2670,9 +2670,9 @@ const rubles = value => {
 function openCloudTopup() {
   const cloud = remote?.cloud;
   if (!cloud) return;
-  const mode = remote?.config?.payments;
+  const mode = cloud.topup ? remote?.config?.payments : '';
   const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${rubles(price.input)}</td><td>${rubles(price.output)}</td></tr>`).join('');
-  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${rubles(cloud.balanceRub)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${rubles(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${rubles(cloud.includedRub)} в месяц), потом баланс.` : `С Плюсом облако на ${rubles(cloud.includedRub)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="fine">Оплата скоро появится.</p>'}</div>`, { kind: 'payment' });
+  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${rubles(cloud.balanceRub)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${rubles(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${rubles(cloud.includedRub)} в месяц), потом баланс.` : `С Плюсом облако на ${rubles(cloud.includedRub)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату через ЮKassa.</p>'}</div>`, { kind: 'payment' });
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.
@@ -4286,7 +4286,7 @@ document.addEventListener('click', async event => {
     if (!confirm(`Убрать ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
     try {
       const { cloud } = await apiCall('DELETE', `/api/cloud/keys/${provider}`);
-      remote.cloud = cloud;
+      remote.cloud = { ...remote.cloud, ...cloud };
       render();
       toast('Ключ убран');
     } catch (error) { toast(error.message); }
@@ -4557,7 +4557,7 @@ document.addEventListener('submit', async event => {
     render();
     try {
       const { cloud } = await apiCall('POST', `/api/cloud/keys/${provider}`, { key, ...(base ? { base } : {}), ...(model ? { model } : {}) });
-      remote.cloud = cloud;
+      remote.cloud = { ...remote.cloud, ...cloud };
       ai.ownKeyOpen = '';
       const service = cloud.own?.[provider]?.host || '';
       toast(`Ключ сохранён — движок «${provider === 'gpt' ? 'GPT' : 'Claude'} · ${service || 'свой ключ'}» появится в задачах`);

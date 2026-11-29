@@ -41,7 +41,7 @@ const D = db.data;
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
-const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus });
+const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus: cloudPlus });
 
 // Keys and lists added after the first pilot data was written.
 function migrate() {
@@ -704,6 +704,17 @@ function hasPlus(user) {
   return Boolean(user?.plus?.until > Date.now());
 }
 
+// Money that is real: a payment through the bank. Test payments count only where the server says so
+// (CLOUD_TEST_TOPUP=1, for tests), because the cloud spends real money with the providers.
+const paidForReal = payment => payment.mode === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
+const cloudTopupOpen = () => paymentsMode() === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
+
+// The cloud included in Plus costs us real money: only Plus paid through the bank opens it, not a
+// trial day, a week for sparks or a payment in test mode.
+function cloudPlus(user) {
+  return hasPlus(user) && (Number(user.plus.paidUntil) || 0) > Date.now();
+}
+
 function promotionLive(item, now = Date.now()) {
   if (item.status !== 'active') return false;
   if (item.endsAt < now || item.shown >= item.impressions || !D.projects.some(project => project.id === item.projectId)) { item.status = 'done'; return false; }
@@ -737,11 +748,13 @@ function activatePayment(payment) {
   } else if (payment.kind === 'cloud') {
     // The ИИ-мир cloud balance: the whole sum goes on it (our margin is in the price per token).
     const user = D.users[payment.userId];
-    if (user) user.cloudBalance = Math.round(((Number(user.cloudBalance) || 0) + payment.amount) * 1e4) / 1e4;
+    if (user && paidForReal(payment)) user.cloudBalance = Math.round(((Number(user.cloudBalance) || 0) + payment.amount) * 1e4) / 1e4;
   } else if (payment.kind === 'plus') {
     const user = D.users[payment.userId];
     if (user) {
-      user.plus = { until: Math.max(now, user.plus?.until || 0) + plusPlan.days * 864e5, since: user.plus?.since || now };
+      const until = Math.max(now, user.plus?.until || 0) + plusPlan.days * 864e5;
+      const paidUntil = paidForReal(payment) ? until : user.plus?.paidUntil || 0;
+      user.plus = { until, since: user.plus?.since || now, ...(paidUntil ? { paidUntil } : {}) };
       user.plusPaidAt ||= now;
     }
   }
@@ -819,7 +832,7 @@ on('POST', '/api/plus/sparks', async ({ user }) => {
   if ((user.sparks || 0) < sparkPrices.plusWeek) fail(403, `Нужно ${sparkPrices.plusWeek} искр`);
   spendSparks(user, sparkPrices.plusWeek, 'Неделя Плюса за искры');
   const now = Date.now();
-  user.plus = { until: Math.max(now, user.plus?.until || 0) + 7 * 864e5, since: user.plus?.since || now };
+  user.plus = { until: Math.max(now, user.plus?.until || 0) + 7 * 864e5, since: user.plus?.since || now, ...(user.plus?.paidUntil ? { paidUntil: user.plus.paidUntil } : {}) };
   db.save();
   return { plusUntil: user.plus.until, sparks: user.sparks };
 });
@@ -853,6 +866,8 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   needUser(user);
   const amount = Number(body.amount);
   if (!cloudPacks.includes(amount)) fail(400, 'Нет такой суммы пополнения');
+  // A test payment would hand out real model calls for nothing.
+  if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат оплату через ЮKassa');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако про.стим недоступно в твоём регионе — пополнять баланс не нужно');
   const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на ${amount} ₽`, ref: 'cloud', back: '#/ai/connect' });
   return { payment: paymentView(payment) };
@@ -1002,7 +1017,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     blocked: meId ? (D.blocks[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     feedPrefs: meId ? cleanFeedPrefs(D.feedPrefs[meId]) : null,
     ads: adsFor(user),
-    cloud: meId ? cloud.view(user, clientIp(request)) : null,
+    cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
     config: { email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
