@@ -237,3 +237,55 @@ export function promptFromComment(project, comment, { thread = [], files = [], r
     'Что сделать:\n1. Найди в коде, к чему относится этот отзыв.\n2. Если это баг — найди причину; если просьба — придумай самое простое решение, которое подходит игре.\n3. Внеси правку и проверь, что остальное работает.\n4. В конце коротко опиши для игроков, что изменилось.\nЕсли из отзыва непонятно, что именно не так, — не гадай: перечисли, что уточнить у игрока.'
   ].filter(Boolean).join('\n\n');
 }
+
+/* Supporting a post: gifts in sparks that everyone sees, a goal, the author's own page for money and a
+   door for investors. Sparks stay inside про.стим; money for a project goes to the author's own page
+   (Boosty, Patreon, PayPal…) and never passes through the site. */
+
+export const postGifts = [
+  { id: 'spark', icon: 'sparkle', label: 'Искра', price: 5, hint: 'Так держать' },
+  { id: 'bug', icon: 'bug', label: 'На багфикс', price: 25, hint: 'Чтобы чинилось быстрее' },
+  { id: 'build', icon: 'code', label: 'Ночной билд', price: 50, hint: 'За ещё одну сборку' },
+  { id: 'flame', icon: 'flame', label: 'Огонь', price: 100, hint: 'Проект, который ждут' },
+  { id: 'rocket', icon: 'rocket', label: 'На релиз', price: 300, hint: 'Довести до выхода' }
+];
+export const FUNDING_GOAL_MAX = 1000000;
+export const GIFT_TEXT = 140;
+
+// The author's settings: a goal in sparks (0 — no goal), what the support is for, a page for money, investors.
+export function cleanFunding(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const goal = Math.max(0, Math.min(FUNDING_GOAL_MAX, Math.round(Number(source.goal) || 0)));
+  let link = '';
+  try {
+    const url = new URL(String(source.link || '').trim());
+    if (url.protocol === 'https:' && url.hostname.includes('.') && url.href.length <= 300) link = url.href;
+  } catch {}
+  return { goal, text: clipText(source.text, 200), link, investors: source.investors === true };
+}
+
+/* «Новый проект» in ИИ-мир: a short guide becomes the first task in an empty folder on the computer. */
+
+export const guideKinds = [['games', 'Игра', 'gamepad'], ['apps', 'Приложение', 'phone'], ['tools', 'Инструмент', 'code']];
+export const guideStacks = {
+  games: ['HTML5 + JavaScript', 'Phaser', 'Godot', 'Unity'],
+  apps: ['HTML + JavaScript', 'React', 'Vue', 'Flutter'],
+  tools: ['Node.js', 'Python', 'Расширение браузера', 'Telegram-бот']
+};
+
+export function guidePrompt({ name, category, idea, stack }) {
+  const kind = { games: 'игру', apps: 'приложение', tools: 'инструмент' }[category] || 'проект';
+  const web = !stack || /html|javascript|phaser|react|vue/i.test(stack);
+  return [
+    `Создай с нуля ${kind} «${clipText(name, 80)}» в этой папке (сейчас в ней только README).`,
+    `Идея: ${clipText(idea, 1200)}`,
+    stack ? `На чём: ${clipText(stack, 60)}.` : 'Стек выбери сам — самый простой, чтобы проект открывался в браузере без сборки (HTML5 + JavaScript).',
+    'Что сделать:',
+    '1. Структура проекта и .gitignore.',
+    `2. Первая рабочая версия — небольшая, но законченная: ${category === 'games' ? 'в неё можно сыграть от начала до конца' : 'главная функция работает'}.`,
+    '3. README: что это, как запустить, что дальше.',
+    web ? '4. Сделай так, чтобы index.html открывался в браузере на телефоне и компьютере — тогда в проект можно будет поиграть прямо из поста в ленте.' : '4. Опиши в README, как собрать и запустить проект.',
+    '5. Сделай коммит «Первая версия».',
+    'В конце коротко перечисли, что сделано и как запустить.'
+  ].join('\n');
+}

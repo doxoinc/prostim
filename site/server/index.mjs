@@ -16,7 +16,7 @@ import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } fro
 import { answerPreCheckout, createProviderPayment, cryptoPayWebhookOk, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, telegramWebhookOk } from './payments.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { createCloud } from './cloud.mjs';
@@ -224,6 +224,7 @@ function projectView(project, meId) {
     lastUpdateAt: project.lastUpdateAt || 0,
     updates: (project.updates || []).map(update => ({ id: update.id, title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
+    funding: fundingView(project),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
     forks: forksOf(project.id).length, myFork: meId ? forksOf(project.id).find(item => item.ownerId === meId)?.id || '' : '',
     reposts: (project.reposts || []).length,
@@ -307,7 +308,7 @@ function workspaceAudience(workspace) {
 
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length };
+  return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '' };
 }
 
 function workspaceView(workspace, userId, detailed = false) {
@@ -324,6 +325,7 @@ function workspaceView(workspace, userId, detailed = false) {
   if (detailed) {
     view.tasks = tasks.slice(-30).map(task => ({ ...taskSummary(task), events: task.events }));
     if (view.role === 'owner') view.shares = (workspace.shares || []).map(share => ({ ...personRef(share.userId), role: share.role }));
+    if (view.role === 'owner' && workspace.guide) view.guide = workspace.guide;
   }
   return view;
 }
@@ -395,7 +397,9 @@ function updateTask(task, patch, events = []) {
     if (project) {
       const demo = task.purpose === 'demo' && task.demoUrl;
       if (demo) project.demoDraft = { url: task.demoUrl, taskId: task.id, at: Date.now() };
-      notifier.notify(task.userId, { type: demo ? 'demo-ready' : 'task-done', actorId: 'prostim', projectId: project.id, snippet: demo ? '' : task.prompt.split('\n')[0], url: demo ? `/#/project/${project.id}` : `/#/ai/w/${task.workspaceId}` });
+      // «В обновления поста»: the update goes out by itself, so the author hears about that instead.
+      if (task.autoPublish && !demo) publishTaskUpdate(task).catch(error => console.error('auto update:', error.message));
+      else notifier.notify(task.userId, { type: demo ? 'demo-ready' : 'task-done', actorId: 'prostim', projectId: project.id, snippet: demo ? '' : task.prompt.split('\n')[0], url: demo ? `/#/project/${project.id}` : `/#/ai/w/${task.workspaceId}` });
     }
   }
   if (events.length) {
@@ -1368,8 +1372,11 @@ on('POST', '/api/projects', async ({ user, request }) => {
   }
   const media = [...images.map(url => ({ type: 'image', url })), ...postMedia(body.media, user)];
   const fields = cleanPostFields(body, block => ownedUpload(block.url, user));
+  // «Выставить в ленту» from ИИ-мир: the new post comes already linked to that folder.
+  const folder = typeof body.workspaceId === 'string' ? D.workspaces[body.workspaceId] : null;
+  const workspaceId = folder && roleFor(folder, user.id) === 'owner' ? folder.id : '';
   const project = {
-    id, ownerId: user.id, title, summary, description: cleanText(body.description, 2400),
+    id, ownerId: user.id, ...(workspaceId ? { workspaceId } : {}), title, summary, description: cleanText(body.description, 2400),
     category: ['games', 'apps', 'tools'].includes(body.category) ? body.category : 'apps',
     url: fields.links[0] || safeHttpUrl(cleanText(body.url, 500)), scene: legacyScenes.includes(body.scene) ? body.scene : '',
     slides: 1, images: media.filter(item => item.type === 'image').map(item => item.url), media, video: videoLink(body.video), tags: postTags(body.tags),
@@ -1545,6 +1552,34 @@ on('POST', '/api/projects/:id/fork/code', async ({ user, params, body }) => {
   db.save();
   notifyDevice(device);
   return { project: projectView(project, user.id), workspaceId: workspace.id };
+});
+
+/* «Новый проект» in ИИ-мир: the agent makes an empty folder with a README next to the other projects
+   (~/prostim-projects/…), and the guide's answers become the first task there. */
+const GUIDE_AGENT = '0.6.0';
+
+on('POST', '/api/devices/:id/projects', async ({ user, params, body }) => {
+  needUser(user);
+  if (!writeLimit(user.id)) fail(429, 'Слишком много запросов подряд');
+  const device = D.devices[params.id];
+  if (!device || device.ownerId !== user.id || device.revoked) fail(404, 'Компьютер не найден');
+  if (!versionAtLeast(device.version, GUIDE_AGENT)) fail(426, `Обнови агент на компьютере до ${GUIDE_AGENT}: запусти команду подключения из ИИ-мира ещё раз`);
+  if (device.allow === 'read') fail(403, 'На этом компьютере разрешено только чтение. Запусти агент с --allow edit');
+  const name = cleanText(body.name, 60) || fail(400, 'Как назовём проект?');
+  const idea = cleanText(body.idea, 1200) || fail(400, 'Опиши идею в паре предложений');
+  const category = guideKinds.some(([key]) => key === body.category) ? body.category : 'games';
+  const stack = cleanText(body.stack, 60);
+  const data = await callAgent(device, 'create', { name: folderName(name), title: name, idea }, 30000);
+  const key = cleanText(data?.key, 64) || fail(502, 'Компьютер не сообщил, где создал папку');
+  let workspace = Object.values(D.workspaces).find(entry => entry.deviceId === device.id && entry.key === key);
+  if (!workspace) {
+    workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now(), name: cleanText(data.name, 80) || name, branch: '', dirty: 0, isGit: true, present: true };
+    D.workspaces[workspace.id] = workspace;
+  }
+  workspace.guide = { title: name, category, idea: clip(idea, 300), stack };
+  const task = createTask(user, workspace.id, { prompt: guidePrompt({ name, category, idea, stack }), mode: 'edit', engine: body.engine }, { purpose: 'guide' });
+  notifyDevice(device);
+  return { workspaceId: workspace.id, task };
 });
 
 function requireComment(project, id) {
@@ -2069,23 +2104,105 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   if (!title) fail(400, 'Нужен заголовок обновления');
   const image = body.image ? ownedUpload(body.image, user, 'image').url : '';
   const taskId = typeof body.taskId === 'string' && D.tasks[body.taskId]?.workspaceId === project.workspaceId ? body.taskId : '';
-  const update = { id: randomUUID().slice(0, 12), title, text: cleanText(body.text, 2000), version: cleanText(body.version, 24), ...(image ? { image } : {}), ...(taskId ? { taskId } : {}), createdAt: Date.now() };
+  addProjectUpdate(project, user, { title, text: body.text, version: body.version, image, taskId });
+  return { project: projectView(project, user.id) };
+});
+
+// One update of a post: from the author's form or from a finished AI task. Feedback the task worked on is
+// closed (+15 sparks to its authors) and everyone who follows the project hears about it.
+function addProjectUpdate(project, user, { title, text = '', version = '', image = '', taskId = '' }) {
+  const update = { id: randomUUID().slice(0, 12), title: cleanText(title, 100) || 'Обновление', text: cleanText(text, 2000), version: cleanText(version, 24), ...(image ? { image } : {}), ...(taskId ? { taskId } : {}), createdAt: Date.now() };
   project.updates = [update, ...(project.updates || [])].slice(0, 50);
   project.lastUpdateAt = update.createdAt;
   // A version shows in the feed once it has something of its own.
   if (project.forkPending) delete project.forkPending;
-  if (taskId) {
+  if (taskId && D.tasks[taskId]) {
     const fromTask = new Set(D.tasks[taskId].feedback || []);
     for (const comment of project.comments) {
       if (comment.resolved || !(comment.taskId === taskId || fromTask.has(comment.id))) continue;
       comment.resolved = update.id;
       if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'fixed', comment.id)) {
-        notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: title, url: `/#/project/${project.id}` });
+        notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
       }
     }
   }
   db.save();
-  for (const id of project.watchers || []) notifier.notify(id, { type: 'update', actorId: user.id, projectId: project.id, snippet: update.version ? `${update.version} · ${title}` : title, url: `/#/project/${project.id}` });
+  for (const id of project.watchers || []) notifier.notify(id, { type: 'update', actorId: user.id, projectId: project.id, snippet: update.version ? `${update.version} · ${update.title}` : update.title, url: `/#/project/${project.id}` });
+  return update;
+}
+
+// A finished task with «В обновления поста»: the request, the agent's answer and the commits made during the
+// task become an update. A task that changed nothing (no new commits, no edited files) publishes nothing.
+async function publishTaskUpdate(task) {
+  if (task.publishedUpdate) return;
+  task.publishedUpdate = 'pending';
+  const project = D.projects.find(item => item.id === task.projectId);
+  const owner = D.users[task.userId];
+  const workspace = D.workspaces[task.workspaceId];
+  if (!project || !owner || project.ownerId !== owner.id || project.workspaceId !== task.workspaceId) { task.publishedUpdate = 'skipped'; return; }
+  let git = null;
+  try { git = await callAgent(D.devices[workspace.deviceId], 'git', { workspaceKey: workspace.key }, 15000); } catch {}
+  // Agents from 0.6.0 date their commits; with an older one the update carries the answer alone.
+  const log = Array.isArray(git?.log) ? git.log : [];
+  const dated = log.length > 0 && log.every(commit => Number(commit.at) > 0);
+  const commits = dated ? log.filter(commit => Number(commit.at) * 1000 >= task.createdAt - 60000) : [];
+  if (git?.isGit && dated && !commits.length && !(git.files || []).length) {
+    task.publishedUpdate = 'nothing';
+    notifier.notify(owner.id, { type: 'task-done', actorId: 'prostim', projectId: project.id, snippet: `${task.prompt.split('\n')[0]} — изменений нет, обновление не публиковали`, url: `/#/ai/w/${task.workspaceId}` });
+    db.save();
+    return;
+  }
+  const update = addProjectUpdate(project, owner, { ...updateFromTask(task, commits), taskId: task.id });
+  task.publishedUpdate = update.id;
+  notifier.notify(owner.id, { type: 'update-posted', actorId: 'prostim', projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
+  db.save();
+  if (workspace) pushTo(workspaceAudience(workspace), 'task', { workspaceId: workspace.id, task: taskSummary(task), events: [] });
+}
+
+/* Supporting a post: gifts in sparks for everyone to see, a goal, the author's own page for money, investors */
+
+function fundingView(project) {
+  const backers = Object.entries(project.backers || {}).sort((left, right) => right[1] - left[1]);
+  return {
+    ...cleanFunding(project.funding), investors: Boolean(project.seeking?.includes('investment')),
+    raised: project.raised || 0, people: backers.length, gifts: (project.gifts || []).length,
+    supporters: backers.slice(0, 12).map(([id, amount]) => ({ ...personRef(id), amount })),
+    recent: (project.gifts || []).slice(-8).reverse().map(gift => ({ ...personRef(gift.userId), gift: gift.gift, amount: gift.amount, text: gift.text || '', at: gift.at }))
+  };
+}
+
+const giftLimit = limiter(30, 60 * 60 * 1000);
+
+on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  if (project.ownerId === user.id) fail(400, 'Свой проект поддерживать подарками не нужно');
+  if (blockedEither(project.ownerId, user.id)) fail(403, 'Автор ограничил общение с тобой');
+  const gift = postGifts.find(item => item.id === body.gift) || fail(400, 'Такого подарка нет');
+  if ((user.sparks || 0) < gift.price) fail(403, `Нужно ${gift.price} искр, у тебя ${user.sparks || 0}`);
+  if (!giftLimit(user.id)) fail(429, 'Много подарков подряд — подожди немного');
+  const owner = D.users[project.ownerId] || fail(404, 'Автор не найден');
+  const text = cleanText(body.text, GIFT_TEXT);
+  spendSparks(user, gift.price, `${gift.label} для «${project.title}»`);
+  owner.sparks = (owner.sparks || 0) + gift.price;
+  owner.sparkLog = [{ amount: gift.price, label: `${gift.label} от @${user.handle} · «${project.title}»`, at: Date.now() }, ...(owner.sparkLog || [])].slice(0, 30);
+  project.backers = { ...(project.backers || {}), [user.id]: (project.backers?.[user.id] || 0) + gift.price };
+  project.raised = (project.raised || 0) + gift.price;
+  project.gifts = [...(project.gifts || []), { userId: user.id, gift: gift.id, amount: gift.price, ...(text ? { text } : {}), at: Date.now() }].slice(-50);
+  db.save();
+  notifier.notify(owner.id, { type: 'gift', actorId: user.id, projectId: project.id, snippet: `${gift.label} +${gift.price} искр${text ? ` — ${text}` : ''}`, url: `/#/project/${project.id}` });
+  return { project: projectView(project, user.id), sparks: user.sparks, sparkLog: user.sparkLog };
+});
+
+// The author's settings: a goal, what it is for, a page for money, and whether investors may write.
+on('POST', '/api/projects/:id/funding', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  project.funding = cleanFunding(body);
+  const seeking = (project.seeking || []).filter(item => item !== 'investment');
+  project.seeking = project.funding.investors ? [...seeking, 'investment'] : seeking;
+  db.save();
   return { project: projectView(project, user.id) };
 });
 
@@ -2542,7 +2659,10 @@ function createTask(user, workspaceId, body, extra = {}) {
     if (!meta || meta.type !== 'file' || meta.userId !== user.id) fail(400, 'Вложение не найдено, загрузи его ещё раз');
     return { id: String(id), filename: meta.filename, size: meta.size, kind: meta.kind };
   });
-  const task = { id: `k-${randomUUID().slice(0, 12)}`, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, status: 'waiting', createdAt: Date.now(), events: [], ...extra };
+  // «В обновления поста»: when the task is done, its result becomes an update of the post linked to the folder.
+  const post = body.publish === true && mode !== 'read' ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === user.id) : null;
+  const auto = post ? { projectId: post.id, autoPublish: true } : {};
+  const task = { id: `k-${randomUUID().slice(0, 12)}`, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
   D.tasks[task.id] = task;
   const delivered = deliverTask(task);
   updateTask(task, { status: delivered ? 'sent' : 'waiting' });

@@ -8,9 +8,9 @@ import { pushEndpointAllowed, sendPush } from './push.mjs';
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
   comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
-  likes: { label: 'Поддержка и репосты', hint: 'Кто поддержал, поделился или сделал свою версию', types: ['like', 'repost', 'fork'] },
+  likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
-  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'demo-ready'] },
+  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready'] },
   account: { label: 'Плюс', hint: 'Когда Плюс скоро закончится и когда закончился', types: ['plus-ending', 'plus-ended'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
@@ -49,6 +49,7 @@ export function noticeText(item, nameOf, projectTitle) {
   switch (item.type) {
     case 'follow': return more ? `${who} и ещё ${more} — новые подписчики` : `Новый подписчик: ${who}`;
     case 'like': return more ? `${who} и ещё ${more} поддерживают «${title}»` : `${who} поддерживает «${title}»`;
+    case 'gift': return `${who} дарит «${title}»${quote}`;
     case 'repost': return more ? `${who} и ещё ${more} делятся «${title}»` : `${who} делится «${title}» со своими подписчиками`;
     case 'comment': return `${who} комментирует «${title}»${quote}`;
     case 'reply': return `${who} отвечает на твой комментарий${quote}`;
@@ -69,6 +70,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
     case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за принятый отчёт +20 искр`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
+    case 'update-posted': return `ИИ закончил задачу — обновление «${title}» опубликовано, подписчики узнали${quote}`;
     case 'demo-ready': return `Новая веб-версия «${title}» собрана — поставь её в пост`;
     case 'plus-ending': return `Плюс закончится ${item.snippet || 'скоро'}. Продли, чтобы не потерять оформление, ленту без рекламы и облако ИИ-мира — сам он не продлевается и денег не списывает`;
     case 'plus-ended': return 'Плюс закончился: оформление профиля, лента без рекламы и облако Плюса выключены. Продлить можно в любой момент';
