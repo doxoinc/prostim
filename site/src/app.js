@@ -648,6 +648,7 @@ function afterRender(view, changedPage, current) {
           beginView(entry.target);
           extendFeedNear(entry.target);
           preloadAhead(entry.target);
+          warmGridStillsSoon(entry.target);
         } else if (activeView?.item === entry.target) endView();
       }
     }, { root: feed, threshold: 0.55 });
@@ -1139,6 +1140,7 @@ function setupFeedGrid() {
       if (focus.rect) requestAnimationFrame(() => shrinkToTile(grid, tile, focus.rect));
     }
   }
+  watchGridTiles(grid);
   grid.addEventListener('wheel', onPinchWheel, { passive: false });
   grid.addEventListener('scroll', () => {
     gridScrollTop = grid.scrollTop;
@@ -1160,6 +1162,28 @@ function growGrid(grid) {
   const counts = new Map();
   feedOrder.entries.slice(0, before).forEach(entry => { if (entry.id && !entry.ad) counts.set(entry.id, (counts.get(entry.id) || 0) + 1); });
   inner.insertAdjacentHTML?.('beforeend', gridTilesHtml(added, counts));
+  watchGridTiles(grid);
+}
+
+// In the grid the stills of the tiles within two screens of the view load right away (one with «Экономия
+// трафика»), so scrolling and zooming out to 3 columns meet pictures that are already there.
+let gridObserver = null;
+function watchGridTiles(grid) {
+  if (typeof IntersectionObserver !== 'function' || !grid?.querySelectorAll) return;
+  if (!gridObserver || gridObserver.root !== grid) {
+    gridObserver?.disconnect();
+    gridObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.querySelectorAll?.('img[loading="lazy"]').forEach(image => { image.loading = 'eager'; });
+        gridObserver?.unobserve(entry.target);
+      }
+    }, { root: grid, rootMargin: dataSaver ? '100% 0px' : '200% 0px' });
+  }
+  grid.querySelectorAll('.grid-tile:not([data-watched])').forEach(tile => {
+    tile.dataset.watched = '1';
+    gridObserver.observe(tile);
+  });
 }
 
 const tileSelector = (id, nth) => `[data-key="${String(id).replace(/["\\]/g, '')}:${nth}"]`;
@@ -8336,6 +8360,59 @@ async function toggleRepost(id) {
 }
 
 /* Feed: the next posts start loading while this one is on screen */
+
+// Zooming out puts the posts around the current one on screen at once — up to a whole screen of the
+// smallest grid (3 columns), half above the post and half below, since the post's tile lands in the middle.
+// Their stills are fetched quietly while the post is watched, so the grid opens with pictures, not empty
+// tiles. Only stills (a photo, a video's cover), each once, and not with «Экономия трафика».
+const warmedStills = new Set();
+let warmTimer = 0;
+
+// How many tiles one screen of the 3-column grid holds, with a row to spare.
+function gridReach(width = document.querySelector('#feed, #feed-grid')?.clientWidth || globalThis.innerWidth || 375, height = globalThis.innerHeight || 800) {
+  const tileHeight = ((Math.min(780, width) - 8) / 3) * (4 / 3);
+  return 3 * (Math.ceil(height / Math.max(60, tileHeight)) + 1);
+}
+
+function stillUrl(project) {
+  const first = project ? projectMedia(project)[0] : null;
+  if (!first) return '';
+  return first.type === 'video' ? uploadUrl(first.poster) : first.url;
+}
+
+// The posts around a feed item, nearest first, alternating below and above, without ads and separators.
+function postsAround(item, each) {
+  const isPost = node => node?.dataset?.project && !node.classList?.contains('is-boosted');
+  const below = [];
+  const above = [];
+  for (let node = item?.nextElementSibling; node && below.length < each; node = node.nextElementSibling) if (isPost(node)) below.push(node);
+  for (let node = item?.previousElementSibling; node && above.length < each; node = node.previousElementSibling) if (isPost(node)) above.push(node);
+  const out = [];
+  for (let index = 0; index < each; index += 1) {
+    if (below[index]) out.push(below[index]);
+    if (above[index]) out.push(above[index]);
+  }
+  return out;
+}
+
+function warmGridStills(item) {
+  if (dataSaver || typeof Image !== 'function' || !item) return;
+  for (const node of postsAround(item, Math.ceil(gridReach() / 2) + 3)) {
+    const url = stillUrl(projectById(node.dataset.project));
+    if (!url || warmedStills.has(url)) continue;
+    warmedStills.add(url);
+    const image = new Image();
+    image.decoding = 'async';
+    try { image.fetchPriority = 'low'; } catch {}
+    image.src = url;
+  }
+}
+
+// After a moment on the post, so a quick swipe through the feed does not fetch for every post it passes.
+function warmGridStillsSoon(item) {
+  clearTimeout(warmTimer);
+  warmTimer = setTimeout(() => { if (item.classList?.contains('in-view')) warmGridStills(item); }, 600);
+}
 
 function preloadAhead(item) {
   if (dataSaver) return;

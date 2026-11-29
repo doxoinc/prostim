@@ -655,3 +655,29 @@ test('the feed as a grid: stills of posts without ads, repeats told apart, a cor
   assert.match(runInContext('renderFeed()', app.context), /class="feed-grid cols-3" id="feed-grid"/);
   assert.equal(runInContext('pinchStep(1, null)', app.context), false, 'a small pinch changes nothing');
 });
+
+test('zooming out finds the neighbours ready: their stills load ahead, a 3-column screen of them, both ways', () => {
+  const app = createApp();
+  assert.equal(runInContext('gridReach(375, 812)', app.context), 18, 'a phone screen of the 3-column grid with a row to spare');
+  assert.equal(runInContext('gridReach(792, 768)', app.context), 12);
+  runInContext(`online = true; dataSaver = false;
+    remote = { projects: Array.from({ length: 30 }, (_, index) => ({ id: 'p' + index, title: 'P' + index, handle: 'a', media: index % 3 === 0 ? [{ type: 'video', url: '/uploads/v' + index + '.mp4', poster: '/uploads/c' + index + '.jpg' }] : index % 3 === 1 ? [{ type: 'image', url: '/uploads/i' + index + '.jpg' }] : [] })) };
+    globalThis.fetched = [];
+    globalThis.Image = class { set src(value) { fetched.push(value); } };
+    const nodes = Array.from({ length: 30 }, (_, index) => ({ dataset: index === 5 ? { boost: 'plus' } : { project: 'p' + index }, classList: { contains: () => false } }));
+    nodes.forEach((node, index) => { node.previousElementSibling = nodes[index - 1] || null; node.nextElementSibling = nodes[index + 1] || null; });
+    globalThis.around = postsAround(nodes[15], 12).map(node => node.dataset.project);
+    warmGridStills(nodes[15]);`, app.context);
+  const around = JSON.parse(runInContext('JSON.stringify(around)', app.context));
+  assert.deepEqual(around.slice(0, 4), ['p16', 'p14', 'p17', 'p13'], 'nearest first, below and above in turn');
+  assert.ok(!around.includes(undefined), 'ads are skipped');
+  const fetched = runInContext('fetched', app.context);
+  assert.ok(fetched.includes('/uploads/c18.jpg'), 'a video brings its cover, not the video');
+  assert.ok(fetched.includes('/uploads/i13.jpg'));
+  assert.ok(!fetched.some(url => url.endsWith('.mp4')), 'no video is fetched');
+  assert.equal(new Set(fetched).size, fetched.length, 'each still once');
+  runInContext('fetched.length = 0; warmGridStills(nodes[16]);', app.context);
+  assert.ok(runInContext('fetched.length', app.context) <= 2, 'moving one post on fetches only what is new');
+  runInContext('fetched.length = 0; dataSaver = true; warmedStills.clear(); warmGridStills(nodes[15]);', app.context);
+  assert.equal(runInContext('fetched.length', app.context), 0, 'nothing ahead with «Экономия трафика»');
+});
