@@ -625,3 +625,15 @@ test('own ad cards: Steam shows the Steam logo, ИИ-мир the sparkle, Plus th
     assert.doesNotMatch(html, /hero-ring|hero-orbit|hero-rings|spin|comet/, 'no orbits or rings');
   }
 });
+
+test('familiar icons instead of words: sun and moon beside a wide «Как на устройстве», globe / people / lock', () => {
+  const app = createApp();
+  const theme = runInContext(`iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], 'dark')`, app.context);
+  assert.match(theme, /class="seg icon-seg "/);
+  assert.match(theme, /class=" wide"[^>]*aria-label="Как на устройстве"[^>]*><svg[^>]*>.*<\/svg><span>Как на устройстве<\/span>/, 'the wide option keeps its words');
+  assert.match(theme, /aria-checked="true" class="on "[^>]*data-value="dark" aria-label="Тёмная тема" title="Тёмная тема"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14\.5/, 'the moon alone, named for screen readers');
+  assert.doesNotMatch(theme, />Светлая тема</, 'no word on the sun button');
+  const who = runInContext(`iconSeg('messages', [['all', 'Все', 'globe', { caption: 'Все' }], ['nobody', 'Никто', 'lock', { caption: 'Никто' }]], 'all', true)`, app.context);
+  assert.match(who, /cap-seg/);
+  assert.match(who, /<\/svg><small>Никто<\/small>/, 'a light caption under the icon');
+});

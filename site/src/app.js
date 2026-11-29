@@ -2590,7 +2590,7 @@ function changesHtml(id) {
   const filesList = git.files.length ? `<ul class="file-list">${git.files.map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b><button class="text-link inline" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(file.path)}">${escapeHtml(file.path)}</button></li>`).join('')}</ul>` : '<p class="muted-line">Нет незакоммиченных изменений</p>';
   const log = git.log?.length ? `<h3 class="sheet-sub">Последние коммиты</h3><ul class="commit-list">${git.log.map(commit => `<li><code>${escapeHtml(commit.hash)}</code><span>${escapeHtml(commit.subject)}</span><small>${escapeHtml(commit.when)}</small></li>`).join('')}</ul>` : '';
   const remote = git.remote || ai.details.get(id)?.remote || '';
-  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="btn btn-ghost btn-xs" data-action="refresh-git" data-id="${escapeHtml(id)}">Обновить</button></div>${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
+  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="icon-btn git-refresh" data-action="refresh-git" data-id="${escapeHtml(id)}" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
 }
 
 function accessHtml(detail) {
@@ -4043,7 +4043,8 @@ function blockToolsHtml(block, index) {
   const weight = Number(block.weight) || (block.type === 'heading' ? 800 : 400);
   const order = `<div class="pe-seg">${button('move', -1, icon('chevronUp'), false, `aria-label="Выше" ${index ? '' : 'disabled'}`)}${button('move', 1, icon('chevronDown'), false, `aria-label="Ниже" ${index < postDraft.blocks.length - 1 ? '' : 'disabled'}`)}${button('delete', 1, icon('trash'), false, 'aria-label="Удалить блок"')}</div>`;
   if (!textual) {
-    const shape = block.type === 'image' && !block.uploading ? `<div class="pe-seg">${Object.entries(imageRatios).map(([key, label]) => button('ratio', key, label, (block.ratio || '') === key)).join('')}</div>${block.ratio ? `<button type="button" class="pe-focus" data-action="pe-focus" data-index="${index}">${icon('eye')} Кадр</button>` : ''}` : '';
+    const shapes = { '': ['image', 'Ориг.'], '1:1': ['ratioSquare', '1:1'], '4:5': ['ratioTall', '4:5'], '16:9': ['ratioWide', '16:9'] };
+    const shape = block.type === 'image' && !block.uploading ? `<div class="pe-seg pe-shapes">${Object.entries(imageRatios).map(([key, label]) => button('ratio', key, `${icon(shapes[key][0])}<small>${shapes[key][1]}</small>`, (block.ratio || '') === key, `aria-label="${label}" title="${label}"`)).join('')}</div>${block.ratio ? `<button type="button" class="pe-focus" data-action="pe-focus" data-index="${index}">${icon('eye')} Кадр</button>` : ''}` : '';
     return `<div class="pe-tools"><div class="pe-tool-row">${order}${shape}</div></div>`;
   }
   const colors = `<div class="swatches small"><button type="button" class="swatch none ${block.color ? '' : 'on'}" data-action="pe-style" data-key="color" data-value="" data-index="${index}" aria-label="Цвет текста страницы"></button>${pageColors.map(color => `<button type="button" class="swatch ${block.color === color ? 'on' : ''}" style="--sw:${color}" data-action="pe-style" data-key="color" data-value="${color}" data-index="${index}" aria-label="Цвет ${color}"></button>`).join('')}<label class="swatch custom ${block.color && !pageColors.includes(block.color) ? 'on' : ''}"><input type="color" data-pe-color="${index}" value="${block.color || '#ffffff'}" aria-label="Свой цвет текста"></label></div>`;
@@ -7012,6 +7013,13 @@ function settingsSeg(name, options, current) {
   return `<div class="seg" role="radiogroup">${options.map(([value, label]) => `<button role="radio" aria-checked="${value === current}" class="${value === current ? 'on' : ''}" data-action="set-option" data-name="${name}" data-value="${value}">${label}</button>`).join('')}</div>`;
 }
 
+// A switch of familiar icons instead of words: [value, label, icon, { wide, caption }]. The label is the
+// button's name for screen readers and its tooltip; a wide option shows it next to the icon, a caption
+// sits under the icon in a lighter, thinner type; otherwise the icon alone says it (sun, moon).
+function iconSeg(name, options, current, captions = false) {
+  return `<div class="seg icon-seg ${captions ? 'cap-seg' : ''}" role="radiogroup">${options.map(([value, label, iconName, extra = {}]) => `<button role="radio" aria-checked="${value === current}" class="${value === current ? 'on' : ''} ${extra.wide ? 'wide' : ''}" data-action="set-option" data-name="${name}" data-value="${value}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(iconName)}${extra.wide ? `<span>${escapeHtml(label)}</span>` : extra.caption ? `<small>${escapeHtml(extra.caption)}</small>` : ''}</button>`).join('')}</div>`;
+}
+
 function settingsRow(attrs, iconName, title, hint = '', end = icon('chevronRight')) {
   return `<button class="set-row" ${attrs}><span class="row-mark">${icon(iconName)}</span><span><b>${title}</b>${hint ? `<small>${hint}</small>` : ''}</span>${end}</button>`;
 }
@@ -7031,10 +7039,10 @@ function renderSettings() {
     settingsRow('data-action="sparks-sheet"', 'sparkle', 'Искры', `${sparksBalance()} ${plural(sparksBalance(), 'искра', 'искры', 'искр')} · награды за помощь авторам`)
   ].join('') : '';
   const blocked = blockedList();
-  const privacyHtml = online ? `<div class="set-field"><b>Кто может писать мне</b>${settingsSeg('messages', [['all', 'Все'], ['following', 'Мои подписки'], ['nobody', 'Никто']], privacy.messages)}<small>Тот, кто уже написал тебе первым, сможет ответить</small></div><div class="set-field"><b>Кто комментирует мои проекты</b>${settingsSeg('comments', [['all', 'Все'], ['following', 'Мои подписки']], privacy.comments)}</div>${settingsToggle('reposts', 'repost', 'Показывать мои репосты', 'Вкладка «Репосты» в профиле и пометка в ленте у подписчиков', privacy.reposts !== false)}${settingsRow('data-action="blocked-sheet"', 'ban', 'Заблокированные', blocked.length ? `${blocked.length} ${plural(blocked.length, 'человек', 'человека', 'человек')}` : 'Никого')}` : '';
+  const privacyHtml = online ? `<div class="set-field"><b>Кто может писать мне</b>${iconSeg('messages', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }], ['nobody', 'Никто', 'lock', { caption: 'Никто' }]], privacy.messages, true)}<small>Тот, кто уже написал тебе первым, сможет ответить</small></div><div class="set-field"><b>Кто комментирует мои проекты</b>${iconSeg('comments', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }]], privacy.comments, true)}</div>${settingsToggle('reposts', 'repost', 'Показывать мои репосты', 'Вкладка «Репосты» в профиле и пометка в ленте у подписчиков', privacy.reposts !== false)}${settingsRow('data-action="blocked-sheet"', 'ban', 'Заблокированные', blocked.length ? `${blocked.length} ${plural(blocked.length, 'человек', 'человека', 'человек')}` : 'Никого')}` : '';
   const notices = online ? settingsRow('data-action="notify-settings"', 'bell', 'Уведомления', pushState.subscribed ? 'Push включены на этом устройстве' : 'Push, тихие часы и что присылать') : '';
   const feed = `${settingsRow('data-action="feed-prefs"', 'sparkle', 'Твоя лента', 'Темы и авторы: больше, меньше или никогда')}${settingsToggle('sound', 'music', 'Звук видео в ленте', 'Видео в ленте начинают играть со звуком', readSetting(SOUND_KEY, '0') === '1')}${settingsToggle('saver', 'download', 'Экономия трафика', 'Видео не играют сами, следующие посты не грузятся заранее', dataSaver)}${settingsRow('data-action="reset-taste"', 'refresh', 'Начать ленту заново', 'Забыть, что лента узнала о тебе', '')}`;
-  const look = `<div class="set-field"><b>Тема</b>${settingsSeg('theme', [['auto', 'Как на устройстве'], ['dark', 'Тёмная'], ['light', 'Светлая']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
+  const look = `<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
   const leave = online && me ? `<button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
   return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
 }
@@ -7834,10 +7842,10 @@ function suggestHtml(query) {
   const needle = query.trim().toLocaleLowerCase('ru').replace(/^[#@]/, '');
   const prefs = feedPrefs();
   const list = prefTopics().filter(([, label]) => !needle || label.toLocaleLowerCase('ru').includes(needle)).slice(0, needle ? 10 : 6);
-  const names = { more: 'Больше', less: 'Меньше', hidden: 'Скрыть' };
-  return list.map(([key, label]) => `<div class="pref-row"><b>${escapeHtml(label)}</b><span class="pref-actions">${Object.entries(names).map(([kind, name]) => {
+  const names = { more: ['Больше', 'plus'], less: ['Меньше', 'minus'], hidden: ['Скрыть', 'eyeOff'] };
+  return list.map(([key, label]) => `<div class="pref-row"><b>${escapeHtml(label)}</b><span class="pref-actions">${Object.entries(names).map(([kind, [name, iconName]]) => {
     const on = prefs[kind].includes(key);
-    return `<button class="${kind} ${on ? 'on' : ''}" data-action="pref-set" data-key="${escapeHtml(key)}" data-kind="${on ? '' : kind}" aria-pressed="${on}">${name}</button>`;
+    return `<button class="${kind} ${on ? 'on' : ''}" data-action="pref-set" data-key="${escapeHtml(key)}" data-kind="${on ? '' : kind}" aria-pressed="${on}" aria-label="${name}: ${escapeHtml(label)}" title="${name}">${icon(iconName)}</button>`;
   }).join('')}</span></div>`).join('') || '<p class="fine">Такой темы пока нет в ленте</p>';
 }
 
@@ -7847,7 +7855,7 @@ function openFeedPrefs() {
   const section = (kind, title, hint) => `<section class="pref-section ${kind}"><h3>${title}</h3>${prefs[kind].length ? `<div class="pref-chips">${prefs[kind].map(chip).join('')}</div>` : `<p class="fine">${hint}</p>`}</section>`;
   const learned = topInterests(currentTaste(), 8);
   const learnedHtml = learned.length ? `<section class="pref-section"><h3>Что лента узнала сама</h3><div class="pref-chips">${learned.map(item => `<span class="pref-chip learned">${escapeHtml(prefLabel(`${item.kind}:${item.value}`))}</span>`).join('')}</div></section>` : '';
-  showDialog(`<div class="sheet-body feed-prefs"><h2 id="modal-title">Твоя лента</h2><p class="fine">Лента учится сама по тому, что ты смотришь, — а здесь можно сказать прямо.</p><label class="search-box">${icon('search')}<input data-pref-search value="${escapeHtml(prefQuery)}" placeholder="Тема, #тег или @автор" aria-label="Найти тему" autocomplete="off"></label><div class="pref-suggest" id="pref-suggest">${suggestHtml(prefQuery)}</div>${section('more', 'Показывать больше', 'Нажми «Больше» у темы или автора')}${section('less', 'Показывать меньше', 'Такие посты будут реже')}${section('hidden', 'Не показывать', 'Скрытые темы и авторы не появятся в ленте')}${learnedHtml}<button class="btn btn-ghost btn-block" data-action="reset-taste">${icon('refresh')} Начать ленту с чистого листа</button></div>`, { kind: 'feed-prefs' });
+  showDialog(`<div class="sheet-body feed-prefs"><h2 id="modal-title">Твоя лента</h2><p class="fine">Лента учится сама по тому, что ты смотришь, — а здесь можно сказать прямо.</p><label class="search-box">${icon('search')}<input data-pref-search value="${escapeHtml(prefQuery)}" placeholder="Тема, #тег или @автор" aria-label="Найти тему" autocomplete="off"></label><div class="pref-suggest" id="pref-suggest">${suggestHtml(prefQuery)}</div>${section('more', 'Показывать больше', 'Нажми + у темы или автора')}${section('less', 'Показывать меньше', 'Такие посты будут реже')}${section('hidden', 'Не показывать', 'Скрытые темы и авторы не появятся в ленте')}${learnedHtml}<button class="btn btn-ghost btn-block" data-action="reset-taste">${icon('refresh')} Начать ленту с чистого листа</button></div>`, { kind: 'feed-prefs' });
 }
 
 async function setPref(key, kind, id = '') {

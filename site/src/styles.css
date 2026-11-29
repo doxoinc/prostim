@@ -4038,3 +4038,23 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .report-reason input:checked + span { border-width: 2px; background: rgba(255, 93, 115, .16); }
 .ob-tile.on { box-shadow: 0 0 0 3px rgba(255, 95, 61, .25); }
 .guide-kinds button.on, .guide-devices button.on { box-shadow: inset 0 0 0 2px rgba(185, 163, 255, .9); }
+
+/* Switches of familiar icons instead of words: sun and moon for the theme with a wide «Как на устройстве»,
+   globe / people / lock for who may write, frame shapes for a picture, plus / minus / crossed eye for topics.
+   Where a word still helps, it sits under the icon, smaller, lighter and thinner. */
+.icon-seg { gap: 4px; padding: 4px; }
+.icon-seg button { flex: 0 0 54px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 10px; }
+.icon-seg button.wide { flex: 1 1 auto; min-width: 0; }
+.icon-seg button .i { flex: none; font-size: 19px; }
+.icon-seg button span { overflow: hidden; text-overflow: ellipsis; }
+.cap-seg button { flex: 1 1 0; flex-direction: column; gap: 3px; min-height: 56px; padding: 7px 4px 6px; }
+.set-field .cap-seg small, .cap-seg small { color: var(--dim); font-size: 11.5px; font-weight: 500; line-height: 1.1; }
+.set-field .cap-seg button.on small, .cap-seg button.on small { color: var(--muted); }
+.pe-shapes button { height: 44px; min-width: 44px; padding: 4px 6px 3px; grid-template-rows: auto auto; gap: 1px; }
+.pe-shapes button .i { font-size: 17px; }
+.pe-shapes button small { font-size: 9.5px; font-weight: 600; line-height: 1; opacity: .72; }
+.pref-actions { align-items: center; }
+.pref-actions button { width: 34px; height: 34px; min-height: 0; margin: 0; padding: 0; display: grid; place-items: center; }
+.pref-actions button .i { font-size: 16px; }
+.pref-actions button.hidden .i { font-size: 17px; }
+.git-refresh { width: 32px; height: 32px; font-size: 16px; }
