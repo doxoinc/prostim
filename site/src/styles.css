@@ -3501,7 +3501,10 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 .plus-promo.house-steam { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M7 3.2 10.4 9.4H3.6z' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E") 0 0 / 14px 14px, linear-gradient(180deg, #1b2838 0%, #16212e 55%, #111924 100%); }
 .house-steam .promo-pattern .pg { color: rgba(102, 192, 244, .16); }
 .promo-steam .promo-hero { --bloom: rgba(102, 192, 244, .42); }
-.steam-mark { width: 52%; color: #fff; filter: drop-shadow(0 0 14px rgba(140, 210, 255, .85)) drop-shadow(0 0 38px rgba(102, 192, 244, .55)); }
+/* The glow lies under the logo: a navy disc behind it fills the cut-outs of the mark, and the light comes
+   from the disc's edge, so it shines around the logo and never through it. */
+.steam-mark { width: 52%; color: #fff; }
+.steam-mark::before { content: ""; position: absolute; z-index: -1; inset: 2%; border-radius: 50%; background: #1b2838; box-shadow: 0 0 22px 4px rgba(120, 200, 255, .55), 0 0 64px 10px rgba(102, 192, 244, .32); }
 .house-steam .plus-promo-cta { background: linear-gradient(90deg, #1a9fff, #66c0f4); color: #06121e; box-shadow: 0 10px 26px rgba(0, 0, 0, .35); }
 .house-steam .plus-promo-perks .i { color: #66c0f4; }
 .house-steam .plus-promo-title { color: #eaf4fb; }
