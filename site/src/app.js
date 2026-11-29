@@ -49,6 +49,13 @@ let promptDraft = '';
 let connectionVersion = 0;
 let feedScrollTop = 0;
 let feedObserver = null;
+// The feed's layout: 1 — one post a screen, like TikTok; 2 or 3 — a grid with that many columns, like a photo
+// library. Pinching moves between them, the button in the top left corner jumps between the feed and the grid.
+let feedLayout = 1;
+let gridColumns = 2; // the grid the button opens: the last one used
+let gridScrollTop = 0;
+let feedJump = null; // { id, nth, rect } — the post a grid tile opens in the feed, and where the tile was
+let gridFocus = null; // { id, nth, rect } — the post the feed was on when it became a grid
 let activity = { items: [], loaded: false, loading: false }; // the notification list, loaded when opened
 let installPrompt = null; // Chrome's "install app" offer, kept for the button in settings
 let localFeedPrefs = null;
@@ -459,6 +466,7 @@ function render(force = true) {
   if (view === 'inbox' && current.page) markRead(current.page);
   document.body.dataset.section = view;
   document.body.dataset.view = view === 'feed' ? 'feed' : 'page';
+  document.body.classList?.toggle?.('feed-grid-on', view === 'feed' && feedLayout > 1);
   document.title = `${sectionTitles[view]} · про.стим`;
   renderChrome(view, current);
   const key = view === 'feed' ? `feed:${feedCategory}` : `${view}/${current.page}/${current.extra}/${current.more}`;
@@ -498,7 +506,7 @@ function renderChrome(view, current) {
   if (isService) {
     topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${services.map(([id, label]) => id === 'feed' && view === 'feed'
       ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}</a>`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() : ''}${bellHtml()}`;
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}${bellHtml()}`;
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
@@ -598,11 +606,23 @@ function afterRender(view, changedPage, current) {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, 0); }
     return;
   }
+  if (feedLayout > 1) { setupFeedGrid(); return; }
   const feed = document.querySelector('#feed');
   if (!feed) return;
   sizeFeed(feed);
   watchFeedSize(feed);
   feed.scrollTop = feedScrollTop;
+  // Opened from a grid tile: the feed starts on that post, and the post grows out of the tile.
+  if (feedJump) {
+    const jump = feedJump;
+    feedJump = null;
+    const item = feedItemFor(feed, jump.id, jump.nth);
+    if (item) {
+      feed.scrollTop = item.offsetTop;
+      feedScrollTop = feed.scrollTop;
+      if (jump.rect) requestAnimationFrame(() => growFromTile(item, jump.rect));
+    }
+  }
   feed.addEventListener('scroll', () => {
     feedScrollTop = feed.scrollTop;
     // Decorative animations pause while the feed moves, so scrolling keeps the full frame rate.
@@ -611,6 +631,7 @@ function afterRender(view, changedPage, current) {
     scrollIdleTimer = setTimeout(() => document.body.classList.remove('scrolling'), 180);
   }, { passive: true });
   feed.addEventListener('wheel', onFeedWheel, { passive: true });
+  feed.addEventListener('wheel', onPinchWheel, { passive: false });
   if (typeof IntersectionObserver === 'function' && feed.querySelectorAll) {
     feed.classList.add('io');
     markNextAds(feed);
@@ -1018,6 +1039,15 @@ function extendFeedNear(item) {
   const items = feed?.querySelectorAll?.('.feed-item');
   if (!items?.length || !feedOrder || feedOrder.done) return;
   if (Array.prototype.indexOf.call(items, item) < items.length - 2) return;
+  const added = growFeedOrder();
+  feed.insertAdjacentHTML?.('beforeend', added.map(feedEntryHtml).join(''));
+  markNextAds(feed);
+  observeFeedItems(feed);
+}
+
+// The next round of the feed, added to its order; the feed and the grid both draw from it.
+function growFeedOrder() {
+  if (!feedOrder || feedOrder.done) return [];
   const { list } = feedPool();
   let added;
   if (!list.length) {
@@ -1037,9 +1067,7 @@ function extendFeedNear(item) {
     added = placeAds(added, feedAds(), feedOrder.adState ||= { since: 0, next: 0 }, houseAds());
   }
   feedOrder.entries.push(...added);
-  feed.insertAdjacentHTML?.('beforeend', added.map(feedEntryHtml).join(''));
-  markNextAds(feed);
-  observeFeedItems(feed);
+  return added;
 }
 
 function feedEndHtml(kind) {
@@ -1060,10 +1088,323 @@ function feedEntryHtml(entry) {
 
 function renderFeed() {
   if (!feedOrder || feedOrder.key !== feedKey()) buildFeedOrder();
+  if (feedLayout > 1) return renderFeedGrid();
   const items = feedOrder.entries.map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
   const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
   return `<h1 class="sr-only">Лента проектов</h1><div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div><div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
 }
+
+/* The feed as a grid. Pinching out (or the button in the top left corner) turns the one-post-a-screen feed
+   into a grid of 2 columns, then 3, like a photo library; pinching in goes back. The grid shows stills —
+   videos stand still on a frame — so nothing plays and the feed's own logic (video, ads, views) stays as it
+   was. A tap on a tile opens the feed on that post, growing out of the tile; holding a tile opens the post. */
+
+function layoutButtonHtml() {
+  const grid = feedLayout > 1;
+  const label = grid ? 'Обычная лента' : 'Лента сеткой';
+  return `<button class="top-layout" data-action="feed-layout" aria-label="${label}" title="${label}">${icon(grid ? 'rows' : 'grid')}</button>`;
+}
+
+// Posts of the feed in its order, without ads and separators; nth tells repeats of a post in later rounds apart.
+function gridTilesHtml(entries, counts = new Map()) {
+  return entries.map(entry => {
+    if (!entry.id || entry.ad) return '';
+    const project = projectById(entry.id);
+    if (!project || !visibleInFeed(project)) return '';
+    const nth = counts.get(entry.id) || 0;
+    counts.set(entry.id, nth + 1);
+    const id = escapeHtml(project.id);
+    return `<button class="grid-tile" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="grid-meta">${thumbKindHtml(project)}<b>${escapeHtml(project.title)}</b></span></button>`;
+  }).join('');
+}
+
+function renderFeedGrid() {
+  const tiles = gridTilesHtml(feedOrder.entries) || emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`);
+  const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
+  return `<h1 class="sr-only">Лента проектов сеткой</h1><div class="feed-grid cols-${feedLayout}" id="feed-grid"><div class="grid-inner">${tiles}</div></div>${chip}`;
+}
+
+function setupFeedGrid() {
+  const grid = document.querySelector('#feed-grid');
+  if (!grid) return;
+  fillGrid(grid);
+  grid.scrollTop = gridScrollTop;
+  if (gridFocus) {
+    const focus = gridFocus;
+    gridFocus = null;
+    const tile = gridTileFor(grid, focus.id, focus.nth);
+    if (tile) {
+      grid.scrollTop = Math.max(0, tile.offsetTop - (grid.clientHeight - tile.offsetHeight) / 2);
+      gridScrollTop = grid.scrollTop;
+      if (focus.rect) requestAnimationFrame(() => shrinkToTile(grid, tile, focus.rect));
+    }
+  }
+  grid.addEventListener('wheel', onPinchWheel, { passive: false });
+  grid.addEventListener('scroll', () => {
+    gridScrollTop = grid.scrollTop;
+    if (grid.scrollTop + grid.clientHeight * 2.5 > grid.scrollHeight) growGrid(grid);
+  }, { passive: true });
+}
+
+// The grid keeps a couple of screens ahead, round after round, like the feed.
+function fillGrid(grid) {
+  for (let round = 0; round < 3 && grid.scrollHeight < grid.clientHeight * 2.5 && feedOrder && !feedOrder.done; round += 1) growGrid(grid);
+}
+
+function growGrid(grid) {
+  const inner = grid.querySelector?.('.grid-inner');
+  if (!inner || !feedOrder || feedOrder.done) return;
+  const before = feedOrder.entries.length;
+  const added = growFeedOrder();
+  if (!added.length) return;
+  const counts = new Map();
+  feedOrder.entries.slice(0, before).forEach(entry => { if (entry.id && !entry.ad) counts.set(entry.id, (counts.get(entry.id) || 0) + 1); });
+  inner.insertAdjacentHTML?.('beforeend', gridTilesHtml(added, counts));
+}
+
+const tileSelector = (id, nth) => `[data-key="${String(id).replace(/["\\]/g, '')}:${nth}"]`;
+
+function gridTileFor(grid, id, nth) {
+  return grid.querySelector?.(`.grid-tile${tileSelector(id, nth)}`) || grid.querySelector?.(`.grid-tile[data-id="${String(id).replace(/["\\]/g, '')}"]`);
+}
+
+function feedItemFor(feed, id, nth) {
+  const list = feed.querySelectorAll?.(`.feed-item[data-project="${String(id).replace(/["\\]/g, '')}"]:not(.is-boosted)`) || [];
+  return list[nth] || list[0] || null;
+}
+
+// The post the feed is on: an ad or a separator on screen gives way to the next post.
+function currentFeedEntry() {
+  const feed = document.querySelector('#feed');
+  const items = [...(feed?.querySelectorAll?.('.feed-item') || [])];
+  if (!items.length) return null;
+  const index = Math.min(items.length - 1, Math.round(feed.scrollTop / (feed.clientHeight || 1)));
+  const isPost = item => item?.dataset?.project && !item.classList.contains('is-boosted');
+  const item = items.slice(index).find(isPost) || items.slice(0, index).reverse().find(isPost);
+  if (!item) return null;
+  const id = item.dataset.project;
+  const nth = Math.max(0, [...feed.querySelectorAll(`.feed-item[data-project="${id.replace(/["\\]/g, '')}"]:not(.is-boosted)`)].indexOf(item));
+  return { id, nth, rect: item.querySelector?.('.card-media')?.getBoundingClientRect?.() || null };
+}
+
+const motionOk = () => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+const LAYOUT_EASE = 'cubic-bezier(.2, .8, .2, 1)';
+
+function setFeedLayout(next, point = null) {
+  const layout = Math.max(1, Math.min(3, next));
+  if (layout === feedLayout || route().section !== 'feed') return;
+  haptic('select');
+  if (feedLayout === 1) {
+    gridFocus = currentFeedEntry();
+    endView();
+    feedLayout = layout;
+    gridColumns = layout;
+    render();
+    return;
+  }
+  if (layout === 1) {
+    const grid = document.querySelector('#feed-grid');
+    const tile = (point && tileAtPoint(point)) || firstVisibleTile(grid);
+    feedJump = tile ? { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect() } : null;
+    feedLayout = 1;
+    render();
+    return;
+  }
+  relayoutGrid(layout, point);
+}
+
+function openFromGrid(tile) {
+  if (!tile?.dataset?.id) return;
+  feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect?.() || null };
+  feedLayout = 1;
+  render();
+}
+
+function tileAtPoint(point) {
+  return document.elementFromPoint?.(point.x, point.y)?.closest?.('.grid-tile') || null;
+}
+
+function firstVisibleTile(grid) {
+  const top = grid?.getBoundingClientRect?.().top || 0;
+  return [...(grid?.querySelectorAll?.('.grid-tile') || [])].find(tile => tile.getBoundingClientRect().bottom > top + 60) || null;
+}
+
+// 2 ↔ 3 columns: the tile under the fingers stays where it was, and every tile on screen glides from its old
+// place and size to the new one.
+function relayoutGrid(layout, point) {
+  const grid = document.querySelector('#feed-grid');
+  if (!grid) { feedLayout = layout; render(); return; }
+  const view = grid.getBoundingClientRect();
+  const anchor = (point && tileAtPoint(point)) || firstVisibleTile(grid);
+  const anchorTop = anchor ? anchor.getBoundingClientRect().top : 0;
+  const before = new Map();
+  grid.querySelectorAll('.grid-tile').forEach(tile => {
+    const rect = tile.getBoundingClientRect();
+    if (rect.bottom > view.top - 200 && rect.top < view.bottom + 200) before.set(tile.dataset.key, rect);
+  });
+  feedLayout = layout;
+  gridColumns = layout;
+  grid.classList.remove('cols-2', 'cols-3');
+  grid.classList.add(`cols-${layout}`);
+  document.querySelector('.top-layout')?.replaceWith?.(htmlElement(layoutButtonHtml()));
+  fillGrid(grid);
+  if (anchor) grid.scrollTop = Math.max(0, grid.scrollTop + anchor.getBoundingClientRect().top - anchorTop);
+  gridScrollTop = grid.scrollTop;
+  if (!motionOk()) return;
+  grid.querySelectorAll('.grid-tile').forEach(tile => {
+    const now = tile.getBoundingClientRect();
+    if (now.bottom < view.top || now.top > view.bottom || typeof tile.animate !== 'function') return;
+    const was = before.get(tile.dataset.key);
+    if (!was) { tile.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: LAYOUT_EASE }); return; }
+    const scale = was.width / now.width;
+    tile.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${scale})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 380, easing: LAYOUT_EASE });
+  });
+}
+
+function htmlElement(html) {
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  return holder.firstElementChild;
+}
+
+// How to draw a rectangle `to` so it looks like `from`: one scale for both sides (no stretching), the overflow
+// cut off with clip-path, like the photo library does when a photo opens or closes.
+function coverTransform(from, to, radius) {
+  const scale = Math.max(from.width / to.width, from.height / to.height);
+  const cropX = Math.max(0, (to.width - from.width / scale) / 2);
+  const cropY = Math.max(0, (to.height - from.height / scale) / 2);
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  return { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, clipPath: `inset(${cropY}px ${cropX}px round ${radius / scale}px)` };
+}
+
+// Grid → feed: the post grows out of its tile to the full screen; its title and buttons fade in after.
+function growFromTile(item, rect) {
+  const media = item.querySelector?.('.card-media');
+  if (!media || typeof media.animate !== 'function' || !motionOk()) return;
+  const to = media.getBoundingClientRect();
+  const start = coverTransform(rect, to, 12);
+  media.animate([{ ...start, transformOrigin: '50% 50%' }, { transform: 'none', clipPath: `inset(0px 0px round ${parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0}px)`, transformOrigin: '50% 50%' }], { duration: 420, easing: LAYOUT_EASE });
+  item.querySelectorAll?.('.card-info, .rail, .card-shade').forEach(part => part.animate?.([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], { duration: 480, easing: 'ease-out' }));
+}
+
+// Feed → grid: the tile of the post comes from the full screen down to its place, the others fade in around it.
+function shrinkToTile(grid, tile, rect) {
+  if (!motionOk() || typeof tile.animate !== 'function') return;
+  const to = tile.getBoundingClientRect();
+  const scale = Math.max(rect.width / to.width, rect.height / to.height);
+  const dx = rect.left + rect.width / 2 - (to.left + to.width / 2);
+  const dy = rect.top + rect.height / 2 - (to.top + to.height / 2);
+  tile.style.zIndex = '3';
+  tile.animate([{ transformOrigin: '50% 50%', transform: `translate(${dx}px, ${dy}px) scale(${scale})`, borderRadius: '0px' }, { transformOrigin: '50% 50%', transform: 'none' }], { duration: 420, easing: LAYOUT_EASE }).finished?.then?.(() => { tile.style.zIndex = ''; }).catch?.(() => {});
+  const view = grid.getBoundingClientRect();
+  grid.querySelectorAll('.grid-tile').forEach(other => {
+    if (other === tile) return;
+    const box = other.getBoundingClientRect();
+    if (box.bottom < view.top || box.top > view.bottom) return;
+    other.animate?.([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 0, transform: 'scale(.92)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 460, easing: LAYOUT_EASE });
+  });
+}
+
+// Pinching: two fingers apart zoom in (fewer columns, back to the feed), together zoom out (more columns).
+// A trackpad pinch arrives as a wheel with Ctrl (Chrome, Firefox) or as gesture events (Safari).
+let pinch = null;
+const pinchArea = target => !modal.open && target?.closest?.('#feed, #feed-grid');
+const touchGap = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+
+function pinchStep(ratio, point) {
+  if (ratio < 0.7 && feedLayout < 3) { setFeedLayout(feedLayout + 1, point); return true; }
+  if (ratio > 1.42 && feedLayout > 1) { setFeedLayout(feedLayout - 1, point); return true; }
+  return false;
+}
+
+function pinchFeedback(scale, point) {
+  const area = document.querySelector('#feed-grid, #feed');
+  if (!area?.style) return;
+  area.style.transition = scale === 1 ? 'transform .3s cubic-bezier(.2, .8, .2, 1)' : 'none';
+  area.style.transformOrigin = point ? `${point.x}px ${point.y}px` : '';
+  area.style.transform = scale === 1 ? '' : `scale(${Math.max(0.88, Math.min(1.1, scale))})`;
+}
+
+document.addEventListener('touchstart', event => {
+  if (event.touches.length !== 2 || !pinchArea(event.target)) return;
+  releaseFeedHold();
+  pullState = null;
+  setPull(0);
+  pinch = { base: touchGap(event.touches) };
+}, { passive: true });
+// The feed and the grid have touch-action: pan-y, so the browser leaves pinching to the page and this
+// listener can stay passive: scrolling never waits for it.
+document.addEventListener('touchmove', event => {
+  if (!pinch || event.touches.length !== 2) return;
+  const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
+  const gap = touchGap(event.touches);
+  if (pinchStep(gap / pinch.base, point)) { pinch.base = gap; pinchFeedback(1); return; }
+  pinchFeedback(gap / pinch.base, point);
+}, { passive: true });
+['touchend', 'touchcancel'].forEach(name => document.addEventListener(name, event => {
+  if (!pinch || event.touches.length >= 2) return;
+  pinch = null;
+  pinchFeedback(1);
+}));
+
+// Set on the feed and the grid only, so ordinary scrolling elsewhere is never held up by it.
+const wheelPinch = { sum: 0, until: 0, timer: 0 };
+function onPinchWheel(event) {
+  if (!event.ctrlKey || modal.open) return;
+  event.preventDefault();
+  wheelPinch.sum += event.deltaY;
+  clearTimeout(wheelPinch.timer);
+  wheelPinch.timer = setTimeout(() => { wheelPinch.sum = 0; }, 240);
+  if (Date.now() < wheelPinch.until || Math.abs(wheelPinch.sum) < 40) return;
+  const point = { x: event.clientX, y: event.clientY };
+  if (wheelPinch.sum > 0 ? feedLayout < 3 : feedLayout > 1) setFeedLayout(feedLayout + (wheelPinch.sum > 0 ? 1 : -1), point);
+  wheelPinch.sum = 0;
+  wheelPinch.until = Date.now() + 450;
+}
+
+let gesture = null;
+document.addEventListener('gesturestart', event => {
+  if (!pinchArea(event.target)) return;
+  event.preventDefault();
+  gesture = { base: 1 };
+}, { passive: false });
+document.addEventListener('gesturechange', event => {
+  if (!gesture) return;
+  event.preventDefault();
+  if (pinch) return; // a touch screen already handles it with touches
+  if (pinchStep(event.scale / gesture.base, { x: event.clientX, y: event.clientY })) gesture.base = event.scale;
+}, { passive: false });
+document.addEventListener('gestureend', () => { gesture = null; });
+
+// Holding a tile opens the post itself; a tap opens the feed on it.
+let tileHold = null;
+document.addEventListener('pointerdown', event => {
+  const tile = event.target.closest?.('#feed-grid .grid-tile');
+  if (!tile || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  clearTimeout(tileHold?.timer);
+  tile.classList.add('pressing');
+  tileHold = { tile, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+    const hold = tileHold;
+    tileHold = null;
+    tile.classList.remove('pressing');
+    if (!hold || pinch) return;
+    haptic('select');
+    document.addEventListener('click', stopSwipeClick, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', stopSwipeClick, true), 600);
+    openProject(tile.dataset.id);
+  }, 450) };
+});
+document.addEventListener('pointermove', event => {
+  if (tileHold && Math.hypot(event.clientX - tileHold.x, event.clientY - tileHold.y) > 10) { clearTimeout(tileHold.timer); tileHold.tile.classList.remove('pressing'); tileHold = null; }
+});
+['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, () => {
+  if (!tileHold) return;
+  clearTimeout(tileHold.timer);
+  tileHold.tile.classList.remove('pressing');
+  tileHold = null;
+}));
+document.addEventListener('contextmenu', event => { if (event.target.closest?.('#feed-grid .grid-tile')) event.preventDefault(); });
 
 function feedItem(project, reason = '', ad = '') {
   const id = escapeHtml(project.id);
@@ -1164,6 +1505,7 @@ async function refreshFeed() {
 }
 
 function onFeedWheel(event) {
+  if (event.ctrlKey) return; // a trackpad pinch changes the layout, it is not a pull
   const feed = event.currentTarget;
   const now = Date.now();
   if (now < feedWheelMuteUntil) { wheelPull.last = now; wheelPull.armed = false; return; }
@@ -4589,6 +4931,8 @@ document.addEventListener('click', async event => {
   }
   else if (action === 'slide') changeSlide(id, Number(target.dataset.direction));
   else if (action === 'feed-step') stepFeed(Number(target.dataset.direction));
+  else if (action === 'feed-layout') setFeedLayout(feedLayout > 1 ? 1 : gridColumns);
+  else if (action === 'grid-open') openFromGrid(target);
   else if (action === 'step') {
     openStep = id;
     const index = steamSteps.findIndex(step => step.id === id);
@@ -6981,7 +7325,7 @@ function haptic(kind = 'tap') {
 
 // Which taps answer with which tick. Everything else stays silent: a buzz on every button tires.
 const hapticActions = {
-  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
+  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'feed-layout': 'select', 'grid-open': 'tap', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
   'comment-accept': 'success', 'playtest-join': 'tap', 'pin-comment': 'tap', 'plus-trial': 'tap',
   'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'

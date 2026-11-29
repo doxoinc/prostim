@@ -4058,3 +4058,33 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .pref-actions button .i { font-size: 16px; }
 .pref-actions button.hidden .i { font-size: 17px; }
 .git-refresh { width: 32px; height: 32px; font-size: 16px; }
+
+/* The feed as a grid (2 or 3 columns) and the switch in the top left corner */
+.top-layout { position: absolute; left: 14px; top: 50%; width: 44px; height: 44px; margin-top: -22px; display: grid; place-items: center; border-radius: 13px; color: var(--muted); font-size: 22px; transition: color .15s, background-color .15s; }
+.top-layout:hover { color: var(--text); background: var(--surface-2); }
+.top-layout .i { stroke-width: 2; }
+#feed, .feed-grid { touch-action: pan-y; }
+body.feed-grid-on #topbar { background: linear-gradient(var(--bg) 62%, rgba(12, 14, 13, 0)); }
+.feed-grid { position: fixed; top: 0; bottom: 0; left: var(--dock-w); right: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: calc(var(--top-h) + 6px) 16px 32px; background: var(--bg); }
+.feed-grid::-webkit-scrollbar { display: none; }
+.grid-inner { --cols: 2; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; max-width: 780px; margin: 0 auto; }
+.feed-grid.cols-3 .grid-inner { --cols: 3; gap: 6px; }
+.grid-tile { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 14px; background: var(--surface); text-align: left; isolation: isolate; transition: filter .15s, transform .3s var(--ease); }
+.feed-grid.cols-3 .grid-tile { border-radius: 9px; }
+.grid-tile::after { content: ""; position: absolute; z-index: 1; inset: 55% 0 0; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .62)); pointer-events: none; }
+.grid-tile:active { filter: brightness(.85); }
+.grid-tile.pressing { transform: scale(.96); transition: transform .45s var(--ease); }
+.grid-meta { position: absolute; z-index: 2; left: 10px; right: 10px; bottom: 9px; display: flex; align-items: center; gap: 6px; min-width: 0; color: #fff; font-size: 13px; font-weight: 700; line-height: 1.15; text-shadow: 0 1px 6px rgba(0, 0, 0, .4); }
+.grid-meta b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.feed-grid.cols-3 .grid-meta { left: 7px; bottom: 6px; }
+.feed-grid.cols-3 .grid-meta b { display: none; }
+.grid-inner > .empty { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .top-layout { left: 6px; top: var(--safe-t); margin-top: 4px; }
+  body[data-view="feed"] .top-layout { color: #fff; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
+  .feed-grid { left: 0; bottom: calc(var(--tab-h) + var(--safe-b)); padding: calc(var(--top-h) + var(--safe-t) + 2px) 3px 12px; }
+  .grid-inner { gap: 3px; }
+  .feed-grid.cols-3 .grid-inner { gap: 2px; }
+  .grid-tile { border-radius: 10px; }
+  .feed-grid.cols-3 .grid-tile { border-radius: 6px; }
+}

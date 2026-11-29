@@ -637,3 +637,21 @@ test('familiar icons instead of words: sun and moon beside a wide «Как на 
   assert.match(who, /cap-seg/);
   assert.match(who, /<\/svg><small>Никто<\/small>/, 'a light caption under the icon');
 });
+
+test('the feed as a grid: stills of posts without ads, repeats told apart, a corner switch for each layout', () => {
+  const app = createApp();
+  runInContext(`online = true; remote = { projects: [{ id: 'v1', title: 'Видео', handle: 'a', category: 'games', media: [{ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/p.jpg' }] }, { id: 'f1', title: 'Фото', handle: 'b', category: 'apps', media: [{ type: 'image', url: '/uploads/1.jpg' }, { type: 'image', url: '/uploads/2.jpg' }] }] };`, app.context);
+  const tiles = runInContext(`gridTilesHtml([{ id: 'v1' }, { ad: 'plus' }, { id: 'f1', ad: 'boost-1' }, { sep: 'end' }, { id: 'f1' }, { id: 'v1', reason: 'again' }])`, app.context);
+  assert.equal((tiles.match(/class="grid-tile"/g) || []).length, 3, 'ads and separators stay out of the grid');
+  assert.match(tiles, /data-key="v1:0"/);
+  assert.match(tiles, /data-key="v1:1"/, 'the second round of a post is its own tile');
+  assert.match(tiles, /data-key="f1:0"/, 'a promoted copy does not count');
+  assert.doesNotMatch(tiles, /data-feed-video|autoplay|<video[^>]*loop/, 'nothing plays in the grid');
+  assert.match(tiles, /thumb-kind video/);
+  assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Лента сеткой"[^>]*><svg[^>]*><rect x="4" y="4"/, 'the feed offers the four squares');
+  runInContext('feedLayout = 3;', app.context);
+  assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Обычная лента"[^>]*><svg[^>]*><path d="M4\.5 6\.5h15/, 'the grid offers the three lines');
+  runInContext("feedOrder = { key: feedKey(), rounds: 1, done: true, adState: {}, entries: [{ id: 'v1' }, { id: 'f1' }] };", app.context);
+  assert.match(runInContext('renderFeed()', app.context), /class="feed-grid cols-3" id="feed-grid"/);
+  assert.equal(runInContext('pinchStep(1, null)', app.context), false, 'a small pinch changes nothing');
+});

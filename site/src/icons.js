@@ -52,6 +52,7 @@ const paths = {
   gRing: '<circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2.4"/>',
   gX: '<path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke-width="2.6"/>',
   gSquare: '<rect x="5" y="5" width="14" height="14" rx="1.5" fill="none" stroke-width="2.4"/>',
+  rows: '<path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h15"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
   // Frame shapes for picture blocks: square, tall 4:5, wide 16:9
