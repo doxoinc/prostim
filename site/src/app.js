@@ -4117,9 +4117,12 @@ function turnExtrasHtml(task, detail) {
 }
 
 function taskCostHtml(task) {
+  // Whose money ran out, at which provider: Claude in the cloud is Anthropic, GPT is OpenAI.
+  const gpt = task.engine === 'cloud-gpt';
+  const [provider, console_, other] = gpt ? ['OpenAI', 'platform.openai.com', 'Claude'] : ['Anthropic', 'console.anthropic.com', 'Codex'];
   const issue = task.cloudIssue === 'credit'
-    ? `<p class="run-issue">${icon('coins')}<span><b>У облака dotop закончились деньги у Anthropic.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери Codex или добавь свой ключ API, задача не списала ничего.</span></p>`
-    : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе Anthropic закончились деньги.</b> Пополни баланс на console.anthropic.com или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако dotop.</span></p>` : '';
+    ? `<p class="run-issue">${icon('coins')}<span><b>У облака dotop закончились деньги у ${provider}.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери ${other} или добавь свой ключ API, задача не списала ничего.</span></p>`
+    : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе ${provider} закончились деньги.</b> Пополни баланс на ${console_} или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако dotop.</span></p>` : '';
   const spent = task.cloud;
   if (!spent) return issue;
   const parts = [shortModel(spent.model ? (remote?.cloud?.models || []).find(item => item.id === spent.model)?.name || spent.model : ''), effortNames[task.effort] ? `рассуждения: ${effortNames[task.effort].toLowerCase()}` : '', `${tokensText(spent.input + spent.output)} токенов`].filter(Boolean);

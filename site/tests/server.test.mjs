@@ -76,8 +76,15 @@ function startOauthMock() {
       const sent = JSON.parse(body || '{}');
       anthropicCalls.push({ path: url.pathname, key: String(request.headers.authorization || '').replace(/^Bearer /, ''), body: sent });
       const usage = { input_tokens: 1000, input_tokens_details: { cached_tokens: 400 }, output_tokens: 500 };
+      const noQuota = JSON.stringify(sent.input || '').includes('NO_QUOTA');
+      if (noQuota && !sent.stream) { response.writeHead(429, { 'Content-Type': 'application/json' }); return response.end('{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","code":"insufficient_quota"}}'); }
       if (!sent.stream) return json({ id: 'resp_1', object: 'response', model: sent.model, output: [], usage });
       response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      if (noQuota) {
+        // The way the Responses API reports it on a stream: HTTP 200, then a failed response.
+        response.write(`event: response.failed\ndata: ${JSON.stringify({ type: 'response.failed', response: { id: 'resp_q', status: 'failed', error: { code: 'insufficient_quota', message: 'You exceeded your current quota, please check your plan and billing details.' } } })}\n\n`);
+        return response.end();
+      }
       response.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Сделано' })}\n\n`);
       response.write(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id: 'resp_1', model: sent.model, usage } })}\n\n`);
       return response.end();
@@ -1060,7 +1067,7 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   await owner('POST', '/api/auth/register', { handle: 'modelowner', name: 'Модели', password: 'secret12' }, { 'X-Forwarded-For': '10.3.0.1' });
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.3.0.2' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
-  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.7.0', engines: [{ id: 'cloud', label: 'Облако · Claude', ok: true }], workspaces: [{ key: 'm', name: 'm' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.7.0', engines: [{ id: 'cloud', label: 'Облако · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако · GPT', ok: true }], workspaces: [{ key: 'm', name: 'm' }], allow: 'edit' }) }).then(response => response.json());
   const workspaceId = hello.workspaces.m;
   const made = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай меню', mode: 'edit', engine: 'cloud', model: 'claude-sonnet-5-5', effort: 'high' });
   assert.equal(made.body.task.model, 'claude-sonnet-5-5');
@@ -1090,4 +1097,14 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   const refused = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud' });
   assert.equal(refused.status, 403);
   assert.match(refused.body.error, /на паузе.*не твой баланс/);
+
+  // GPT: OpenAI reports «no quota» inside the stream (HTTP 200) — the task learns it and the GPT half pauses too.
+  const gptTask = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'gpt', mode: 'edit', engine: 'cloud-gpt' });
+  assert.equal(gptTask.status, 200, JSON.stringify(gptTask.body));
+  const quota = await fetch(`${base}/llm/openai/v1/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}~${gptTask.body.task.id}`, 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'gpt-5-codex', stream: true, input: 'NO_QUOTA' }) });
+  assert.match(await quota.text(), /insufficient_quota/);
+  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === gptTask.body.task.id).cloudIssue, 'credit');
+  assert.equal((await owner('GET', '/api/cloud')).body.cloud.paused.gpt, true);
+  const refusedGpt = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud-gpt' });
+  assert.match(refusedGpt.body.error, /GPT на паузе.*OpenAI.*не твой баланс/);
 });

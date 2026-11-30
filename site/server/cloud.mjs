@@ -223,7 +223,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   const creditOut = { claude: 0, gpt: 0 };
   const CREDIT_PAUSE = 10 * 60 * 1000;
   const outOfCredit = provider => Date.now() - creditOut[provider] < CREDIT_PAUSE;
-  const creditMessage = error => /credit balance|insufficient_quota|billing/i.test(JSON.stringify(error || {}));
+  const creditMessage = error => /credit balance|insufficient_quota|billing|quota exceeded|exceeded your current quota/i.test(JSON.stringify(error || {}));
 
   const blockedCountry = address => {
     const country = countryOf(address);
@@ -531,6 +531,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const decoder = new TextDecoder();
     let buffer = '';
     let usage = null;
+    // OpenAI may answer a streamed request with 200 and put «no quota» into the stream (response.failed or error).
+    let creditFailed = false;
     const chunks = [];
     try {
       for await (const chunk of upstream.body) {
@@ -542,13 +544,18 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
           const line = buffer.slice(0, index).trim();
           buffer = buffer.slice(index + 1);
           if (!line.startsWith('data:')) continue;
-          try { const event = JSON.parse(line.slice(5)); if (event.type === 'response.completed' && event.response?.usage) usage = event.response.usage; } catch {}
+          try {
+            const event = JSON.parse(line.slice(5));
+            if (event.type === 'response.completed' && event.response?.usage) usage = event.response.usage;
+            if ((event.type === 'response.failed' || event.type === 'error') && creditMessage(event)) creditFailed = true;
+          } catch {}
         }
       }
     } catch (error) {
       if (!abort.signal.aborted) console.error('cloud gpt stream:', error?.message || error);
     }
     response.end();
+    if (creditFailed) return noteCredit('gpt', own, who.task);
     if (upstream.status >= 400) {
       if (!streamed && creditMessage(Buffer.concat(chunks).toString('utf8'))) noteCredit('gpt', own, who.task);
       return;

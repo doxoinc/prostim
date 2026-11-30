@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.8.0';
+const VERSION = '0.8.1';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -301,6 +301,17 @@ await saveConfig(config);
 keepAwake();
 
 let engines = await detectEngines();
+let enginesAt = Date.now();
+// A sign-in done after the agent started («claude auth login», «codex login») reaches the site by itself: the
+// engines are asked again every 30 seconds while one is not ready, every 5 minutes otherwise.
+async function refreshEngines() {
+  if (Date.now() - enginesAt < (engines.some(engine => !engine.ok && engine.id !== 'demo') ? 30000 : 300000)) return;
+  enginesAt = Date.now();
+  const before = JSON.stringify(engines.map(({ id, ok }) => [id, ok]));
+  engines = await detectEngines();
+  const changed = engines.filter(engine => !JSON.parse(before).some(([id, ok]) => id === engine.id && ok === engine.ok));
+  for (const engine of changed) console.log(`  ${engine.label}: ${engine.ok ? 'готов' : engine.note || 'не готов'}`);
+}
 const tasks = new Map();
 const queues = new Map();
 const authHeaders = { Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json', 'User-Agent': `prostim-agent/${VERSION}` };
@@ -683,6 +694,9 @@ function bindCancel(taskId, emitter) {
 }
 
 const loginHint = /not logged in|please run \/login|invalid api key|authentication|401|unauthori/i;
+// Codex set up with another provider (~/.codex/config.toml) whose key is not allowed the model.
+const modelHint = /403|forbidden|无权|not have access|does not have access|model_not_found|does not exist/i;
+const codexHint = text => loginHint.test(text) ? 'Выполни «codex login» на компьютере.' : /quota|billing/i.test(text) ? 'На ключе, с которым работает Codex на этом компьютере, закончились деньги или квота.' : modelHint.test(text) ? 'Codex на этом компьютере ходит к провайдеру из ~/.codex/config.toml, и его ключ не даёт эту модель: поменяй модель там или войди заново («codex login»). Или выбери «Облако dotop · GPT».' : '';
 
 function claudeTool(block, root) {
   const input = block.input || {};
@@ -799,7 +813,7 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
     else if (event.type === 'item.completed' && item.type === 'mcp_tool_call') emitter.push({ kind: 'tool', id: item.id, tool: 'other', name: `${item.server || 'mcp'}.${item.tool || ''}`, text: '' });
     else if (event.type === 'item.completed' && item.type === 'error' && !/unrecognized configuration|deprecated/i.test(item.message || '')) emitter.push({ kind: 'notice', text: clip(item.message, 2000) });
     else if (event.type === 'turn.completed') { finished = 'done'; emitter.push({ kind: 'done', ok: true, text: clip(lastMessage, 12000), durationMs: Date.now() - started, tokens: (event.usage?.input_tokens || 0) + (event.usage?.output_tokens || 0), sessionId }); }
-    else if (event.type === 'turn.failed' || event.type === 'error') { finished = 'error'; const text = event.error?.message || event.message || 'Ошибка Codex'; emitter.push({ kind: 'error', text: clip(text, 3000), hint: loginHint.test(text) ? 'Выполни «codex login» на компьютере.' : '' }); }
+    else if (event.type === 'turn.failed' || event.type === 'error') { finished = 'error'; const text = event.error?.message || event.message || 'Ошибка Codex'; emitter.push({ kind: 'error', text: clip(text, 3000), hint: cloud ? '' : codexHint(text) }); }
   }, cloud ? { PROSTIM_CLOUD_TOKEN: cloudToken(command.taskId) } : null);
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000) }); return 'error'; }
@@ -839,6 +853,7 @@ async function listen() {
   for (;;) {
     try {
       engines = await detectEngines();
+      enginesAt = Date.now();
       const greeting = await hello(true);
       const names = config.workspaces.map(item => item.name).join(', ');
       const engineList = orderedEngines().map(engine => `${engine.label}${engine.ok ? '' : ' (не готов)'}`).join(', ');
@@ -848,7 +863,7 @@ async function listen() {
       if (response.status === 401) { console.error('Сайт не узнал этот компьютер. Привяжи заново: --code НОВЫЙ-КОД'); process.exit(1); }
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
       delay = 1000;
-      const heartbeat = setInterval(() => hello().catch(() => {}), 25000);
+      const heartbeat = setInterval(() => refreshEngines().catch(() => {}).then(() => hello()).catch(() => {}), 25000);
       const decoder = new TextDecoder();
       let buffer = '';
       try {
