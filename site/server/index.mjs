@@ -331,6 +331,25 @@ function taskSummary(task) {
 // The newest agent, read from the file the site hands out: the site can say when a computer runs an older one.
 const AGENT_LATEST = (/const VERSION = '([\d.]+)'/.exec(readFileSync(agentFile, 'utf8')) || [])[1] || '';
 
+// An engine as the agent reports it. From 0.9.0 Claude Code and Codex also say which models a task may ask
+// for (with the levels of reasoning each one has), what the program runs by itself, and, on a cloud
+// computer, that the person can sign in to their own account from the site.
+const ENGINE_MODEL = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+const cleanEfforts = list => (Array.isArray(list) ? list : []).filter(level => CLOUD_EFFORTS.includes(level)).filter((level, index, all) => all.indexOf(level) === index);
+
+function cleanEngine(engine) {
+  const clean = { id: cleanText(engine?.id, 20), label: cleanText(engine?.label, 60), version: cleanText(engine?.version, 40), ok: Boolean(engine?.ok), note: cleanText(engine?.note, 200) };
+  if (!['claude', 'codex'].includes(clean.id)) return clean;
+  if (Array.isArray(engine.models)) {
+    clean.models = engine.models.slice(0, 16).filter(model => ENGINE_MODEL.test(String(model?.id || ''))).map(model => ({ id: model.id, name: cleanText(model.name, 40) || model.id, note: cleanText(model.note, 60), efforts: cleanEfforts(model.efforts) }));
+    clean.model = ENGINE_MODEL.test(String(engine.model || '')) ? engine.model : '';
+    clean.effort = CLOUD_EFFORTS.includes(engine.effort) ? engine.effort : '';
+    clean.efforts = cleanEfforts(engine.efforts);
+  }
+  if (engine.login === true) Object.assign(clean, { login: true, account: engine.account === true });
+  return clean;
+}
+
 // What a computer can run, as its agent reported it. Agents before 0.5.0 do not know the cloud, and early
 // 0.5.0 ones know only its Claude: the missing ones are listed as unavailable, with the way to get them.
 function deviceEngines(device) {
@@ -3054,10 +3073,18 @@ function createTask(user, workspaceId, body, extra = {}) {
     const why = cloud.refusal(D.users[device.ownerId], '', engine === 'cloud-gpt' ? 'gpt' : 'claude');
     if (why) fail(403, why);
   }
-  // A model and a level of reasoning for the cloud: the server enforces them on every model call.
+  // A model and a level of reasoning for the cloud: the server enforces them on every model call. For Claude
+  // Code and Codex on the computer's own account the agent passes them to the program: only a model the
+  // agent listed, and only a level that engine (or that model) has.
+  const reported = device?.engines?.find(item => item.id === engine);
+  const ownModel = reported?.models?.find(item => item.id === body.model);
+  const ownLevels = ownModel?.efforts?.length ? ownModel.efforts : engine === 'claude' ? reported?.efforts || [] : CLOUD_EFFORTS;
   const cloudChoice = engine === 'cloud' || engine === 'cloud-gpt' ? {
     ...(engine === 'cloud' && CLOUD_MODELS.includes(body.model) ? { model: body.model } : {}),
     ...(CLOUD_EFFORTS.includes(body.effort) ? { effort: body.effort } : {})
+  } : reported?.models ? {
+    ...(ownModel ? { model: ownModel.id } : {}),
+    ...(ownLevels.includes(body.effort) ? { effort: body.effort } : {})
   } : {};
   let resumeSessionId = null;
   if (body.continue) {
@@ -3159,7 +3186,52 @@ on('DELETE', '/api/devices/:id', async ({ user, params }) => {
 
 /* Cloud computers: start, stop, what it costs; and the files of a box between its sessions */
 
-on('GET', '/api/box', async ({ user }) => { needUser(user); const view = boxes.view(user); if (!admin.featureOn('boxes')) view.enabled = false; return view; });
+on('GET', '/api/box', async ({ user }) => {
+  needUser(user);
+  const view = boxes.view(user);
+  if (!admin.featureOn('boxes')) view.enabled = false;
+  // Whether Claude Code and Codex inside are signed in to the person's own accounts (the agent says so).
+  const device = view.box?.deviceId ? D.devices[view.box.deviceId] : null;
+  // Always Claude first: the agent lists ready engines first, and the rows must not swap on a sign-in.
+  view.accounts = ['claude', 'codex'].map(id => (device?.engines || []).find(engine => engine.id === id && engine.login)).filter(Boolean).map(engine => ({ engine: engine.id, signedIn: Boolean(engine.account), ok: engine.ok }));
+  return view;
+});
+
+/* Sign-in to a person's own Claude or ChatGPT account on their cloud computer. The program inside runs its
+   own sign-in; the site shows the link it printed and passes the code from the provider's page on. Nothing
+   of it is kept here: no log line, no saved field. */
+
+function signInDevice(user, id, engineId) {
+  needUser(user);
+  if (!writeLimit(user.id)) fail(429, 'Слишком много запросов подряд');
+  const device = D.devices[id];
+  if (!device || device.ownerId !== user.id || device.revoked) fail(404, 'Компьютер не найден');
+  if (!['claude', 'codex'].includes(engineId)) fail(400, 'Войти можно в Claude или ChatGPT');
+  const engine = (device.engines || []).find(item => item.id === engineId);
+  if (!engine?.login) fail(409, versionAtLeast(device.version, '0.9.0') ? 'Вход своим аккаунтом есть только на облачном ПК' : 'Перезапусти облачный ПК — он обновится и научится входить в аккаунт');
+  return device;
+}
+
+on('POST', '/api/devices/:id/sign-in', async ({ user, params, body }) => {
+  const device = signInDevice(user, params.id, String(body.engine || ''));
+  const prompt = await callAgent(device, 'sign-in', { engine: body.engine }, 30000);
+  const url = /^https:\/\/[^\s"'<>]{8,2000}$/.test(String(prompt.url || '')) ? prompt.url : fail(502, 'Программа не дала ссылку для входа — попробуй ещё раз');
+  return { engine: body.engine, url, code: cleanText(prompt.code, 20), needsCode: Boolean(prompt.needsCode) };
+});
+
+on('POST', '/api/devices/:id/sign-in/code', async ({ user, params, body }) => {
+  const device = signInDevice(user, params.id, 'claude');
+  const code = String(body.code || '').trim();
+  if (!code || code.length > 2000) fail(400, 'Вставь код со страницы Claude');
+  await callAgent(device, 'sign-in-code', { code }, 60000);
+  return { ok: true };
+});
+
+on('POST', '/api/devices/:id/sign-out', async ({ user, params, body }) => {
+  const device = signInDevice(user, params.id, String(body.engine || ''));
+  await callAgent(device, 'sign-out', { engine: body.engine }, 30000);
+  return { ok: true };
+});
 on('POST', '/api/box/start', async ({ request, user, body }) => {
   needUser(user);
   if (!admin.featureOn('boxes')) fail(503, 'Облачный ПК временно выключен');
@@ -3234,7 +3306,9 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   if (!device) fail(401, 'Устройство не привязано');
   device.lastSeen = Date.now();
   device.allow = MODES.includes(body.allow) ? body.allow : device.allow;
-  device.engines = (Array.isArray(body.engines) ? body.engines : []).slice(0, 8).map(engine => ({ id: cleanText(engine.id, 20), label: cleanText(engine.label, 60), version: cleanText(engine.version, 40), ok: Boolean(engine.ok), note: cleanText(engine.note, 200) }));
+  const enginesBefore = JSON.stringify(device.engines || []);
+  device.engines = (Array.isArray(body.engines) ? body.engines : []).slice(0, 8).map(cleanEngine);
+  const enginesChanged = JSON.stringify(device.engines) !== enginesBefore;
   if (body.name) device.name = cleanText(body.name, 60);
   device.version = cleanText(body.version, 20);
   const reported = Array.isArray(body.workspaces) ? body.workspaces.slice(0, 30) : [];
@@ -3265,7 +3339,8 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
     }
   }
   db.save();
-  if (changed.length || body.first) notifyDevice(device);
+  // A sign-in finished on the computer, or an engine went missing: the pages showing it learn at once.
+  if (changed.length || body.first || enginesChanged) notifyDevice(device);
   return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device) };
 });
 

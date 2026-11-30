@@ -577,6 +577,64 @@ test('the model and reasoning panel sits by the task field: models of the engine
   assert.equal(runInContext(`tunePopHtml(${detail}, 'codex')`, app.context), '', 'nothing to tune on the computer');
 });
 
+test('Claude Code and Codex on the computer: the second button picks their model and reasoning', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { config: { agent: '0.9.0' } };`, app.context);
+  const claude = { id: 'claude', label: 'Claude Code', ok: true, models: [{ id: 'fable', name: 'Fable', note: 'самая сильная' }, { id: 'opus', name: 'Opus', note: 'сильная' }], model: '', effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] };
+  const codex = { id: 'codex', label: 'Codex', ok: true, models: [{ id: 'gpt-sol', name: 'GPT Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-terra', name: 'GPT Terra', efforts: ['low', 'medium', 'high'] }], model: 'gpt-sol', effort: 'low', efforts: ['low', 'medium', 'high'] };
+  const detail = JSON.stringify({ id: 'w1', device: { version: '0.9.0', name: 'Мак', engines: [claude, codex] } });
+  runInContext(`ai.details.set('w1', ${detail})`, app.context);
+  const plain = runInContext(`enginePickerHtml(${detail}, ${JSON.stringify([claude, codex])}, 'claude')`, app.context);
+  assert.match(plain, /class="tune-chip[^"]*"[^>]*aria-label="Модель и рассуждения: Claude Code, среднее"><b>Claude Code<\/b>/, 'nothing chosen: as the program has it');
+  assert.doesNotMatch(plain, /name="task-model"/, 'no model asked for');
+  assert.match(plain, /name="task-effort" value="medium"/, 'the level the program runs, shown and sent');
+  runInContext(`ai.model = { ...(ai.model || {}), [tuneKey('w1', 'claude')]: 'opus' }; setTuneEffort('w1', 'claude', 'max')`, app.context);
+  const chosen = runInContext(`enginePickerHtml(${detail}, ${JSON.stringify([claude, codex])}, 'claude')`, app.context);
+  assert.match(chosen, /name="task-model" value="opus"/);
+  assert.match(chosen, /name="task-effort" value="max"/);
+  assert.equal(runInContext(`ai.model.w1`, app.context), undefined, 'the cloud choice of the folder stays apart');
+  runInContext("ai.tuneOpen = 'w1'", app.context);
+  const pop = runInContext(`tunePopHtml(${detail}, 'claude')`, app.context);
+  assert.match(pop, /class="tune-models list"/);
+  assert.match(pop, /data-engine="claude" data-model="">.*Как в Claude Code/);
+  assert.match(pop, /aria-checked="true" class="tune-model on"[^>]*data-model="opus"/);
+  assert.match(pop, /на компьютере «Мак»/);
+  assert.doesNotMatch(pop, /<em>\$/, 'no prices: it is the person\'s own subscription');
+  // Codex: the levels follow the model; a level the model lacks becomes its strongest one below.
+  runInContext(`setTuneEffort('w1', 'codex', 'max')`, app.context);
+  assert.equal(runInContext(`localChoiceOf(${detail}, 'codex').effort`, app.context), 'max', 'GPT Sol (as in config.toml) has «max»');
+  runInContext(`ai.model[tuneKey('w1', 'codex')] = 'gpt-terra'`, app.context);
+  const terra = runInContext(`localChoiceOf(${detail}, 'codex')`, app.context);
+  assert.deepEqual([...terra.levels], ['low', 'medium', 'high']);
+  assert.equal(terra.effort, 'high');
+  assert.match(runInContext(`tunePopHtml(${detail}, 'codex')`, app.context), /max="2"[^>]*value="2"/);
+  // An agent before 0.9.0 lists no models: no second button for the programs.
+  const old = JSON.stringify({ id: 'w2', device: { version: '0.8.1', engines: [{ id: 'claude', label: 'Claude Code', ok: true }] } });
+  assert.doesNotMatch(runInContext(`enginePickerHtml(${old}, [{ id: 'claude', label: 'Claude Code', ok: true }], 'claude')`, app.context), /tune-chip|task-effort/);
+});
+
+test('the cloud computer page: own Claude and ChatGPT accounts, the sign-in steps of each', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' };`, app.context);
+  const view = box => JSON.stringify({ box: { status: 'running', online: true, deviceId: 'd-1' }, accounts: [{ engine: 'claude', signedIn: false, ok: false }, { engine: 'codex', signedIn: true, ok: true }], ...box });
+  const page = runInContext(`boxAccountsHtml(${view()})`, app.context);
+  assert.match(page, /Свои аккаунты/);
+  assert.match(page, /data-action="box-sign-in" data-id="d-1" data-engine="claude"/);
+  assert.match(page, /data-action="box-sign-out" data-id="d-1" data-engine="codex"/);
+  assert.match(page, /dotop его не хранит/);
+  runInContext(`ai.signIn = { engine: 'claude', url: 'https://claude.ai/oauth/authorize?x=1', needsCode: true }`, app.context);
+  const claude = runInContext(`boxAccountsHtml(${view()})`, app.context);
+  assert.match(claude, /href="https:\/\/claude\.ai\/oauth\/authorize\?x=1" target="_blank"/);
+  assert.match(claude, /<form id="sign-in-form" class="sign-code-form" data-id="d-1">/);
+  assert.match(claude, /data-action="box-sign-in-cancel"/);
+  runInContext(`ai.signIn = { engine: 'codex', url: 'https://auth.openai.com/codex/device', code: 'Q7RT-K2M9X' }`, app.context);
+  const codex = runInContext(`boxAccountsHtml(${JSON.stringify({ box: { status: 'running', online: true, deviceId: 'd-1' }, accounts: [{ engine: 'codex', signedIn: false }] })})`, app.context);
+  assert.match(codex, /<code>Q7RT-K2M9X<\/code>/);
+  assert.match(codex, /Жду, когда OpenAI подтвердит вход/);
+  assert.equal(runInContext(`boxAccountsHtml(${view({ box: { status: 'stopped', deviceId: 'd-1' } })})`, app.context), '', 'only while it runs');
+  assert.match(runInContext(`boxAccountsHtml(${view({ accounts: [] })})`, app.context), /Останови и запусти облачный ПК/, 'an old agent inside is told to restart');
+});
+
 test('«Опубликовать как обновление» is grey until the task changed files, and after it is published', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [{ id: 'p1', handle: 'm', title: 'Игра', workspaceId: 'w1', updates: [{ id: 'u1', taskId: 't3' }] }] };`, app.context);

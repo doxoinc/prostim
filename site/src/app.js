@@ -3611,6 +3611,10 @@ async function loadBox(quiet = false) {
   try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
   ai.boxLoading = false;
   ai.boxAt = Date.now();
+  // The sign-in that was waiting has come through: the steps give way to «Вход выполнен».
+  const waited = ai.signIn && (ai.box?.accounts || []).find(item => item.engine === ai.signIn.engine);
+  if (waited?.signedIn) { toast(`Вход в ${accountNames[waited.engine]} выполнен`); ai.signIn = null; }
+  if (ai.box?.box?.status !== 'running') ai.signIn = null;
   const current = route();
   if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') renderKeepingInput();
 }
@@ -3620,7 +3624,8 @@ async function loadBox(quiet = false) {
 function watchBox() {
   if (ai.boxLoading || ai.boxTimer || !ai.box) return;
   const age = Date.now() - (ai.boxAt || 0);
-  const busy = ['starting', 'stopping'].includes(ai.box.box?.status);
+  // A Codex sign-in finishes on OpenAI's page, not here: the page asks until the computer reports it.
+  const busy = ['starting', 'stopping'].includes(ai.box.box?.status) || ai.signIn?.engine === 'codex';
   const wait = busy ? Math.max(0, 4000 - age) : age > 15000 ? 0 : -1;
   if (wait < 0) return;
   ai.boxTimer = setTimeout(() => { ai.boxTimer = null; loadBox(true); }, wait);
@@ -3654,7 +3659,40 @@ function boxPageHtml() {
     : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить</button>`;
   const money = view.plus ? `<p class="box-money"><span>${icon('crown')} ${hours(view.minutesLeft)}</span><span>${icon('coins')} $${view.balanceUsd.toFixed(2)} <button class="text-link inline" data-action="cloud-usage">${icon('plus')}</button></span></p>` : '';
   const facts = `<div class="box-facts">${[['lock', 'Своя машина'], ['folder', 'Файлы до 3 ГБ'], ['clock', `Стоп через ${view.idleMinutes} мин без задач`]].map(([name, text]) => `<span>${icon(name)}${text}</span>`).join('')}</div>`;
-  return `<section class="block box-page"><div class="connect-sub"><h2 class="block-title">${icon('cloud')} Облачный ПК</h2>${helpLink('ai-cloud')}</div>${status}${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}${facts}</section>`;
+  return `<section class="block box-page"><div class="connect-sub"><h2 class="block-title">${icon('cloud')} Облачный ПК</h2>${helpLink('ai-cloud')}</div>${status}${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}${facts}</section>${boxAccountsHtml(view)}`;
+}
+
+/* «Свои аккаунты»: Claude Code and Codex inside the cloud computer signed in to the person's own Claude and
+   ChatGPT. The program runs its sign-in; the page shows its link (and Codex's one-time code) and passes the
+   code from claude.ai on. Nothing of it is saved: after a restart the person signs in again. */
+
+const accountNames = { claude: 'Claude', codex: 'ChatGPT' };
+
+function boxAccountsHtml(view) {
+  const box = view.box;
+  if (!box || box.status !== 'running' || !box.online) return '';
+  const accounts = view.accounts || [];
+  const intro = `<div class="connect-sub"><h2 class="block-title">${icon('user')} Свои аккаунты</h2>${helpLink('ai-cloud')}</div><p class="cstep-hint">Войди своим Claude или ChatGPT — задачи пойдут по твоей подписке, без расхода облака dotop.</p>`;
+  if (!accounts.length) return `<section class="block box-accounts">${intro}<p class="fine box-note">${icon('refresh')} Останови и запусти облачный ПК — он обновится и научится входить в аккаунт</p></section>`;
+  const rows = accounts.map(account => {
+    const name = accountNames[account.engine];
+    const flow = ai.signIn?.engine === account.engine ? signInStepsHtml(box.deviceId, ai.signIn) : '';
+    const failed = ai.signInError && ai.signInErrorEngine === account.engine ? `<p class="form-error">${escapeHtml(ai.signInError)}</p>` : '';
+    const button = account.signedIn
+      ? `<button class="btn btn-ghost btn-xs" data-action="box-sign-out" data-id="${escapeHtml(box.deviceId)}" data-engine="${account.engine}">Выйти</button>`
+      : flow ? `<button class="btn btn-ghost btn-xs" data-action="box-sign-in-cancel">Отмена</button>`
+      : `<button class="btn btn-primary btn-xs" data-action="box-sign-in" data-id="${escapeHtml(box.deviceId)}" data-engine="${account.engine}">Войти</button>`;
+    return `<div class="account-row ${account.signedIn ? 'on' : ''}"><span class="account-mark">${icon(account.engine === 'codex' ? 'code' : 'sparkle')}</span><span class="account-text"><b>${name}</b><small>${account.signedIn ? `${account.engine === 'codex' ? 'Codex' : 'Claude Code'} работает по твоей подписке` : `${account.engine === 'codex' ? 'Codex' : 'Claude Code'} · вход не выполнен`}</small></span>${account.signedIn ? icon('check') : ''}${button}</div>${flow}${failed}`;
+  }).join('');
+  return `<section class="block box-accounts">${intro}<div class="account-list">${rows}</div><p class="fine">После остановки облачного ПК вход нужно повторить — dotop его не хранит.</p></section>`;
+}
+
+function signInStepsHtml(deviceId, signIn) {
+  const open = `<div class="sign-link">${externalLink(signIn.url, 'btn btn-primary btn-sm', `${icon('external')}Открыть ${signIn.engine === 'codex' ? 'OpenAI' : 'claude.ai'}`)}<button class="icon-btn" data-action="copy" data-copy="${escapeHtml(signIn.url)}" aria-label="Скопировать ссылку" title="Скопировать ссылку">${icon('doc')}</button></div>`;
+  if (signIn.engine === 'codex') {
+    return `<ol class="sign-steps"><li><b>Открой ссылку и войди в ChatGPT</b>${open}</li><li><b>Введи там этот код</b><div class="sign-code"><code>${escapeHtml(signIn.code)}</code><button class="icon-btn" data-action="copy" data-copy="${escapeHtml(signIn.code)}" aria-label="Скопировать код" title="Скопировать код">${icon('doc')}</button></div><small>Код действует 15 минут. Если OpenAI пишет, что вход по коду выключен: ChatGPT → Настройки → Безопасность → вход по коду для Codex</small></li><li class="sign-wait"><span class="dots"><i></i><i></i><i></i></span> Жду, когда OpenAI подтвердит вход</li></ol>`;
+  }
+  return `<ol class="sign-steps"><li><b>Открой ссылку и разреши доступ</b>${open}<small>На телефоне откроется приложение Claude или браузер</small></li><li><b>Claude покажет код — вставь его сюда</b><form id="sign-in-form" class="sign-code-form" data-id="${escapeHtml(deviceId)}"><input name="sign-in-code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Код со страницы Claude" aria-label="Код со страницы Claude" required><button class="btn btn-primary btn-sm" type="submit" ${ai.signInSending ? 'disabled' : ''}>Готово</button></form></li></ol>`;
 }
 
 // Android: one command in Termux prepares it, installs the engines and connects the phone.
@@ -3959,7 +3997,45 @@ function cloudChoiceOf(detail, engine) {
   const fresh = agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
   const model = models.some(item => item.id === ai.model?.[detail.id]) ? ai.model[detail.id] : models[0]?.id || '';
   const effort = effortOf(detail, engine);
-  return { models, fresh, model, effort, modelName: models.find(item => item.id === model)?.name || '' };
+  return { models, fresh, model, effort, levels: effortLevels(engine), modelName: models.find(item => item.id === model)?.name || '' };
+}
+
+// Claude Code and Codex on the computer's own account: from agent 0.9.0 they list their models (Codex — with
+// the levels each one has), and the task asks the program for the chosen ones. «Как в Claude Code» leaves the
+// model to the program's own settings. The choice is kept per folder and engine.
+const LOCAL_TUNE_AGENT = '0.9.0';
+const isLocalTunable = id => id === 'claude' || id === 'codex';
+const tuneKey = (workspaceId, engine) => isLocalTunable(engine) ? `${workspaceId}|${engine}` : workspaceId;
+const reportedEngine = (detail, engine) => (detail.device?.engines || []).find(item => item.id === engine);
+const programName = engine => engine === 'codex' ? 'Codex' : 'Claude Code';
+const onCloudPc = detail => detail.device?.platform === 'dotop-cloud';
+
+function tunable(detail, engine) {
+  if (isCloudEngine(engine)) return agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
+  return isLocalTunable(engine) && Array.isArray(reportedEngine(detail, engine)?.models);
+}
+
+function localChoiceOf(detail, engine) {
+  const reported = reportedEngine(detail, engine) || {};
+  const key = tuneKey(detail.id, engine);
+  const listed = reported.models || [];
+  const current = listed.find(item => item.id === reported.model);
+  const models = [{ id: '', name: `Как в ${programName(engine)}`, note: reported.model ? `сейчас ${current?.name || reported.model}` : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
+  const model = models.some(item => item.id === ai.model?.[key]) ? ai.model[key] : '';
+  const picked = models.find(item => item.id === model);
+  const levels = engine === 'claude' ? reported.efforts || [] : picked?.efforts?.length ? picked.efforts : reported.efforts?.length ? reported.efforts : ['low', 'medium', 'high'];
+  const chosen = ai.effort?.[key];
+  // A level the model does not have becomes the strongest one below it; nothing chosen — what the program runs.
+  const below = effortNames[chosen] ? levels.filter(level => Object.keys(effortNames).indexOf(level) <= Object.keys(effortNames).indexOf(chosen)).pop() : '';
+  const effort = levels.includes(chosen) ? chosen : below || (levels.includes(reported.effort) ? reported.effort : levels.includes('high') ? 'high' : levels[levels.length - 1] || '');
+  return { models, fresh: true, local: true, model, effort, levels, modelName: model ? picked?.name || model : '' };
+}
+
+const tuneChoiceOf = (detail, engine) => isLocalTunable(engine) ? localChoiceOf(detail, engine) : cloudChoiceOf(detail, engine);
+
+function tuneLevels(workspaceId, engine) {
+  const detail = ai.details.get(workspaceId);
+  return detail && isLocalTunable(engine) ? localChoiceOf(detail, engine).levels : effortLevels(engine);
 }
 
 // GPT in the cloud: the model is the one the server runs (or Codex picks); its name and price come with the prices.
@@ -3974,40 +4050,51 @@ function gptModelInfo() {
 function enginePickerHtml(detail, engines, engine) {
   const current = engines.find(item => item.id === engine) || engines[0];
   const inCloud = isCloudEngine(engine);
-  const choice = inCloud ? cloudChoiceOf(detail, engine) : null;
+  const choice = tunable(detail, engine) ? tuneChoiceOf(detail, engine) : null;
   const label = !current ? 'Демо' : inCloud ? `Облако · ${cloudEngineLabel(current.label)}` : current.label;
-  const hidden = `<input type="hidden" name="task-engine" value="${escapeHtml(current?.id || 'demo')}">${inCloud && choice.fresh ? `${choice.model ? `<input type="hidden" name="task-model" value="${escapeHtml(choice.model)}">` : ''}<input type="hidden" name="task-effort" value="${escapeHtml(choice.effort)}">` : ''}`;
-  const tune = inCloud && choice.fresh ? tuneChipHtml(detail, engine, choice) : '';
+  const hidden = `<input type="hidden" name="task-engine" value="${escapeHtml(current?.id || 'demo')}">${choice ? `${choice.model ? `<input type="hidden" name="task-model" value="${escapeHtml(choice.model)}">` : ''}${choice.effort ? `<input type="hidden" name="task-effort" value="${escapeHtml(choice.effort)}">` : ''}` : ''}`;
+  const tune = choice ? tuneChipHtml(detail, engine, choice) : '';
   return `${hidden}<span class="engine-pair"><button type="button" class="engine-chip ${inCloud ? 'cloud' : ''}" data-action="engine-pick" data-id="${escapeHtml(detail.id)}" aria-label="Где выполнить задачу: ${escapeHtml(label)}">${icon(inCloud ? 'cloud' : 'monitor')}<span>${escapeHtml(label)}</span>${icon('chevronDown')}</button>${tune}${inCloud ? usageChipHtml() : ''}</span>`;
 }
 
-function tuneMeterHtml(engine, effort) {
-  const levels = effortLevels(engine);
+function tuneMeterHtml(levels, effort) {
+  if (!levels.length) return '';
   const at = levels.indexOf(effort);
   return `<span class="tune-meter" aria-hidden="true">${levels.map((key, index) => `<i class="${index <= at ? 'lit' : ''}"></i>`).join('')}</span>`;
 }
 
 function tuneChipHtml(detail, engine, choice) {
-  const name = engine === 'cloud-gpt' ? 'GPT' : shortModel(choice.modelName) || 'Claude';
+  const name = engine === 'cloud-gpt' ? 'GPT' : choice.local ? choice.modelName || programName(engine) : shortModel(choice.modelName) || 'Claude';
   const open = ai.tuneOpen === detail.id;
-  return `<button type="button" class="tune-chip ${open ? 'open' : ''}" data-action="tune-pick" data-id="${escapeHtml(detail.id)}" aria-expanded="${open}" aria-haspopup="dialog" aria-label="Модель и рассуждения: ${escapeHtml(name)}, ${escapeHtml(effortNames[choice.effort].toLowerCase())}"><b>${escapeHtml(name)}</b>${tuneMeterHtml(engine, choice.effort)}${icon('chevronUp')}</button>`;
+  const level = effortNames[choice.effort] ? `, ${effortNames[choice.effort].toLowerCase()}` : '';
+  return `<button type="button" class="tune-chip ${open ? 'open' : ''}" data-action="tune-pick" data-id="${escapeHtml(detail.id)}" aria-expanded="${open}" aria-haspopup="dialog" aria-label="Модель и рассуждения: ${escapeHtml(name)}${escapeHtml(level)}"><b>${escapeHtml(name)}</b>${tuneMeterHtml(choice.levels, choice.effort)}${icon('chevronUp')}</button>`;
+}
+
+// The slider of the levels an engine (or its model) has, with the chosen one lit.
+function tuneEffortHtml(id, engine, levels, effort) {
+  if (!levels.length) return '';
+  const at = Math.max(0, levels.indexOf(effort));
+  const fill = levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100;
+  return `<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(effort))}</small></div>`;
 }
 
 // The panel above the task field: the models of the chosen engine and a slider for the reasoning.
 function tunePopHtml(detail, engine) {
-  if (ai.tuneOpen !== detail.id || !isCloudEngine(engine)) return '';
-  const choice = cloudChoiceOf(detail, engine);
-  if (!choice.fresh) return '';
+  if (ai.tuneOpen !== detail.id || !tunable(detail, engine)) return '';
   const id = escapeHtml(detail.id);
-  const levels = effortLevels(engine);
-  const at = Math.max(0, levels.indexOf(choice.effort));
+  const close = `<button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button>`;
+  if (isLocalTunable(engine)) {
+    const choice = localChoiceOf(detail, engine);
+    const models = `<div class="tune-models list" role="radiogroup" aria-label="Модель ${programName(engine)}">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-engine="${escapeHtml(engine)}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(item.name)}</b>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Расход — по подписке или ключу, с которым ${programName(engine)} вошёл ${onCloudPc(detail) ? 'на облачном ПК' : 'на компьютере'}</small>`;
+    return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'codex' ? 'code' : 'sparkle')}<b>${programName(engine)}</b><small>${onCloudPc(detail) ? 'облачный ПК · твой аккаунт' : `на компьютере «${escapeHtml(detail.device?.name || '')}»`}</small>${close}</div>${models}${tuneEffortHtml(id, engine, choice.levels, choice.effort)}</div>`;
+  }
+  const choice = cloudChoiceOf(detail, engine);
   const kind = model => model.includes('opus') ? 'самая сильная' : model.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
   const gpt = gptModelInfo();
   const models = engine === 'cloud'
     ? (choice.models.length ? `<div class="tune-models" role="radiogroup" aria-label="Модель Claude">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em>${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small>` : '<small class="tune-note">Модель выбирает Claude Code — по твоему ключу</small>')
     : `<div class="tune-models one"><span class="tune-model on static"><b>${escapeHtml(gpt.name)}</b><small>модель облака dotop</small>${gpt.input !== undefined ? `<em>$${gpt.input} / $${gpt.output}</em>` : ''}</span></div>`;
-  const fill = levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100;
-  return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'cloud' ? 'sparkle' : 'code')}<b>${engine === 'cloud' ? 'Claude' : 'GPT'}</b><small>облако dotop</small><button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button></div>${models}<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[choice.effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[choice.effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(choice.effort))}</small></div></div>`;
+  return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'cloud' ? 'sparkle' : 'code')}<b>${engine === 'cloud' ? 'Claude' : 'GPT'}</b><small>облако dotop</small>${close}</div>${models}${tuneEffortHtml(id, engine, choice.levels, choice.effort)}</div>`;
 }
 
 const effortHintLine = effort => `${effortHints[effort].replace(/^./, letter => letter.toUpperCase())}. Выше — дольше думает и дороже задача.`;
@@ -4024,16 +4111,16 @@ function toggleTune(workspaceId, open = ai.tuneOpen !== workspaceId) {
   renderKeepingInput();
 }
 
-function chooseTuneModel(workspaceId, model) {
-  ai.model = { ...(ai.model || {}), [workspaceId]: model };
+function chooseTuneModel(workspaceId, model, engine = '') {
+  ai.model = { ...(ai.model || {}), [tuneKey(workspaceId, engine)]: model || '' };
   renderKeepingInput();
 }
 
 // The slider moves without redrawing the page: the label, hint, chip and hidden field follow it.
 function setTuneEffort(workspaceId, engine, effort) {
-  const levels = effortLevels(engine);
+  const levels = tuneLevels(workspaceId, engine);
   if (!levels.includes(effort)) return;
-  ai.effort = { ...(ai.effort || {}), [workspaceId]: effort };
+  ai.effort = { ...(ai.effort || {}), [tuneKey(workspaceId, engine)]: effort };
   const at = levels.indexOf(effort);
   const form = document.querySelector?.(`#task-form[data-id="${workspaceId}"]`);
   if (!form) return;
@@ -4049,7 +4136,7 @@ function setTuneEffort(workspaceId, engine, effort) {
   if (hint) hint.textContent = effortHintLine(effort);
   form.querySelectorAll?.('.tune-ticks button').forEach((button, index) => button.classList?.toggle('on', index === at));
   const meter = form.querySelector?.('.tune-chip .tune-meter');
-  if (meter) meter.outerHTML = tuneMeterHtml(engine, effort);
+  if (meter) meter.outerHTML = tuneMeterHtml(levels, effort);
   const hidden = form.querySelector?.('input[name="task-effort"]');
   if (hidden) hidden.value = effort;
 }
@@ -4072,15 +4159,21 @@ function openEnginePicker(workspaceId) {
   if (claude) cloudPart += row(claude);
   if (gpt) cloudPart += row(gpt);
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
+  // Claude Code and Codex of the computer: the second button holds their model too (agent 0.9.0); on a cloud
+  // computer a program without a sign-in leads to «Свои аккаунты».
+  const programs = local.filter(item => isLocalTunable(item.id));
+  const signIn = programs.some(item => item.login && !item.ok) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/box" data-action="close-modal">Войти своим аккаунтом Claude или ChatGPT</a> — задачи пойдут по твоей подписке</small>` : '';
+  const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
 function chooseEngine(workspaceId, engine, model) {
   ai.engine[workspaceId] = engine;
   if (model) ai.model = { ...(ai.model || {}), [workspaceId]: model };
-  if (!isCloudEngine(engine)) ai.tuneOpen = null;
+  const detail = ai.details.get(workspaceId);
+  if (!detail || !tunable(detail, engine)) ai.tuneOpen = null;
   closeAnimated();
   renderKeepingInput();
 }
@@ -4419,7 +4512,8 @@ async function submitTask(form) {
   ai.engine[id] = engine;
   const continueChat = data.has('task-continue') ? data.get('task-continue') === 'on' : false;
   const publish = data.get('task-publish') === 'on';
-  const cloudChoice = isCloudEngine(engine) ? { ...(data.get('task-model') ? { model: String(data.get('task-model')) } : {}), ...(data.get('task-effort') ? { effort: String(data.get('task-effort')) } : {}) } : {};
+  // The model and the level from the second button: the cloud's, or Claude Code's and Codex's on the computer.
+  const cloudChoice = { ...(data.get('task-model') ? { model: String(data.get('task-model')) } : {}), ...(data.get('task-effort') ? { effort: String(data.get('task-effort')) } : {}) };
   dictation?.stop();
   try {
     const files = ai.attachments[id] || [];
@@ -5803,11 +5897,28 @@ document.addEventListener('click', async event => {
     } catch (error) { ai.boxError = error.message; }
     loadBox(true);
   }
+  else if (action === 'box-sign-in') {
+    const engine = target.dataset.engine;
+    target.disabled = true;
+    ai.signInError = '';
+    try {
+      ai.signIn = await apiCall('POST', `/api/devices/${encodeURIComponent(id)}/sign-in`, { engine });
+    } catch (error) { ai.signIn = null; ai.signInError = error.message; ai.signInErrorEngine = engine; }
+    renderKeepingInput();
+    if (ai.signIn) loadBox(true);
+  }
+  else if (action === 'box-sign-in-cancel') { ai.signIn = null; ai.signInError = ''; renderKeepingInput(); }
+  else if (action === 'box-sign-out') {
+    const engine = target.dataset.engine;
+    target.disabled = true;
+    try { await apiCall('POST', `/api/devices/${encodeURIComponent(id)}/sign-out`, { engine }); toast(`Вышли из ${accountNames[engine] || 'аккаунта'}`); } catch (error) { ai.signInError = error.message; ai.signInErrorEngine = engine; }
+    loadBox(true);
+  }
   else if (action === 'engine-pick') openEnginePicker(id);
   else if (action === 'engine-choose') chooseEngine(id, target.dataset.engine, target.dataset.model);
   else if (action === 'tune-pick') toggleTune(id);
   else if (action === 'tune-close') toggleTune(id, false);
-  else if (action === 'tune-model') chooseTuneModel(id, target.dataset.model);
+  else if (action === 'tune-model') chooseTuneModel(id, target.dataset.model, target.dataset.engine);
   else if (action === 'tune-effort') setTuneEffort(id, target.dataset.engine, target.dataset.effort);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
@@ -6584,6 +6695,20 @@ document.addEventListener('submit', async event => {
       toast('Спасибо, оценка сохранена');
     } catch (error) { toast(error.message); }
   } else if (form.id === 'task-form') await submitTask(form);
+  else if (form.id === 'sign-in-form') {
+    // The code from claude.ai goes to Claude Code inside the cloud computer; the server does not keep it.
+    ai.signInSending = true;
+    if (submit) submit.disabled = true;
+    try {
+      await apiCall('POST', `/api/devices/${encodeURIComponent(form.dataset.id)}/sign-in/code`, { code: value('sign-in-code') });
+      ai.signIn = null;
+      ai.signInError = '';
+      toast('Вход в Claude выполнен');
+    } catch (error) { ai.signInError = error.message; ai.signInErrorEngine = 'claude'; }
+    ai.signInSending = false;
+    await loadBox(true);
+    renderKeepingInput();
+  }
   else if (form.id === 'share-form') {
     const id = form.dataset.id;
     try {
@@ -6599,7 +6724,7 @@ document.addEventListener('input', event => {
   if (event.target.name === 'kb-search') { filterHelp(event.target.value); return; }
   if (event.target.name === 'tune-effort') {
     const engine = event.target.dataset.engine;
-    setTuneEffort(event.target.dataset.id, engine, effortLevels(engine)[Number(event.target.value)]);
+    setTuneEffort(event.target.dataset.id, engine, tuneLevels(event.target.dataset.id, engine)[Number(event.target.value)]);
     return;
   }
   if (event.target.name === 'plan' && event.target.form?.id === 'boost-form') {

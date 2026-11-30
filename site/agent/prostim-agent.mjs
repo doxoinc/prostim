@@ -9,8 +9,15 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.8.1';
+const VERSION = '0.9.0';
 const MODES = ['read', 'edit', 'full'];
+// Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
+// into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+// A cloud computer of dotop (box-boot.sh sets DOTOP_BOX): the only place where the site may start a sign-in
+// to a person's own Claude or ChatGPT account.
+const IS_BOX = Boolean(process.env.DOTOP_BOX);
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
 const SKIP = new Set(['.git', '.prostim', 'node_modules', 'dist', 'build', '.next', '.nuxt', '.venv', 'venv', '__pycache__', 'target', '.idea', '.vscode', '.DS_Store', 'Library', 'Temp', 'obj', '.gradle', 'Pods', 'DerivedData']);
@@ -210,6 +217,50 @@ function bundledClaude() {
   return '';
 }
 
+// Models a task can ask Claude Code for: its aliases always mean the newest model of each kind, so the list
+// does not age. What the account may use is up to Anthropic; a model it does not have fails the task with
+// Claude Code's own message.
+const CLAUDE_MODELS = [
+  { id: 'fable', name: 'Fable', note: 'самая сильная' },
+  { id: 'opus', name: 'Opus', note: 'сильная, для сложных задач' },
+  { id: 'sonnet', name: 'Sonnet', note: 'быстрее, для обычных задач' },
+  { id: 'haiku', name: 'Haiku', note: 'быстрая, для простых задач' }
+];
+
+const readJson = async file => { try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; } };
+
+// What Claude Code runs when the site asks for nothing: its own settings.json, and whether it takes --effort
+// (asked once per version: old builds stop at an unknown option).
+const claudeFlags = new Map();
+async function claudeSetup(bin, version) {
+  const settings = await readJson(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'));
+  if (!claudeFlags.has(`${bin}@${version}`)) {
+    const usage = await run(bin, ['--help'], { timeout: 15000 });
+    claudeFlags.set(`${bin}@${version}`, /--effort\b/.test(usage.stdout + usage.stderr));
+  }
+  const model = typeof settings?.model === 'string' && MODEL_ID.test(settings.model) ? settings.model : '';
+  const effort = EFFORTS.includes(settings?.effortLevel) ? settings.effortLevel : '';
+  return { models: CLAUDE_MODELS, model, effort, efforts: claudeFlags.get(`${bin}@${version}`) ? EFFORTS : [] };
+}
+
+// Codex keeps the models of the account in models_cache.json (with the levels each one has) and its own
+// choice in config.toml. A model set there that is not in the list (another provider) comes first.
+async function codexSetup() {
+  const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+  const cache = await readJson(path.join(home, 'models_cache.json'));
+  const toml = (await fs.readFile(path.join(home, 'config.toml'), 'utf8').catch(() => '')).split(/^\s*\[/m)[0];
+  const setting = key => (new RegExp(`^\\s*${key}\\s*=\\s*"([^"\\n]*)"`, 'm').exec(toml) || [])[1] || '';
+  const models = (Array.isArray(cache?.models) ? cache.models : [])
+    .filter(item => item && item.visibility !== 'hide' && MODEL_ID.test(String(item.slug || '')))
+    .sort((left, right) => (left.priority ?? 99) - (right.priority ?? 99))
+    .slice(0, 12)
+    .map(item => ({ id: item.slug, name: clip(item.display_name || item.slug, 40), efforts: (item.supported_reasoning_levels || []).map(level => level?.effort).filter(level => EFFORTS.includes(level)) }));
+  const model = MODEL_ID.test(setting('model')) ? setting('model') : '';
+  if (model && !models.some(item => item.id === model)) models.unshift({ id: model, name: model, note: 'из config.toml', efforts: [] });
+  const effort = EFFORTS.includes(setting('model_reasoning_effort')) ? setting('model_reasoning_effort') : '';
+  return { models, model, effort, efforts: ['low', 'medium', 'high'] };
+}
+
 async function detectEngines() {
   const engines = [];
   const claude = [process.env.PROSTIM_CLAUDE, which('claude'), bundledClaude()].find(file => file && existsSync(file));
@@ -218,8 +269,11 @@ async function detectEngines() {
     const auth = await run(claude, ['auth', 'status'], { timeout: 15000 });
     let loggedIn = null;
     try { loggedIn = JSON.parse(auth.stdout).loggedIn; } catch {}
-    engines.push({ id: 'claude', label: 'Claude Code', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok && loggedIn !== false, note: loggedIn === false ? 'Не выполнен вход: запусти «claude auth login» на этом компьютере' : '' });
-    engines.push({ id: 'cloud', label: 'Облако dotop · Claude', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
+    const number = version.stdout.trim().split(' ')[0];
+    // On a cloud computer the sign-in starts from the site and is the person's own account.
+    const note = loggedIn !== false ? '' : IS_BOX ? 'Войди своим аккаунтом Claude: «Облачный ПК» → «Свои аккаунты»' : 'Не выполнен вход: запусти «claude auth login» на этом компьютере';
+    engines.push({ id: 'claude', label: IS_BOX && loggedIn ? 'Claude Code · твой аккаунт' : 'Claude Code', bin: claude, version: number, ok: version.ok && loggedIn !== false, note, ...(version.ok ? await claudeSetup(claude, number) : {}), ...(IS_BOX ? { login: true, account: loggedIn === true } : {}) });
+    engines.push({ id: 'cloud', label: 'Облако dotop · Claude', bin: claude, version: number, ok: version.ok, note: '' });
   } else {
     engines.push({ id: 'cloud', label: 'Облако dotop · Claude', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
   }
@@ -228,7 +282,8 @@ async function detectEngines() {
     const version = await run(codex, ['--version'], { timeout: 15000 });
     const status = await run(codex, ['login', 'status'], { timeout: 15000 });
     const loggedIn = /logged in/i.test(status.stdout + status.stderr) && !/not logged in/i.test(status.stdout + status.stderr);
-    engines.push({ id: 'codex', label: 'Codex', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok && loggedIn, note: loggedIn ? '' : 'Не выполнен вход: запусти «codex login» на этом компьютере' });
+    const note = loggedIn ? '' : IS_BOX ? 'Войди своим аккаунтом ChatGPT: «Облачный ПК» → «Свои аккаунты»' : 'Не выполнен вход: запусти «codex login» на этом компьютере';
+    engines.push({ id: 'codex', label: IS_BOX && loggedIn ? 'Codex · твой аккаунт' : 'Codex', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok && loggedIn, note, ...(version.ok ? await codexSetup() : {}), ...(IS_BOX ? { login: true, account: loggedIn } : {}) });
     engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok, note: '' });
   } else {
     engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', bin: '', version: '', ok: false, note: 'Установи Codex — входить в аккаунт OpenAI не нужно' });
@@ -517,10 +572,113 @@ async function createProject(command) {
   return { key: entry.key, name: entry.name };
 }
 
+/* Sign-in to a person's own account, on a cloud computer.
+   The programs' own sign-in runs here as it would in a terminal: Claude Code prints a link to claude.ai and
+   waits for the code that page shows, Codex prints a link and a one-time code to enter there. The site only
+   shows the link and passes the pasted code on; the tokens stay inside the programs (and box-boot.sh keeps
+   them out of the saved files). */
+
+const signIns = new Map();
+const plainText = text => String(text).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07]*\x07/g, '');
+const SIGN_IN_HOSTS = { claude: /^https:\/\/([\w-]+\.)*(claude\.ai|claude\.com|anthropic\.com)\//, codex: /^https:\/\/([\w-]+\.)*(openai\.com|chatgpt\.com)\// };
+
+async function recheckEngines() {
+  engines = await detectEngines();
+  enginesAt = Date.now();
+  await hello().catch(() => {});
+}
+
+function signInEngine(id) {
+  if (!IS_BOX) throw new Error('Вход из dotop работает на облачном ПК. На своём компьютере войди в самой программе: «claude» → /login или «codex login»');
+  const engine = engines.find(item => item.id === id && item.bin);
+  if (!engine) throw new Error(`${id === 'codex' ? 'Codex' : 'Claude Code'} не установлен на облачном ПК — перезапусти его`);
+  return engine;
+}
+
+// What the program printed, as the site shows it: a link of the provider and, for Codex, the code.
+function signInPrompt(id, output) {
+  const url = (output.match(/https:\/\/[^\s"'<>]+/g) || []).find(link => SIGN_IN_HOSTS[id].test(link)) || '';
+  if (id === 'claude') return url ? { url } : null;
+  const code = (/\b([A-Z0-9]{4,5}-[A-Z0-9]{4,6})\b/.exec(output) || [])[1] || '';
+  return url && code ? { url, code } : null;
+}
+
+const lastLine = output => plainText(output).split('\n').map(line => line.trim()).filter(line => line && !/^paste code/i.test(line)).pop() || '';
+
+async function startSignIn(command) {
+  const id = command.engine === 'codex' ? 'codex' : 'claude';
+  const engine = signInEngine(id);
+  signIns.get(id)?.child.kill('SIGTERM');
+  const args = id === 'claude' ? ['auth', 'login', '--claudeai'] : ['login', '--device-auth'];
+  const child = spawn(engine.bin, args, { cwd: os.homedir(), env: { ...process.env, BROWSER: 'true' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const entry = { child, output: '', code: null };
+  signIns.set(id, entry);
+  const limit = setTimeout(() => child.kill('SIGTERM'), 15 * 60 * 1000);
+  const collect = chunk => { entry.output = (entry.output + plainText(chunk.toString('utf8'))).slice(-8000); };
+  child.stdout.on('data', collect);
+  child.stderr.on('data', collect);
+  child.stdin.on('error', () => {});
+  entry.exited = new Promise(resolve => {
+    child.on('error', error => { entry.output += `\n${error.message}`; resolve(-1); });
+    child.on('close', code => resolve(code ?? -1));
+  }).then(code => {
+    clearTimeout(limit);
+    entry.code = code;
+    if (signIns.get(id) === entry) signIns.delete(id);
+    console.log(code === 0 ? `✓ Вход в ${engine.label} выполнен` : `✕ Вход в ${engine.label} не закончен`);
+    return recheckEngines().then(() => code);
+  });
+  for (let waited = 0; waited < 20000; waited += 200) {
+    const prompt = signInPrompt(id, entry.output);
+    if (prompt) {
+      console.log(`… Вход в ${engine.label}: открой ссылку на сайте dotop`);
+      return { engine: id, ...prompt, needsCode: id === 'claude' };
+    }
+    if (entry.code !== null) break;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  child.kill('SIGTERM');
+  throw new Error(clip(lastLine(entry.output) || `${engine.label} не начал вход`, 400));
+}
+
+// Claude Code's sign-in ends with the code from the claude.ai page, typed where the program waits for it.
+async function finishSignIn(command) {
+  signInEngine('claude');
+  const entry = signIns.get('claude');
+  if (!entry) throw new Error('Вход не начат или уже закончился — нажми «Войти» ещё раз');
+  const code = String(command.code || '').trim();
+  if (!/^[\w\-.~#%:/?&=+]{8,2000}$/.test(code)) throw new Error('Вставь код со страницы Claude целиком, без пробелов');
+  const before = entry.output.length;
+  entry.child.stdin.write(`${code}\n`);
+  // Done when the program ends; a code it did not take shows as an error or as the question asked again.
+  for (let waited = 0; waited < 45000 && entry.code === null; waited += 200) {
+    const fresh = entry.output.slice(before);
+    if (/paste code here|failed|error|invalid/i.test(fresh)) throw new Error(clip(lastLine(fresh) || 'Код не подошёл — скопируй его со страницы Claude целиком', 400));
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  const result = entry.code === null ? 'waiting' : await entry.exited;
+  if (result === 0) return { ok: true };
+  if (result === 'waiting') throw new Error('Claude ещё не подтвердил вход — проверь код и попробуй снова');
+  throw new Error(clip(lastLine(entry.output) || 'Вход не получился — нажми «Войти» ещё раз', 400));
+}
+
+async function signOut(command) {
+  const id = command.engine === 'codex' ? 'codex' : 'claude';
+  const engine = signInEngine(id);
+  signIns.get(id)?.child.kill('SIGTERM');
+  const result = await run(engine.bin, id === 'claude' ? ['auth', 'logout'] : ['logout'], { cwd: os.homedir(), timeout: 20000 });
+  await recheckEngines();
+  if (!result.ok) throw new Error(clip(lastLine(result.stderr || result.stdout) || 'Выйти не получилось', 400));
+  return { ok: true };
+}
+
 async function handleCommand(command) {
   const reply = (ok, data, error) => api('/api/agent/reply', { id: command.id, ok, data, error }).catch(() => {});
   try {
     if (command.type === 'task') return enqueueTask(command);
+    if (command.type === 'sign-in') return reply(true, await startSignIn(command));
+    if (command.type === 'sign-in-code') return reply(true, await finishSignIn(command));
+    if (command.type === 'sign-out') return reply(true, await signOut(command));
     if (command.type === 'clone') return reply(true, await cloneProject(command));
     if (command.type === 'create') return reply(true, await createProject(command));
     if (command.type === 'cancel') {
@@ -729,7 +887,10 @@ function toolOutput(content) {
 async function runClaude(command, workspace, mode, engine, emitter, env = null) {
   const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
   const modeArgs = mode === 'full' ? ['--permission-mode', 'bypassPermissions'] : mode === 'edit' ? ['--permission-mode', 'acceptEdits'] : ['--permission-mode', 'plan'];
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  // On the person's own account the model and the level of reasoning chosen on the site go to Claude Code;
+  // without them it runs what its settings say. In the cloud the site applies them itself.
+  const choice = env ? [] : [...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) && engine.efforts?.length ? ['--effort', command.effort] : [])];
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   bindCancel(command.taskId, emitter);
   let finished = null;
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, event => {
@@ -786,7 +947,10 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
   // Codex has three levels of reasoning: the top two of the site's become its highest.
   const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];
-  const provider = cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : [];
+  // Codex on the person's own account: the model and all five levels as chosen on the site (each model says
+  // which levels it has, the site offers only those); without a choice, what config.toml says.
+  const own = [...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
+  const provider = cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : own;
   const args = command.sessionId
     ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
     : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
@@ -797,7 +961,7 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
   let sessionId = command.sessionId || '';
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
     const item = event.item || {};
-    if (event.type === 'thread.started') { sessionId = event.thread_id || sessionId; emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: '', sessionId, version: engine.version, mode }); }
+    if (event.type === 'thread.started') { sessionId = event.thread_id || sessionId; emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: cloud ? '' : (MODEL_ID.test(command.model || '') ? command.model : engine.model || ''), sessionId, version: engine.version, mode }); }
     else if (event.type === 'item.started' && item.type === 'command_execution') emitter.push({ kind: 'tool', id: item.id, tool: 'bash', command: clip(unwrapShell(item.command), 1500) });
     else if (event.type === 'item.completed' && item.type === 'command_execution') emitter.push({ kind: 'tool_result', id: item.id, ok: item.exit_code === 0, output: clip(item.aggregated_output, 4000) });
     else if (event.type === 'item.completed' && item.type === 'agent_message') { lastMessage = item.text || ''; emitter.push({ kind: 'text', text: clip(item.text, 12000) }); }

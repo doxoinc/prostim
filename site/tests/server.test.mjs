@@ -1063,6 +1063,167 @@ test('engines of a computer: all of them are kept, and an agent without the clou
   assert.match((await owner('GET', '/api/bootstrap')).body.config.agent, /^\d+\.\d+\.\d+$/, 'the site knows the newest agent');
 });
 
+// Stand-ins for Claude Code and Codex: they answer the agent's questions, run a sign-in the way the real
+// programs do (a link, then a code typed in / confirmed elsewhere) and write down how a task called them.
+const fakeClaude = `#!/usr/bin/env node
+const fs = require('fs'); const path = require('path');
+const dir = process.env.FAKE_DIR; const signed = path.join(dir, 'claude-signed'); const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
+if (args[0] === '--help') { console.log('  --effort <level>  Effort level\\n  --model <model>  Model'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'status') { console.log(JSON.stringify({ loggedIn: fs.existsSync(signed) })); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'logout') { fs.rmSync(signed, { force: true }); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'login') {
+  process.stdout.write("Opening browser to sign in…\\nIf the browser didn't open, visit:\\nhttps://claude.ai/oauth/authorize?code=true&state=s1\\nPaste code here if prompted > ");
+  let input = '';
+  process.stdin.on('data', chunk => {
+    input += chunk;
+    if (!input.includes('\\n')) return;
+    const code = input.trim(); input = '';
+    if (code === 'good-code#s1') { fs.writeFileSync(signed, '1'); console.log('Login successful.'); process.exit(0); }
+    process.stdout.write('OAuth login failed: invalid code\\nPaste code here if prompted > ');
+  });
+  return;
+}
+fs.writeFileSync(path.join(dir, 'claude-args.json'), JSON.stringify(args));
+console.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's-claude' }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Готово', num_turns: 2, session_id: 's-claude' }));
+`;
+const fakeCodex = `#!/usr/bin/env node
+const fs = require('fs'); const path = require('path');
+const dir = process.env.FAKE_DIR; const signed = path.join(dir, 'codex-signed'); const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('codex-cli 0.172.0'); process.exit(0); }
+if (args[0] === 'login' && args[1] === 'status') { console.log(fs.existsSync(signed) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(0); }
+if (args[0] === 'logout') { fs.rmSync(signed, { force: true }); process.exit(0); }
+if (args[0] === 'login' && args[1] === '--device-auth') {
+  console.log('\\x1b[90mFollow these steps\\x1b[0m\\n1. Open this link\\n   \\x1b[94mhttps://auth.openai.com/codex/device\\x1b[0m\\n2. Enter this one-time code\\n   \\x1b[94mQ7RT-K2M9X\\x1b[0m');
+  setTimeout(() => { fs.writeFileSync(signed, '1'); process.exit(0); }, 600);
+  return;
+}
+fs.writeFileSync(path.join(dir, 'codex-args.json'), JSON.stringify(args));
+console.log(JSON.stringify({ type: 'thread.started', thread_id: 't-codex' }));
+console.log(JSON.stringify({ type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Готово' } }));
+console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }));
+`;
+
+test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the site, the chosen model and reasoning reach the program', async t => {
+  if (process.platform === 'win32') { t.skip('stand-in programs are scripts with a shebang'); return; }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-box-'));
+  const project = path.join(home, 'game');
+  const fakes = path.join(home, 'fakes');
+  const codexHome = path.join(home, '.codex');
+  await mkdir(project);
+  await mkdir(fakes);
+  await mkdir(codexHome);
+  await writeFile(path.join(fakes, 'claude'), fakeClaude, { mode: 0o755 });
+  await writeFile(path.join(fakes, 'codex'), fakeCodex, { mode: 0o755 });
+  await writeFile(path.join(codexHome, 'config.toml'), 'model = "gpt-sol"\nmodel_reasoning_effort = "low"\n\n[tui]\nmodel = "ignored"\n');
+  await writeFile(path.join(codexHome, 'models_cache.json'), JSON.stringify({ models: [
+    { slug: 'gpt-terra', display_name: 'GPT Terra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }] },
+    { slug: 'gpt-sol', display_name: 'GPT Sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }, { effort: 'max' }, { effort: 'ultra' }] },
+    { slug: 'gpt-hidden', display_name: 'Hidden', visibility: 'hide', priority: 0 }
+  ] }));
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'boxowner', name: 'Облако', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const env = { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: path.join(home, '.prostim', 'agent.json'), PROSTIM_CLAUDE: path.join(fakes, 'claude'), PROSTIM_CODEX: path.join(fakes, 'codex'), CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: fakes, DOTOP_BOX: 'b-test' };
+  const agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--server', base, '--code', code, '--dir', project, '--allow', 'edit', '--name', 'Облачный ПК'], { env, stdio: 'ignore' });
+  const until = async (check, label) => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const value = await check();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    throw new Error(`timed out: ${label}`);
+  };
+  const folder = () => owner('GET', '/api/workspaces').then(result => result.body.workspaces?.find(item => item.device?.online && item.name === 'game'));
+  const engineOf = async id => (await folder())?.device.engines.find(engine => engine.id === id);
+  try {
+    const first = await until(folder, 'agent online');
+    const deviceId = first.device.id;
+    const claude = first.device.engines.find(engine => engine.id === 'claude');
+    assert.equal(claude.ok, false);
+    assert.equal(claude.login, true, 'a cloud computer offers the sign-in');
+    assert.match(claude.note, /Свои аккаунты/);
+    assert.deepEqual(claude.models.map(model => model.id), ['fable', 'opus', 'sonnet', 'haiku']);
+    assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'this Claude Code takes --effort');
+    const codex = first.device.engines.find(engine => engine.id === 'codex');
+    assert.deepEqual(codex.models.map(model => model.id), ['gpt-sol', 'gpt-terra'], 'the cached models by priority, hidden ones left out');
+    assert.deepEqual(codex.models[0].efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'levels the site does not know are dropped');
+    assert.equal(codex.model, 'gpt-sol');
+    assert.equal(codex.effort, 'low', 'what config.toml says, not a [section] below');
+
+    // Claude: the link of claude.ai, then the code from that page; a wrong code says so and the sign-in waits on.
+    const started = await owner('POST', `/api/devices/${deviceId}/sign-in`, { engine: 'claude' });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.equal(started.body.url, 'https://claude.ai/oauth/authorize?code=true&state=s1');
+    assert.equal(started.body.needsCode, true);
+    const wrong = await owner('POST', `/api/devices/${deviceId}/sign-in/code`, { code: 'bad-code#s1' });
+    assert.equal(wrong.status, 422);
+    assert.match(wrong.body.error, /OAuth login failed: invalid code/);
+    const right = await owner('POST', `/api/devices/${deviceId}/sign-in/code`, { code: 'good-code#s1' });
+    assert.equal(right.status, 200, JSON.stringify(right.body));
+    const signedClaude = await until(async () => { const engine = await engineOf('claude'); return engine?.ok ? engine : null; }, 'claude signed in');
+    assert.equal(signedClaude.label, 'Claude Code · твой аккаунт');
+    assert.equal(signedClaude.account, true);
+
+    // Codex: a link and a one-time code to enter on OpenAI's page; the program finishes by itself.
+    const device = await owner('POST', `/api/devices/${deviceId}/sign-in`, { engine: 'codex' });
+    assert.equal(device.status, 200, JSON.stringify(device.body));
+    assert.equal(device.body.url, 'https://auth.openai.com/codex/device');
+    assert.equal(device.body.code, 'Q7RT-K2M9X');
+    await until(async () => (await engineOf('codex'))?.ok, 'codex signed in');
+
+    // Tasks: the chosen model and level go to the program; one it did not list is not passed on.
+    const workspaceId = first.id;
+    const taskDone = async taskId => until(async () => {
+      const view = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace;
+      const task = view.tasks.find(item => item.id === taskId);
+      return ['done', 'error'].includes(task?.status) ? task : null;
+    }, `task ${taskId}`);
+    const claudeTask = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай меню', mode: 'edit', engine: 'claude', model: 'opus', effort: 'max' });
+    assert.equal(claudeTask.body.task.model, 'opus');
+    assert.equal((await taskDone(claudeTask.body.task.id)).status, 'done');
+    const claudeArgs = JSON.parse(await readFile(path.join(fakes, 'claude-args.json'), 'utf8'));
+    assert.deepEqual(claudeArgs.slice(claudeArgs.indexOf('--model'), claudeArgs.indexOf('--model') + 4), ['--model', 'opus', '--effort', 'max']);
+    const codexTask = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Поправь баг', mode: 'edit', engine: 'codex', model: 'gpt-terra', effort: 'medium' });
+    assert.equal((await taskDone(codexTask.body.task.id)).status, 'done');
+    const codexArgs = JSON.parse(await readFile(path.join(fakes, 'codex-args.json'), 'utf8'));
+    assert.ok(codexArgs.includes('model="gpt-terra"') && codexArgs.includes('model_reasoning_effort="medium"'), codexArgs.join(' '));
+    const odd = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'edit', engine: 'codex', model: 'gpt"; rm -rf /', effort: 'xhigh' });
+    assert.equal(odd.body.task.model, '', 'only a model the agent listed');
+    assert.equal(odd.body.task.effort, 'xhigh', 'Codex as configured may run any level');
+    const tooHigh = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'y', mode: 'edit', engine: 'codex', model: 'gpt-terra', effort: 'max' });
+    assert.equal(tooHigh.body.task.effort, '', 'GPT Terra has no «max»');
+    await taskDone(odd.body.task.id);
+    await taskDone(tooHigh.body.task.id);
+
+    // Out again: the program forgets the account, the site shows the sign-in once more.
+    assert.equal((await owner('POST', `/api/devices/${deviceId}/sign-out`, { engine: 'claude' })).status, 200);
+    await until(async () => (await engineOf('claude'))?.ok === false, 'claude signed out');
+    const stranger = client();
+    await stranger('POST', '/api/auth/register', { handle: 'boxstranger', name: 'Чужой', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.2' });
+    assert.equal((await stranger('POST', `/api/devices/${deviceId}/sign-in`, { engine: 'claude' })).status, 404, 'only the owner');
+  } finally {
+    agent.kill('SIGTERM');
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('a sign-in from the site is refused on an ordinary computer', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'plainpc', name: 'Мак', password: 'secret12' }, { 'X-Forwarded-For': '10.6.1.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.6.1.2' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
+  await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.9.0', engines: [{ id: 'claude', label: 'Claude Code', ok: false, note: 'Не выполнен вход', models: [{ id: 'opus', name: 'Opus' }, { id: 'bad id', name: 'x' }], efforts: ['low', 'turbo'] }], workspaces: [{ key: 'p', name: 'p' }] }) });
+  const refused = await owner('POST', `/api/devices/${claim.deviceId}/sign-in`, { engine: 'claude' });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /только на облачном ПК/);
+  const engine = (await owner('GET', '/api/workspaces')).body.workspaces.find(item => item.device?.id === claim.deviceId).device.engines.find(item => item.id === 'claude');
+  assert.deepEqual(engine.models.map(model => model.id), ['opus'], 'a model name that could break a command line is dropped');
+  assert.deepEqual(engine.efforts, ['low']);
+  assert.equal(engine.login, undefined);
+});
+
 // Last on purpose: running out of money pauses the cloud on our key for everyone for a while.
 test('cloud per task: the chosen model and level of reasoning, what the task cost, and a pause when money ran out', async () => {
   const owner = client();

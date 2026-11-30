@@ -21,7 +21,11 @@ if api -o /tmp/dotop-work.tgz "$DOTOP_SERVER/api/agent/box/snapshot" && [ -s /tm
 fi
 rm -f /tmp/dotop-work.tgz
 
-# 2. AI engines: Claude Code and Codex work through the cloud of dotop, no accounts needed
+# A sign-in left in an old snapshot (saved before they were kept out) is not brought back either.
+rm -f "$WORK/.claude/.credentials.json" "$WORK/.codex/auth.json"
+
+# 2. AI engines: Claude Code and Codex work through the cloud of dotop with no account, or on the person's
+# own account after a sign-in from the site
 if [ -z "${DOTOP_SKIP_INSTALL:-}" ]; then
   npm install -g --silent @anthropic-ai/claude-code @openai/codex >/tmp/dotop-npm.log 2>&1 || echo "dotop: движки ИИ не установились, см. /tmp/dotop-npm.log"
 fi
@@ -67,9 +71,13 @@ export PROSTIM_AGENT_CONFIG="$WORK/.prostim/agent.json"
 dirs=()
 for dir in "$WORK"/projects/*/; do dirs+=(--dir "${dir%/}"); done
 
-# 5. Saving: the whole home without caches and installed packages (they come back with npm install)
+# 5. Saving: the whole home without caches and installed packages (they come back with npm install), and
+# without the sign-ins to a person's own Claude and ChatGPT accounts: dotop does not keep them, so after a
+# restart the person signs in again («Облачный ПК» → «Свои аккаунты»).
 save() {
-  tar --exclude='./.npm' --exclude='./.cache' --exclude='node_modules' --exclude='./.prostim' -czf /tmp/dotop-out.tgz -C "$WORK" . 2>/dev/null \
+  tar --exclude='./.npm' --exclude='./.cache' --exclude='node_modules' --exclude='./.prostim' \
+    --exclude='./.claude/.credentials.json' --exclude='./.codex/auth.json' --exclude='./.codex/auth.json.lock' \
+    -czf /tmp/dotop-out.tgz -C "$WORK" . 2>/dev/null \
     && api -T /tmp/dotop-out.tgz -H 'Content-Type: application/gzip' "$DOTOP_SERVER/api/agent/box/snapshot" >/dev/null \
     && touch /tmp/dotop-saved && echo "dotop: файлы сохранены"
 }
