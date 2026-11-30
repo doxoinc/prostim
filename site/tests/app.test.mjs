@@ -847,7 +847,7 @@ test('holding a grid tile opens the post, not the phone\'s own picture menu', as
   assert.match(rule('.feed-grid img, .feed-grid video'), /-webkit-user-drag:\s*none/);
 });
 
-test('holding a grid tile shows the post as a preview with a menu, and letting go on a line chooses it', async () => {
+test('holding a grid tile opens the post the way a tap opens it in the feed; a right click shows a preview', async () => {
   const app = createApp();
   const html = (media, thumb = '') => runInContext(`peekHtml({ id: 'p1', title: 'Лес <3', author: 'Аня', handle: 'anya', summary: 'Коротко', category: 'game', media: ${JSON.stringify(media)} }, ${JSON.stringify(thumb)})`, app.context);
   const video = html([{ type: 'video', url: '/uploads/clip.mp4', poster: '/uploads/clip.jpg' }], '/uploads/clip-thumb.webp');
@@ -860,12 +860,26 @@ test('holding a grid tile shows the post as a preview with a menu, and letting g
   assert.match(photo, /<img src="\/uploads\/big\.webp"/, 'a photo post shows the full picture, not the small copy');
   assert.doesNotMatch(photo, /<video/);
 
-  // A hold on a tile opens the preview, not the post.
-  runInContext('globalThis.calls = []; openPeek = (tile, options) => calls.push(["peek", tile.dataset.id, options.pressing]); openProject = id => calls.push(["post", id]);', app.context);
+  // A hold on a tile opens the post itself, as a tap does in the feed; the release is not a tap on the post.
+  runInContext('globalThis.calls = []; openPeek = tile => calls.push(["peek", tile.dataset.id]); navigateToProject = id => calls.push(["post", id]);', app.context);
   const tile = { dataset: { id: 'p1' }, classList: { add() {}, remove() {} } };
-  app.dispatch('pointerdown', { closest: selector => (selector === '#feed-grid .grid-tile' ? tile : null) });
+  const onTile = { closest: selector => (selector === '#feed-grid .grid-tile' ? tile : null) };
+  app.dispatch('pointerdown', onTile);
   await new Promise(resolve => setTimeout(resolve, 520));
-  assert.deepEqual(JSON.parse(runInContext('JSON.stringify(calls)', app.context)), [['peek', 'p1', true]]);
+  assert.deepEqual(JSON.parse(runInContext('JSON.stringify(calls)', app.context)), [['post', 'p1']]);
+  assert.equal(runInContext('pressHeld()', app.context), true, 'while the finger is down, a click is not a tap on the opened post');
+  const menuEvent = pointerType => { for (const listener of app.documentListeners.get('contextmenu')) listener({ target: onTile, pointerType, preventDefault() {}, stopPropagation() {} }); };
+  menuEvent(undefined);
+  assert.equal(runInContext('calls.length', app.context), 1, 'a long press that also sends contextmenu shows no preview over the post it opened');
+  app.dispatch('touchend', onTile);
+  assert.equal(runInContext('pressHeld()', app.context), true, 'nor is the click right after the finger is lifted');
+  runInContext('pressGuard.until = 0', app.context);
+  assert.equal(runInContext('pressHeld()', app.context), false);
+  menuEvent('touch');
+  assert.equal(runInContext('calls.length', app.context), 1);
+  // A right click shows the preview.
+  menuEvent('mouse');
+  assert.deepEqual(JSON.parse(runInContext('JSON.stringify(calls)', app.context)).at(-1), ['peek', 'p1']);
 
   // Still holding, the finger slides onto a line and lets go there: that line is chosen, once.
   runInContext(`globalThis.chosen = 0; peek = { pressing: true, hover: { classList: { remove() {} }, click() { chosen += 1; } } };

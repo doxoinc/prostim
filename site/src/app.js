@@ -2004,8 +2004,8 @@ document.addEventListener('gesturechange', event => {
 }, { passive: false });
 document.addEventListener('gestureend', () => { const ended = gesture; gesture = null; if (ended) zoomEnd(ended); });
 
-// Holding a tile lifts it into a preview of the post, like a long press in Photos on an iPhone; a tap opens
-// the feed on it.
+// Holding a tile opens the post itself, the same way a tap on a post opens it in the feed; a tap opens the
+// feed on it.
 let tileHold = null;
 document.addEventListener('pointerdown', event => {
   const tile = event.target.closest?.('#feed-grid .grid-tile');
@@ -2015,8 +2015,11 @@ document.addEventListener('pointerdown', event => {
   tileHold = { tile, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
     const hold = tileHold;
     tileHold = null;
-    if (!hold || pinch || peek) { tile.classList.remove('pressing'); return; }
-    openPeek(tile, { pressing: true });
+    tile.classList.remove('pressing');
+    if (!hold || pinch || peek || !tile.dataset?.id) return;
+    haptic('select');
+    holdPress();
+    navigateToProject(tile.dataset.id);
   }, 450) };
 });
 document.addEventListener('pointermove', event => {
@@ -2028,20 +2031,36 @@ document.addEventListener('pointermove', event => {
   tileHold.tile.classList.remove('pressing');
   tileHold = null;
 }));
-// A right click on a computer shows the same preview.
+// A right click on a computer shows a preview of the post over the grid instead (openPeek below). A long
+// press on a touch screen can also send contextmenu: there the hold above has already opened the post.
 document.addEventListener('contextmenu', event => {
   const tile = event.target.closest?.('#feed-grid .grid-tile');
   if (!tile) return;
   event.preventDefault();
-  if (peek) return;
+  if (peek || pressHeld() || (event.pointerType && event.pointerType !== 'mouse') || (tileHold && event.pointerType !== 'mouse')) return;
   clearTimeout(tileHold?.timer);
   tileHold = null;
   openPeek(tile);
 });
 
-/* Peek: the post a held tile stands for, over the blurred grid, with a menu under it. The phone's own
-   picture menu stays away (-webkit-touch-callout on the grid), so this is what a long press shows. While
-   the finger is still down it can slide onto a menu line and let go there to choose it, as on an iPhone. */
+// A long press that opened something is not also a tap on what opened under the finger: until the finger
+// is lifted, and a moment after, clicks are dropped and the page under the finger does not scroll.
+let pressGuard = { down: false, until: 0 };
+const pressHeld = () => pressGuard.down || Date.now() < pressGuard.until;
+function holdPress() { pressGuard = { down: true, until: 0 }; }
+['touchend', 'touchcancel', 'pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, () => {
+  if (pressGuard.down) pressGuard = { down: false, until: Date.now() + 400 };
+}, true));
+document.addEventListener('touchmove', event => { if (pressGuard.down && event.cancelable) event.preventDefault(); }, { passive: false });
+document.addEventListener('click', event => {
+  if (!pressHeld()) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+
+/* Peek: the post of a tile, lifted out of the grid into a big card over the blurred grid, with a menu under
+   it. A right click opens it on a computer. Opened by a held finger (openPeek(tile, { pressing: true })),
+   the finger can slide onto a menu line and let go there to choose it, as on an iPhone. */
 
 let peek = null;
 let peekHost = null;
