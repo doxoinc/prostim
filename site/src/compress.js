@@ -83,6 +83,8 @@ export async function compressVideo(file, { onProgress = null, limit = VIDEO_UPL
       throw error;
     }
     if (!plan.transcode) return asIs('ready');
+    // ProRes (an editor's or an iPhone Pro's master copy) the browser usually cannot read; the person is told what to do.
+    if (codec === 'prores' && !(await video.canDecode())) return asIs('prores');
     if (!(await video.canDecode()) || !(await mb.canEncodeVideo('avc', { width: plan.width, height: plan.height, bitrate: plan.bitrate, frameRate: plan.fps }))) return asIs('unsupported');
     let audioOptions;
     if (audio) {

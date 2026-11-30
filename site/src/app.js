@@ -4369,7 +4369,7 @@ async function prepareMedia(item) {
         } });
         if (!publishMedia.includes(item)) return;
         if (result.blob.size > VIDEO_UPLOAD_LIMIT) {
-          const error = new Error(`Видео ${sizeText(result.blob.size)}, можно до ${VIDEO_UPLOAD_LIMIT / MB} МБ${result.reason === 'unsupported' || result.reason === 'failed' ? '. Этот браузер не смог его сжать — открой сайт в свежем Chrome или Safari, обрежь ролик или дай ссылку на YouTube' : '. Обрежь его или дай ссылку на YouTube'}`);
+          const error = new Error(`Видео ${sizeText(result.blob.size)}, можно до ${VIDEO_UPLOAD_LIMIT / MB} МБ${result.reason === 'prores' ? '. Это ProRes — браузер не умеет его сжимать. Сохрани ролик в H.264 или HEVC (на iPhone: Настройки → Камера → Форматы → «Высокая эффективность») или дай ссылку на YouTube' : result.reason === 'unsupported' || result.reason === 'failed' ? '. Этот браузер не смог его сжать — открой сайт в свежем Chrome или Safari, обрежь ролик или дай ссылку на YouTube' : '. Обрежь его или дай ссылку на YouTube'}`);
           error.final = true;
           throw error;
         }
@@ -4734,7 +4734,7 @@ async function addPageMedia(file, type) {
     let blob = kind === 'image' && file.type !== 'image/gif' ? await imageToBlob(file, 2000) : file;
     if (kind === 'video') {
       const result = await compressVideo(file, { onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
-      if (result.blob.size > VIDEO_UPLOAD_LIMIT) throw new Error(`Видео ${sizeText(result.blob.size)}, можно до ${limit} МБ — обрежь его или дай ссылку на YouTube`);
+      if (result.blob.size > VIDEO_UPLOAD_LIMIT) throw new Error(`Видео ${sizeText(result.blob.size)}, можно до ${limit} МБ — ${result.reason === 'prores' ? 'это ProRes, браузер не умеет его сжимать: сохрани ролик в H.264 или HEVC' : 'обрежь его'} или дай ссылку на YouTube`);
       blob = result.blob;
       if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
     }
@@ -6878,7 +6878,12 @@ function linkHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
-function supportSectionHtml(project) {
+// The block is one row that folds: «Поддержать проект», what is raised and a thin bar. On a phone it starts
+// folded and the row's «Поддержать» opens the gifts; on a computer it starts open. A redraw (after a gift)
+// keeps it as it was.
+const supportOpenByDefault = () => (globalThis.innerWidth || 0) > 760;
+
+function supportSectionHtml(project, open = supportOpenByDefault()) {
   if (!online) return '';
   const funding = project.funding || {};
   const mine = isMine(project.handle);
@@ -6891,28 +6896,34 @@ function supportSectionHtml(project) {
     return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, твоя страница для денег (Boosty, Patreon) и кнопка для инвесторов</small></span>${icon('chevronRight')}</button>`);
   }
   const share = goal ? Math.min(100, Math.round(raised / goal * 100)) : 0;
-  const head = `<div class="support-head"><span class="support-sum"><b>${number.format(raised)}</b><small>${plural(raised, 'искра', 'искры', 'искр')}${goal ? ` из ${number.format(goal)}` : ''}</small></span><span class="support-people">${funding.people ? `${funding.people} ${plural(funding.people, 'человек поддержал', 'человека поддержали', 'человек поддержали')}` : 'Пока никто не поддержал'}</span></div>${goal ? `<div class="support-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share}" aria-label="Собрано ${share}%"><i style="width:${share}%"></i></div>` : ''}${funding.text ? `<p class="support-goal">${icon('flag')}<span>${escapeHtml(funding.text)}</span></p>` : ''}`;
+  const sum = `${number.format(raised)}${goal ? ` из ${number.format(goal)}` : ''} ${plural(goal || raised, 'искра', 'искры', 'искр')}`;
+  const people = funding.people ? ` · ${funding.people} ${plural(funding.people, 'человек', 'человека', 'человек')}` : '';
+  const bar = goal ? `<span class="support-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share}" aria-label="Собрано ${share}%"><i style="width:${share}%"></i></span>` : '';
+  const summary = `<summary class="support-summary"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b><small><span class="support-sum">${sum}</span>${people}</small></span>${mine ? '' : '<span class="support-open">Поддержать</span>'}${icon('chevronDown')}${bar}</summary>`;
+  const goalText = funding.text ? `<p class="support-goal">${icon('flag')}<span>${escapeHtml(funding.text)}</span></p>` : '';
   const balance = sparksBalance();
   const gifts = mine ? '' : `<div class="gift-grid">${postGifts.map(gift => `<button class="gift ${gift.price > balance && me ? 'short' : ''}" data-action="gift" data-id="${pid}" data-gift="${gift.id}" aria-label="${escapeHtml(gift.label)} — ${gift.price} искр"><i class="gift-ico g-${gift.id}">${icon(gift.icon)}</i><b>${escapeHtml(gift.label)}</b><small>${icon('sparkle')}${gift.price}</small></button>`).join('')}</div>`;
-  const people = (funding.supporters || []).slice(0, 8);
-  const faces = people.length ? `<button class="support-faces" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${people.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}<small>${funding.people > people.length ? `и ещё ${funding.people - people.length}` : 'Все поддержавшие'}</small>${icon('chevronRight')}</button>` : '';
+  const supporters = (funding.supporters || []).slice(0, 8);
+  const faces = supporters.length ? `<button class="support-faces" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}<small>${funding.people > supporters.length ? `и ещё ${funding.people - supporters.length}` : 'Все поддержавшие'}</small>${icon('chevronRight')}</button>` : '';
   const recent = (funding.recent || []).slice(0, 3).map(item => {
     const gift = giftById(item.gift);
     return `<div class="gift-row-line"><i class="gift-ico small g-${escapeHtml(item.gift)}">${icon(gift?.icon || 'sparkle')}</i><span><b>${escapeHtml(item.name)}</b> · ${escapeHtml(gift?.label || 'Подарок')}${item.text ? `<em>«${escapeHtml(item.text)}»</em>` : ''}</span><small>+${item.amount}</small></div>`;
   }).join('');
   const host = funding.link ? linkHost(funding.link) : '';
-  const money = funding.link ? `${externalLink(funding.link, 'btn btn-ghost support-money', `${icon('coins')} Поддержать деньгами${host ? `<small>${escapeHtml(host)}</small>` : ''}`)}` : '';
-  const investors = funding.investors && !mine ? `<button class="btn btn-ghost support-invest" data-action="invest-contact" data-id="${pid}">${icon('briefcase')} Связаться по инвестициям</button>` : funding.investors ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Связаться по инвестициям», письмо придёт в чат.</p>` : '';
+  const money = funding.link ? `${externalLink(funding.link, 'btn btn-ghost btn-sm support-money', `${icon('coins')} Деньгами${host ? `<small>${escapeHtml(host)}</small>` : ''}`)}` : '';
+  const investors = funding.investors && !mine ? `<button class="btn btn-ghost btn-sm support-invest" data-action="invest-contact" data-id="${pid}">${icon('briefcase')} Инвестиции</button>` : funding.investors ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Инвестиции», письмо придёт в чат.</p>` : '';
   const foot = mine
-    ? `<button class="btn btn-ghost btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — про.стим их не видит.</p>`
-    : `<p class="support-note">${me ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}. ` : ''}Искры получают за помощь авторам — <button class="text-link inline" data-action="sparks-sheet">как заработать</button>.${funding.link ? ' Деньги по ссылке идут автору напрямую.' : ''}</p>`;
-  return postSectionHtml('Поддержать проект', `<div class="support" data-support="${pid}">${head}${gifts}${faces}${recent ? `<div class="gift-recent">${recent}</div>` : ''}${money || investors ? `<div class="support-actions">${money}${investors}</div>` : ''}${foot}</div>`);
+    ? `<button class="btn btn-ghost btn-sm btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — про.стим их не видит.</p>`
+    : `<p class="support-note">${me ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}. ` : ''}Искры дают за помощь авторам — <button class="text-link inline" data-action="sparks-sheet">как заработать</button>.${funding.link ? ' Деньги по ссылке идут автору напрямую.' : ''}</p>`;
+  const body = `<div class="support">${goalText}${gifts}${faces}${recent ? `<div class="gift-recent">${recent}</div>` : ''}${money || investors ? `<div class="support-actions">${money}${investors}</div>` : ''}${foot}</div>`;
+  return `<section class="post-section support-section"><details class="support-fold" data-support="${pid}" ${open ? 'open' : ''}>${summary}${body}</details></section>`;
 }
 
 function rerenderSupport(projectId) {
   const project = projectById(projectId);
-  const block = modal.querySelector?.(`[data-support="${projectId}"]`)?.closest('.post-section');
-  if (project && block) block.outerHTML = supportSectionHtml(project) || '<span hidden></span>';
+  const fold = modal.querySelector?.(`[data-support="${projectId}"]`);
+  const block = fold?.closest('.post-section');
+  if (project && block) block.outerHTML = supportSectionHtml(project, fold.open ?? supportOpenByDefault()) || '<span hidden></span>';
 }
 
 // A gift: what it says, an optional note for the author, and the price from the balance.

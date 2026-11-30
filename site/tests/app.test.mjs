@@ -496,7 +496,9 @@ test('support on a post: gifts and the goal for visitors, a quiet start for the 
   };
   const funding = { goal: 1000, raised: 250, people: 3, text: 'Звук для второй главы', link: 'https://boosty.to/rover', investors: true, supporters: [{ handle: 'a', name: 'Аня', amount: 200 }], recent: [{ handle: 'a', name: 'Аня', gift: 'flame', amount: 100, text: 'Жду!', at: 1 }] };
   const visitor = html('author', funding);
-  assert.match(visitor, /<b>250<\/b>/);
+  assert.match(visitor, /<span class="support-sum">250 из 1\s000 искр<\/span> · 3 человека<\/small>/, 'the folded row says what is raised and by how many');
+  assert.match(visitor, /<details class="support-fold" data-support="p1" >/, 'folded on a phone');
+  assert.match(visitor, /<span class="support-open">Поддержать<\/span>/, 'and its button unfolds it');
   assert.match(visitor, /aria-valuenow="25"/, '250 of 1000 is a quarter');
   assert.equal((visitor.match(/data-action="gift"/g) || []).length, 5, 'five gifts');
   assert.match(visitor, /class="gift short" data-action="gift" data-id="p1" data-gift="build"/, 'a gift above the balance looks out of reach');
@@ -506,6 +508,12 @@ test('support on a post: gifts and the goal for visitors, a quiet start for the 
   const author = html('fan', funding);
   assert.doesNotMatch(author, /data-action="gift"/, 'no gifts to yourself');
   assert.match(author, /data-action="funding-edit"/);
+  assert.doesNotMatch(author, /support-open/, 'the author has only the arrow');
+  runInContext('globalThis.innerWidth = 1400;', app.context);
+  assert.match(html('author', funding), /<details class="support-fold" data-support="p1" open>/, 'open on a computer');
+  assert.match(runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', handle: 'author', funding })}, false)`, app.context), /data-support="p1" >/, 'a redraw keeps it folded');
+  assert.doesNotMatch(html('author', { goal: 500, raised: 0, people: 0 }), /человек/, 'nobody yet: just the sum');
+  runInContext('globalThis.innerWidth = 375;', app.context);
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
   assert.match(empty, /Включить поддержку проекта/);
   runInContext('online = false;', app.context);
