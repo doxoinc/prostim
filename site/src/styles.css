@@ -4172,6 +4172,31 @@ body.feed-grid-on #topbar { background: linear-gradient(var(--bg) 62%, rgba(12, 
    tile, so iOS never sees an image under the finger. */
 .feed-grid { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .feed-grid img, .feed-grid video { pointer-events: none; -webkit-user-drag: none; }
+/* Peek (openPeek in app.js): a held tile lifts into a preview of its post over the blurred grid, a menu
+   under it. The card keeps the tile's 3:4, so the lift is one even scale; it is as big as the screen allows
+   with the menu still on it. */
+dialog.peek-host { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: hidden; color: var(--text); outline: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+dialog.peek-host::backdrop { background: transparent; }
+.peek-host.closing { pointer-events: none; }
+.peek-dim { position: absolute; inset: 0; background: rgba(6, 8, 7, .45); -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+.peek-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px); pointer-events: none; }
+.peek-card, .peek-menu { pointer-events: auto; }
+.peek-card { position: relative; flex: none; display: block; width: min(360px, calc(100vw - 32px), calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 44px - var(--menu-h, 220px)) * .75)); aspect-ratio: 3 / 4; overflow: hidden; padding: 0; border-radius: 26px; background: var(--surface-2); box-shadow: 0 26px 80px rgba(0, 0, 0, .5); color: #fff; text-align: left; transform-origin: 0 0; isolation: isolate; outline: none; }
+.peek-card img, .peek-card video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; -webkit-user-drag: none; }
+.peek-shade { position: absolute; z-index: 1; inset: 42% 0 0; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .8)); pointer-events: none; }
+.peek-info { position: absolute; z-index: 2; left: 14px; right: 14px; bottom: 13px; display: grid; gap: 5px; min-width: 0; line-height: 1.2; text-shadow: 0 1px 6px rgba(0, 0, 0, .4); }
+.peek-author { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; white-space: nowrap; }
+.peek-author b { overflow: hidden; font-weight: 750; text-overflow: ellipsis; }
+.peek-author small { flex: none; color: rgba(255, 255, 255, .7); font-size: 12px; font-weight: 600; }
+.peek-ava { width: 24px; height: 24px; font-size: 10px; }
+.peek-title { overflow: hidden; font-size: 18px; font-weight: 800; white-space: nowrap; text-overflow: ellipsis; letter-spacing: -.01em; }
+.peek-summary { display: -webkit-box; overflow: hidden; color: rgba(255, 255, 255, .84); font-size: 13px; line-height: 1.35; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.peek-kind { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: rgba(255, 255, 255, .7); font-size: 11.5px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
+.peek-menu { flex: none; width: min(320px, calc(100vw - 32px)); padding: 8px; border-radius: 22px; border: 1px solid var(--line-strong); background: color-mix(in srgb, var(--surface) 94%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); transform-origin: 50% 0; }
+.peek-menu .cmenu-quick { margin-bottom: 0; }
+.peek-menu .cmenu-group { margin-top: 8px; }
+.peek-menu .cmenu-quick button.hover, .peek-menu .cmenu-group button.hover { background: var(--surface-3); }
+.grid-tile.peeked { visibility: hidden; }
 /* At the bottom of every tile, inside its padding: the title and, smaller and lighter, the kind (video or
    photos) and the category. One line each, cut with «…», so it always fits — in 3 columns too. */
 .grid-meta { position: absolute; z-index: 2; left: 10px; right: 10px; bottom: 9px; display: grid; gap: 2px; min-width: 0; color: #fff; line-height: 1.15; text-shadow: 0 1px 6px rgba(0, 0, 0, .45); }

@@ -2004,7 +2004,8 @@ document.addEventListener('gesturechange', event => {
 }, { passive: false });
 document.addEventListener('gestureend', () => { const ended = gesture; gesture = null; if (ended) zoomEnd(ended); });
 
-// Holding a tile opens the post itself; a tap opens the feed on it.
+// Holding a tile lifts it into a preview of the post, like a long press in Photos on an iPhone; a tap opens
+// the feed on it.
 let tileHold = null;
 document.addEventListener('pointerdown', event => {
   const tile = event.target.closest?.('#feed-grid .grid-tile');
@@ -2014,12 +2015,8 @@ document.addEventListener('pointerdown', event => {
   tileHold = { tile, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
     const hold = tileHold;
     tileHold = null;
-    tile.classList.remove('pressing');
-    if (!hold || pinch) return;
-    haptic('select');
-    document.addEventListener('click', stopSwipeClick, { capture: true, once: true });
-    setTimeout(() => document.removeEventListener('click', stopSwipeClick, true), 600);
-    openProject(tile.dataset.id);
+    if (!hold || pinch || peek) { tile.classList.remove('pressing'); return; }
+    openPeek(tile, { pressing: true });
   }, 450) };
 });
 document.addEventListener('pointermove', event => {
@@ -2031,7 +2028,193 @@ document.addEventListener('pointermove', event => {
   tileHold.tile.classList.remove('pressing');
   tileHold = null;
 }));
-document.addEventListener('contextmenu', event => { if (event.target.closest?.('#feed-grid .grid-tile')) event.preventDefault(); });
+// A right click on a computer shows the same preview.
+document.addEventListener('contextmenu', event => {
+  const tile = event.target.closest?.('#feed-grid .grid-tile');
+  if (!tile) return;
+  event.preventDefault();
+  if (peek) return;
+  clearTimeout(tileHold?.timer);
+  tileHold = null;
+  openPeek(tile);
+});
+
+/* Peek: the post a held tile stands for, over the blurred grid, with a menu under it. The phone's own
+   picture menu stays away (-webkit-touch-callout on the grid), so this is what a long press shows. While
+   the finger is still down it can slide onto a menu line and let go there to choose it, as on an iPhone. */
+
+let peek = null;
+let peekHost = null;
+let peekQuiet = 0;
+
+function peekMediaHtml(project, thumb = '') {
+  const first = projectMedia(project)[0];
+  if (!first) return scene(project, 0, 'still');
+  const style = first.focus ? ` style="${focusStyle(first.focus)}"` : '';
+  const low = thumb ? `<img class="peek-low" src="${escapeHtml(thumb)}" alt=""${style} draggable="false">` : '';
+  if (first.type === 'video') {
+    const poster = uploadUrl(first.poster) || thumb;
+    return `<div class="scene photo upload">${low}<video src="${escapeHtml(first.url)}"${poster ? ` poster="${escapeHtml(poster)}"` : ''} muted loop playsinline preload="${dataSaver ? 'metadata' : 'auto'}"${dataSaver ? '' : ' autoplay'}${style} data-peek-video></video></div>`;
+  }
+  return `<div class="scene photo upload">${low}<img src="${escapeHtml(first.url)}" alt="${escapeHtml(project.title || '')}"${style} draggable="false"></div>`;
+}
+
+function peekQuickHtml(project) {
+  const id = escapeHtml(project.id);
+  const voted = state.votes.includes(project.id);
+  const saved = state.saved.includes(project.id);
+  return `<button role="menuitem" class="${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}">${icon('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span></button><button role="menuitem" class="${saved ? 'on' : ''}" data-action="save" data-id="${id}" aria-pressed="${saved}">${icon('bookmark')}<span>${saved ? 'Сохранено' : 'Сохранить'}</span></button><button role="menuitem" data-action="share" data-id="${id}">${icon('share')}<span>Поделиться</span></button>`;
+}
+
+function peekHtml(project, thumb = '') {
+  const id = escapeHtml(project.id);
+  const title = escapeHtml(project.title || '');
+  const when = project.createdAt ? timeAgo(project.createdAt) : '';
+  const card = `<button class="peek-card" data-action="open-project" data-id="${id}" aria-label="Открыть пост «${title}»">${peekMediaHtml(project, thumb)}<span class="peek-shade"></span><span class="peek-info"><span class="peek-author">${avatar(project, 'peek-ava')}<b>${escapeHtml(project.author || '')}</b>${when ? `<small>· ${escapeHtml(when)}</small>` : ''}</span><b class="peek-title">${title}</b>${project.summary ? `<span class="peek-summary">${escapeHtml(project.summary)}</span>` : ''}<small class="peek-kind">${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}</small></span></button>`;
+  const menu = `<div class="peek-menu" role="menu"><div class="cmenu-quick" style="--n:3">${peekQuickHtml(project)}</div><div class="cmenu-group"><button role="menuitem" data-action="open-project" data-id="${id}">${icon('doc')}<span>Открыть пост</span></button><button role="menuitem" data-action="peek-feed" data-id="${id}">${icon('reel')}<span>Смотреть в ленте</span></button><button role="menuitem" data-action="profile" data-handle="${escapeHtml(project.handle || '')}">${icon('user')}<span>${escapeHtml(project.author || 'Автор')}<small>Профиль автора</small></span></button></div></div>`;
+  return `<div class="peek-dim"></div><div class="peek-stage">${card}${menu}</div>`;
+}
+
+// The shape a tile has to take to sit exactly over another box: for the lift out of the grid and back.
+function peekFlip(from, to) {
+  return `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / (to.width || 1)}, ${from.height / (to.height || 1)})`;
+}
+
+function peekHostElement() {
+  if (peekHost) return peekHost;
+  peekHost = document.createElement('dialog');
+  peekHost.className = 'peek-host';
+  peekHost.setAttribute('aria-label', 'Предпросмотр поста');
+  peekHost.addEventListener('cancel', event => { event.preventDefault(); closePeek(); });
+  peekHost.addEventListener('click', event => {
+    if (!peek) return;
+    const target = event.target.closest?.('[data-action]');
+    if (!target) { if (!event.target.closest?.('.peek-menu')) closePeek(); return; }
+    const action = target.dataset.action;
+    if (action === 'vote' || action === 'save') {
+      if (online && !me) closePeek('now');
+      else setTimeout(syncPeekMenu, 0);
+    } else if (action === 'open-project') {
+      // Straight over the grid, as a tap on a post does in the feed: closing it comes back to the same place.
+      event.stopPropagation();
+      const id = peek.id;
+      closePeek('fade');
+      trackSignal(projectById(id), 'open');
+      openProject(id);
+    } else if (action === 'peek-feed') {
+      const tile = peek.tile;
+      closePeek('now');
+      openFromGrid(tile);
+    } else closePeek('fade');
+  });
+  document.body.appendChild(peekHost);
+  return peekHost;
+}
+
+function syncPeekMenu() {
+  const project = peek && projectById(peek.id);
+  const quick = peek?.host.querySelector?.('.peek-menu .cmenu-quick');
+  if (project && quick) quick.innerHTML = peekQuickHtml(project);
+}
+
+function openPeek(tile, { pressing = false } = {}) {
+  const project = projectById(tile?.dataset?.id);
+  if (!project || typeof document.createElement !== 'function') { tile?.classList?.remove('pressing'); return; }
+  closePeek('now');
+  finishMorphNow();
+  const host = peekHostElement();
+  const from = tile.getBoundingClientRect();
+  host.innerHTML = peekHtml(project, tile.querySelector('img')?.getAttribute('src') || '');
+  host.classList.remove('closing');
+  if (!host.open) host.showModal();
+  const menu = host.querySelector('.peek-menu');
+  host.style.setProperty('--menu-h', `${Math.ceil(menu.offsetHeight)}px`);
+  const card = host.querySelector('.peek-card');
+  tile.classList.remove('pressing');
+  tile.classList.add('peeked');
+  peek = { id: project.id, tile, host, card, menu, pressing, hover: null };
+  const video = host.querySelector('video[data-peek-video]');
+  if (video && !dataSaver) video.play?.()?.catch?.(() => {});
+  haptic('heavy');
+  if (!motionOk() || typeof card.animate !== 'function') return;
+  const to = card.getBoundingClientRect();
+  card.animate([{ transform: peekFlip(from, to) }, { transform: 'none' }], { duration: LAYOUT_MS, easing: LAYOUT_EASE });
+  host.querySelector('.peek-info')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 120, easing: 'ease-out', fill: 'backwards' });
+  host.querySelector('.peek-dim')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  menu.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay: 60, easing: LAYOUT_EASE, fill: 'backwards' });
+}
+
+// 'back' shrinks the preview into its tile, 'fade' lets it go while something opens on top, 'now' at once.
+function closePeek(how = 'back') {
+  const current = peek;
+  if (!current) return;
+  peek = null;
+  const { host, tile, card, menu } = current;
+  const video = host.querySelector?.('video[data-peek-video]');
+  video?.pause?.();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (video) { video.removeAttribute('src'); video.load?.(); }
+    if (host.open) host.close();
+    host.innerHTML = '';
+    host.classList.remove('closing');
+    tile.classList.remove('peeked');
+  };
+  if (how === 'now' || !motionOk() || typeof card?.animate !== 'function') { finish(); return; }
+  host.classList.add('closing');
+  const dim = host.querySelector('.peek-dim');
+  if (how === 'fade') {
+    host.querySelector('.peek-stage')?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'ease-in', fill: 'forwards' });
+    dim?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(finish, 220);
+    return;
+  }
+  const at = card.getBoundingClientRect();
+  const home = tile.isConnected === false ? null : tile.getBoundingClientRect();
+  if (home?.width) card.animate([{ transform: 'none' }, { transform: peekFlip(home, at) }], { duration: 400, easing: LAYOUT_EASE, fill: 'forwards' });
+  else card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.9)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
+  host.querySelector('.peek-info')?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' });
+  menu.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.7)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+  dim?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(finish, 400); // a timer, not the animation's end: a hidden page may never finish it
+}
+
+// While the finger that opened the preview stays down: the page under it does not scroll, the menu line
+// under it lights up, and letting go on a line chooses it. The click a browser sends after that release
+// is not a second choice.
+function peekPointer(event) {
+  const touch = event.touches?.[0] || event.changedTouches?.[0] || event;
+  return { x: touch.clientX, y: touch.clientY };
+}
+function peekSlide(event) {
+  if (!peek?.pressing) return;
+  if (event.cancelable && event.type === 'touchmove') event.preventDefault();
+  const point = peekPointer(event);
+  const under = document.elementFromPoint?.(point.x, point.y)?.closest?.('.peek-menu button') || null;
+  if (under === peek.hover) return;
+  peek.hover?.classList.remove('hover');
+  peek.hover = under;
+  if (under) { under.classList.add('hover'); haptic('select'); }
+}
+function peekRelease(event) {
+  if (!peek?.pressing || (event.type.startsWith('pointer') && event.pointerType !== 'mouse')) return;
+  peek.pressing = false;
+  const chosen = event.type.endsWith('cancel') ? null : peek.hover;
+  peek.hover?.classList.remove('hover');
+  peek.hover = null;
+  if (chosen) { haptic('tap'); chosen.click(); }
+  peekQuiet = Date.now() + 400;
+}
+document.addEventListener('touchmove', peekSlide, { passive: false });
+document.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') peekSlide(event); });
+['touchend', 'touchcancel', 'pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, peekRelease, true));
+document.addEventListener('click', event => {
+  if (!peek?.pressing && Date.now() > peekQuiet) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 function feedItem(project, reason = '', ad = '') {
   const id = escapeHtml(project.id);

@@ -847,6 +847,38 @@ test('holding a grid tile opens the post, not the phone\'s own picture menu', as
   assert.match(rule('.feed-grid img, .feed-grid video'), /-webkit-user-drag:\s*none/);
 });
 
+test('holding a grid tile shows the post as a preview with a menu, and letting go on a line chooses it', async () => {
+  const app = createApp();
+  const html = (media, thumb = '') => runInContext(`peekHtml({ id: 'p1', title: 'Лес <3', author: 'Аня', handle: 'anya', summary: 'Коротко', category: 'game', media: ${JSON.stringify(media)} }, ${JSON.stringify(thumb)})`, app.context);
+  const video = html([{ type: 'video', url: '/uploads/clip.mp4', poster: '/uploads/clip.jpg' }], '/uploads/clip-thumb.webp');
+  assert.match(video, /<video src="\/uploads\/clip\.mp4" poster="\/uploads\/clip\.jpg" muted loop playsinline[^>]*autoplay[^>]*data-peek-video/, 'the video plays in the preview, silently');
+  assert.match(video, /class="peek-low" src="\/uploads\/clip-thumb\.webp"/, 'the tile picture shows at once, before the video arrives');
+  assert.match(video, /Лес &lt;3/);
+  for (const action of ['vote', 'save', 'share', 'open-project', 'peek-feed', 'profile']) assert.match(video, new RegExp(`data-action="${action}"`));
+  assert.match(video, /class="peek-card" data-action="open-project"/, 'a tap on the preview opens the post');
+  const photo = html([{ type: 'image', url: '/uploads/big.webp' }]);
+  assert.match(photo, /<img src="\/uploads\/big\.webp"/, 'a photo post shows the full picture, not the small copy');
+  assert.doesNotMatch(photo, /<video/);
+
+  // A hold on a tile opens the preview, not the post.
+  runInContext('globalThis.calls = []; openPeek = (tile, options) => calls.push(["peek", tile.dataset.id, options.pressing]); openProject = id => calls.push(["post", id]);', app.context);
+  const tile = { dataset: { id: 'p1' }, classList: { add() {}, remove() {} } };
+  app.dispatch('pointerdown', { closest: selector => (selector === '#feed-grid .grid-tile' ? tile : null) });
+  await new Promise(resolve => setTimeout(resolve, 520));
+  assert.deepEqual(JSON.parse(runInContext('JSON.stringify(calls)', app.context)), [['peek', 'p1', true]]);
+
+  // Still holding, the finger slides onto a line and lets go there: that line is chosen, once.
+  runInContext(`globalThis.chosen = 0; peek = { pressing: true, hover: { classList: { remove() {} }, click() { chosen += 1; } } };
+    peekRelease({ type: 'pointerup', pointerType: 'touch' });`, app.context);
+  assert.equal(runInContext('chosen + (peek.pressing ? 10 : 0)', app.context), 10, 'a touch is read from its touch events, not its pointer events');
+  runInContext(`peekRelease({ type: 'touchend' })`, app.context);
+  assert.equal(runInContext('chosen', app.context), 1);
+  assert.ok(runInContext('peekQuiet > Date.now()', app.context), 'the click the browser sends after the release is not a second choice');
+  runInContext(`peek = { pressing: true, hover: { classList: { remove() {} }, click() { chosen += 1; } } }; peekRelease({ type: 'touchcancel' })`, app.context);
+  assert.equal(runInContext('chosen', app.context), 1, 'a cancelled touch chooses nothing');
+  runInContext('peek = null', app.context);
+});
+
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };
