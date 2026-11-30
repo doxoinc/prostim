@@ -4,6 +4,8 @@
 
 export const TASK_FILE_KEEP = 24 * 3600 * 1000;
 export const TASK_FILE_MAX = 7 * 24 * 3600 * 1000;
+// Pictures a task showed (screenshots, images from .prostim/outbox): kept a month, then the task says so.
+export const TASK_SHOT_KEEP = 30 * 24 * 3600 * 1000;
 
 const live = status => ['waiting', 'sent', 'queued', 'running'].includes(status);
 
@@ -18,6 +20,10 @@ export function taskFilesToDrop(uploads, tasks, now = Date.now()) {
   }
   const drop = [];
   for (const [name, meta] of Object.entries(uploads || {})) {
+    if (meta?.type === 'shot') {
+      if (now - (meta.createdAt || 0) > TASK_SHOT_KEEP) drop.push(name);
+      continue;
+    }
     if (meta?.type !== 'file') continue;
     const used = users.get(name) || [];
     if (used.some(task => live(task.status))) continue;
@@ -33,5 +39,6 @@ export function markTaskFilesRemoved(tasks, names) {
   const gone = new Set(names);
   for (const task of Object.values(tasks || {})) {
     for (const item of task.attachments || []) if (gone.has(item.id)) item.removed = true;
+    for (const event of task.events || []) if (event.kind === 'image' && gone.has(event.id)) event.removed = true;
   }
 }

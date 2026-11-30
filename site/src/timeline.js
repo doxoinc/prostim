@@ -118,6 +118,13 @@ function stepHtml(step) {
   if (step.kind === 'text') return `<div class="tstep say">${inlineMarkdown(step.text)}</div>`;
   if (step.kind === 'tool') return toolStep(step);
   if (step.kind === 'notice') return `<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`;
+  // A picture the AI showed: a screenshot or an image it saved in .prostim/outbox. Seen only by people who see
+  // the task; after a month the server lets it go and the step says so.
+  if (step.kind === 'image') {
+    if (step.removed || !/^s-[\w.-]+$/.test(String(step.id || ''))) return `<div class="tstep meta">${icon('image')}<span>Картинка «${escapeHtml(step.name || '')}» больше не хранится</span></div>`;
+    const url = `/api/shots/${encodeURIComponent(step.id)}`;
+    return `<figure class="tstep shot"><a href="${url}" target="_blank" rel="noopener" aria-label="Открыть картинку ${escapeHtml(step.name || '')}"><img src="${url}" alt="${escapeHtml(step.name || 'Картинка')}" loading="lazy" decoding="async"></a><figcaption>${icon('image')}<span>${escapeHtml(step.name || 'Картинка')}</span></figcaption></figure>`;
+  }
   if (step.kind === 'changes') return `<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`;
   if (step.kind === 'error') return `<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}</div></div>`;
   return '';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { markTaskFilesRemoved, taskFilesToDrop, TASK_FILE_KEEP, TASK_FILE_MAX } from '../server/files.mjs';
+import { markTaskFilesRemoved, taskFilesToDrop, TASK_FILE_KEEP, TASK_FILE_MAX, TASK_SHOT_KEEP } from '../server/files.mjs';
 
 const hour = 3600 * 1000;
 
@@ -29,4 +29,19 @@ test('AI task files leave the server a day after the computer took them, or a we
   markTaskFilesRemoved(tasks, drop);
   assert.deepEqual(tasks.a.attachments, [{ id: 'f-taken.png', removed: true }]);
   assert.equal(tasks.d.attachments[0].removed, undefined);
+});
+
+test('pictures a task showed stay a month, then the task says they are gone', () => {
+  const now = 100 * 24 * hour;
+  const uploads = {
+    's-old.png': { type: 'shot', taskId: 'a', createdAt: now - TASK_SHOT_KEEP - hour },
+    's-new.png': { type: 'shot', taskId: 'a', createdAt: now - 2 * 24 * hour }
+  };
+  const tasks = { a: { status: 'done', finishedAt: now - 40 * 24 * hour, events: [{ kind: 'image', id: 's-old.png', name: 'menu.png' }, { kind: 'image', id: 's-new.png' }, { kind: 'text', id: 's-old.png' }] } };
+  const drop = taskFilesToDrop(uploads, tasks, now);
+  assert.deepEqual(drop, ['s-old.png']);
+  markTaskFilesRemoved(tasks, drop);
+  assert.equal(tasks.a.events[0].removed, true);
+  assert.equal(tasks.a.events[1].removed, undefined);
+  assert.equal(tasks.a.events[2].removed, undefined, 'only picture steps');
 });

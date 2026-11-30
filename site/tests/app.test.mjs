@@ -613,6 +613,16 @@ test('Claude Code and Codex on the computer: the second button picks their model
   assert.doesNotMatch(runInContext(`enginePickerHtml(${old}, [{ id: 'claude', label: 'Claude Code', ok: true }], 'claude')`, app.context), /tune-chip|task-effort/);
 });
 
+test('a picture the AI showed sits in the task: the image itself, its name, and a line once it is gone', () => {
+  const app = createApp();
+  const shown = runInContext(`stepHtml({ kind: 'image', id: 's-abc123.png', name: 'menu.png' })`, app.context);
+  assert.match(shown, /<figure class="tstep shot"><a href="\/api\/shots\/s-abc123\.png" target="_blank"/);
+  assert.match(shown, /<img src="\/api\/shots\/s-abc123\.png" alt="menu\.png" loading="lazy"/);
+  assert.match(runInContext(`stepHtml({ kind: 'image', id: 's-abc123.png', name: 'menu.png', removed: true })`, app.context), /Картинка «menu\.png» больше не хранится/);
+  assert.doesNotMatch(runInContext(`stepHtml({ kind: 'image', id: '../../api/me', name: 'x' })`, app.context), /<img/, 'only an id the server gave');
+  assert.doesNotMatch(runInContext(`stepHtml({ kind: 'image', id: 's-a.png', name: '<b onerror=x>' })`, app.context), /<b onerror/);
+});
+
 test('the cloud computer page: own Claude and ChatGPT accounts, the sign-in steps of each', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'm' };`, app.context);

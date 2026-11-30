@@ -1721,6 +1721,49 @@ on('GET', '/api/agent/files/:name', async ({ device, params, response }) => {
   return null;
 });
 
+/* Pictures from a task: a screenshot or an image the AI shows to the person — the program saved it in
+   .prostim/outbox of the project, or a browser tool of Claude Code took it. The computer sends it here; it is
+   seen only by people who see the task, and it leaves the server after a month (server/files.mjs). */
+const SHOT_LIMIT = 8 * 1024 * 1024;
+const SHOTS_PER_TASK = 12;
+
+on('POST', '/api/agent/tasks/:id/shots', async ({ device, params, request }) => {
+  if (!device) fail(401, 'Устройство не привязано');
+  const task = D.tasks[params.id];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  if (Object.values(D.uploads).filter(meta => meta.type === 'shot' && meta.taskId === task.id).length >= SHOTS_PER_TASK) fail(429, `Задача уже показала ${SHOTS_PER_TASK} картинок`);
+  let filename = 'screenshot.png';
+  try { filename = decodeURIComponent(String(request.headers['x-file-name'] || filename)); } catch {}
+  filename = cleanText(path.basename(filename.replace(/\\/g, '/')), 120) || 'screenshot.png';
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > SHOT_LIMIT) fail(413, 'Картинка больше 8 МБ');
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  const sniffed = sniffMedia(bytes);
+  if (sniffed?.[0] !== 'image') fail(400, 'Нужна картинка PNG, JPEG, WebP или GIF');
+  const name = `s-${randomUUID().slice(0, 18)}.${sniffed[1]}`;
+  await storeUpload(name, bytes);
+  D.uploads[name] = { userId: task.userId, type: 'shot', taskId: task.id, filename, size, createdAt: Date.now() };
+  db.save();
+  return { id: name };
+});
+
+on('GET', '/api/shots/:name', async ({ user, params, response }) => {
+  needUser(user);
+  const meta = D.uploads[params.name];
+  const task = meta?.type === 'shot' ? D.tasks[meta.taskId] : null;
+  if (!task || !roleFor(D.workspaces[task.workspaceId], user.id)) fail(404, 'Картинка не найдена');
+  const upload = await db.getUpload(params.name).catch(() => null);
+  if (!upload) fail(404, 'Картинка удалена');
+  response.writeHead(200, { 'Content-Type': upload.type || 'image/png', 'Content-Length': upload.bytes.length, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+  response.end(upload.bytes);
+  return null;
+});
+
 on('POST', '/api/projects', async ({ user, request }) => {
   needUser(user);
   const body = await readJson(request, 12 * 1024 * 1024);
@@ -3438,7 +3481,7 @@ const server = http.createServer(async (request, response) => {
       const formPost = request.method === 'POST' && /^\/api\/auth\/oauth\/[^/]+\/callback$/.test(pathname);
       if (!isAgent && !formPost && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
-      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname));
+      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/shots$/.test(pathname);
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request) : {};
       const result = await route.handler({ request, response, params, query: url.searchParams, body, user: isAgent ? null : currentUser(request), device: isAgent ? currentDevice(request) : null });
       if (result === null) return;
@@ -3458,7 +3501,8 @@ const server = http.createServer(async (request, response) => {
   if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
-    if (!/^[\w.-]+$/.test(name) || name.startsWith('f-')) return sendJson(response, 404, { error: 'Файл не найден' });
+    // Task files and task pictures are private: they have routes of their own that check who asks.
+    if (!/^[\w.-]+$/.test(name) || name.startsWith('f-') || name.startsWith('s-')) return sendJson(response, 404, { error: 'Файл не найден' });
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '');
     const headers = { 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes' };
     // Video comes in slices of up to 2 MB: the player asks for the rest itself, and the server never

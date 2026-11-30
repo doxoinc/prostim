@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -767,6 +767,67 @@ async function fetchAttachments(command, workspace, emitter) {
   return `${command.prompt}\n\nК задаче приложены файлы, они лежат в папке проекта:\n${saved.map(entry => `- ${entry.rel} (${attachmentKinds[entry.kind] || 'файл'})`).join('\n')}`;
 }
 
+/* Pictures for the person: like a screenshot in a chat. The program saves an image in .prostim/outbox of the
+   project (git ignores .prostim), the agent sends it to the site and moves it to .prostim/shots; a screenshot
+   a browser tool of Claude Code returns goes the same way. The site shows them in the task, up to 12. */
+
+const SHOT_FILE = /\.(png|jpe?g|webp|gif)$/i;
+const SHOT_LIMIT = 8 * 1024 * 1024;
+const SHOTS_MAX = 12;
+const OUTBOX_NOTE = 'Пользователь видит эту задачу в чате dotop, часто с телефона. Чтобы показать ему картинку — скриншот страницы, игры или приложения, макет, график, — сохрани её как PNG, JPEG, WebP или GIF в папку .prostim/outbox/ в корне проекта: dotop сразу покажет её в чате, имя файла станет подписью. Делай это, когда картинка помогает увидеть результат.';
+
+function shotType(bytes) {
+  if (bytes.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
+  if (/^GIF8[79]a$/.test(bytes.subarray(0, 6).toString())) return 'image/gif';
+  return '';
+}
+
+async function sendShot(command, emitter, bytes, name) {
+  emitter.shots ||= 0;
+  if (emitter.shots >= SHOTS_MAX) {
+    if (!emitter.shotsFull) emitter.push({ kind: 'notice', text: `Задача уже показала ${SHOTS_MAX} картинок — остальные лежат в .prostim/shots` });
+    emitter.shotsFull = true;
+    return false;
+  }
+  const type = shotType(bytes);
+  if (!type) { emitter.push({ kind: 'notice', text: `${name}: это не PNG, JPEG, WebP или GIF — в чат не отправлено` }); return false; }
+  if (bytes.length > SHOT_LIMIT) { emitter.push({ kind: 'notice', text: `${name} больше 8 МБ — в чат не отправлено, картинка лежит в .prostim/shots` }); return false; }
+  const response = await fetch(`${config.server}/api/agent/tasks/${encodeURIComponent(command.taskId)}/shots`, { method: 'POST', headers: { ...authHeaders, 'Content-Type': type, 'X-File-Name': encodeURIComponent(name) }, body: bytes }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.id) { emitter.push({ kind: 'notice', text: `Не удалось показать ${name}: ${data.error || 'сайт не ответил'}` }); return false; }
+  emitter.shots += 1;
+  emitter.push({ kind: 'image', id: data.id, name: clip(name, 120) });
+  return true;
+}
+
+// Watches .prostim/outbox while the task runs: a file is sent once its size stops changing (or at the end).
+function watchOutbox(command, workspace, emitter) {
+  const outbox = path.join(workspace.dir, '.prostim', 'outbox');
+  const shots = path.join(workspace.dir, '.prostim', 'shots');
+  const sizes = new Map();
+  let running = Promise.resolve();
+  const sweep = final => {
+    running = running.then(async () => {
+      const names = (await fs.readdir(outbox).catch(() => [])).filter(name => SHOT_FILE.test(name)).sort();
+      for (const name of names) {
+        const file = path.join(outbox, name);
+        const stats = await fs.stat(file).catch(() => null);
+        if (!stats?.isFile()) continue;
+        if (!final && sizes.get(name) !== stats.size) { sizes.set(name, stats.size); continue; }
+        sizes.delete(name);
+        await sendShot(command, emitter, await fs.readFile(file), name);
+        await fs.mkdir(shots, { recursive: true });
+        await fs.rename(file, path.join(shots, `${Date.now().toString(36)}-${name}`)).catch(() => fs.rm(file, { force: true }));
+      }
+    }).catch(() => {});
+    return running;
+  };
+  const timer = setInterval(() => sweep(false), 1500);
+  return async () => { clearInterval(timer); await sweep(true); };
+}
+
 function engineFor(id) {
   const available = orderedEngines();
   return available.find(engine => engine.id === id && engine.ok) || available.find(engine => engine.ok) || available.find(engine => engine.id === 'demo');
@@ -780,19 +841,26 @@ async function runTask(command, workspace, emitter) {
   const started = Date.now();
   command = { ...command, prompt: await fetchAttachments(command, workspace, emitter) };
   const before = await folderSnapshot(workspace.dir);
+  await fs.mkdir(path.join(workspace.dir, '.prostim', 'outbox'), { recursive: true }).catch(() => {});
+  await fs.writeFile(path.join(workspace.dir, '.prostim', '.gitignore'), '*\n').catch(() => {});
+  const stopOutbox = watchOutbox(command, workspace, emitter);
   let status;
-  if (engine.id === 'claude') status = await runClaude(command, workspace, mode, engine, emitter);
-  else if (engine.id === 'cloud') {
-    const env = cloudEnv(command);
-    if (env) status = await runClaude(command, workspace, mode, engine, emitter, env);
-    else { emitter.push({ kind: 'error', text: 'Облачный режим сейчас недоступен для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
+  try {
+    if (engine.id === 'claude') status = await runClaude(command, workspace, mode, engine, emitter);
+    else if (engine.id === 'cloud') {
+      const env = cloudEnv(command);
+      if (env) status = await runClaude(command, workspace, mode, engine, emitter, env);
+      else { emitter.push({ kind: 'error', text: 'Облачный режим сейчас недоступен для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
+    }
+    else if (engine.id === 'codex') status = await runCodex(command, workspace, mode, engine, emitter);
+    else if (engine.id === 'cloud-gpt') {
+      if (cloudAccess?.openai) status = await runCodex(command, workspace, mode, engine, emitter, cloudAccess);
+      else { emitter.push({ kind: 'error', text: 'Облако GPT сейчас недоступно для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
+    }
+    else status = await runDemo(command, workspace, emitter);
+  } finally {
+    await stopOutbox();
   }
-  else if (engine.id === 'codex') status = await runCodex(command, workspace, mode, engine, emitter);
-  else if (engine.id === 'cloud-gpt') {
-    if (cloudAccess?.openai) status = await runCodex(command, workspace, mode, engine, emitter, cloudAccess);
-    else { emitter.push({ kind: 'error', text: 'Облако GPT сейчас недоступно для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
-  }
-  else status = await runDemo(command, workspace, emitter);
   const after = await folderSnapshot(workspace.dir);
   const changed = after ? [...after.entries()].filter(([file, entry]) => before?.get(file)?.key !== entry.key).map(([file, entry]) => ({ path: file, status: entry.status })) : [];
   if (before && after) for (const file of before.keys()) if (!after.has(file)) changed.push({ path: file, status: 'C' });
@@ -890,20 +958,28 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // On the person's own account the model and the level of reasoning chosen on the site go to Claude Code;
   // without them it runs what its settings say. In the cloud the site applies them itself.
   const choice = env ? [] : [...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) && engine.efforts?.length ? ['--effort', command.effort] : [])];
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, '--append-system-prompt', OUTBOX_NOTE, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   bindCancel(command.taskId, emitter);
   let finished = null;
-  const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, event => {
+  // Tool names by call: a picture in the answer of a browser or screen tool is a screenshot for the person;
+  // a picture Read returns is a file of the project they already have.
+  const toolNames = new Map();
+  const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
     if (event.type === 'system' && event.subtype === 'init') emitter.push({ kind: 'start', engine: env ? 'cloud' : 'claude', model: event.model || '', sessionId: event.session_id || '', version: event.claude_code_version || engine.version, mode });
     else if (event.type === 'assistant') {
       for (const block of event.message?.content || []) {
         if (block.type === 'text' && block.text?.trim()) emitter.push({ kind: 'text', text: clip(block.text, 12000) });
         else if (block.type === 'thinking' && block.thinking?.trim()) emitter.push({ kind: 'thinking', text: clip(block.thinking, 12000) });
-        else if (block.type === 'tool_use') emitter.push(claudeTool(block, workspace.dir));
+        else if (block.type === 'tool_use') { toolNames.set(block.id, block.name); emitter.push(claudeTool(block, workspace.dir)); }
       }
     } else if (event.type === 'user') {
       for (const block of event.message?.content || []) {
-        if (block.type === 'tool_result') emitter.push({ kind: 'tool_result', id: block.tool_use_id, ok: !block.is_error, output: clip(toolOutput(block.content), 4000) });
+        if (block.type !== 'tool_result') continue;
+        emitter.push({ kind: 'tool_result', id: block.tool_use_id, ok: !block.is_error, output: clip(toolOutput(block.content), 4000) });
+        if (['Read', 'NotebookRead'].includes(toolNames.get(block.tool_use_id))) continue;
+        for (const part of Array.isArray(block.content) ? block.content : []) {
+          if (part?.type === 'image' && part.source?.type === 'base64' && part.source.data) await sendShot(command, emitter, Buffer.from(part.source.data, 'base64'), `screenshot-${(emitter.shots || 0) + 1}.${(part.source.media_type || 'image/png').split('/').pop().replace('jpeg', 'jpg')}`);
+        }
       }
     } else if (event.type === 'result') {
       const text = String(event.result || '');
@@ -943,7 +1019,7 @@ function codexCloudArgs(access) {
 }
 
 async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
-  const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
+  const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${OUTBOX_NOTE}`;
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
   // Codex has three levels of reasoning: the top two of the site's become its highest.
   const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];

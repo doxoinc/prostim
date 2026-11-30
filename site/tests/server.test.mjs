@@ -1063,6 +1063,20 @@ test('engines of a computer: all of them are kept, and an agent without the clou
   assert.match((await owner('GET', '/api/bootstrap')).body.config.agent, /^\d+\.\d+\.\d+$/, 'the site knows the newest agent');
 });
 
+// The real agent, already paired: the claim goes from an address of its own, since the sign-in limit of
+// 127.0.0.1 is shared by every test that signs up without one and may be spent by the time a test runs.
+let pairedAgents = 0;
+async function pairedAgent(owner, home, args, env = {}) {
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  pairedAgents += 1;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.8.${pairedAgents}.9` }, body: JSON.stringify({ code, name: 'Агент' }) }).then(response => response.json());
+  assert.ok(claim.token, JSON.stringify(claim));
+  const configFile = path.join(home, '.prostim', 'agent.json');
+  await mkdir(path.dirname(configFile), { recursive: true });
+  await writeFile(configFile, JSON.stringify({ server: base, token: claim.token, deviceId: claim.deviceId, owner: claim.owner, workspaces: [] }));
+  return spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), ...args], { env: { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: configFile, ...env }, stdio: 'ignore' });
+}
+
 // Stand-ins for Claude Code and Codex: they answer the agent's questions, run a sign-in the way the real
 // programs do (a link, then a code typed in / confirmed elsewhere) and write down how a task called them.
 const fakeClaude = `#!/usr/bin/env node
@@ -1124,9 +1138,7 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
   ] }));
   const owner = client();
   await owner('POST', '/api/auth/register', { handle: 'boxowner', name: 'Облако', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.1' });
-  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
-  const env = { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: path.join(home, '.prostim', 'agent.json'), PROSTIM_CLAUDE: path.join(fakes, 'claude'), PROSTIM_CODEX: path.join(fakes, 'codex'), CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: fakes, DOTOP_BOX: 'b-test' };
-  const agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--server', base, '--code', code, '--dir', project, '--allow', 'edit', '--name', 'Облачный ПК'], { env, stdio: 'ignore' });
+  const agent = await pairedAgent(owner, home, ['--dir', project, '--allow', 'edit', '--name', 'Облачный ПК'], { PROSTIM_CLAUDE: path.join(fakes, 'claude'), PROSTIM_CODEX: path.join(fakes, 'codex'), CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: fakes, DOTOP_BOX: 'b-test' });
   const until = async (check, label) => {
     for (let attempt = 0; attempt < 120; attempt += 1) {
       const value = await check();
@@ -1203,6 +1215,70 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
     const stranger = client();
     await stranger('POST', '/api/auth/register', { handle: 'boxstranger', name: 'Чужой', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.2' });
     assert.equal((await stranger('POST', `/api/devices/${deviceId}/sign-in`, { engine: 'claude' })).status, 404, 'only the owner');
+  } finally {
+    agent.kill('SIGTERM');
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+// A stand-in Claude Code that shows pictures: one saved in .prostim/outbox, one a browser tool returned, and one
+// Read returned (a file of the project — not shown again).
+const fakeShooter = `#!/usr/bin/env node
+const fs = require('fs'); const path = require('path'); const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
+if (args[0] === '--help') { console.log('  --effort <level>'); process.exit(0); }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(0); }
+fs.writeFileSync(path.join(process.env.FAKE_DIR, 'shooter-args.json'), JSON.stringify(args));
+const png = Buffer.from('89504e470d0a1a0a0000000d494844520000000100000001', 'hex');
+fs.mkdirSync('.prostim/outbox', { recursive: true });
+fs.writeFileSync('.prostim/outbox/menu.png', png);
+fs.writeFileSync('.prostim/outbox/notes.txt', 'not a picture');
+const out = value => console.log(JSON.stringify(value));
+const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } };
+out({ type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's-shot' });
+out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__playwright__browser_take_screenshot', input: {} }, { type: 'tool_use', id: 't2', name: 'Read', input: { file_path: 'art.png' } }] } });
+out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [image] }, { type: 'tool_result', tool_use_id: 't2', content: [image] }] } });
+setTimeout(() => out({ type: 'result', subtype: 'success', is_error: false, result: 'Вот как выглядит меню', num_turns: 2, session_id: 's-shot' }), 400);
+`;
+
+test('the AI shows pictures in the task: from .prostim/outbox and from a browser tool, seen only by people of the task', async t => {
+  if (process.platform === 'win32') { t.skip('stand-in programs are scripts with a shebang'); return; }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-shots-'));
+  const project = path.join(home, 'game');
+  await mkdir(project);
+  await writeFile(path.join(home, 'claude'), fakeShooter, { mode: 0o755 });
+  // A Codex that answers at once: a real one on the machine can take long to start while other tests run.
+  await writeFile(path.join(home, 'codex'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.0.0"; else echo "Not logged in"; fi\n', { mode: 0o755 });
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'shotowner', name: 'Скрины', password: 'secret12' }, { 'X-Forwarded-For': '10.6.2.1' });
+  const agent = await pairedAgent(owner, home, ['--dir', project, '--allow', 'edit', '--name', 'Скрины'], { PROSTIM_CLAUDE: path.join(home, 'claude'), PROSTIM_CODEX: path.join(home, 'codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: home });
+  const until = async (check, label) => {
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const value = await check();
+      if (value) return value;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    throw new Error(`timed out: ${label}`);
+  };
+  try {
+    const folder = await until(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'game' && item.device.engines.some(engine => engine.id === 'claude' && engine.ok)), 'agent online');
+    const made = await owner('POST', `/api/workspaces/${folder.id}/tasks`, { prompt: 'Покажи меню', mode: 'edit', engine: 'claude' });
+    const task = await until(async () => {
+      const found = (await owner('GET', `/api/workspaces/${folder.id}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
+      return found?.status === 'done' ? found : null;
+    }, 'task done');
+    const images = task.events.filter(event => event.kind === 'image');
+    assert.deepEqual(images.map(event => event.name).sort(), ['menu.png', 'screenshot-1.png'], 'the outbox file and the browser screenshot, not the file Read looked at');
+    assert.ok(!task.events.some(event => event.kind === 'notice' && /notes\.txt/.test(event.text)), 'a text file in the outbox is left alone');
+    const args = JSON.parse(await readFile(path.join(home, 'shooter-args.json'), 'utf8'));
+    assert.match(args[args.indexOf('--append-system-prompt') + 1], /\.prostim\/outbox/, 'Claude Code is told where to put pictures');
+    assert.ok((await stat(path.join(project, '.prostim', 'shots'))).isDirectory(), 'the sent picture is kept in .prostim/shots');
+    await assert.rejects(stat(path.join(project, '.prostim', 'outbox', 'menu.png')), 'and is gone from the outbox');
+    assert.equal((await owner('GET', `/api/shots/${images[0].id}`)).status, 200, 'the owner sees it');
+    const stranger = client();
+    await stranger('POST', '/api/auth/register', { handle: 'shotstranger', name: 'Чужой', password: 'secret12' }, { 'X-Forwarded-For': '10.6.2.2' });
+    assert.equal((await stranger('GET', `/api/shots/${images[0].id}`)).status, 404, 'not for people outside the task');
+    assert.equal((await fetch(`${base}/uploads/${images[0].id}`)).status, 404, 'and not as a public upload');
   } finally {
     agent.kill('SIGTERM');
     await rm(home, { recursive: true, force: true });
