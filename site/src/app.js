@@ -2391,7 +2391,9 @@ function openLookEditor() {
     }
     try {
       progress.textContent = 'Загружаем…';
-      const url = await uploadBlob(file, isVideo ? 'video' : 'image', share => { progress.textContent = `Загружаем… ${Math.round(share * 100)}%`; });
+      // A banner photo is shrunk on the device like every other photo; GIFs and videos go as they are.
+      const blob = isVideo || file.type === 'image/gif' ? file : await imageToBlob(file, 1800);
+      const url = await uploadBlob(blob, isVideo ? 'video' : 'image', share => { progress.textContent = `Загружаем… ${Math.round(share * 100)}%`; });
       if (input.dataset.lookFile === 'banner') lookDraft.bannerImage = url;
       else lookDraft.motion = { url, type: isVideo ? 'video' : 'image' };
       progress.textContent = '';
@@ -2809,11 +2811,20 @@ function openEngines(workspaceId) {
   showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${remote?.cloud ? `<button class="btn btn-ghost btn-sm" data-action="cloud-usage">${icon('coins')} Расход и цены</button>` : ''}${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
 }
 
+// An engine on a project card: where it runs as an icon (cloud or this computer) and the short name beside it,
+// so «Облако про.стим · Claude» reads as ☁ Claude and stays on one line; the full name is in the tooltip.
+function engineChipHtml(engine) {
+  const cloud = isCloudEngine(engine.id);
+  const name = cloud ? cloudEngineLabel(engine.label) : engine.label;
+  const title = cloud ? `${engine.label}` : `${engine.label} на этом компьютере`;
+  return `<span class="mini-chip ${cloud ? 'cloud' : ''}" title="${escapeHtml(title)}">${icon(cloud ? 'cloud' : 'monitor')}<span>${escapeHtml(name)}</span></span>`;
+}
+
 function workspaceCard(workspace) {
   const device = workspace.device;
   const last = workspace.lastTask;
-  const engines = (device?.engines || []).filter(engine => engine.ok && engine.id !== 'demo').map(engine => `<span class="mini-chip">${escapeHtml(engine.label)}</span>`).join('');
-  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}" ${workspace.role === 'owner' && device?.id ? `data-device-menu="${escapeHtml(workspace.id)}"` : ''}><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><b>${escapeHtml(workspace.name)}</b><small>${escapeHtml(device?.name || 'Компьютер')} · ${lastSeenText(device)}${workspace.branch ? ` · ${icon('branch')} ${escapeHtml(workspace.branch)}` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${engines ? `<span class="ws-engines">${engines}</span>` : ''}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
+  const engines = (device?.engines || []).filter(engine => engine.ok && engine.id !== 'demo').map(engineChipHtml).join('');
+  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}" ${workspace.role === 'owner' && device?.id ? `data-device-menu="${escapeHtml(workspace.id)}"` : ''}><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><b>${escapeHtml(workspace.name)}</b><small><span class="ws-device">${escapeHtml(device?.name || 'Компьютер')}</span><span class="ws-seen ${device?.online ? 'on' : ''}" title="${escapeHtml(lastSeenText(device))}">${device?.online ? 'в сети' : 'не в сети'}</span>${workspace.branch ? `<span class="ws-branch">${icon('branch')} ${escapeHtml(workspace.branch)}</span>` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${engines ? `<span class="ws-engines">${engines}</span>` : ''}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
 }
 
 function aiHowHtml() {

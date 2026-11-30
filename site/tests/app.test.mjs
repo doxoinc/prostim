@@ -738,3 +738,15 @@ test('the feed draws only up to the post a tile opens and a few more, not everyt
   const tiles = runInContext("gridTilesHtml([{ id: 'r1' }])", app.context);
   assert.match(tiles, /<span class="grid-meta"><b>R1<\/b><small>Игры<\/small><\/span>/, 'title and category in every tile');
 });
+
+test('a project card shows engines as short one-line tags and a short status beside the computer name', () => {
+  const app = createApp();
+  const workspace = `({ id: 'w1', name: 'demo', role: 'owner', present: true, device: { id: 'd1', name: 'MacBook Pro', online: false, lastSeen: Date.now() - 3 * 3600 * 1000,
+    engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }, { id: 'demo', label: 'Демо-движок', ok: true }] } })`;
+  const card = runInContext(`workspaceCard(${workspace})`, app.context);
+  assert.match(card, /<span class="mini-chip cloud" title="Облако про.стим · Claude">.*?<span>Claude<\/span><\/span>/, 'the cloud is an icon, the name is short');
+  assert.match(card, /<span class="mini-chip " title="Codex на этом компьютере">.*?<span>Codex<\/span><\/span>/);
+  assert.match(card, /<span>GPT<\/span>/);
+  assert.doesNotMatch(card, /Демо-движок/, 'the demo engine is not listed');
+  assert.match(card, /<span class="ws-device">MacBook Pro<\/span><span class="ws-seen " title="не в сети · был [^"]+">не в сети<\/span>/, 'when it was last seen goes to the tooltip');
+});

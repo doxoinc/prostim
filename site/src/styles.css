@@ -552,7 +552,7 @@ dialog[data-kind="project"] .sheet-body h2 { padding-right: 0; }
 .dock-item.active .dock-avatar { box-shadow: 0 0 0 2px var(--text); }
 .muted-line { color: var(--dim); font-size: 14px; padding: 10px 0; }
 .page-title { margin: 4px 0 16px; font-size: 26px; font-weight: 800; letter-spacing: -.04em; }
-.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
 .section-head .row-title { margin-bottom: 12px; }
 .note { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
 .note > .i { flex: none; margin-top: 2px; font-size: 18px; color: var(--accent); }
@@ -651,11 +651,25 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .ws-card-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .ws-card-body b { font-size: 16px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-card-body small { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--dim); font-size: 13px; }
+/* One line: the computer's name gives way (…), the short status stays whole; when it was last seen is in its tooltip */
+.ws-card-body small { flex-wrap: nowrap; min-width: 0; }
+.ws-card-body small > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-device { flex: 0 4 auto; min-width: 5ch !important; }
+.ws-seen { flex: none; }
+.ws-branch { flex: 0 1 auto; }
+.ws-seen::before, .ws-branch::before { content: "· "; }
+.ws-seen.on { color: #5fd36b; }
+.ws-branch .i { vertical-align: -2px; }
 .ws-last { display: flex; align-items: center; gap: 7px; margin-top: 4px; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 .ws-last .i { flex: none; color: var(--accent); }
 .ws-last.error .i, .ws-last.cancelled .i, .ws-last.interrupted .i { color: #ff8f80; }
-.ws-engines { display: flex; gap: 4px; margin-top: 4px; }
-.mini-chip { padding: 2px 8px; border-radius: 99px; background: var(--surface-3); color: var(--muted); font-size: 11px; font-weight: 700; }
+/* Engines on a project card: small squarish tags, an icon for where it runs and a short name on one line */
+.ws-engines { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; min-width: 0; }
+.mini-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 22px; padding: 0 7px 0 6px; border-radius: 7px; background: var(--surface-3); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line); }
+.mini-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.mini-chip > .i { flex: none; font-size: 12px; color: var(--dim); }
+.mini-chip.cloud { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.mini-chip.cloud > .i { color: var(--accent); }
 .ws-shared { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; font-weight: 650; }
 .ws-empty { display: grid; justify-items: start; gap: 18px; padding: 22px; border-radius: 22px; border: 1.5px dashed var(--line-strong); }
 .ws-steps { display: flex; flex-wrap: wrap; gap: 10px 22px; color: var(--muted); font-size: 14px; font-weight: 600; }
@@ -3780,6 +3794,7 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 
 /* «Новый проект» in ИИ-мир, the way to the feed and tasks that become updates */
 .section-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.section-head .section-actions { margin-bottom: 12px; }
 .guide { max-height: min(90dvh, 880px); overflow: hidden; grid-template-rows: auto 1fr; }
 .guide-form { display: grid; gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 4px; }
 .guide-intro { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 16px; background: linear-gradient(160deg, rgba(185, 163, 255, .14), rgba(103, 232, 249, .06)), var(--surface-2); }
