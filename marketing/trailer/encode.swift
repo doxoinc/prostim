@@ -1,5 +1,5 @@
 // Frames (JPEG) + music (WAV) → MP4 (H.264 High + AAC) with AVFoundation, so no ffmpeg is needed on a Mac.
-// Usage: encode <framesDir> <fps> <audio.wav | -> <out.mp4>
+// Usage: encode <framesDir> <fps> <audio.wav | -> <out.mp4> [Mbit/s, 16 by default]
 import AVFoundation
 import Foundation
 import ImageIO
@@ -12,6 +12,7 @@ guard args.count >= 5, let fps = Int32(args[2]) else {
 let framesDir = URL(fileURLWithPath: args[1])
 let audioPath = args[3]
 let outURL = URL(fileURLWithPath: args[4])
+let megabits = args.count > 5 ? Double(args[5]) ?? 16 : 16
 try? FileManager.default.removeItem(at: outURL)
 
 let files = try FileManager.default.contentsOfDirectory(atPath: framesDir.path).filter { $0.hasSuffix(".jpg") }.sorted()
@@ -29,7 +30,7 @@ let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
   AVVideoWidthKey: width,
   AVVideoHeightKey: height,
   AVVideoCompressionPropertiesKey: [
-    AVVideoAverageBitRateKey: 16_000_000,
+    AVVideoAverageBitRateKey: Int(megabits * 1_000_000),
     AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
     AVVideoMaxKeyFrameIntervalKey: Int(fps) * 2,
     AVVideoExpectedSourceFrameRateKey: Int(fps)

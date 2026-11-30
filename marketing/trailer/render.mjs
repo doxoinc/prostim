@@ -1,6 +1,6 @@
 // Steps through trailer.html in headless Chrome and saves every frame as JPEG, then encodes the MP4 with
 // encode.swift (AVFoundation, no ffmpeg needed) together with out/music.wav from music.mjs.
-//   node render.mjs                 the whole trailer → out/prostim-trailer.mp4
+//   node render.mjs                 the whole trailer → out/prostim-trailer.mp4 (16 Mbit/s) and -light.mp4 (6 Mbit/s)
 //   node render.mjs --at 4.3,9.8    single stills → out/still-4.3.jpg …
 //   node render.mjs --from 10 --to 14   only that stretch of frames (for a quick look)
 import { mkdir, rm, readdir } from 'node:fs/promises';
@@ -56,3 +56,8 @@ const audio = herePath('out/music.wav');
 const output = herePath(from || to !== DURATION ? 'out/prostim-trailer-part.mp4' : 'out/prostim-trailer.mp4');
 execFileSync(binary, [framesDir, String(FPS), existsSync(audio) && !from ? audio : '-', output], { stdio: 'inherit' });
 console.log('video:', output);
+// A lighter copy for messengers and phones: 6 Mbit/s, about a third of the size.
+if (!from && to === DURATION) {
+  execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath('out/prostim-trailer-light.mp4'), '6'], { stdio: 'inherit' });
+  console.log('light copy:', herePath('out/prostim-trailer-light.mp4'));
+}
