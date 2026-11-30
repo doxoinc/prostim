@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, statfs } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -22,6 +22,7 @@ import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, de
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
+import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch } from './linkpreview.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
 
@@ -1204,10 +1205,21 @@ function videoLink(value) {
   return ['youtube.com', 'youtu.be', 'vimeo.com', 'rutube.ru', 'vk.com', 'vkvideo.ru', 'store.steampowered.com', 'twitch.tv'].includes(host) ? url : '';
 }
 
-/* Storage for uploads. On Render they live in the free Postgres (1 GB for everything), so files nobody
-   points to any more are swept away, and a full disk gets a clear answer instead of «Ошибка сервера». */
+/* Storage for uploads: files on the server's disk (on AWS a 30 GB volume), or Postgres when DATABASE_URL is set
+   (Render's free one had 1 GB for everything). Files nobody points to any more are swept away, and a full disk
+   gets a clear answer instead of «Ошибка сервера». */
 
-const STORAGE_LIMIT = (Number(process.env.STORAGE_LIMIT_MB) || 1024) * 1024 * 1024;
+// How much room there is: STORAGE_LIMIT_MB when set; on disk, what the data takes plus the disk's free space,
+// so the report follows the real volume; in Postgres, 1 GB.
+async function storageLimit(used) {
+  const set = Number(process.env.STORAGE_LIMIT_MB);
+  if (set > 0) return set * 1024 * 1024;
+  if (!process.env.DATABASE_URL) {
+    const disk = await statfs(DATA_DIR).catch(() => null);
+    if (disk?.bavail >= 0 && disk.bsize > 0) return used + disk.bavail * disk.bsize;
+  }
+  return 1024 * 1024 * 1024;
+}
 const UPLOAD_GRACE = 48 * 3600 * 1000;
 const mb = bytes => `${Math.round(bytes / 1024 / 1024)} МБ`;
 
@@ -1234,8 +1246,9 @@ async function sweepUploads({ grace = UPLOAD_GRACE } = {}) {
 async function storageReport(label) {
   try {
     const report = await db.storage();
-    const share = report.total / STORAGE_LIMIT;
-    console[share > 0.85 ? 'warn' : 'log'](`Хранилище (${label}): ${mb(report.total)} из ${mb(STORAGE_LIMIT)}, файлов ${report.files} на ${mb(report.uploads)}${share > 0.85 ? ' — почти заполнено' : ''}`);
+    const limit = await storageLimit(report.total);
+    const share = report.total / limit;
+    console[share > 0.85 ? 'warn' : 'log'](`Хранилище (${label}): ${mb(report.total)} из ${mb(limit)}, файлов ${report.files} на ${mb(report.uploads)}${share > 0.85 ? ' — почти заполнено' : ''}`);
     return report;
   } catch (error) {
     console.warn('storage report failed:', error.message);
@@ -1243,7 +1256,24 @@ async function storageReport(label) {
   }
 }
 
+// Files for AI tasks the computers have already copied into their projects, or a week old (server/files.mjs).
+async function sweepTaskFiles(now = Date.now()) {
+  const drop = taskFilesToDrop(D.uploads, D.tasks, now);
+  if (!drop.length) return 0;
+  await db.deleteUploads(drop);
+  for (const name of drop) delete D.uploads[name];
+  markTaskFilesRemoved(D.tasks, drop);
+  db.save();
+  return drop.length;
+}
+
 async function cleanStorage(label, options) {
+  try {
+    const files = await sweepTaskFiles();
+    if (files) console.log(`Удалено файлов задач ИИ: ${files}`);
+  } catch (error) {
+    console.warn('task file sweep failed:', error.message);
+  }
   try {
     const removed = await sweepUploads(options);
     if (removed) console.log(`Удалено файлов без ссылок: ${removed}`);
@@ -1377,6 +1407,9 @@ on('GET', '/api/agent/files/:name', async ({ device, params, response }) => {
   if (!upload) fail(404, 'Файл не найден');
   response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': upload.bytes.length, 'Cache-Control': 'no-store' });
   response.end(upload.bytes);
+  // The project now has its own copy; the server's goes a day after its tasks end (see server/files.mjs).
+  meta.fetchedAt = Date.now();
+  db.save();
   return null;
 });
 

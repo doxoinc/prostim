@@ -363,6 +363,8 @@ test('AI task attachments: private files that only the task computer can fetch',
   assert.equal(file.status, 200);
   assert.equal((await file.arrayBuffer()).byteLength, 43);
   assert.equal((await fetch(`${base}/api/agent/files/${upload.id}`)).status, 401, 'needs the device token');
+  const view = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace;
+  assert.deepEqual(view.tasks.find(task => task.id === created.body.task.id).attachments.map(item => item.removed), [undefined], 'a file the computer just took stays for a day');
   assert.equal((await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.device.version, '0.3.0');
 });
 

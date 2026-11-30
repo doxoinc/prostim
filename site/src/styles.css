@@ -1824,6 +1824,7 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 .composer-tools + .send { margin-left: 4px; }
 .run-files { display: flex; flex-wrap: wrap; gap: 4px; }
 .run-files span { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; padding: 3px 9px; border-radius: 99px; background: rgba(255, 255, 255, .2); font-size: 12px; font-weight: 650; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.run-files span.gone { opacity: .6; text-decoration: line-through; text-decoration-thickness: 1px; }
 
 /* Phones: the mode, engine, tools and send stay on one line (the engine name gives way first);
    attached files become one row you swipe sideways. */
@@ -2555,6 +2556,11 @@ dialog.layer { width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 2
   .hub-stats { grid-template-columns: repeat(3, 1fr); }
   .hub-tabs button span { font-size: 12.5px; }
   .ws-project { max-width: 34%; }
+}
+/* On a phone the project's name gets the room: «В ленту» and the linked post become round icon buttons */
+@media (max-width: 520px) {
+  .ws-project { flex: none; width: 38px; min-height: 38px; justify-content: center; padding: 0; border-radius: 50%; font-size: 17px; }
+  .ws-project span { display: none; }
 }
 
 /* Demo reviews: stars and quick marks after playing */

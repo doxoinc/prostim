@@ -778,3 +778,18 @@ test('the 3×3 and 4×4 grid icons are filled cells, so their gaps stay visible 
     assert.equal((svg.match(/<rect /g) || []).length, name === 'grid9' ? 9 : 16);
   }
 });
+
+test('photos are written as WebP where the browser can, and as JPEG where it hands back something else', async () => {
+  const canvasLike = writes => ({ calls: [], toBlob(done, type, quality) { this.calls.push(`${type} ${quality}`); done({ type: type === 'image/webp' && !writes ? 'image/png' : type, size: 1 }); } });
+  const chrome = createApp();
+  const webp = canvasLike(true);
+  assert.equal((await runInContext('canvasToPhoto', chrome.context)(webp, 0.85)).type, 'image/webp');
+  assert.deepEqual(webp.calls, ['image/webp 0.85']);
+  const safari = createApp();
+  const first = canvasLike(false);
+  assert.equal((await runInContext('canvasToPhoto', safari.context)(first, 0.8)).type, 'image/jpeg', 'Safari gives a PNG for WebP: JPEG instead');
+  assert.deepEqual(first.calls, ['image/webp 0.8', 'image/jpeg 0.8']);
+  const second = canvasLike(false);
+  await runInContext('canvasToPhoto', safari.context)(second, 0.8);
+  assert.deepEqual(second.calls, ['image/jpeg 0.8'], 'and it does not try WebP again');
+});

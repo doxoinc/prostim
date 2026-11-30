@@ -3407,8 +3407,8 @@ function renderWorkspace(id, tab = '') {
 function workspaceHeadInner(detail) {
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const more = detail.role === 'owner' && detail.device?.id ? `<button class="icon-btn ws-more" data-action="device-menu" data-id="${escapeHtml(detail.id)}" aria-label="Компьютер «${escapeHtml(detail.device.name || '')}»: отвязать" title="Компьютер">${icon('more')}</button>` : '';
-  const toFeed = !linked && detail.role === 'owner' ? `<button class="ws-project to-feed" data-action="folder-publish" data-id="${escapeHtml(detail.id)}" title="Выставить в ленту">${icon('send')}<span>В ленту</span></button>` : '';
-  return rawWorkspaceHeadInner(detail) + (linked ? `<button class="ws-project" data-action="hub-open" data-id="${escapeHtml(linked.id)}" data-tab="code">${icon('grid')}<span>${escapeHtml(linked.title)}</span></button>` : toFeed) + more;
+  const toFeed = !linked && detail.role === 'owner' ? `<button class="ws-project to-feed" data-action="folder-publish" data-id="${escapeHtml(detail.id)}" title="Выставить в ленту" aria-label="Выставить в ленту">${icon('send')}<span>В ленту</span></button>` : '';
+  return rawWorkspaceHeadInner(detail) + (linked ? `<button class="ws-project" data-action="hub-open" data-id="${escapeHtml(linked.id)}" data-tab="code" title="Пост «${escapeHtml(linked.title)}»" aria-label="Пост «${escapeHtml(linked.title)}»">${icon('grid')}<span>${escapeHtml(linked.title)}</span></button>` : toFeed) + more;
 }
 
 function rawWorkspaceHeadInner(detail) {
@@ -3639,7 +3639,10 @@ function addTaskFiles(workspaceId, fileList) {
 }
 
 function attachmentsHtml(attachments) {
-  return attachments?.length ? `<div class="run-files">${attachments.map(item => `<span>${icon(fileKindIcons[item.kind] || 'file')}${escapeHtml(item.filename)}</span>`).join('')}</div>` : '';
+  // A file the computer already copied into the project leaves the server after a while (server/files.mjs).
+  return attachments?.length ? `<div class="run-files">${attachments.map(item => item.removed
+    ? `<span class="gone" title="Копия на сервере удалена. Файл лежит в проекте, в папке .prostim/inbox">${icon(fileKindIcons[item.kind] || 'file')}${escapeHtml(item.filename)}</span>`
+    : `<span>${icon(fileKindIcons[item.kind] || 'file')}${escapeHtml(item.filename)}</span>`).join('')}</div>` : '';
 }
 
 async function submitTask(form) {
@@ -4254,10 +4257,25 @@ async function imageToBlob(file, maxSide = 1600, square = false, quality = 0.85)
     canvas.width = Math.max(1, Math.round(sourceWidth * scale));
     canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     canvas.getContext('2d').drawImage(image, (image.naturalWidth - sourceWidth) / 2, (image.naturalHeight - sourceHeight) / 2, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось сжать картинку')), 'image/jpeg', quality));
+    const blob = await canvasToPhoto(canvas, quality);
+    if (!blob) throw new Error('Не удалось сжать картинку');
+    return blob;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// Photos go up as WebP where the browser can write it: about a quarter to a third smaller than JPEG that looks
+// the same, and a transparent PNG keeps its transparency instead of turning black. Safari's canvas cannot write
+// WebP (it hands back a PNG), so there photos stay JPEG; the first try is remembered.
+let webpWrites = null;
+function canvasToPhoto(canvas, quality = 0.85) {
+  const jpeg = resolve => canvas.toBlob(resolve, 'image/jpeg', quality);
+  if (webpWrites === false) return new Promise(jpeg);
+  return new Promise(resolve => canvas.toBlob(blob => {
+    webpWrites = blob?.type === 'image/webp';
+    if (webpWrites) resolve(blob); else jpeg(resolve);
+  }, 'image/webp', quality));
 }
 
 // A small copy of the cover (the photo, or a video's frame) for the feed's grid and for loading ahead:
@@ -4296,7 +4314,7 @@ async function videoPoster(file) {
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    return await canvasToPhoto(canvas, 0.82);
   } catch {
     return null;
   } finally {
@@ -7779,10 +7797,10 @@ async function openCropper({ file, aspect = 1, round = false, size = 640, title 
     canvas.width = size;
     canvas.height = Math.round(size / aspect);
     canvas.getContext('2d').drawImage(image, -view.x / scale, -view.y / scale, frame.width / scale, frame.height / scale, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(blob => {
+    canvasToPhoto(canvas, 0.9).then(blob => {
       closeLayer();
       if (blob) onDone(blob); else toast('Не получилось сохранить кадр');
-    }, 'image/jpeg', 0.9);
+    });
   });
 }
 
@@ -8333,7 +8351,8 @@ async function attachUpdateImage(input) {
   if (!file || !form) return;
   if (label) label.textContent = 'Загружаем…';
   try {
-    const blob = file.size > 2 * 1024 * 1024 ? await imageToBlob(file) : file;
+    // Like every photo: shrunk on the device; a small picture (a logo, a short GIF) goes as it is.
+    const blob = file.type === 'image/gif' || file.size < 300 * 1024 ? file : await imageToBlob(file);
     form.dataset.image = await uploadBlob(blob, 'image');
     if (label) label.textContent = `${file.name} ✓`;
   } catch (error) {
