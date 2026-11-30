@@ -1,0 +1,58 @@
+// Steps through trailer.html in headless Chrome and saves every frame as JPEG, then encodes the MP4 with
+// encode.swift (AVFoundation, no ffmpeg needed) together with out/music.wav from music.mjs.
+//   node render.mjs                 the whole trailer → out/prostim-trailer.mp4
+//   node render.mjs --at 4.3,9.8    single stills → out/still-4.3.jpg …
+//   node render.mjs --from 10 --to 14   only that stretch of frames (for a quick look)
+import { mkdir, rm, readdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launch, here, herePath } from './chrome.mjs';
+import { FPS, DURATION } from './timeline.js';
+
+const args = process.argv.slice(2);
+const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : null; };
+const stills = option('at')?.split(',').map(Number);
+const from = Number(option('from') || 0), to = Number(option('to') || DURATION);
+const framesDir = process.env.FRAMES_DIR || join(tmpdir(), 'prostim-trailer-frames');
+
+await mkdir(herePath('out/'), { recursive: true });
+const browser = await launch({ args: ['--hide-scrollbars', '--force-color-profile=srgb', '--allow-file-access-from-files', '--font-render-hinting=none'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
+page.on('pageerror', error => console.error('page error:', error.message));
+page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
+await page.goto(`${here('trailer.html').href}?t=0`);
+await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+const stage = await page.$('#stage');
+
+if (stills) {
+  for (const t of stills) {
+    await page.evaluate(time => window.renderAt(time), t);
+    await stage.screenshot({ path: herePath(`out/still-${t}.jpg`), type: 'jpeg', quality: 90 });
+    console.log('still', t);
+  }
+  await browser.close();
+  process.exit(0);
+}
+
+await rm(framesDir, { recursive: true, force: true });
+await mkdir(framesDir, { recursive: true });
+const first = Math.round(from * FPS), last = Math.round(to * FPS);
+const started = Date.now();
+for (let frame = first; frame < last; frame += 1) {
+  await page.evaluate(time => window.renderAt(time), frame / FPS);
+  await stage.screenshot({ path: join(framesDir, `f${String(frame - first).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 94 });
+  if (frame % 60 === 0) console.log(`frame ${frame}/${last} · ${((Date.now() - started) / 1000).toFixed(0)} s`);
+}
+await browser.close();
+console.log('frames:', (await readdir(framesDir)).length, 'in', framesDir);
+
+// Encode: compile the Swift encoder once, then run it.
+const binary = join(tmpdir(), 'prostim-trailer-encode');
+if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(herePath('encode.swift')).mtimeMs) execFileSync('swiftc', ['-O', herePath('encode.swift'), '-o', binary], { stdio: 'inherit' });
+const audio = herePath('out/music.wav');
+const output = herePath(from || to !== DURATION ? 'out/prostim-trailer-part.mp4' : 'out/prostim-trailer.mp4');
+execFileSync(binary, [framesDir, String(FPS), existsSync(audio) && !from ? audio : '-', output], { stdio: 'inherit' });
+console.log('video:', output);

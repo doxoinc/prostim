@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- Covers for the trailer's demo posts, 1080×1728 (the feed card's 10:16). Open with ?art=aurora|drift|rhythm;
+     seed.mjs screenshots each one. Everything is drawn here: no outside pictures. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: #000; }
+  svg { display: block; width: 1080px; height: 1728px; }
+  .ui { font-family: Inter, system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<div id="art"></div>
+<script>
+// A small seeded random, so every render draws the same stars.
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+function stars(count, top, bottom) {
+  let out = '';
+  for (let index = 0; index < count; index += 1) {
+    const r = 0.7 + rand() * 1.9;
+    out += `<circle cx="${(rand() * 1080).toFixed(1)}" cy="${(top + rand() * (bottom - top)).toFixed(1)}" r="${r.toFixed(2)}" fill="#fff" opacity="${(0.25 + rand() * 0.7).toFixed(2)}"/>`;
+  }
+  return out;
+}
+
+// Northern lights over mountains and a still lake; a small traveller with a lantern on the shore.
+function aurora() {
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#02040f"/><stop offset=".45" stop-color="#071634"/><stop offset=".68" stop-color="#0f2c55"/><stop offset=".74" stop-color="#173d63"/></linearGradient>
+    <linearGradient id="band1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2cf0a8" stop-opacity="0"/><stop offset=".25" stop-color="#2cf0a8"/><stop offset=".6" stop-color="#7cf5d8"/><stop offset=".85" stop-color="#8f7bff"/><stop offset="1" stop-color="#8f7bff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="band2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#b06bff" stop-opacity="0"/><stop offset=".3" stop-color="#b06bff"/><stop offset=".7" stop-color="#3de6c0"/><stop offset="1" stop-color="#3de6c0" stop-opacity="0"/></linearGradient>
+    <linearGradient id="curtain" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cf5d8" stop-opacity="0"/><stop offset=".55" stop-color="#5ef2c0" stop-opacity=".55"/><stop offset="1" stop-color="#2cf0a8" stop-opacity="0"/></linearGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d2a4a"/><stop offset="1" stop-color="#02060f"/></linearGradient>
+    <radialGradient id="lantern"><stop offset="0" stop-color="#ffd27a"/><stop offset=".2" stop-color="#ffb03b" stop-opacity=".8"/><stop offset="1" stop-color="#ff8a3b" stop-opacity="0"/></radialGradient>
+    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="34"/></filter>
+    <filter id="softer" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="haze" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+    <clipPath id="above"><rect width="1080" height="1270"/></clipPath>
+  </defs>
+  <rect width="1080" height="1728" fill="url(#sky)"/>
+  <g>${stars(190, 0, 1150)}</g>
+  <g id="lights" clip-path="url(#above)" style="mix-blend-mode:screen">
+    <path d="M-120 760 C 180 420, 460 900, 760 520 S 1100 300, 1240 420" stroke="url(#band1)" stroke-width="210" fill="none" filter="url(#soft)" opacity=".85"/>
+    <path d="M-120 760 C 180 420, 460 900, 760 520 S 1100 300, 1240 420" stroke="url(#band1)" stroke-width="46" fill="none" filter="url(#softer)" opacity=".9"/>
+    <path d="M-160 520 C 200 300, 520 640, 820 360 S 1120 240, 1260 200" stroke="url(#band2)" stroke-width="150" fill="none" filter="url(#soft)" opacity=".55"/>
+    <g filter="url(#haze)" opacity=".7">${Array.from({ length: 46 }, (_, index) => { const x = -40 + index * 25 + rand() * 12; const y = 380 + Math.sin(index / 4.2) * 150 + rand() * 40; return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(6 + rand() * 10).toFixed(1)}" height="${(260 + rand() * 220).toFixed(1)}" fill="url(#curtain)"/>`; }).join('')}</g>
+  </g>
+  <path d="M0 1040 L120 930 L210 980 L330 820 L420 900 L520 760 L640 900 L720 850 L840 960 L930 880 L1080 990 L1080 1270 L0 1270Z" fill="#132a4b"/>
+  <path d="M330 820 L370 862 L352 860 L330 884 L300 856Z M520 760 L566 812 L540 808 L520 836 L494 806Z M930 880 L962 912 L940 910 L924 928 L902 906Z" fill="#cfe6ff" opacity=".55"/>
+  <path d="M0 1120 L160 1010 L260 1070 L400 960 L540 1080 L660 1000 L790 1090 L900 1030 L1080 1120 L1080 1270 L0 1270Z" fill="#0b1b33"/>
+  <path d="M0 1200 L220 1150 L420 1190 L600 1140 L820 1185 L1080 1150 L1080 1270 L0 1270Z" fill="#060f1f"/>
+  <rect y="1270" width="1080" height="458" fill="url(#lake)"/>
+  <g transform="translate(0 2540) scale(1 -1)" opacity=".32" filter="url(#softer)" style="mix-blend-mode:screen">
+    <path d="M-120 760 C 180 420, 460 900, 760 520 S 1100 300, 1240 420" stroke="url(#band1)" stroke-width="200" fill="none"/>
+  </g>
+  <g opacity=".5">${Array.from({ length: 9 }, (_, index) => `<rect x="${(80 + rand() * 900).toFixed(0)}" y="${1300 + index * 46}" width="${(80 + rand() * 260).toFixed(0)}" height="2" rx="1" fill="#9fe9ff" opacity="${(0.2 + rand() * 0.35).toFixed(2)}"/>`).join('')}</g>
+  <path d="M640 1290 C 700 1250, 860 1240, 980 1290 L980 1310 L640 1310Z" fill="#03070f"/>
+  <g transform="translate(792 1196)">
+    <circle cx="30" cy="40" r="130" fill="url(#lantern)" opacity=".9"/>
+    <path d="M-8 0 C -8 -18, 10 -26, 14 -10 L 22 34 C 24 58, 16 92, 12 96 L 2 96 L 0 60 L -6 96 L -16 96 C -18 70, -20 40, -12 30Z" fill="#02050b"/>
+    <circle cx="4" cy="-22" r="13" fill="#02050b"/>
+    <path d="M22 30 L34 46" stroke="#02050b" stroke-width="5" stroke-linecap="round"/>
+    <rect x="28" y="44" width="14" height="18" rx="3" fill="#ffcf6b"/>
+  </g>
+</svg>`;
+}
+
+// Synthwave: a striped sun at the horizon, a neon grid running at you and a car drifting into the night.
+function drift() {
+  const lines = [];
+  for (let index = 0; index < 15; index += 1) {
+    const y = 1000 + Math.pow(index / 14, 2.1) * 728;
+    lines.push(`<line x1="0" y1="${y.toFixed(1)}" x2="1080" y2="${y.toFixed(1)}"/>`);
+  }
+  for (let index = -14; index <= 14; index += 1) lines.push(`<line x1="540" y1="1000" x2="${540 + index * 160}" y2="1728"/>`);
+  const gaps = Array.from({ length: 8 }, (_, index) => `<rect x="0" y="${880 + index * 26}" width="1080" height="${3 + index * 2.4}" fill="#000"/>`).join('');
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sky2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0b0020"/><stop offset=".35" stop-color="#2a0846"/><stop offset=".52" stop-color="#7a1468"/><stop offset=".58" stop-color="#ff2e63"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#ff9a3b"/><stop offset="1" stop-color="#ff2e63"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a0233"/><stop offset="1" stop-color="#06000f"/></linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#120022"/><stop offset="1" stop-color="#05000c"/></linearGradient>
+    <mask id="sunCut"><rect width="1080" height="1728" fill="#fff"/>${gaps}</mask>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="bigglow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
+    <radialGradient id="tail"><stop offset="0" stop-color="#ff4d6d"/><stop offset="1" stop-color="#ff2e63" stop-opacity="0"/></radialGradient>
+    <clipPath id="belowHorizon"><rect y="1000" width="1080" height="728"/></clipPath>
+  </defs>
+  <rect width="1080" height="1000" fill="url(#sky2)"/>
+  <g>${stars(110, 0, 620)}</g>
+  <circle cx="540" cy="900" r="330" fill="#ff2e63" filter="url(#bigglow)" opacity=".55"/>
+  <circle cx="540" cy="900" r="300" fill="url(#sun)" mask="url(#sunCut)"/>
+  <path d="M0 1000 L90 930 L170 970 L260 880 L360 960 L430 920 L520 1000Z M560 1000 L650 940 L720 975 L820 880 L900 950 L990 905 L1080 960 L1080 1000Z" fill="#1d0638" stroke="#ff4fd8" stroke-width="2" stroke-opacity=".7"/>
+  <rect y="1000" width="1080" height="728" fill="url(#floor)"/>
+  <g clip-path="url(#belowHorizon)" stroke="#ff4fd8" stroke-width="2.4" opacity=".85" filter="url(#glow)">${lines.join('')}</g>
+  <path d="M500 1000 L580 1000 L860 1728 L220 1728Z" fill="url(#road)"/>
+  <g stroke="#ffd36b" stroke-width="8" stroke-linecap="round" opacity=".9" filter="url(#glow)">${Array.from({ length: 6 }, (_, index) => { const t0 = Math.pow(index / 6, 1.7), t1 = Math.pow((index + 0.45) / 6, 1.7); return `<line x1="540" y1="${(1000 + t0 * 728).toFixed(1)}" x2="540" y2="${(1000 + t1 * 728).toFixed(1)}"/>`; }).join('')}</g>
+  <line x1="0" y1="1000" x2="1080" y2="1000" stroke="#ff9bd8" stroke-width="3" filter="url(#glow)"/>
+  <g transform="translate(540 1500) rotate(-6)">
+    <ellipse cx="0" cy="96" rx="250" ry="30" fill="#000" opacity=".55"/>
+    <path d="M-230 70 C -232 20, -200 -6, -150 -14 L -110 -70 C -90 -96, 90 -96, 110 -70 L 150 -14 C 200 -6, 232 20, 230 70 L 230 96 L -230 96Z" fill="#0d0418"/>
+    <path d="M-96 -62 C -80 -82, 80 -82, 96 -62 L 120 -18 L -120 -18Z" fill="#2b1150" stroke="#ff4fd8" stroke-width="2" stroke-opacity=".6"/>
+    <rect x="-212" y="22" width="120" height="22" rx="8" fill="#ff2e63" filter="url(#glow)"/>
+    <rect x="92" y="22" width="120" height="22" rx="8" fill="#ff2e63" filter="url(#glow)"/>
+    <ellipse cx="-152" cy="33" rx="150" ry="70" fill="url(#tail)" opacity=".55"/>
+    <ellipse cx="152" cy="33" rx="150" ry="70" fill="url(#tail)" opacity=".55"/>
+    <rect x="-200" y="96" width="70" height="24" rx="6" fill="#05010a"/>
+    <rect x="130" y="96" width="70" height="24" rx="6" fill="#05010a"/>
+  </g>
+  <g opacity=".35" stroke="#fff" stroke-width="2">${Array.from({ length: 10 }, () => { const y = 1200 + rand() * 500; const x = rand() * 1080; return `<line x1="${x.toFixed(0)}" y1="${y.toFixed(0)}" x2="${(x - 90 - rand() * 120).toFixed(0)}" y2="${(y + 10).toFixed(0)}"/>`; }).join('')}</g>
+</svg>`;
+}
+
+// A habit app: three rings for the day and three cards, drawn like a clean screenshot.
+function rhythm() {
+  const ring = (r, color, share, width = 46) => {
+    const length = 2 * Math.PI * r;
+    return `<circle cx="540" cy="560" r="${r}" fill="none" stroke="${color}" stroke-opacity=".18" stroke-width="${width}"/><circle cx="540" cy="560" r="${r}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${(length * share).toFixed(1)} ${length.toFixed(1)}" transform="rotate(-90 540 560)"/>`;
+  };
+  const card = (y, color, title, value, note, share) => `<g transform="translate(90 ${y})"><rect width="900" height="200" rx="44" fill="#151d1b" stroke="#ffffff" stroke-opacity=".06"/><circle cx="100" cy="100" r="46" fill="${color}" fill-opacity=".16"/><circle cx="100" cy="100" r="16" fill="${color}"/><text x="180" y="88" fill="#f2f5f0" font-size="46" font-weight="800">${title}</text><text x="180" y="142" fill="#8b9690" font-size="32" font-weight="600">${note}</text><text x="830" y="118" text-anchor="end" fill="${color}" font-size="58" font-weight="900">${value}</text><rect x="180" y="166" width="650" height="8" rx="4" fill="#ffffff" fill-opacity=".07"/><rect x="180" y="166" width="${(650 * share).toFixed(0)}" height="8" rx="4" fill="${color}"/></g>`;
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg" class="ui">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c1311"/><stop offset="1" stop-color="#141c1a"/></linearGradient>
+    <radialGradient id="halo3" cx=".5" cy=".3" r=".6"><stop offset="0" stop-color="#ff5f3d" stop-opacity=".22"/><stop offset="1" stop-color="#ff5f3d" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1080" height="1728" fill="url(#bg3)"/>
+  <rect width="1080" height="1728" fill="url(#halo3)"/>
+  <text x="90" y="170" fill="#8b9690" font-size="36" font-weight="700" letter-spacing="2">ЧЕТВЕРГ · 14 НОЯБРЯ</text>
+  <text x="90" y="250" fill="#f2f5f0" font-size="78" font-weight="900" letter-spacing="-2">Сегодня</text>
+  ${ring(250, '#ff2e63', 0.78)}${ring(190, '#ffb03b', 0.62)}${ring(130, '#c8f26b', 0.9)}
+  <text x="540" y="548" text-anchor="middle" fill="#f2f5f0" font-size="84" font-weight="900" dominant-baseline="middle">76%</text>
+  <text x="540" y="618" text-anchor="middle" fill="#8b9690" font-size="24" font-weight="700">дня выполнено</text>
+  ${card(900, '#ff2e63', 'Вода', '6/8', 'стаканов · ещё два до цели', 0.75)}
+  ${card(1130, '#ffb03b', 'Сон', '7:40', 'часов · лёг в 23:20', 0.86)}
+  ${card(1360, '#c8f26b', 'Шаги', '8 420', 'из 10 000 · вечерняя прогулка', 0.84)}
+</svg>`;
+}
+
+const which = new URLSearchParams(location.search).get('art') || 'aurora';
+document.querySelector('#art').innerHTML = { aurora, drift, rhythm }[which]();
+document.fonts.ready.then(() => { document.body.dataset.ready = '1'; });
+</script>
+</body>
+</html>
