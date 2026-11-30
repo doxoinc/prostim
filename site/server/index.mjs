@@ -24,6 +24,7 @@ import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
+import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -36,7 +37,7 @@ const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
 const SESSION_DAYS = 60;
 const MODES = ['read', 'edit', 'full'];
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.sh': 'text/x-shellscript; charset=utf-8' };
 
 const deployedCommit = () => String(process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || '').slice(0, 7);
 
@@ -369,6 +370,21 @@ function requireWorkspace(id, user, minimum = 'view') {
 
 const browserStreams = new Map();
 const agentStreams = new Map();
+
+// Cloud computers (server/boxes.mjs): one device per person's box, the same id every start and a new token.
+const boxes = createBoxes({
+  D, save: () => db.save(), env: process.env, dataDir: DATA_DIR, hasPlus, online: id => agentStreams.has(id), randomId: () => `b-${randomUUID().slice(0, 12)}`,
+  newDevice(user, box) {
+    const raw = token();
+    let device = box.deviceId && D.devices[box.deviceId];
+    if (!device) {
+      device = { id: `d-${randomUUID().slice(0, 12)}`, ownerId: user.id, name: 'Облако dotop', platform: 'dotop-cloud', allow: 'full', engines: [], createdAt: Date.now(), lastSeen: 0, cloud: true };
+      D.devices[device.id] = device;
+    }
+    Object.assign(device, { tokenHash: sha256(raw), revoked: false });
+    return { id: device.id, token: raw };
+  }
+});
 const pending = new Map();
 
 function sse(response, event, data) {
@@ -2872,6 +2888,43 @@ on('DELETE', '/api/devices/:id', async ({ user, params }) => {
 
 /* Device agent protocol */
 
+/* Cloud computers: start, stop, what it costs; and the files of a box between its sessions */
+
+on('GET', '/api/box', async ({ user }) => { needUser(user); return boxes.view(user); });
+on('POST', '/api/box/start', async ({ request, user, body }) => {
+  needUser(user);
+  try { return await boxes.start(user, String(body.size || 'standard'), siteOrigin(request)); } catch (error) { fail(error.status || 500, error.message); }
+});
+on('POST', '/api/box/stop', async ({ user }) => { needUser(user); return await boxes.stop(user); });
+// The person looks at the box's projects: it is in use, the idle timer starts over.
+on('POST', '/api/box/touch', async ({ user }) => { needUser(user); const box = D.boxes?.[user.id]; if (box?.deviceId) boxes.touch(box.deviceId); return { ok: true }; });
+
+on('GET', '/api/agent/box/snapshot', async ({ device, response }) => {
+  if (!device) fail(401, 'Устройство не привязано');
+  const box = boxes.byDevice(device.id) || fail(404, 'Это не облачный компьютер');
+  const file = await boxes.store.read(box.id);
+  if (!file) { response.writeHead(204, { 'Cache-Control': 'no-store' }); response.end(); return null; }
+  response.writeHead(200, { 'Content-Type': 'application/gzip', ...(file.size ? { 'Content-Length': file.size } : {}), 'Cache-Control': 'no-store' });
+  file.stream.pipe(response);
+  return null;
+});
+on('PUT', '/api/agent/box/snapshot', async ({ device, request }) => {
+  if (!device) fail(401, 'Устройство не привязано');
+  const box = boxes.byDevice(device.id) || fail(404, 'Это не облачный компьютер');
+  if (Number(request.headers['content-length'] || 0) > BOX_SNAPSHOT_LIMIT) fail(413, 'Файлы облачного компьютера больше 3 ГБ — убери лишнее');
+  let size = 0;
+  const { Transform } = await import('node:stream');
+  const limit = new Transform({ transform(chunk, encoding, done) { size += chunk.length; done(size > BOX_SNAPSHOT_LIMIT ? new Error('too big') : null, chunk); } });
+  request.pipe(limit);
+  try { await boxes.store.write(box.id, limit); } catch { fail(413, 'Файлы не сохранились'); }
+  box.savedAt = Date.now();
+  box.savedBytes = size;
+  // The last save on the way out: the computer is done, its minutes stop here and it can start again.
+  if (box.status === 'stopping') Object.assign(box, { status: 'stopped', taskId: '' });
+  db.save();
+  return { ok: true, bytes: size };
+});
+
 on('POST', '/api/agent/claim', async ({ request, body }) => {
   if (!authLimit(clientIp(request))) fail(429, 'Слишком много попыток');
   const code = String(body.code || '').trim().toUpperCase();
@@ -2972,6 +3025,7 @@ on('POST', '/api/agent/events', async ({ device, request }) => {
     if (typeof event.costUsd === 'number') patch.costUsd = event.costUsd;
   }
   updateTask(task, patch, events);
+  boxes.touch(device.id);
   return { ok: true };
 });
 
@@ -3054,6 +3108,7 @@ const server = http.createServer(async (request, response) => {
   // The deployed commit (GIT_COMMIT on AWS, RENDER_GIT_COMMIT on Render): a deploy check asks this, not the whole bundle.
   if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit() });
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
+  if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
   if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
@@ -3108,6 +3163,7 @@ server.listen(PORT, HOST, () => {
   setTimeout(() => cleanStorage('после чистки'), 60 * 1000).unref?.();
   setInterval(() => cleanStorage('по расписанию'), 6 * 3600 * 1000).unref?.();
   setTimeout(() => syncAllSteam().catch(() => {}), 20 * 1000).unref?.();
+  setInterval(() => boxes.tick().catch(error => console.error('boxes:', error.message)), 60 * 1000).unref?.();
   setInterval(() => syncAllSteam().catch(() => {}), STEAM_EVERY).unref?.();
   console.log(`dotop: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   // What the sign-in screen will offer: visible in the Render logs right after a deploy.

@@ -9,7 +9,7 @@ import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const MODES = ['read', 'edit', 'full'];
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
@@ -36,6 +36,8 @@ function parseArgs(argv) {
     else if (arg === '--remove') options.remove = next();
     else if (arg === '--list') options.list = true;
     else if (arg === '--forget') options.forget = true;
+    else if (arg === '--keep-awake') options.keepAwake = true;
+    else if (arg === '--let-sleep') options.keepAwake = false;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--version') options.version = true;
   }
@@ -60,8 +62,34 @@ const help = `dotop агент ${VERSION}
 
 Новые проекты с сайта («ИИ-мир → Новый проект») и свои версии чужих проектов
 появляются в папке ~/prostim-projects.
+  --keep-awake       не давать устройству уснуть, пока агент работает (Android в Termux —
+                      termux-wake-lock, macOS — caffeinate); запоминается
+  --let-sleep        снова разрешить сон
   --list             показать сохранённые настройки
-  --forget           отвязать компьютер и удалить настройки`;
+  --forget           отвязать компьютер и удалить настройки
+
+На Android агент работает в Termux: pkg install nodejs git, затем та же команда с сайта.`;
+
+// «Не давать уснуть»: a phone in Termux takes a wake lock (Android would otherwise stop the agent when the
+// screen goes dark), a Mac holds caffeinate for as long as this process lives. Released when the agent stops.
+function wakeCommand(platform, pid) {
+  if (platform === 'android') return { start: ['termux-wake-lock', []], stop: ['termux-wake-unlock', []] };
+  if (platform === 'darwin') return { start: ['caffeinate', ['-i', '-w', String(pid)]], stop: null };
+  return null;
+}
+function keepAwake() {
+  if (!config.keepAwake) return;
+  const command = wakeCommand(process.platform, process.pid);
+  if (!command) { console.log('Не давать уснуть: на этой системе не умею — проверь настройки питания'); return; }
+  const child = spawn(command.start[0], command.start[1], { stdio: 'ignore' });
+  child.on('error', () => console.log(process.platform === 'android' ? 'Не давать уснуть: нет termux-wake-lock — обнови Termux (pkg upgrade)' : 'Не давать уснуть: не получилось'));
+  child.unref?.();
+  if (command.stop) {
+    const release = () => { try { spawn(command.stop[0], command.stop[1], { stdio: 'ignore' }).unref?.(); } catch {} };
+    process.once('exit', release);
+  }
+  console.log(process.platform === 'android' ? '✓ Телефон не уснёт, пока агент работает' : '✓ Компьютер не уснёт, пока агент работает');
+}
 
 async function loadConfig() {
   try { return JSON.parse(await fs.readFile(configFile, 'utf8')); } catch { return null; }
@@ -241,6 +269,7 @@ if (options.allow) {
 }
 if (options.engine) config.engine = options.engine;
 if (options.name) config.name = options.name;
+if (typeof options.keepAwake === 'boolean') config.keepAwake = options.keepAwake;
 config.allow ||= 'edit';
 config.name ||= os.hostname().replace(/\.local$/, '');
 
@@ -269,6 +298,7 @@ if (!config.workspaces.length) {
   process.exit(1);
 }
 await saveConfig(config);
+keepAwake();
 
 let engines = await detectEngines();
 const tasks = new Map();

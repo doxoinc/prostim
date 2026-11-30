@@ -103,7 +103,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { pairAwake: true, pairGodot: false, attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
 
 const photos = {
   forest: 'https://images.squarespace-cdn.com/content/v1/616632df4479e534656ecf49/294a683d-1d98-44ae-8cf9-1ad265169dea/marita-kavelashvili-ugnrXk1129g-unsplash.jpg',
@@ -3572,6 +3572,72 @@ function myDevicesHtml() {
   return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
 }
 
+/* «Облако dotop»: a person's own Linux on our servers, for an iPhone or any phone without a computer, and for
+   Blender and Unity. The page shows the sizes and prices, the Plus hours left, and starts or stops it. */
+async function loadBox(quiet = false) {
+  if (!online || !me || ai.boxLoading) return;
+  ai.boxLoading = true;
+  try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
+  ai.boxLoading = false;
+  const current = route();
+  if (current.section === 'ai' && current.page === 'connect' && current.extra === 'box') {
+    renderKeepingInput();
+    // While it starts or stops, the page asks again every few seconds.
+    if (['starting', 'stopping'].includes(ai.box?.box?.status)) setTimeout(() => loadBox(true), 4000);
+  }
+}
+
+const boxStatusText = { starting: 'Запускается — обычно 1–2 минуты', running: 'Работает', stopping: 'Сохраняет файлы и останавливается', stopped: 'Остановлен' };
+
+function boxPageHtml() {
+  if (!online) return `<div class="note">${icon('lock')}<p>Облачный компьютер работает на сервере dotop.</p></div>`;
+  if (!me) return `<div class="narrow-block">${loginCard('Облачный компьютер привязывается к твоему аккаунту')}</div>`;
+  if (!ai.box) {
+    if (!ai.boxLoading) setTimeout(() => loadBox(), 0);
+    return ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : `<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>`;
+  }
+  const view = ai.box;
+  const box = view.box;
+  const chosen = ai.boxSize || box?.size || 'standard';
+  const sizeLabel = key => view.sizes.find(size => size.key === key)?.label || '';
+  const hours = left => { const minutes = Math.floor(left); return `${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ''}`; };
+  const live = box && ['starting', 'running', 'stopping'].includes(box.status);
+  const status = live
+    ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusText[box.status] || box.status)}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))} · проекты — в ИИ-мире, как у обычного компьютера</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>`
+    : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
+  const sizes = `<div class="box-sizes" role="radiogroup" aria-label="Мощность">${view.sizes.map(size => `<label class="box-size ${chosen === size.key ? 'on' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live ? 'disabled' : ''}><b>${escapeHtml(size.label)}</b><small>${size.cpu} ядра · ${size.memory} ГБ · диск ${size.disk} ГБ</small><span>${escapeHtml(size.what)}</span><em>${size.key === 'standard' ? '10 ч/мес в Плюсе, дальше ' : ''}$${size.priceUsdHour.toFixed(2)} в час</em></label>`).join('')}</div>`;
+  const action = !view.enabled
+    ? `<button class="btn btn-grad btn-block" disabled>${icon('cloud')} Скоро — подключаем серверы</button>`
+    : !view.plus ? `<button class="btn btn-grad btn-block" data-action="plus">${icon('crown')} Облачный компьютер — в Плюсе</button>`
+    : live ? `<button class="btn btn-ghost btn-block" data-action="box-stop" ${box.status === 'stopping' ? 'disabled' : ''}>${icon('close')} Остановить и сохранить файлы</button>`
+    : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить «${escapeHtml(sizeLabel(chosen))}»</button>`;
+  const money = view.plus ? `<p class="fine box-note">В Плюсе осталось ${hours(view.minutesLeft)} «Стандарта» в этом месяце · баланс $${view.balanceUsd.toFixed(2)} · <button class="text-link inline" data-action="cloud-usage">пополнить</button></p>` : '';
+  return `<section class="block box-page"><h2 class="block-title">${icon('cloud')} Облачный компьютер dotop</h2><p class="lead">Свой Linux на нашем сервере: работает с iPhone и Android, когда компьютера нет под рукой. Внутри — тот же агент: Claude Code и Codex выполняют задачи, файлы проектов сохраняются между сессиями. У каждого — своя отдельная машина: чужие файлы и процессы её не видят.</p>${status}<span class="pt-label">Мощность</span>${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}
+<ul class="box-facts"><li>${icon('clock')}<span>Сам останавливается через ${view.idleMinutes} минут без задач — минуты не тратятся впустую. Оплата поминутная.</span></li><li>${icon('folder')}<span>Файлы — до 3 ГБ. Кеши и <code>node_modules</code> не хранятся: они возвращаются командой <code>npm install</code>.</span></li><li>${icon('gamepad')}<span>Godot: <code>dotop-tools godot</code> — сборка игры для веба и других платформ без окна. Blender («Мощный», «Студия»): <code>dotop-tools blender</code> — рендер и сцены по скриптам Python.</span></li><li>${icon('monitor')}<span>Unity — сборки в пакетном режиме с твоей лицензией. Окно редактора Unity или Blender с телефона — следующий шаг: для него нужен компьютер с видеокартой.</span></li></ul></section>`;
+}
+
+// Android: the same agent in Termux, a full Linux on the phone. It never sleeps while the box is ticked.
+function androidCommand() {
+  const origin = location.origin;
+  const code = ai.pair?.code || 'КОД';
+  const dir = ai.pairGodot ? '~/storage/shared/Godot/моя-игра' : '~/projects/мой-проект';
+  return `mkdir -p ${dir} && cd ${dir} && curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs --server ${origin} --code ${code} --dir . --allow ${ai.pairAllow} --name "Телефон Android"${ai.pairAwake ? ' --keep-awake' : ''}`;
+}
+
+function phoneSetupHtml(expired, minutes, status) {
+  const iphone = `<section class="block phone-card"><span class="row-mark">${icon('phone')}</span><div><h2 class="block-title">iPhone и iPad</h2><p class="lead">iOS не даёт запускать программы на телефоне, поэтому там работают через облачный компьютер dotop: проект и ИИ живут на нашем сервере, а телефон — пульт. Так же можно и с Android.</p><a class="btn btn-ghost btn-sm" href="#/ai/connect/box">${icon('cloud')} Облако dotop</a></div></section>`;
+  const prepare = `pkg update -y && pkg install -y nodejs git${ai.pairGodot ? ' && termux-setup-storage' : ''}`;
+  const engines = `npm install -g @anthropic-ai/claude-code${cloudFor('gpt') ? ' @openai/codex' : ''}`;
+  return `${iphone}<h2 class="block-title phone-title">Android: телефон как компьютер</h2><ol class="setup">
+<li><h3>Поставь Termux</h3><p>Termux — полноценный Linux на телефоне: Node.js, git, Python, Claude Code. Ставь из <a class="text-link inline" href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener noreferrer">F-Droid</a> или с <a class="text-link inline" href="https://github.com/termux/termux-app/releases" target="_blank" rel="noopener noreferrer">GitHub</a> — в Google Play старая версия, она не обновляется.</p></li>
+<li><h3>Подготовь его одной командой</h3>${codeBlock(prepare, 'Скопировать команду')}<p class="fine">Потом движок ИИ${cloudFor('claude') ? ' — входить в аккаунт Anthropic не обязательно, он работает через облако dotop' : ''}:</p>${codeBlock(engines, 'Скопировать команду')}</li>
+<li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p>
+<label class="toggle-row"><input type="checkbox" name="pair-awake" ${ai.pairAwake ? 'checked' : ''}><span>${icon('sun')}<b>Не давать телефону уснуть</b><small>Пока агент работает, Android не остановит его при погасшем экране. Телефон тратит больше заряда — лучше держать на зарядке</small></span><i class="toggle" aria-hidden="true"></i></label>
+<label class="toggle-row"><input type="checkbox" name="pair-godot" ${ai.pairGodot ? 'checked' : ''}><span>${icon('gamepad')}<b>Проект на Godot</b><small>Папка будет в общей памяти — её откроет Godot Editor для Android: ИИ правит файлы, а игру запускаешь и смотришь в редакторе</small></span><i class="toggle" aria-hidden="true"></i></label></li>
+<li><h3>Запусти в Termux</h3>${codeBlock(androidCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}<p class="fine">Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Сайты, боты, скрипты и программы на Node, Python и Godot собираются прямо на телефоне. Unity и Blender на телефоне не работают — для них облачный компьютер dotop.</p></li>
+<li><h3>Готово</h3>${status}</li></ol>`;
+}
+
 function agentCommand() {
   const origin = location.origin;
   const code = ai.pair?.code || 'КОД';
@@ -3581,12 +3647,16 @@ function agentCommand() {
     : `curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs --server ${origin} --code ${code} --dir . --allow ${allow}`;
 }
 
+function pairCodeHtml(expired, minutes) {
+  return `<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div>`;
+}
+
 function codeBlock(text, label = 'Скопировать') {
   return `<div class="code-block"><pre>${escapeHtml(text)}</pre><button class="icon-btn" data-action="copy" data-copy="${escapeHtml(text)}" aria-label="${label}">${icon('doc')}</button></div>`;
 }
 
 function renderConnect(method = '') {
-  const methods = [['', 'code', 'Компьютер', 'Claude Code или Codex'], ['folder', 'folder', 'Папка', 'в этом браузере'], ['github', 'branch', 'GitHub', 'открытый репозиторий'], ['cloud', 'cloud', 'Диски', 'Google, Яндекс']];
+  const methods = [['', 'code', 'Компьютер', 'Claude Code или Codex'], ['phone', 'phone', 'Телефон', 'Android · iPhone'], ['box', 'cloud', 'Облако dotop', 'без компьютера, в Плюсе'], ['folder', 'folder', 'Папка', 'в этом браузере'], ['github', 'branch', 'GitHub', 'открытый репозиторий'], ['cloud', 'drive', 'Диски', 'Google, Яндекс']];
   const active = methods.some(([id]) => id === method) ? method : '';
   const picker = `<div class="method-grid">${methods.map(([id, iconName, title, text]) => `<a class="method ${id === active ? 'on' : ''}" href="#/ai/connect${id ? `/${id}` : ''}">${icon(iconName)}<b>${title}</b><small>${text}</small>${id === '' ? '<em>лучший вариант</em>' : ''}</a>`).join('')}</div>`;
   let body = '';
@@ -3594,6 +3664,8 @@ function renderConnect(method = '') {
     body = `<section class="block"><h2 class="block-title">Папка в этом браузере</h2><p class="lead">Chrome и Edge на компьютере могут открыть папку и сохранять изменения прямо в неё. Код никуда не загружается. ИИ-задачи в этом режиме не выполняются — для них нужен агент.</p><div class="hero-actions"><button class="btn btn-primary" data-action="local-folder">${icon('folder')} Выбрать папку</button><button class="btn btn-ghost" data-action="demo-source" data-provider="local">Пример</button></div></section>`;
   } else if (active === 'github') {
     body = `<section class="block"><h2 class="block-title">GitHub</h2><p class="lead">Открытый репозиторий можно посмотреть без установки. Чтобы ИИ менял код и делал коммиты, склонируй репозиторий на компьютер и подключи папку агентом — так не нужно загружать весь проект на сервер.</p><form id="github-form" class="form"><input name="repository" type="url" placeholder="https://github.com/автор/проект" aria-label="Адрес публичного репозитория" required><button type="submit" class="btn btn-primary btn-block">${icon('download')} Открыть</button><p id="github-status" class="fine" role="status">Публичный репозиторий · только чтение</p></form></section>`;
+  } else if (active === 'box') {
+    body = boxPageHtml();
   } else if (active === 'cloud') {
     body = `<section class="block"><h2 class="block-title">Google Drive и Яндекс Диск</h2><p class="lead">Вход через аккаунт заработает после регистрации приложения у Google и Яндекса. Пока проще всего: включи синхронизацию диска на компьютере и подключи синхронизированную папку агентом.</p><div class="hero-actions"><button class="btn btn-ghost" data-action="demo-source" data-provider="google">${icon('drive')} Пример Drive</button><button class="btn btn-ghost" data-action="demo-source" data-provider="yandex">${icon('cloud')} Пример Яндекс</button></div></section>`;
   } else if (!online) {
@@ -3606,10 +3678,10 @@ function renderConnect(method = '') {
     const status = ai.paired
       ? `<div class="pair-status ok">${icon('check')}<div><b>Компьютер «${escapeHtml(ai.paired.name)}» подключён</b><small>Проект появится через пару секунд</small></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
       : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём компьютер</b><small>Страница обновится сама, когда агент подключится</small></div></div>`;
-    body = `<ol class="setup">
+    body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : `<ol class="setup">
 <li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudFor('claude') ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако dotop' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudFor('claude') ? 'Этого достаточно для облака dotop. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudFor('gpt') ? 'Для облака dotop этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
 <li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
-<li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
+<li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}<p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
 <li><h3>Готово</h3>${status}</li></ol>`;
   }
   return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${active === '' ? ownKeysHtml() : ''}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
@@ -4079,7 +4151,7 @@ function updateWorkspaceHead(id) {
 
 function afterAiRender(current, changedPage) {
   const page = current.page === 'connections' ? 'connect' : current.page;
-  if (page === 'connect' && !current.extra) ensurePairCode();
+  if (page === 'connect' && (!current.extra || current.extra === 'phone')) ensurePairCode();
   if (page === 'w' && current.extra) {
     loadWorkspace(current.extra);
     const detail = ai.details.get(current.extra);
@@ -5670,6 +5742,14 @@ document.addEventListener('click', async event => {
   else if (action === 'folder-publish') publishFromFolder(id);
   else if (action === 'engines-info') openEngines(id);
   else if (action === 'cloud-usage') openCloudUsage();
+  else if (action === 'box-start' || action === 'box-stop') {
+    target.disabled = true;
+    try {
+      ai.box = await apiCall('POST', action === 'box-start' ? '/api/box/start' : '/api/box/stop', action === 'box-start' ? { size: ai.boxSize || ai.box?.box?.size || 'standard' } : {});
+      ai.boxError = '';
+    } catch (error) { ai.boxError = error.message; }
+    loadBox(true);
+  }
   else if (action === 'engine-pick') openEnginePicker(id);
   else if (action === 'engine-choose') chooseEngine(id, target.dataset.engine, target.dataset.model);
   else if (action === 'tune-pick') toggleTune(id);
@@ -6535,6 +6615,9 @@ document.addEventListener('change', async event => {
   const target = event.target;
   if (target.name === 'pair-allow') { ai.pairAllow = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-os') { ai.pairOs = target.value; renderKeepingInput(); }
+  else if (target.name === 'pair-awake') { ai.pairAwake = target.checked; renderKeepingInput(); }
+  else if (target.name === 'box-size') { ai.boxSize = target.value; renderKeepingInput(); }
+  else if (target.name === 'pair-godot') { ai.pairGodot = target.checked; renderKeepingInput(); }
   else if (target.name === 'task-mode') ai.mode = target.value;
   else if (target.name === 'task-engine') { ai.engine[route().extra] = target.value; renderKeepingInput(); }
   else if (target.name === 'task-model') ai.model = { ...(ai.model || {}), [route().extra]: target.value };

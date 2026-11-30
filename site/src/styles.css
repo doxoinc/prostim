@@ -4274,3 +4274,27 @@ body.zooming #feed { z-index: 1; background: transparent; }
 .inbox-folders button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .inbox-folders .i { font-size: 15px; }
 .inbox-empty { padding: 24px 8px; text-align: center; }
+
+/* «Облако dotop»: sizes as cards, facts as a short list; the iPhone card on the «Телефон» page */
+.box-page { display: grid; gap: 12px; }
+.box-page .block-title { display: flex; align-items: center; gap: 8px; margin: 0; }
+.box-page .lead { margin: 0; }
+.box-sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.box-size { position: relative; display: grid; gap: 4px; align-content: start; padding: 12px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line-strong); cursor: pointer; transition: background-color .2s, border-color .2s; }
+.box-size input { position: absolute; opacity: 0; pointer-events: none; }
+.box-size b { font-size: 15px; }
+.box-size small { color: var(--dim); font-size: 11.5px; font-weight: 650; }
+.box-size span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.box-size em { margin-top: 4px; color: var(--text); font-size: 12.5px; font-style: normal; font-weight: 800; }
+.box-size.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); }
+.box-size:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.box-size:has(input:disabled) { cursor: default; }
+.box-note { margin: 0; }
+.box-facts { display: grid; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.box-facts li { display: flex; gap: 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.box-facts .i { flex: none; margin-top: 2px; color: var(--accent); }
+.phone-card { display: flex; gap: 14px; align-items: flex-start; }
+.phone-card .block-title { margin-top: 0; }
+.phone-card .lead { margin-bottom: 10px; }
+.phone-title { margin: 22px 0 4px; }
+@media (max-width: 560px) { .box-sizes { grid-template-columns: minmax(0, 1fr); } }

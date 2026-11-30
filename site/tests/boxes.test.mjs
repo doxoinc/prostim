@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { boxCharge, boxSizes, BOX_PLUS_MINUTES } from '../server/boxes.mjs';
+
+// Cloud computers end to end, with the «local» runner: the boot script runs as a process here instead of a
+// Fargate task, but everything else is real — the agent connects with its own token, its project appears in
+// ИИ-мир, files are saved on stop and come back on the next start.
+const root = fileURLToPath(new URL('../', import.meta.url));
+const port = 5760 + Math.floor(Math.random() * 30); // apart from the other suites
+const base = `http://127.0.0.1:${port}`;
+let dataDir;
+let server;
+
+function client() {
+  let cookie = '';
+  return async (method, url, body) => {
+    const response = await fetch(`${base}${url}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+}
+const until = async (check, label, tries = 120) => {
+  for (let attempt = 0; attempt < tries; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 250)); }
+  throw new Error(`timed out: ${label}`);
+};
+
+test.before(async () => {
+  dataDir = process.env.BOX_TEST_DIR || await mkdtemp(path.join(os.tmpdir(), 'dotop-boxes-'));
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: 'local', BOX_BUCKET: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
+  await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
+});
+test.after(async () => { server?.kill(); await once(server, 'exit').catch(() => {}); if (!process.env.BOX_TEST_DIR) await rm(dataDir, { recursive: true, force: true }); });
+
+test('what an hour costs: Plus hours of «Стандарт» first, then the balance; bigger computers only from the balance', () => {
+  assert.deepEqual(boxCharge('standard', 30, 600), { included: 30, paidUsd: 0 });
+  assert.deepEqual(boxCharge('standard', 30, 10), { included: 10, paidUsd: Math.round(20 / 60 * boxSizes.standard.priceUsdHour * 10000) / 10000 });
+  assert.deepEqual(boxCharge('studio', 60, 600), { included: 0, paidUsd: boxSizes.studio.priceUsdHour });
+  assert.equal(BOX_PLUS_MINUTES, 600);
+  for (const size of Object.values(boxSizes)) assert.ok(size.priceUsdHour > size.costUsdHour, `${size.label}: the price covers what AWS charges`);
+});
+
+test('the boot script is served to the computers, and Plus lists the cloud computer', async () => {
+  const response = await fetch(`${base}/box-boot.sh`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /shellscript/);
+  assert.match(await response.text(), /dotop-tools/);
+  const { plusPlan, plusCompare } = await import('../src/ads.js');
+  assert.ok(plusPlan.perks.some(perk => /Облачный компьютер/.test(perk)));
+  assert.ok(plusCompare.some(([label]) => /Облачный компьютер/.test(label)));
+});
+
+test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its files survive a stop', async () => {
+  const me = client();
+  assert.equal((await me('POST', '/api/auth/register', { handle: 'boxowner', name: 'Облачник', password: 'secret12' })).status, 200);
+  const before = (await me('GET', '/api/box')).body;
+  assert.equal(before.enabled, true);
+  assert.deepEqual(before.sizes.map(size => size.key), ['standard', 'power', 'studio']);
+  assert.equal((await me('POST', '/api/box/start', { size: 'standard' })).status, 402, 'in Plus');
+  assert.equal((await me('POST', '/api/plus/trial', {})).status, 200);
+  const big = await me('POST', '/api/box/start', { size: 'studio' });
+  assert.equal(big.status, 402, 'the big ones need money on the balance');
+  const started = await me('POST', '/api/box/start', { size: 'standard' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.box.status, 'starting');
+  assert.equal(started.body.minutesLeft, 600, 'ten hours a month in Plus');
+
+  // The agent inside connects by itself, with the box's own token, and brings its project.
+  const workspace = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облако dotop'), 'agent online');
+  assert.equal(workspace.name, 'мой-проект');
+  assert.equal(workspace.role, 'owner');
+  assert.equal((await me('GET', '/api/box')).body.box.status, 'running', 'running as soon as its agent is here, not at the next minute');
+
+  // A file in the project, then a stop: the boot script saves the files on its way out.
+  const work = path.join(dataDir, 'box-work', started.body.box.id, 'projects', 'мой-проект');
+  await writeFile(path.join(work, 'index.html'), '<h1>Сделано с телефона</h1>');
+  await me('POST', '/api/box/stop', {});
+  await until(async () => { try { return (await readFile(path.join(dataDir, 'boxes', `${started.body.box.id}.tgz`))).length > 0; } catch { return false; } }, 'files saved');
+
+  // Next start: a clean machine, the same files, the same project in ИИ-мир.
+  await until(async () => Object.values(JSON.parse(await readFile(path.join(dataDir, 'db.json'), 'utf8')).boxes || {})[0]?.savedAt > 0, 'the save is recorded');
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped once the last save is in', 40);
+  await until(async () => !(await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.id === workspace.id)?.device?.online, 'agent gone');
+  const again = await until(async () => { const result = await me('POST', '/api/box/start', { size: 'standard' }); return result.status === 200 && result.body.box.status === 'starting' ? result : null; }, 'start again', 40);
+  assert.equal(again.body.box.id, started.body.box.id, 'one computer per person');
+  const back = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.id === workspace.id && item.device?.online), 'back online');
+  assert.ok(back, 'the same project, not a new one');
+  assert.equal(await readFile(path.join(work, 'index.html'), 'utf8'), '<h1>Сделано с телефона</h1>');
+  await me('POST', '/api/box/stop', {});
+});
