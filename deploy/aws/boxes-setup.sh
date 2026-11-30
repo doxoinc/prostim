@@ -81,7 +81,12 @@ echo "План: $(aws freetier get-account-plan-state --query accountPlanType --
 say "Кластер $CLUSTER"
 # ECS sets up the network cards of tasks with its service-linked role; most projects already have it.
 aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com >/dev/null 2>&1 || true
-aws ecs create-cluster --cluster-name "$CLUSTER" --capacity-providers FARGATE >/dev/null
+# A role created just now takes a few seconds before ECS can use it.
+for attempt in $(seq 1 12); do
+  aws ecs create-cluster --cluster-name "$CLUSTER" --capacity-providers FARGATE >/dev/null 2>"$tmp/cluster.err" && break
+  grep -q "service linked role" "$tmp/cluster.err" && [ "$attempt" -lt 12 ] || { cat "$tmp/cluster.err" >&2; exit 1; }
+  sleep 5
+done
 aws logs create-log-group --log-group-name "$LOGS" 2>/dev/null || true
 aws logs put-retention-policy --log-group-name "$LOGS" --retention-in-days 7
 
