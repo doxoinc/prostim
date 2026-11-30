@@ -1,4 +1,4 @@
-// The trailer's music and sound effects, synthesized here (no samples, no outside tracks): 120 BPM in A minor,
+// The dotop trailer's music and sound effects, synthesized here (no samples, no outside tracks): 120 BPM in A minor,
 // Am–F–C–G a bar each, cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { herePath } from './chrome.mjs';
@@ -185,6 +185,7 @@ for (const cue of cues) {
   else if (cue.kind === 'zip') tone(cue.t, cue.length, 380, 1500, { gain: 0.06, decay: 0.5, pan: -0.2, send: 0.3, shape: 'tri' });
   else if (cue.kind === 'tap') tone(cue.t, 0.05, 2200, 1500, { gain: 0.14, decay: 0.012, pan: 0.15, send: 0.05 });
   else if (cue.kind === 'pop') tone(cue.t, 0.18, 950, 420, { gain: 0.16, decay: 0.07, pan: 0.1, send: 0.2 });
+  else if (cue.kind === 'notice') [0, 0.11, 0.22].forEach((offset, index) => tone(cue.t + offset, 0.6, midi([84, 88, 91][index]), midi([84, 88, 91][index]), { gain: 0.06, decay: 0.22, send: 0.45, pan: 0.2 }));
   else if (cue.kind === 'ding') { tone(cue.t, 0.9, midi(88), midi(88), { gain: 0.07, decay: 0.35, send: 0.5 }); tone(cue.t + 0.06, 0.9, midi(93), midi(93), { gain: 0.06, decay: 0.35, send: 0.5 }); }
 }
 
@@ -192,7 +193,8 @@ for (const cue of cues) {
 const grooveFrom = T.feed, grooveTo = T.outro;
 for (let barStart = T.logo; barStart < T.logo2; barStart += bar) {
   const chord = chordAt(barStart + 0.01);
-  pad(barStart, barStart + bar + 0.05, chord.notes, { gain: barStart >= T.ai && barStart < T.steam ? 0.12 : 0.095, bright: barStart >= T.ai && barStart < T.steam ? 0.03 : 0.06 });
+  const dreamy = barStart >= T.ai - 0.5 && barStart < T.update; // ИИ-мир: a softer, wider pad
+  pad(barStart, barStart + bar + 0.05, chord.notes, { gain: dreamy ? 0.12 : 0.095, bright: dreamy ? 0.03 : 0.06 });
   if (barStart < grooveFrom - 0.01) continue;
   for (let step = 0; step < 8; step += 1) {
     const time = barStart + step * beat / 2;

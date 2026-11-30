@@ -1,6 +1,6 @@
 // Steps through trailer.html in headless Chrome and saves every frame as JPEG, then encodes the MP4 with
 // encode.swift (AVFoundation, no ffmpeg needed) together with out/music.wav from music.mjs.
-//   node render.mjs                 the whole trailer → out/prostim-trailer.mp4 (16 Mbit/s) and -light.mp4 (6 Mbit/s)
+//   node render.mjs                 the whole trailer → out/dotop-trailer.mp4 (16 Mbit/s) and -light.mp4 (6 Mbit/s)
 //   node render.mjs --at 4.3,9.8    single stills → out/still-4.3.jpg …
 //   node render.mjs --from 10 --to 14   only that stretch of frames (for a quick look)
 import { mkdir, rm, readdir } from 'node:fs/promises';
@@ -15,7 +15,7 @@ const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : null; };
 const stills = option('at')?.split(',').map(Number);
 const from = Number(option('from') || 0), to = Number(option('to') || DURATION);
-const framesDir = process.env.FRAMES_DIR || join(tmpdir(), 'prostim-trailer-frames');
+const framesDir = process.env.FRAMES_DIR || join(tmpdir(), 'dotop-trailer-frames');
 
 await mkdir(herePath('out/'), { recursive: true });
 const browser = await launch({ args: ['--hide-scrollbars', '--force-color-profile=srgb', '--allow-file-access-from-files', '--font-render-hinting=none'] });
@@ -50,14 +50,14 @@ await browser.close();
 console.log('frames:', (await readdir(framesDir)).length, 'in', framesDir);
 
 // Encode: compile the Swift encoder once, then run it.
-const binary = join(tmpdir(), 'prostim-trailer-encode');
+const binary = join(tmpdir(), 'dotop-trailer-encode');
 if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(herePath('encode.swift')).mtimeMs) execFileSync('swiftc', ['-O', herePath('encode.swift'), '-o', binary], { stdio: 'inherit' });
 const audio = herePath('out/music.wav');
-const output = herePath(from || to !== DURATION ? 'out/prostim-trailer-part.mp4' : 'out/prostim-trailer.mp4');
+const output = herePath(from || to !== DURATION ? 'out/dotop-trailer-part.mp4' : 'out/dotop-trailer.mp4');
 execFileSync(binary, [framesDir, String(FPS), existsSync(audio) && !from ? audio : '-', output], { stdio: 'inherit' });
 console.log('video:', output);
 // A lighter copy for messengers and phones: 6 Mbit/s, about a third of the size.
 if (!from && to === DURATION) {
-  execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath('out/prostim-trailer-light.mp4'), '6'], { stdio: 'inherit' });
-  console.log('light copy:', herePath('out/prostim-trailer-light.mp4'));
+  execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath('out/dotop-trailer-light.mp4'), '6'], { stdio: 'inherit' });
+  console.log('light copy:', herePath('out/dotop-trailer-light.mp4'));
 }

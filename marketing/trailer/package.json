@@ -1,8 +1,8 @@
 {
-  "name": "prostim-trailer",
+  "name": "dotop-trailer",
   "private": true,
   "type": "module",
-  "description": "про.стим promo trailer: demo posts, app footage, the animated cut and its music, rendered to MP4",
+  "description": "dotop promo trailer: demo posts, app footage, the animated cut and its music, rendered to MP4",
   "scripts": {
     "seed": "node seed.mjs",
     "capture": "node capture.mjs",

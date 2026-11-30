@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The про.стим trailer as one page, 1080×1920. Everything on it is a function of time: renderAt(t) puts every
+<!-- The dotop trailer as one page, 1080×1920. Everything on it is a function of time: renderAt(t) puts every
      layer where it is at second t, with no CSS animations, so render.mjs can step through it frame by frame.
      Footage comes from shots/ (capture.mjs), the clock from timeline.js. Open it in Chrome started with
      --allow-file-access-from-files; ?t=12.4 shows one moment, ?play plays it in real time. -->
@@ -29,7 +29,6 @@
   #leak { background: radial-gradient(60% 40% at 80% 20%, rgba(255,120,60,.55), rgba(255,46,99,0) 70%); opacity: 0; mix-blend-mode: screen; pointer-events: none; }
 
   /* Intro words */
-  #words { display: grid; place-items: center; }
   .word { position: absolute; left: 0; right: 0; top: 50%; text-align: center; font-weight: 900; letter-spacing: -.04em; line-height: 1; white-space: nowrap; }
   .word .rgb { position: absolute; inset: 0; mix-blend-mode: screen; }
   .word .r { color: #ff2e63; }
@@ -37,14 +36,14 @@
   .grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
   /* Logo */
-  #logo { display: grid; place-items: center; }
-  .logo-box { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; }
-  .mark { width: 200px; height: 200px; border-radius: 58px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; box-shadow: 0 30px 90px rgba(255, 70, 80, .35); }
-  .mark svg { width: 140px; height: 140px; }
-  .wordmark { font-size: 168px; font-weight: 900; letter-spacing: -.055em; line-height: .95; white-space: nowrap; }
+  .logo-box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; }
+  .mark { width: 210px; height: 210px; border-radius: 60px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; box-shadow: 0 30px 90px rgba(255, 70, 80, .35); }
+  .mark svg { width: 148px; height: 148px; }
+  .wordmark { display: flex; align-items: baseline; font-size: 196px; font-weight: 900; letter-spacing: -.06em; line-height: .95; white-space: nowrap; }
   .wordmark span { display: inline-block; }
-  .wordmark .dot { color: var(--hot); }
-  .tagline { font-size: 44px; font-weight: 600; color: rgba(255,255,255,.66); letter-spacing: -.01em; }
+  .wordmark .app { margin-left: .04em; font-size: .46em; font-weight: 800; letter-spacing: -.03em; }
+  .reading { display: flex; gap: 26px; font-size: 40px; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.62); }
+  .reading i { font-style: normal; color: rgba(255,255,255,.3); }
   .sweep { background: linear-gradient(100deg, #fff 0%, #fff 40%, #ffd9a8 48%, #fff 56%, #fff 100%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
   .trio { display: flex; gap: 22px; align-items: center; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.82); }
   .trio i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.35); }
@@ -59,10 +58,12 @@
   .title { margin-top: 14px; font-size: 78px; font-weight: 900; line-height: 1.0; letter-spacing: -.045em; }
   .title .w { display: inline-block; white-space: nowrap; margin-right: .22em; }
   .sub { margin-top: 18px; font-size: 34px; font-weight: 600; line-height: 1.25; color: rgba(255,255,255,.72); letter-spacing: -.01em; }
-  .flow { margin-top: 22px; display: flex; align-items: center; gap: 14px; }
-  .pill { display: inline-flex; align-items: center; gap: 10px; height: 70px; padding: 0 24px; border-radius: 99px; background: rgba(185, 163, 255, .16); border: 2px solid rgba(185, 163, 255, .5); color: #efe9ff; font-size: 31px; font-weight: 750; white-space: nowrap; }
-  .pill .i { font-size: 31px; color: #c9b6ff; }
-  .arrow { font-size: 40px; color: rgba(201, 182, 255, .8); }
+  .flow { margin-top: 22px; display: flex; align-items: center; gap: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; height: 70px; padding: 0 24px; border-radius: 99px; background: rgba(185, 163, 255, .08); border: 2px solid rgba(185, 163, 255, .25); color: rgba(239, 233, 255, .5); font-size: 31px; font-weight: 750; white-space: nowrap; }
+  .pill .i { font-size: 31px; }
+  .pill.lit { background: rgba(185, 163, 255, .22); border-color: #c9b6ff; color: #fff; box-shadow: 0 0 30px rgba(167, 139, 250, .35); }
+  .pill.lit .i { color: #c9b6ff; }
+  .arrow { font-size: 40px; color: rgba(201, 182, 255, .6); }
 
   /* The phone */
   #phone { position: absolute; left: 202px; top: 472px; width: 676px; height: 1421px; border-radius: 112px; background: linear-gradient(145deg, #2b2d31, #111214 40%, #1b1c1f); box-shadow: 0 50px 140px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.08); transform-origin: 50% 50%; }
@@ -76,22 +77,38 @@
   #strip { position: absolute; left: 0; top: 0; width: 640px; }
   .card { position: relative; width: 640px; height: 1212.8px; overflow: hidden; }
   .card img { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; }
-  #morph { position: absolute; overflow: hidden; background-repeat: no-repeat; }
+  #morph, #hero { position: absolute; overflow: hidden; background-repeat: no-repeat; }
   #dim { position: absolute; inset: 0; background: #000; opacity: 0; }
   .finger { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; background: rgba(255,255,255,.32); box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 26px rgba(0,0,0,.35); opacity: 0; z-index: 30; }
   .ring { position: absolute; border-radius: 50%; border: 5px solid #fff; opacity: 0; z-index: 29; }
+  .hl { position: absolute; border-radius: 18px; box-shadow: 0 0 0 4px #ffd36e, 0 0 40px 10px rgba(255, 196, 80, .45); opacity: 0; z-index: 27; }
+  .hl.violet { box-shadow: 0 0 0 4px #c9b6ff, 0 0 40px 10px rgba(167, 139, 250, .5); }
   #burst { position: absolute; width: 230px; height: 230px; margin: -115px 0 0 -115px; color: #fff; opacity: 0; z-index: 28; filter: drop-shadow(0 0 18px rgba(255, 46, 99, .95)) drop-shadow(0 10px 30px rgba(0, 0, 0, .5)); }
   #burst svg { width: 100%; height: 100%; stroke-width: 2.8; }
   .spark { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--amber); opacity: 0; z-index: 28; }
   #tickPop { position: absolute; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; background: #3ddc84; color: #06240f; display: grid; place-items: center; opacity: 0; z-index: 28; box-shadow: 0 0 0 10px rgba(61, 220, 132, .25); }
   #tickPop svg { width: 56px; height: 56px; stroke-width: 3.4; }
 
-  /* Callouts beside the phone */
+  /* On the stage, over the phone: callouts, the card that flies between the feed and ИИ-мир, a notification */
   .chip { position: absolute; display: inline-flex; align-items: center; gap: 14px; height: 84px; padding: 0 30px 0 22px; border-radius: 26px; background: rgba(22, 24, 26, .92); border: 2px solid rgba(255,255,255,.12); box-shadow: 0 24px 60px rgba(0,0,0,.55); font-size: 36px; font-weight: 800; white-space: nowrap; opacity: 0; z-index: 40; }
   .chip b { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 15px; font-size: 30px; }
   .chip.bug b { background: rgba(255, 92, 110, .18); color: #ff6b7d; }
   .chip.idea b { background: rgba(255, 176, 59, .18); color: #ffb03b; }
   .chip.review b { background: rgba(61, 220, 132, .18); color: #3ddc84; }
+  .packet { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 16px; width: 560px; padding: 22px 26px; box-sizing: border-box; border-radius: 30px; background: rgba(24, 22, 34, .96); border: 2px solid rgba(201, 182, 255, .7); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 50px rgba(167, 139, 250, .35); font-size: 30px; font-weight: 700; line-height: 1.25; opacity: 0; z-index: 45; transform-origin: 50% 50%; }
+  .packet b { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; font-size: 36px; }
+  .packet.bug b { background: rgba(255, 92, 110, .2); color: #ff6b7d; }
+  .packet.update { border-color: rgba(255, 196, 80, .75); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 50px rgba(255, 176, 59, .35); }
+  .packet.update b { background: rgba(255, 176, 59, .2); color: #ffd36e; }
+  .packet small { display: block; color: rgba(255,255,255,.55); font-size: 24px; font-weight: 700; }
+  #notice { position: absolute; left: 120px; top: 640px; width: 840px; display: flex; gap: 22px; padding: 26px 30px; box-sizing: border-box; border-radius: 40px; background: rgba(38, 38, 42, .94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 90px rgba(0,0,0,.6); opacity: 0; z-index: 46; }
+  #notice .nmark { flex: none; width: 84px; height: 84px; border-radius: 22px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; }
+  #notice .nmark svg { width: 60px; height: 60px; }
+  #notice .ntop { display: flex; justify-content: space-between; font-size: 28px; font-weight: 800; }
+  #notice .ntop small { color: rgba(255,255,255,.5); font-size: 26px; font-weight: 600; }
+  #notice p { margin: 6px 0 0; font-size: 31px; font-weight: 600; line-height: 1.3; color: rgba(255,255,255,.9); }
+  #notice .who { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 14px 6px 6px; border-radius: 99px; background: rgba(255,255,255,.08); font-size: 24px; font-weight: 700; color: rgba(255,255,255,.75); }
+  #notice .who i { width: 36px; height: 36px; border-radius: 50%; background: #d8c8ff; color: #2a1d55; display: grid; place-items: center; font-style: normal; font-size: 16px; font-weight: 900; }
   #wipeEdge { position: absolute; top: -400px; width: 90px; height: 2720px; background: linear-gradient(90deg, rgba(159, 202, 255, 0), #cfe3ff 50%, rgba(159, 202, 255, 0)); filter: blur(6px); opacity: 0; transform-origin: 50% 50%; z-index: 50; }
 </style>
 </head>
@@ -129,7 +146,7 @@
 </svg>
 
 <script type="module">
-import { T, DURATION, FPS } from './timeline.js';
+import { T, DURATION, FPS, loop } from './timeline.js';
 import { icon, logoMark } from '../../site/src/icons.js';
 
 const shots = JSON.parse(await (await fetch('./shots/capture.json')).text());
@@ -145,15 +162,16 @@ const seg = (t, a, b) => clamp((t - a) / (b - a));
 const lerp = (a, b, p) => a + (b - a) * p;
 const ease = {
   out3: p => 1 - Math.pow(1 - p, 3),
+  out5: p => 1 - Math.pow(1 - p, 5),
   in3: p => p * p * p,
   inOut3: p => (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
   outExpo: p => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)),
-  inExpo: p => (p <= 0 ? 0 : Math.pow(2, 10 * p - 10)),
-  outBack: p => { const c = 1.6; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); },
-  // A spring that settles from 0 to 1 with a small overshoot.
-  spring: (p, damping = 0.55, freq = 2.2) => (p >= 1 ? 1 : 1 - Math.exp(-p * 6 * damping) * Math.cos(p * freq * Math.PI * 2 * (1 - damping * .35)))
+  // A light overshoot for small things only (callouts, ticks); the phone, the logo and the button never bounce.
+  outBack: p => { const c = 0.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); }
 };
 const set = (node, style) => { for (const [key, value] of Object.entries(style)) node.style[key] = value; };
+const phoneScreen = { left: 202 + 18, top: 472 + 18 + 77 };            // where app point (0,0) is on the stage
+const appToStage = (x, y) => ({ x: phoneScreen.left + x * K, y: phoneScreen.top + y * K });
 
 /* Background art */
 function ribbonsSvg(colors) {
@@ -162,7 +180,7 @@ function ribbonsSvg(colors) {
     'M -120 1480 C 300 1180, 760 1880, 1100 1500 S 1520 1260, 1720 1420',
     'M -100 2050 C 360 1820, 760 2300, 1120 2060 S 1500 1900, 1700 2000'
   ];
-  return `<defs>${colors.map((pair, index) => `<linearGradient id="${pair.id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${pair.a}" stop-opacity="0"/><stop offset=".3" stop-color="${pair.a}"/><stop offset=".7" stop-color="${pair.b}"/><stop offset="1" stop-color="${pair.b}" stop-opacity="0"/></linearGradient>`).join('')}<filter id="rb-${colors[0].id}" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="44"/></filter></defs>${paths.map((d, index) => `<g class="rib" data-i="${index}"><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="${[300, 240, 260][index]}" fill="none" filter="url(#rb-${colors[0].id})" opacity=".55"/><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="10" fill="none" opacity=".55" stroke-linecap="round"/></g>`).join('')}`;
+  return `<defs>${colors.map(pair => `<linearGradient id="${pair.id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${pair.a}" stop-opacity="0"/><stop offset=".3" stop-color="${pair.a}"/><stop offset=".7" stop-color="${pair.b}"/><stop offset="1" stop-color="${pair.b}" stop-opacity="0"/></linearGradient>`).join('')}<filter id="rb-${colors[0].id}" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="44"/></filter></defs>${paths.map((d, index) => `<g class="rib" data-i="${index}"><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="${[300, 240, 260][index]}" fill="none" filter="url(#rb-${colors[0].id})" opacity=".55"/><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="10" fill="none" opacity=".55" stroke-linecap="round"/></g>`).join('')}`;
 }
 $('#ribWarm').innerHTML = ribbonsSvg([{ id: 'w1', a: '#ff2e63', b: '#ffb03b' }, { id: 'w2', a: '#ff5f3d', b: '#ff2e63' }, { id: 'w3', a: '#ffb03b', b: '#ff2e63' }]);
 $('#ribViolet').innerHTML = ribbonsSvg([{ id: 'v1', a: '#7c5cff', b: '#c084fc' }, { id: 'v2', a: '#4f46e5', b: '#a78bfa' }, { id: 'v3', a: '#c084fc', b: '#67e8f9' }]);
@@ -172,8 +190,7 @@ for (let row = 0; row < 12; row += 1) for (let col = 0; col < 6; col += 1) {
   set(node, { left: `${col * 250 + (row % 2) * 125}px`, top: `${row * 210}px` });
   $('#glyphs').append(node);
 }
-const sparkleSpots = [[120, 260, 1], [930, 340, .7], [860, 1560, .9], [150, 1720, .6], [980, 980, .5]];
-for (const [x, y, s] of sparkleSpots) { const node = el('div', 's', icon('sparkle')); node.querySelector('svg').style.cssText = 'width:100%;height:100%;fill:currentColor;stroke:none'; set(node, { left: `${x}px`, top: `${y}px` }); node.dataset.s = s; $('#sparkles').append(node); }
+for (const [x, y, s] of [[120, 260, 1], [930, 340, .7], [860, 1560, .9], [150, 1720, .6], [980, 980, .5]]) { const node = el('div', 's', icon('sparkle')); node.querySelector('svg').style.cssText = 'width:100%;height:100%;fill:currentColor;stroke:none'; set(node, { left: `${x}px`, top: `${y}px` }); node.dataset.s = s; $('#sparkles').append(node); }
 $('#statusIcons').innerHTML = `<svg width="34" height="22" viewBox="0 0 34 22"><rect x="0" y="14" width="6" height="8" rx="1.5" fill="#fff"/><rect x="9" y="10" width="6" height="12" rx="1.5" fill="#fff"/><rect x="18" y="5" width="6" height="17" rx="1.5" fill="#fff"/><rect x="27" y="0" width="6" height="22" rx="1.5" fill="#fff"/></svg><svg width="30" height="22" viewBox="0 0 30 22"><path d="M15 20.5 19.5 15a6.5 6.5 0 0 0-9 0z M15 3a19 19 0 0 1 13.5 5.6l-3 3.2A14.6 14.6 0 0 0 15 7.4 14.6 14.6 0 0 0 4.5 11.8l-3-3.2A19 19 0 0 1 15 3z M15 10a11.6 11.6 0 0 1 8.3 3.4l-3 3.1A7.4 7.4 0 0 0 15 14.3a7.4 7.4 0 0 0-5.3 2.2l-3-3.1A11.6 11.6 0 0 1 15 10z" fill="#fff"/></svg><svg width="50" height="24" viewBox="0 0 50 24"><rect x="1" y="1" width="42" height="22" rx="7" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2"/><rect x="4" y="4" width="33" height="16" rx="4.5" fill="#fff"/><rect x="45" y="8" width="3.5" height="8" rx="1.5" fill="rgba(255,255,255,.45)"/></svg>`;
 
 // Film grain: one noise tile, moved every frame.
@@ -192,7 +209,7 @@ $('#statusIcons').innerHTML = `<svg width="34" height="22" viewBox="0 0 34 22"><
 const introWords = [
   { at: T.words[0], until: T.words[1], text: 'Делаешь игру?', size: 132 },
   { at: T.words[1], until: T.words[2], text: 'Приложение?', size: 150 },
-  { at: T.words[2], until: T.words[3], text: 'Сервис?', size: 176 },
+  { at: T.words[2], until: T.words[3], text: 'Инструмент?', size: 150 },
   { at: T.words[3], until: T.logo - 0.12, text: 'Покажи это', size: 132, y: -90 },
   { at: T.words[4], until: T.logo - 0.12, text: 'миру.', size: 220, y: 90, grad: true }
 ];
@@ -205,8 +222,8 @@ for (const word of introWords) {
 
 /* Logo, twice: after the intro and at the end */
 function logoHtml(withCta) {
-  const letters = [...'про.стим'].map(letter => `<span class="${letter === '.' ? 'dot' : ''}">${letter}</span>`).join('');
-  return `<div class="logo-box"><div class="mark">${logoMark}</div><div class="wordmark">${letters}</div><div class="tagline">${withCta ? '<span class="trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></span>' : 'проекты и люди'}</div>${withCta ? `<div class="cta">${icon('plus')}<span>Выложи свой проект</span></div>` : ''}</div>`;
+  const letters = [...'dotop'].map(letter => `<span class="l">${letter}</span>`).join('');
+  return `<div class="logo-box"><div class="mark">${logoMark}</div><div class="wordmark">${letters}<span class="app grad">.app</span></div>${withCta ? '<div class="trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></div>' : '<div class="reading"><span>do</span><i>·</i><span>top</span><i>·</i><span>app</span></div>'}${withCta ? `<div class="cta">${icon('plus')}<span>Выложи свой проект</span></div>` : ''}</div>`;
 }
 const logo1 = el('div', 'layer', logoHtml(false));
 const logo2 = el('div', 'layer', logoHtml(true));
@@ -216,17 +233,18 @@ set(logo2.querySelector('.logo-box'), { gap: '40px', marginTop: '-60px' });
 
 /* Captions */
 const captions = [
-  { id: 'feed', kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Проекты — [как рилсы]', sub: 'Игры, приложения и сервисы от авторов', at: T.feed + 0.15, until: T.feedCaption2 },
+  { id: 'feed', kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Игры, приложения и [инструменты]', sub: 'Листай, играй в демо, открывай код', at: T.feed + 0.15, until: T.feedCaption2 },
   { id: 'feed2', kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Поддержи то, что [зацепило]', sub: 'Двойной тап — и автор видит отклик', at: T.feedCaption2, until: T.grid - 0.25, keepKicker: true },
-  { id: 'grid', kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — откроется пост', at: T.grid, until: T.feedback - 0.2 },
-  { id: 'feedback', kicker: 'ОТКЛИК', icon: 'comment', color: '#ff7a8a', title: 'Отзывы, баги и идеи [от игроков]', sub: 'Каждый отзыв сразу помечен по типу', at: T.feedback, until: T.ai - 0.25 },
-  { id: 'ai', kicker: 'ИИ-МИР', icon: 'sparkle', color: '#c9b6ff', title: 'Claude Code и Codex [в твоём проекте]', flow: [['comment', 'Отзыв'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.ai + 0.25, until: T.steam - 0.15, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { id: 'grid', kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — пост раскроется', at: T.grid, until: T.feedback - 0.2 },
+  { id: 'feedback', kicker: 'ОТКЛИК', icon: 'comment', color: '#ff7a8a', title: 'Отзывы, баги и идеи [от игроков]', sub: 'Баг из комментария — одним тапом в задачу ИИ', at: T.feedback, until: T.ai - 0.25 },
+  { id: 'ai', kicker: 'ИИ-МИР', icon: 'sparkle', color: '#c9b6ff', title: 'ИИ чинит баг [на твоём компьютере]', flow: [['comment', 'Отзыв'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.ai + 0.25, until: T.update - 0.25, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { id: 'update', kicker: 'ОБНОВЛЕНИЕ', icon: 'refresh', color: '#ffb03b', title: 'Исправление — [сразу в ленте]', sub: 'Игроку +15 искр, подписчикам — уведомление', at: T.update + 0.25, until: T.steam - 0.15 },
   { id: 'steam', kicker: 'STEAM', icon: 'gamepad', color: '#9fcaff', title: 'От поста — до [релиза в Steam]', sub: 'Чек-лист готовности прямо в посте', sub2: 'Издатель берёт всего 2% выплат', sub2At: T.steamPage + 0.1, at: T.steam + 0.35, until: T.outro - 0.05, accent: 'linear-gradient(100deg, #9fcaff, #e8f3ff)' }
 ];
 for (const caption of captions) {
   const node = el('div', 'cap');
   const words = caption.title.replace(/\[([^\]]+)\]/g, (_, inner) => inner.split(' ').map(word => `§${word}`).join(' ')).split(' ');
-  node.innerHTML = `<div class="kicker" style="color:${caption.color}"><span class="line"></span>${icon(caption.icon)}<span class="kt">${caption.kicker}</span></div><div class="title">${words.map(word => word.startsWith('§') ? `<span class="w acc">${word.slice(1)}</span>` : `<span class="w">${word}</span>`).join('')}</div>${caption.sub ? `<div class="subs" style="position:relative">${`<div class="sub s1">${caption.sub}</div>`}${caption.sub2 ? `<div class="sub s2" style="position:absolute;left:0;right:0;top:0">${caption.sub2}</div>` : ''}</div>` : ''}${caption.flow ? `<div class="flow">${caption.flow.map(([iconName, label], index) => `${index ? `<span class="arrow">${icon('chevronRight')}</span>` : ''}<span class="pill">${icon(iconName)}${label}</span>`).join('')}</div>` : ''}`;
+  node.innerHTML = `<div class="kicker" style="color:${caption.color}"><span class="line"></span>${icon(caption.icon)}<span class="kt">${caption.kicker}</span></div><div class="title">${words.map(word => word.startsWith('§') ? `<span class="w acc">${word.slice(1)}</span>` : `<span class="w">${word}</span>`).join('')}</div>${caption.sub ? `<div class="subs" style="position:relative"><div class="sub s1">${caption.sub}</div>${caption.sub2 ? `<div class="sub s2" style="position:absolute;left:0;right:0;top:0">${caption.sub2}</div>` : ''}</div>` : ''}${caption.flow ? `<div class="flow">${caption.flow.map(([iconName, label], index) => `${index ? `<span class="arrow">${icon('chevronRight')}</span>` : ''}<span class="pill">${icon(iconName)}${label}</span>`).join('')}</div>` : ''}`;
   node.querySelectorAll('.acc').forEach(span => { set(span, { background: caption.accent || 'var(--grad)', webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }); });
   caption.node = node;
   $('#caps').append(node);
@@ -236,48 +254,78 @@ for (const caption of captions) {
 const app = $('#app');
 const img = (name, className = 'shot') => { const node = el('img', className); node.src = `./shots/${name}.png`; return node; };
 const strip = el('div'); strip.id = 'strip';
-const feedOrder = ['aurora', 'drift', 'rhythm', 'forest'];
+const feedOrder = ['aurora', 'termy', 'rhythm', 'pixel', 'flowboard'];
 const cards = feedOrder.map(name => { const card = el('div', 'card'); card.append(img(`card-${name}`, '')); strip.append(card); return card; });
 const rhythmVoted = img('card-rhythm-voted', ''); cards[2].append(rhythmVoted);
 const chrome = img('chrome-feed');
 const grid2 = img('grid2'), grid3 = img('grid3');
-const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = 'url(./shots/card-forest.png)';
+const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = 'url(./shots/card-flowboard.png)';
 const dim = el('div'); dim.id = 'dim';
-const postTop = img('post-top'), postComments = img('post-comments'), aiShot = img('ai'), hub = img('post-hub'), hubAfter = img('post-hub-after'), steamShot = img('steam');
+const hero = el('div'); hero.id = 'hero'; set(hero, { backgroundImage: 'url(./shots/cover-aurora.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
+const postTop = img('post-top'), postComments = img('post-comments'), commentMenu = img('comment-menu');
+const taskTop = img('task-top'), taskMid = img('task-mid'), taskBottom = img('task-bottom');
+const updated = img('card-aurora-updated'), chrome2 = img('chrome-feed');
+const hub = img('post-hub'), hubAfter = img('post-hub-after'), steamShot = img('steam');
 const finger1 = el('div', 'finger'), finger2 = el('div', 'finger'), ring = el('div', 'ring');
+const glow = el('div', 'hl');
 const burst = el('div', '', icon('up')); burst.id = 'burst';
 const sparks = Array.from({ length: 10 }, () => el('div', 'spark'));
 const tickPop = el('div', '', icon('check')); tickPop.id = 'tickPop';
-app.append(grid3, grid2, strip, chrome, morph, dim, postTop, postComments, aiShot, hub, hubAfter, steamShot, ring, finger1, finger2, burst, ...sparks, tickPop);
+app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTop, postComments, commentMenu, taskTop, taskMid, taskBottom, updated, chrome2, hub, hubAfter, steamShot, glow, ring, finger1, finger2, burst, ...sparks, tickPop);
 
-/* Callouts */
-const chipSpecs = [['idea', 'bulb', 'Идея', 0], ['bug', 'bug', 'Баг', 1], ['review', 'star', 'Отзыв', 2]];
+/* Callouts, the flying cards and the player's notification */
+const chipSpecs = [['idea', 'bulb', 'Идея'], ['bug', 'bug', 'Баг'], ['review', 'star', 'Отзыв']];
 const chips = chipSpecs.map(([kind, iconName, label]) => { const node = el('div', `chip ${kind}`, `<b>${icon(iconName)}</b>${label}`); $('#chips').append(node); return node; });
+const bugCard = el('div', 'packet bug', `<b>${icon('bug')}</b><span><small>Мира Котова · отзыв</small>Нашла баг: на втором острове фонарь гаснет после сохранения</span>`);
+const updateCard = el('div', 'packet update', `<b>${icon('sparkle')}</b><span><small>Северное сияние · обновление</small>0.3 · Фонарь больше не гаснет</span>`);
+const notice = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop</span><small>сейчас</small></div><p><span class="who"><i>МК</i>Мире пришло</span><br>«Северное сияние»: твой отзыв учли в обновлении — +15 искр</p></div>`); notice.id = 'notice';
+$('#chips').append(bugCard, updateCard, notice);
 
 await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
+await new Promise(resolve => { const probe = new Image(); probe.onload = probe.onerror = resolve; probe.src = './shots/cover-aurora.jpg'; });
 await document.fonts.load('900 80px Inter');
 await document.fonts.load('700 40px Inter');
 await document.fonts.ready;
 
-/* Placing the phone's content on screen */
-const phoneScreen = { left: 202 + 18, top: 472 + 18 + 77 };            // where app point (0,0) is on the stage
-const appToStage = (x, y) => ({ x: phoneScreen.left + x * K, y: phoneScreen.top + y * K });
+const show = (node, on, extra = {}) => set(node, { visibility: on ? 'visible' : 'hidden', ...extra });
+const centerOf = rect => ({ x: (rect.x + rect.w / 2) * K, y: (rect.y + rect.h / 2) * K });
+function fingerAt(node, point, at, press = 0.1, hold = 0.25) {
+  const p = Math.min(seg(at.t, at.from - 0.15, at.from), 1 - seg(at.t, at.from + hold, at.from + hold + 0.2));
+  if (p <= 0) return false;
+  set(node, { opacity: p.toFixed(3), left: `${point.x}px`, top: `${point.y}px`, transform: `scale(${at.t < at.from ? 1 : lerp(0.82, 1, seg(at.t, at.from, at.from + press + 0.2)).toFixed(3)})` });
+  return true;
+}
+function highlight(rect, t, from, until, violet = false) {
+  if (!rect || t < from || t > until + 0.3) return false;
+  const p = ease.out3(seg(t, from, from + 0.35)) * (1 - seg(t, until, until + 0.3));
+  const pad = 8 + Math.sin((t - from) * 5) * 2;
+  glow.className = `hl ${violet ? 'violet' : ''}`;
+  set(glow, { left: `${rect.x * K - pad}px`, top: `${rect.y * K - pad}px`, width: `${rect.w * K + pad * 2}px`, height: `${rect.h * K + pad * 2}px`, opacity: p.toFixed(3) });
+  return true;
+}
+// A card that flies over the cut: from a point on one screen to a point on the next, along an arc.
+function fly(node, t, from, until, start, end, lift = 260) {
+  if (t < from || t > until + 0.25) { node.style.opacity = 0; return; }
+  const p = ease.inOut3(seg(t, from + 0.15, until));
+  const appear = ease.out3(seg(t, from, from + 0.2));
+  const land = seg(t, until - 0.12, until + 0.2);
+  const x = lerp(start.x, end.x, p), y = lerp(start.y, end.y, p) - Math.sin(p * Math.PI) * lift;
+  const speed = Math.sin(p * Math.PI);
+  set(node, { opacity: (appear * (1 - land)).toFixed(3), transform: `translate(${(x - 280).toFixed(1)}px, ${(y - 60).toFixed(1)}px) scale(${(lerp(0.85, 1.04, appear) * lerp(1, 0.55, land)).toFixed(3)}) rotate(${(speed * (end.x > start.x ? 4 : -4)).toFixed(2)}deg)`, filter: speed > 0.4 ? `blur(${((speed - 0.4) * 3).toFixed(1)}px)` : 'none' });
+}
 
 function renderAt(t) {
   const frame = Math.round(t * FPS);
 
   /* Backgrounds */
-  const warm = 1 - seg(t, T.ai - 0.15, T.ai + 0.15);
-  const violet = seg(t, T.ai - 0.15, T.ai + 0.15) * (1 - seg(t, T.steam - 0.1, T.steam + 0.35));
-  const navy = seg(t, T.steam - 0.1, T.steam + 0.35) * (1 - seg(t, T.outro, T.logo2 + 0.2));
-  const backToWarm = seg(t, T.outro, T.logo2 + 0.2);
-  set($('#bgWarm'), { opacity: Math.max(warm * (1 - navy), backToWarm) * (t < T.words[0] ? 0 : 1) });
-  set($('#bgViolet'), { opacity: violet });
-  // Steam navy arrives with a wipe from the left.
+  const toViolet = seg(t, T.ai - 0.15, T.ai + 0.15) * (1 - seg(t, T.update - 0.2, T.update + 0.1));
   const wipe = ease.inOut3(seg(t, T.steam - 0.1, T.steam + 0.35));
-  set($('#bgNavy'), { opacity: navy > 0 ? 1 - backToWarm : 0, clipPath: `polygon(0 0, ${wipe * 140}% 0, ${wipe * 140 - 40}% 100%, 0 100%)` });
+  const backToWarm = seg(t, T.outro, T.logo2 + 0.2);
+  const navyOn = wipe > 0 && backToWarm < 1;
+  set($('#bgWarm'), { opacity: t < T.outro ? (1 - toViolet).toFixed(3) : 1 });
+  set($('#bgViolet'), { opacity: toViolet.toFixed(3) });
+  set($('#bgNavy'), { opacity: navyOn ? (1 - backToWarm).toFixed(3) : 0, clipPath: `polygon(0 0, ${wipe * 140}% 0, ${wipe * 140 - 40}% 100%, 0 100%)` });
   set($('#wipeEdge'), { opacity: wipe > 0 && wipe < 1 ? 1 : 0, left: `${(wipe * 1512 - 216 - 45).toFixed(1)}px`, transform: 'rotate(12.7deg)' });
-  // Intro: almost black, the ribbons breathe in with the words.
   const introGlow = t < T.logo ? 0.25 + 0.5 * seg(t, T.words[3], T.logo) : 1;
   document.querySelectorAll('#ribWarm .rib, #ribViolet .rib').forEach(group => {
     const index = Number(group.dataset.i);
@@ -292,13 +340,9 @@ function renderAt(t) {
   });
   set($('#glyphs'), { transform: `translateY(${(-(t - T.steam) * 26).toFixed(1)}px)` });
   set($('#grain'), { transform: `translate(${-((frame * 37) % 80)}px, ${-((frame * 53) % 80)}px)` });
-
-  // Light leaks on the big cuts
-  const leaks = [T.logo, T.feed, T.grid, T.feedback, T.ai, T.logo2];
+  const leaks = [T.logo, T.feed, T.grid, T.feedback, T.ai, T.update, T.logo2];
   const leak = Math.max(...leaks.map(at => Math.exp(-Math.abs(t - at) * 5) * (t >= at - 0.05 ? 1 : 0.3)));
   set($('#leak'), { opacity: (leak * 0.55).toFixed(3) });
-
-  // White flashes on the intro hits and the two slams
   const hits = [...T.words, T.logo, T.logo2];
   const flash = Math.max(0, ...hits.map((at, index) => (t >= at && t < at + 0.16 ? (1 - (t - at) / 0.16) * (index >= T.words.length ? 0.85 : 0.22) : 0)));
   set($('#flash'), { opacity: flash.toFixed(3) });
@@ -316,148 +360,184 @@ function renderAt(t) {
     set(word.node.querySelector('.c'), { transform: `translate(${split}px, ${-split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
   }
 
-  /* Logo after the intro */
+  /* The logo after the intro: the mark lands, «dotop» rises letter by letter, then «.app» and how it reads */
   {
-    const p = seg(t, T.logo, T.logo + 0.9);
     const out = ease.in3(seg(t, T.phoneIn, T.phoneIn + 0.5));
     const visible = t >= T.logo && t < T.phoneIn + 0.5;
     set(logo1, { opacity: visible ? (1 - out).toFixed(3) : 0, transform: `scale(${(1 + out * 2.6).toFixed(4)})`, filter: `blur(${(out * 22).toFixed(2)}px)` });
-    const mark = logo1.querySelector('.mark');
-    const mp = ease.spring(seg(t, T.logo, T.logo + 0.7));
-    set(mark, { transform: `scale(${lerp(1.8, 1, mp).toFixed(4)}) rotate(${lerp(-12, 0, mp).toFixed(2)}deg)` });
-    logo1.querySelectorAll('.wordmark span').forEach((span, index) => {
-      const lp = ease.outExpo(seg(t, T.logo + 0.12 + index * 0.035, T.logo + 0.62 + index * 0.035));
+    const mp = ease.outExpo(seg(t, T.logo, T.logo + 0.6));
+    set(logo1.querySelector('.mark'), { transform: `scale(${lerp(1.25, 1, mp).toFixed(4)})`, opacity: clamp(mp * 2).toFixed(3) });
+    logo1.querySelectorAll('.wordmark .l').forEach((span, index) => {
+      const lp = ease.outExpo(seg(t, T.logo + 0.1 + index * 0.04, T.logo + 0.6 + index * 0.04));
       set(span, { transform: `translateY(${((1 - lp) * 90).toFixed(1)}px)`, opacity: lp.toFixed(3), filter: `blur(${((1 - lp) * 12).toFixed(2)}px)` });
     });
-    const tp = ease.out3(seg(t, T.logo + 0.55, T.logo + 1.0));
-    set(logo1.querySelector('.tagline'), { opacity: tp.toFixed(3), transform: `translateY(${((1 - tp) * 24).toFixed(1)}px)`, letterSpacing: `${lerp(0.3, -0.01, tp).toFixed(3)}em` });
-    set(logo1.querySelector('.logo-box'), { transform: `scale(${(1 + (t - T.logo) * 0.025).toFixed(4)})` });
-    void p;
+    const ap = ease.out5(seg(t, T.appSuffix, T.appSuffix + 0.45));
+    set(logo1.querySelector('.app'), { opacity: ap.toFixed(3), transform: `translateX(${((1 - ap) * -30).toFixed(1)}px)` });
+    logo1.querySelectorAll('.reading > *').forEach((part, index) => {
+      const rp = ease.out3(seg(t, T.appSuffix + 0.15 + index * 0.06, T.appSuffix + 0.55 + index * 0.06));
+      set(part, { opacity: rp.toFixed(3), transform: `translateY(${((1 - rp) * 20).toFixed(1)}px)` });
+    });
+    set(logo1.querySelector('.logo-box'), { transform: `scale(${(1 + Math.max(0, t - T.logo) * 0.02).toFixed(4)})` });
   }
 
-  /* Phone: rises after the logo, drops at the end */
+  /* Phone: glides up after the logo, whips away twice, drops at the end */
   {
-    const rise = ease.spring(seg(t, T.phoneIn + 0.05, T.phoneIn + 0.95), 0.6, 1.6);
+    const rise = ease.out5(seg(t, T.phoneIn + 0.05, T.phoneIn + 0.95));
     const drop = ease.in3(seg(t, T.outro, T.outro + 0.45));
-    const whipOut = ease.in3(seg(t, T.ai - 0.2, T.ai + 0.05));
-    const whipIn = ease.out3(seg(t, T.ai + 0.05, T.ai + 0.45));
-    const whipX = t < T.ai + 0.05 ? -whipOut * 1300 : (1 - whipIn) * 1300 * (t < T.ai + 0.45 ? 1 : 0);
-    const whipBlur = t > T.ai - 0.2 && t < T.ai + 0.45 ? (t < T.ai + 0.05 ? whipOut : 1 - whipIn) * 40 : 0;
+    const whip = (at, dir) => {
+      const out = ease.in3(seg(t, at - 0.2, at + 0.05));
+      const back = ease.out3(seg(t, at + 0.05, at + 0.45));
+      if (t < at - 0.2 || t > at + 0.45) return { x: 0, blur: 0 };
+      return t < at + 0.05 ? { x: -dir * out * 1300, blur: out * 40 } : { x: dir * (1 - back) * 1300, blur: (1 - back) * 40 };
+    };
+    const w1 = whip(T.ai, 1), w2 = whip(T.update, -1);
+    const whipX = w1.x + w2.x, whipBlur = Math.max(w1.blur, w2.blur);
     const drift = Math.sin(t * 0.6) * 6;
     const scenePush = 1 + 0.015 * Math.sin((t - T.feed) * 0.35);
     const tilt = Math.sin(t * 0.45) * 1.2;
-    const y = (1 - rise) * 1500 + drop * 900 + drift;
+    const y = (1 - rise) * 1400 + drop * 900 + drift;
     const visible = t >= T.phoneIn && t < T.outro + 0.5;
     $('#blurXs').setAttribute('stdDeviation', `${whipBlur.toFixed(2)} 0`);
-    set($('#phone'), { opacity: visible ? (1 - drop).toFixed(3) : 0, transform: `translate(${whipX.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(scenePush * (1 - drop * 0.3)).toFixed(4)}) rotate(${(tilt + drop * 9 + (1 - rise) * -6).toFixed(2)}deg)`, filter: whipBlur > 0.3 ? 'url(#blurX)' : drop > 0 ? `blur(${(drop * 18).toFixed(1)}px)` : 'none' });
+    set($('#phone'), { opacity: visible ? (clamp(rise * 1.6) * (1 - drop)).toFixed(3) : 0, transform: `translate(${whipX.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(scenePush * lerp(0.94, 1, rise) * (1 - drop * 0.3)).toFixed(4)}) rotate(${(tilt + drop * 9).toFixed(2)}deg)`, filter: whipBlur > 0.3 ? 'url(#blurX)' : drop > 0 ? `blur(${(drop * 18).toFixed(1)}px)` : rise < 1 ? `blur(${((1 - rise) * 10).toFixed(1)}px)` : 'none' });
   }
 
   /* Inside the phone */
-  const show = (node, on, extra = {}) => set(node, { visibility: on ? 'visible' : 'hidden', ...extra });
-  // Feed: swipes card to card under bars that stay
+  let gloss = false;
+  finger1.style.opacity = 0; finger2.style.opacity = 0; ring.style.opacity = 0;
+  // Feed: card to card under bars that stay
   {
     let index = 0, motion = 0;
     T.swipes.forEach(at => { const p = ease.inOut3(seg(t, at - 0.05, at + 0.33)); index += p; if (p > 0 && p < 1) motion = Math.sin(p * Math.PI); });
     const onFeed = t < T.pinch1 + 0.9;
     $('#blurYs').setAttribute('stdDeviation', `0 ${(motion * 14).toFixed(2)}`);
-    show(strip, onFeed, { transform: `translateY(${(-index * CARD).toFixed(1)}px)`, filter: motion > 0.05 ? 'url(#blurY)' : 'none' });
-    const voted = seg(t, T.tap + 0.18, T.tap + 0.3);
-    set(rhythmVoted, { opacity: voted.toFixed(3) });
-    const toGrid = seg(t, T.pinch1 + 0.15, T.pinch1 + 0.6);
-    show(chrome, onFeed, { opacity: (1 - toGrid).toFixed(3) });
+    show(strip, onFeed && !(t >= T.pinch1 + 0.1), { transform: `translateY(${(-index * CARD).toFixed(1)}px)`, filter: motion > 0.05 ? 'url(#blurY)' : 'none' });
+    set(rhythmVoted, { opacity: seg(t, T.tap + 0.18, T.tap + 0.3).toFixed(3) });
+    show(chrome, onFeed, { opacity: (1 - seg(t, T.pinch1 + 0.15, T.pinch1 + 0.6)).toFixed(3) });
   }
   // Double tap: two touches, then a big ↑ and sparks
   {
-    const tap = { x: 140, y: 300 };
+    const tap = { x: 140 * K, y: 300 * K };
+    fingerAt(finger1, tap, { t, from: T.tap }, 0.05, 0.12);
     const p = seg(t, T.tap + 0.16, T.tap + 0.9);
     const pop = ease.outBack(seg(t, T.tap + 0.16, T.tap + 0.42));
     const fade = seg(t, T.tap + 0.55, T.tap + 0.9);
-    show(burst, p > 0 && p < 1, { left: `${tap.x * K}px`, top: `${(tap.y - fade * 60) * K}px`, opacity: (1 - fade).toFixed(3), transform: `scale(${(pop * 1.05).toFixed(3)}) rotate(${lerp(-14, 0, pop).toFixed(1)}deg)` });
+    show(burst, p > 0 && p < 1, { left: `${tap.x}px`, top: `${tap.y - fade * 60 * K}px`, opacity: (1 - fade).toFixed(3), transform: `scale(${(pop * 1.05).toFixed(3)}) rotate(${lerp(-14, 0, pop).toFixed(1)}deg)` });
     sparks.forEach((spark, index) => {
       const angle = index / sparks.length * Math.PI * 2 + 0.3;
       const sp = ease.out3(seg(t, T.tap + 0.18, T.tap + 0.75));
       const dist = sp * (150 + (index % 3) * 40);
-      show(spark, sp > 0 && sp < 1, { left: `${tap.x * K + Math.cos(angle) * dist}px`, top: `${tap.y * K + Math.sin(angle) * dist}px`, opacity: (1 - sp).toFixed(3), transform: `scale(${(1 - sp * 0.6).toFixed(3)})`, background: index % 2 ? '#ff2e63' : '#ffb03b' });
+      show(spark, sp > 0 && sp < 1, { left: `${tap.x + Math.cos(angle) * dist}px`, top: `${tap.y + Math.sin(angle) * dist}px`, opacity: (1 - sp).toFixed(3), transform: `scale(${(1 - sp * 0.6).toFixed(3)})`, background: index % 2 ? '#ff2e63' : '#ffb03b' });
     });
   }
-  // Pinch: the forest card shrinks into its tile while the grid gathers around it
+  // Pinch: Flowboard's card shrinks into its tile while the grid gathers around it; then three columns
   {
-    const from = { x: 0, y: 0, w: 390, h: R.feed.feed.h };
-    const tile = R.grid2.forest;
+    const tile = R.grid2.flowboard;
     const p = ease.inOut3(seg(t, T.pinch1 + 0.1, T.pinch1 + 0.85));
     const active = t >= T.pinch1 + 0.1 && t < T.pinch1 + 0.9;
-    const box = { x: lerp(from.x, tile.x, p), y: lerp(from.y, tile.y, p), w: lerp(from.w, tile.w, p), h: lerp(from.h, tile.h, p) };
+    const box = { x: lerp(0, tile.x, p), y: lerp(0, tile.y, p), w: lerp(390, tile.w, p), h: lerp(R.feed.feed.h, tile.h, p) };
     const scale = Math.max(box.w / 390, box.h / R.feed.feed.h);
-    const imageW = 390 * scale * K, imageH = 797 * scale * K;
-    const cx = box.w * K / 2 - (195 * scale * K), cy = box.h * K / 2 - (R.feed.feed.h / 2 * scale * K);
-    show(morph, active, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(0, 10, p) * K}px`, backgroundSize: `${imageW}px ${imageH}px`, backgroundPosition: `${cx}px ${cy}px` });
-    if (active) strip.style.visibility = 'hidden';
+    show(morph, active, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(0, 10, p) * K}px`, backgroundSize: `${390 * scale * K}px ${797 * scale * K}px`, backgroundPosition: `${box.w * K / 2 - 195 * scale * K}px ${box.h * K / 2 - R.feed.feed.h / 2 * scale * K}px` });
     const g2in = seg(t, T.pinch1 + 0.1, T.pinch1 + 0.7);
     const g2out = seg(t, T.pinch2 + 0.05, T.pinch2 + 0.6);
-    const pivot = { x: (tile.x + tile.w / 2) * K, y: (tile.y + tile.h / 2) * K };
     const step = seg(t, T.pinch2 + 0.05, T.pinch2 + 0.6);
     const stepBlur = Math.sin(step * Math.PI) * 9;
-    show(grid2, t >= T.pinch1 + 0.1 && t < T.pinch2 + 0.6, { opacity: (g2in * (1 - seg(t, T.pinch2 + 0.08, T.pinch2 + 0.36))).toFixed(3), transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `scale(${(lerp(1.5, 1, ease.out3(g2in)) * lerp(1, 0.68, ease.inOut3(g2out))).toFixed(4)})`, filter: stepBlur > 0.3 ? `blur(${stepBlur.toFixed(1)}px)` : 'none' });
-    const g3 = ease.inOut3(step);
-    const f3 = R.grid3.forest;
-    show(grid3, t >= T.pinch2 + 0.05 && t < T.feedback + 0.2, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${(f3.x + f3.w / 2) * K}px ${(f3.y + f3.h / 2) * K}px`, transform: `scale(${lerp(1.45, 1, g3).toFixed(4)})`, filter: stepBlur > 0.3 ? `blur(${stepBlur.toFixed(1)}px)` : 'none' });
-    // two fingers closing in
-    const pinches = [[T.pinch1 - 0.1, T.pinch1 + 0.75], [T.pinch2 - 0.1, T.pinch2 + 0.55]];
+    const pivot2 = centerOf(tile), pivot3 = centerOf(R.grid3.flowboard || tile);
+    show(grid2, t >= T.pinch1 + 0.1 && t < T.pinch2 + 0.6, { opacity: (g2in * (1 - seg(t, T.pinch2 + 0.08, T.pinch2 + 0.36))).toFixed(3), transformOrigin: `${pivot2.x}px ${pivot2.y}px`, transform: `scale(${(lerp(1.5, 1, ease.out3(g2in)) * lerp(1, 0.68, ease.inOut3(g2out))).toFixed(4)})`, filter: stepBlur > 0.3 ? `blur(${stepBlur.toFixed(1)}px)` : 'none' });
+    show(grid3, t >= T.pinch2 + 0.05 && t < T.feedback + 0.2, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${pivot3.x}px ${pivot3.y}px`, transform: `scale(${lerp(1.45, 1, ease.inOut3(step)).toFixed(4)})`, filter: stepBlur > 0.3 ? `blur(${stepBlur.toFixed(1)}px)` : 'none' });
     let fingers = null;
-    for (const [a, b] of pinches) if (t >= a && t < b + 0.2) fingers = { p: ease.inOut3(seg(t, a + 0.1, b)), fade: Math.min(seg(t, a, a + 0.12), 1 - seg(t, b, b + 0.2)) };
-    const center = { x: 195 * K, y: 420 * K };
-    [finger1, finger2].forEach((finger, index) => {
-      if (!fingers) { finger.style.opacity = 0; return; }
-      const gap = lerp(250, 70, fingers.p) * K / 2;
-      const dir = index ? 1 : -1;
-      set(finger, { opacity: fingers.fade.toFixed(3), left: `${center.x + dir * gap * 0.8}px`, top: `${center.y + dir * gap * 0.6}px`, transform: `scale(${lerp(1, 0.92, fingers.p).toFixed(3)})` });
-    });
+    for (const [a, b] of [[T.pinch1 - 0.1, T.pinch1 + 0.75], [T.pinch2 - 0.1, T.pinch2 + 0.55]]) if (t >= a && t < b + 0.2) fingers = { p: ease.inOut3(seg(t, a + 0.1, b)), fade: Math.min(seg(t, a, a + 0.12), 1 - seg(t, b, b + 0.2)) };
+    if (fingers) {
+      const center = { x: 195 * K, y: 420 * K };
+      [finger1, finger2].forEach((finger, index) => {
+        const gap = lerp(250, 70, fingers.p) * K / 2;
+        const dir = index ? 1 : -1;
+        set(finger, { opacity: fingers.fade.toFixed(3), left: `${center.x + dir * gap * 0.8}px`, top: `${center.y + dir * gap * 0.6}px`, transform: `scale(${lerp(1, 0.92, fingers.p).toFixed(3)})` });
+      });
+    }
   }
-  // Holding a tile opens the post: a press ring, then the sheet slides up
+  // Holding a tile: its cover opens into the post, the page rises under it
   {
-    const tile = R.grid3.aurora;
-    const center = { x: (tile.x + tile.w / 2) * K, y: (tile.y + tile.h / 2) * K };
-    const holding = t >= T.hold - 0.1 && t < T.sheet + 0.25;
-    if (holding) {
-      const hp = seg(t, T.hold, T.sheet);
-      set(finger1, { opacity: Math.min(seg(t, T.hold - 0.1, T.hold), 1 - seg(t, T.sheet + 0.05, T.sheet + 0.25)).toFixed(3), left: `${center.x}px`, top: `${center.y}px`, transform: `scale(${lerp(1, 0.85, hp).toFixed(3)})` });
-      const rp = ease.out3(hp);
-      const size = lerp(90, 250, rp);
-      set(ring, { width: `${size}px`, height: `${size}px`, left: `${center.x - size / 2}px`, top: `${center.y - size / 2}px`, opacity: (0.95 * (1 - rp * 0.85) * (t < T.sheet ? 1 : 0)).toFixed(3) });
-    } else ring.style.opacity = 0;
-    const sheet = ease.out3(seg(t, T.sheet, T.sheet + 0.55));
-    set(dim, { opacity: (t < T.feedback + 0.2 ? sheet * 0.55 : 0).toFixed(3) });
+    const tile = R.grid3.aurora, gallery = R.post.gallery;
+    const center = centerOf(tile);
+    if (t >= T.hold - 0.15 && t < T.hero + 0.1) {
+      const hp = seg(t, T.hold, T.hero);
+      set(finger1, { opacity: Math.min(seg(t, T.hold - 0.15, T.hold), 1 - seg(t, T.hero - 0.05, T.hero + 0.1)).toFixed(3), left: `${center.x}px`, top: `${center.y}px`, transform: `scale(${lerp(1, 0.85, hp).toFixed(3)})` });
+      const size = lerp(90, 250, ease.out3(hp));
+      set(ring, { width: `${size}px`, height: `${size}px`, left: `${center.x - size / 2}px`, top: `${center.y - size / 2}px`, opacity: (0.95 * (1 - ease.out3(hp) * 0.85) * (t < T.hero ? 1 : 0)).toFixed(3) });
+    }
+    const h = ease.inOut3(seg(t, T.hero, T.hero + 0.6));
+    const heroOn = t >= T.hero && t < T.hero + 0.75;
+    const rect = { x: lerp(tile.x, gallery.x, h), y: lerp(tile.y, gallery.y, h), w: lerp(tile.w, gallery.w, h), h: lerp(tile.h, gallery.h, h) };
+    show(hero, heroOn, { left: `${rect.x * K}px`, top: `${rect.y * K}px`, width: `${rect.w * K}px`, height: `${rect.h * K}px`, borderRadius: `${lerp(6, 0, h) * K}px`, opacity: (1 - seg(t, T.hero + 0.6, T.hero + 0.75)).toFixed(3), boxShadow: `0 ${(20 * Math.sin(h * Math.PI)).toFixed(1)}px 60px rgba(0,0,0,${(0.5 * Math.sin(h * Math.PI)).toFixed(2)})` });
+    set(dim, { opacity: (t >= T.hero && t < T.feedback + 0.2 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
+    const page = ease.out5(seg(t, T.hero + 0.2, T.hero + 0.75));
     const scroll = ease.inOut3(seg(t, T.scroll, T.scroll + 0.6));
     const scrollBlur = Math.sin(scroll * Math.PI) * 10;
-    show(postTop, t >= T.sheet && t < T.scroll + 0.6, { transform: `translateY(${((1 - sheet) * 1308 - scroll * 900).toFixed(1)}px)`, opacity: (1 - scroll * 0.6).toFixed(3), filter: scrollBlur > 0.3 ? `blur(${scrollBlur.toFixed(1)}px)` : 'none' });
+    const below = (gallery.y + gallery.h) * K;
+    show(postTop, t >= T.hero + 0.25 && t < T.scroll + 0.6, { opacity: (page * (1 - scroll * 0.6)).toFixed(3), transform: `translateY(${((1 - page) * 160 - scroll * 900).toFixed(1)}px)`, clipPath: t < T.hero + 0.6 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none', filter: scrollBlur > 0.3 ? `blur(${scrollBlur.toFixed(1)}px)` : 'none' });
     show(postComments, t >= T.scroll && t < T.ai + 0.05, { transform: `translateY(${((1 - scroll) * 900).toFixed(1)}px)`, opacity: Math.min(1, scroll * 1.6).toFixed(3), filter: scrollBlur > 0.3 ? `blur(${scrollBlur.toFixed(1)}px)` : 'none' });
   }
-  // ИИ-мир and Steam inside the phone
+  // «··· Ещё» under the bug, the menu, «В задачу ИИ как есть»
   {
-    show(aiShot, t >= T.ai + 0.05 && t < T.steam + 0.4, { transform: `translateY(${(-seg(t, T.ai + 0.5, T.steam) * 60).toFixed(1)}px) scale(${(1 + seg(t, T.ai, T.steam) * 0.03).toFixed(4)})`, transformOrigin: '50% 0' });
-    const swap = seg(t, T.steam - 0.05, T.steam + 0.2);
+    const row = R.comments.rows[1];
+    fingerAt(finger1, { x: 185 * K, y: (row.y + row.h - 18) * K }, { t, from: T.more }, 0.08, 0.04);
+    const menu = ease.out5(seg(t, T.more + 0.22, T.more + 0.55));
+    show(commentMenu, t >= T.more + 0.22 && t < T.ai + 0.05, { opacity: menu.toFixed(3), transform: `translateY(${((1 - menu) * 60).toFixed(1)}px)` });
+    fingerAt(finger2, centerOf(R.menu.task), { t, from: T.toTask }, 0.1, 0.25);
+    if (highlight(R.menu.task, t, T.toTask - 0.05, T.ai - 0.2, true)) gloss = true;
+  }
+  // ИИ-мир: the task from the top, the edit with its diff, the end with «Опубликовать»
+  {
+    const toMid = ease.inOut3(seg(t, T.aiMid - 0.1, T.aiMid + 0.4));
+    const toEnd = ease.inOut3(seg(t, T.aiEnd - 0.1, T.aiEnd + 0.4));
+    const blurMid = Math.sin(toMid * Math.PI) * 10, blurEnd = Math.sin(toEnd * Math.PI) * 10;
+    show(taskTop, t >= T.ai + 0.05 && t < T.aiMid + 0.4, { transform: `translateY(${(-toMid * 700).toFixed(1)}px)`, opacity: (1 - toMid * 0.7).toFixed(3), filter: blurMid > 0.3 ? `blur(${blurMid.toFixed(1)}px)` : 'none' });
+    show(taskMid, t >= T.aiMid - 0.1 && t < T.aiEnd + 0.4, { transform: `translateY(${((1 - toMid) * 700 - toEnd * 700).toFixed(1)}px)`, opacity: (Math.min(1, toMid * 1.5) * (1 - toEnd * 0.7)).toFixed(3), filter: Math.max(blurMid, blurEnd) > 0.3 ? `blur(${Math.max(blurMid, blurEnd).toFixed(1)}px)` : 'none' });
+    show(taskBottom, t >= T.aiEnd - 0.1 && t < T.update + 0.05, { transform: `translateY(${((1 - toEnd) * 700).toFixed(1)}px)`, opacity: Math.min(1, toEnd * 1.5).toFixed(3), filter: blurEnd > 0.3 ? `blur(${blurEnd.toFixed(1)}px)` : 'none' });
+    if (highlight(R.taskMid.diff, t, T.aiMid + 0.45, T.aiEnd - 0.2, true)) gloss = true;
+    fingerAt(finger1, centerOf(R.task.publish), { t, from: T.publish }, 0.1, 0.2);
+    if (highlight(R.task.publish, t, T.publish - 0.05, T.update - 0.2, true)) gloss = true;
+  }
+  // Back in the feed: the card carries the update
+  {
+    const on = t >= T.update + 0.05 && t < T.steam + 0.4;
+    show(updated, on, {});
+    show(chrome2, on, {});
+    if (highlight(R.updated.chip, t, T.update + 0.45, T.update + 1.7)) gloss = true;
+  }
+  if (!gloss) glow.style.opacity = 0;
+  // Steam inside the phone: the author's tab arrives with the same diagonal wipe, a tick, the publisher's page
+  {
     const toPage = ease.inOut3(seg(t, T.steamPage, T.steamPage + 0.45));
     const pageBlur = Math.sin(toPage * Math.PI) * 18;
-    $('#blurXs').setAttribute('stdDeviation', t > T.ai - 0.2 && t < T.ai + 0.45 ? $('#blurXs').getAttribute('stdDeviation') : `${pageBlur.toFixed(2)} 0`);
-    const hubOn = t >= T.steam && t < T.steamPage + 0.45;
-    // The wipe line in this screen's own pixels: the stage line minus where the screen sits on the stage.
-    const wipeAt = ease.inOut3(seg(t, T.steam - 0.1, T.steam + 0.35));
-    const lineX = y => wipeAt * 1512 - 432 * (y + phoneScreen.top) / 1920 - phoneScreen.left;
-    const wipeClip = wipeAt < 1 ? `polygon(0 0, ${lineX(0).toFixed(1)}px 0, ${lineX(1308).toFixed(1)}px 1308px, 0 1308px)` : 'none';
-    void swap;
-    show(hub, hubOn, { opacity: 1, clipPath: wipeClip, transform: `translateX(${(-toPage * 640).toFixed(1)}px)`, filter: pageBlur > 0.3 ? 'url(#blurX)' : 'none' });
+    if (!(t > T.ai - 0.2 && t < T.ai + 0.45) && !(t > T.update - 0.2 && t < T.update + 0.45)) $('#blurXs').setAttribute('stdDeviation', `${pageBlur.toFixed(2)} 0`);
+    const lineX = y => wipe * 1512 - 432 * (y + phoneScreen.top) / 1920 - phoneScreen.left;
+    const clip = wipe < 1 ? `polygon(0 0, ${lineX(0).toFixed(1)}px 0, ${lineX(1308).toFixed(1)}px 1308px, 0 1308px)` : 'none';
+    const hubOn = t >= T.steam - 0.1 && t < T.steamPage + 0.45;
+    const slide = `translateX(${(-toPage * 640).toFixed(1)}px)`;
+    show(hub, hubOn, { clipPath: clip, transform: slide, filter: pageBlur > 0.3 ? 'url(#blurX)' : 'none' });
     const ticked = seg(t, T.tick + 0.1, T.tick + 0.22);
-    show(hubAfter, hubOn && ticked > 0, { opacity: ticked.toFixed(3), transform: `translateX(${(-toPage * 640).toFixed(1)}px)`, filter: pageBlur > 0.3 ? 'url(#blurX)' : 'none' });
+    show(hubAfter, hubOn && ticked > 0, { opacity: ticked.toFixed(3), transform: slide, filter: pageBlur > 0.3 ? 'url(#blurX)' : 'none' });
     show(steamShot, t >= T.steamPage && t < T.outro + 0.5, { transform: `translateX(${((1 - toPage) * 640).toFixed(1)}px)`, filter: pageBlur > 0.3 ? 'url(#blurX)' : 'none' });
-    // the tap on «Описание»
     const tile = R.hub.text;
-    const center = { x: (tile.x + tile.w / 2) * K, y: (tile.y + tile.h / 2) * K };
-    if (t >= T.tick - 0.25 && t < T.tick + 0.45) {
-      set(finger2, { opacity: Math.min(seg(t, T.tick - 0.25, T.tick - 0.1), 1 - seg(t, T.tick + 0.15, T.tick + 0.4)).toFixed(3), left: `${center.x}px`, top: `${center.y}px`, transform: `scale(${t < T.tick ? 1 : lerp(0.85, 1, seg(t, T.tick, T.tick + 0.2)).toFixed(3)})` });
-    }
+    fingerAt(finger2, centerOf(tile), { t, from: T.tick }, 0.1, 0.25);
     const tp = seg(t, T.tick + 0.1, T.tick + 0.9);
     const tpop = ease.outBack(seg(t, T.tick + 0.1, T.tick + 0.35));
     show(tickPop, tp > 0 && tp < 1, { left: `${(tile.x + tile.w - 8) * K}px`, top: `${(tile.y + 8) * K}px`, opacity: (1 - seg(t, T.tick + 0.6, T.tick + 0.9)).toFixed(3), transform: `scale(${(tpop * 1.1).toFixed(3)})` });
+  }
+
+  /* Over the cuts: the bug flies into ИИ-мир, the update flies back into the feed */
+  {
+    fly(bugCard, t, T.toTask + 0.1, T.ai + 0.45, appToStage(195, R.menu.menu.y + 40), appToStage(240, 150), 220);
+    const publish = appToStage(R.task.publish.x + R.task.publish.w / 2, R.task.publish.y);
+    const chipAt = appToStage(R.updated.chip.x + R.updated.chip.w / 2, R.updated.chip.y + R.updated.chip.h / 2);
+    fly(updateCard, t, T.publish + 0.1, T.update + 0.45, publish, chipAt, 240);
+  }
+  // The player hears about it
+  {
+    const p = ease.out5(seg(t, T.notice, T.notice + 0.45));
+    const q = ease.in3(seg(t, T.notice + 1.6, T.notice + 1.9));
+    set(notice, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * -60 - q * 60).toFixed(1)}px) scale(${lerp(0.96, 1, p).toFixed(3)})` });
   }
 
   /* Captions */
@@ -477,8 +557,7 @@ function renderAt(t) {
       const q = ease.in3(seg(t, caption.until + index * 0.025, caption.until + 0.22 + index * 0.025));
       set(word, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 70 - q * 50).toFixed(1)}px)`, filter: `blur(${((1 - p) * 14 + q * 10).toFixed(2)}px)` });
     });
-    const subs = [...node.querySelectorAll('.sub')];
-    subs.forEach(sub => {
+    node.querySelectorAll('.sub').forEach(sub => {
       const second = sub.classList.contains('s2');
       const at = second ? caption.sub2At : caption.at + 0.35;
       const until = second ? caption.until : caption.sub2At ? caption.sub2At - 0.05 : caption.until;
@@ -487,69 +566,62 @@ function renderAt(t) {
       set(sub, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 30 - q * 20).toFixed(1)}px)`, filter: `blur(${((1 - p) * 8 + q * 6).toFixed(2)}px)` });
     });
     node.querySelectorAll('.flow > *').forEach((part, index) => {
-      const at = T.flow[Math.floor((index + 1) / 2)] + (index % 2 ? -0.18 : 0);
-      const p = ease.outBack(seg(t, at, at + 0.4));
+      const p = ease.out5(seg(t, caption.at + 0.3 + index * 0.06, caption.at + 0.75 + index * 0.06));
       const q = ease.in3(seg(t, caption.until, caption.until + 0.22));
-      set(part, { opacity: (clamp(p * 1.2) * (1 - q)).toFixed(3), transform: `scale(${lerp(0.6, 1, p).toFixed(3)}) translateY(${(-q * 30).toFixed(1)}px)` });
+      set(part, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 24 - q * 30).toFixed(1)}px)` });
+      if (part.classList.contains('pill')) part.classList.toggle('lit', t >= loop[Math.floor(index / 2)]);
     });
   }
 
   /* Callouts beside the phone, next to the comments they name */
-  {
-    const rows = R.comments.rows || [];
-    chips.forEach((chip, index) => {
-      const row = rows[index];
-      const at = T.chips[index];
-      const p = ease.outBack(seg(t, at, at + 0.4));
-      const q = ease.in3(seg(t, T.ai - 0.3, T.ai - 0.05));
-      if (!row || t < at) { chip.style.opacity = 0; return; }
-      const point = appToStage(0, row.y + 26);
-      const left = index === 1 ? 640 : 60;
-      const float = Math.sin((t - at) * 2.2 + index) * 6;
-      set(chip, { left: `${left}px`, top: `${point.y - 42 + float}px`, opacity: (clamp(p * 1.3) * (1 - q)).toFixed(3), transform: `scale(${lerp(0.5, 1, p).toFixed(3)}) translateX(${((index === 1 ? 1 : -1) * q * 120).toFixed(1)}px)` });
-    });
-  }
+  chips.forEach((chip, index) => {
+    const row = R.comments.rows[index];
+    const at = T.chips[index];
+    const p = ease.outBack(seg(t, at, at + 0.4));
+    const q = ease.in3(seg(t, T.more - 0.1, T.more + 0.15));
+    if (!row || t < at || t > T.more + 0.2) { chip.style.opacity = 0; return; }
+    const point = appToStage(0, row.y + 26);
+    const left = index === 1 ? 640 : 60;
+    const float = Math.sin((t - at) * 2.2 + index) * 6;
+    set(chip, { left: `${left}px`, top: `${point.y - 42 + float}px`, opacity: (clamp(p * 1.3) * (1 - q)).toFixed(3), transform: `scale(${lerp(0.6, 1, p).toFixed(3)}) translateX(${((index === 1 ? 1 : -1) * q * 120).toFixed(1)}px)` });
+  });
 
-  /* The end: the logo again, the three parts and the call */
+  /* The end: the mark, «dotop.app», the three parts and the call */
   {
     const visible = t >= T.logo2 - 0.05;
     set(logo2, { opacity: visible ? (1 - seg(t, T.fade, T.end - 0.1)).toFixed(3) : 0 });
-    const mp = ease.spring(seg(t, T.logo2, T.logo2 + 0.7));
-    set(logo2.querySelector('.mark'), { transform: `scale(${lerp(0.2, 1, mp).toFixed(4)}) rotate(${lerp(30, 0, mp).toFixed(2)}deg)` });
-    logo2.querySelectorAll('.wordmark span').forEach((span, index) => {
-      const lp = ease.outExpo(seg(t, T.logo2 + 0.1 + index * 0.03, T.logo2 + 0.55 + index * 0.03));
+    const mp = ease.outExpo(seg(t, T.logo2, T.logo2 + 0.6));
+    set(logo2.querySelector('.mark'), { transform: `scale(${lerp(0.6, 1, mp).toFixed(4)})`, opacity: clamp(mp * 2).toFixed(3) });
+    logo2.querySelectorAll('.wordmark .l').forEach((span, index) => {
+      const lp = ease.outExpo(seg(t, T.logo2 + 0.1 + index * 0.035, T.logo2 + 0.55 + index * 0.035));
       set(span, { transform: `translateY(${((1 - lp) * 90).toFixed(1)}px)`, opacity: lp.toFixed(3), filter: `blur(${((1 - lp) * 12).toFixed(2)}px)` });
+      span.classList.add('sweep');
+      span.style.backgroundPosition = `${lerp(100, -100, seg(t, T.cta + 0.6, T.cta + 1.6))}% 0`;
     });
-    const sweep = seg(t, T.cta + 0.6, T.cta + 1.6);
-    const wordmark = logo2.querySelector('.wordmark');
-    wordmark.querySelectorAll('span:not(.dot)').forEach(span => span.classList.add('sweep'));
-    wordmark.querySelectorAll('.sweep').forEach(span => { span.style.backgroundPosition = `${lerp(100, -100, sweep)}% 0`; });
-    const trio = logo2.querySelectorAll('.trio > *');
-    trio.forEach((part, index) => {
+    const ap = ease.out5(seg(t, T.logo2 + 0.35, T.logo2 + 0.75));
+    set(logo2.querySelector('.app'), { opacity: ap.toFixed(3), transform: `translateX(${((1 - ap) * -30).toFixed(1)}px)` });
+    logo2.querySelectorAll('.trio > *').forEach((part, index) => {
       const p = ease.out3(seg(t, T.logo2 + 0.45 + index * 0.07, T.logo2 + 0.85 + index * 0.07));
       set(part, { opacity: p.toFixed(3), transform: `translateY(${((1 - p) * 26).toFixed(1)}px)` });
     });
-    const cp = ease.spring(seg(t, T.cta, T.cta + 0.8), 0.5, 1.8);
-    const breathe = 1 + Math.max(0, Math.sin((t - T.cta - 0.8) * 3.2)) * 0.025 * (t > T.cta + 0.8 ? 1 : 0);
-    set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.5).toFixed(3), transform: `scale(${(lerp(0.4, 1, cp) * breathe).toFixed(4)})` });
+    // The call to action glides in and settles: no bounce.
+    const cp = ease.out5(seg(t, T.cta, T.cta + 0.6));
+    const breathe = t > T.cta + 0.8 ? 1 + (Math.sin((t - T.cta - 0.8) * 2.6) * 0.5 + 0.5) * 0.018 : 1;
+    set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.4).toFixed(3), transform: `translateY(${((1 - cp) * 40).toFixed(1)}px) scale(${(lerp(0.92, 1, cp) * breathe).toFixed(4)})` });
     set(logo2.querySelector('.logo-box'), { transform: `scale(${(1 + Math.max(0, t - T.logo2) * 0.012).toFixed(4)})` });
   }
 
   // A short camera shake on the two slams, and a fade to black at the very end
   const shake = [T.logo, T.logo2].reduce((sum, at) => sum + (t >= at && t < at + 0.35 ? Math.exp(-(t - at) * 12) : 0), 0);
-  const sx = Math.sin(frame * 2.7) * shake * 14, sy = Math.cos(frame * 3.3) * shake * 10;
-  for (const id of ['#logo', '#outro', '#phone']) {
-    const node = $(id);
-    if (id === '#phone') continue;
-    node.style.translate = shake > 0.01 ? `${sx.toFixed(1)}px ${sy.toFixed(1)}px` : '0 0';
-  }
+  const sx = Math.sin(frame * 2.7) * shake * 12, sy = Math.cos(frame * 3.3) * shake * 8;
+  for (const id of ['#logo', '#outro']) $(id).style.translate = shake > 0.01 ? `${sx.toFixed(1)}px ${sy.toFixed(1)}px` : '0 0';
   set($('#stage'), { filter: t > T.fade ? `brightness(${(1 - seg(t, T.fade + 0.4, T.end)).toFixed(3)})` : 'none' });
 }
 
 window.renderAt = renderAt;
 window.timeline = { FPS, DURATION };
 const params = new URLSearchParams(location.search);
-if (params.has('play')) { const start = performance.now(); const loop = () => { const t = ((performance.now() - start) / 1000) % DURATION; renderAt(t); requestAnimationFrame(loop); }; loop(); }
+if (params.has('play')) { const start = performance.now(); const tick = () => { renderAt(((performance.now() - start) / 1000) % DURATION); requestAnimationFrame(tick); }; tick(); }
 else renderAt(Number(params.get('t') || 0));
 document.body.dataset.ready = '1';
 </script>
