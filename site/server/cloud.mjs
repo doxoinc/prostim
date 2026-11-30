@@ -301,7 +301,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
       includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100,
-      models: modelList(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
+      models: modelList(user.id), gptModels: gptModelList(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
       paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt') }
     };
   }
@@ -317,6 +317,16 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       const at = value => round(own ? value : ours(value), 3);
       return { id, name: MODEL_NAMES[id], input: at(price.input), output: at(price.output), cacheRead: at(price.cacheRead), cacheWrite: at(price.input * 1.25), own: Boolean(own) };
     });
+  }
+
+  // GPT runs one model (CLOUD_OPENAI_MODEL, or the one set with a person's own key): its price per million tokens
+  // for the usage sheet. OpenAI charges nothing to write the cache, so that column has no price.
+  function gptModelList(userId) {
+    const own = ownEntry(userId, 'gpt');
+    if (own?.base || (!own && !openaiKey())) return [];
+    const at = value => round(own ? value : ours(value), 3);
+    const name = String(own?.model || env.CLOUD_OPENAI_MODEL || 'GPT (Codex)').replace(/^gpt-/i, 'GPT-').replace(/-codex$/i, ' Codex');
+    return [{ id: 'gpt', name, input: at(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), output: at(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)), cacheRead: at(Number(env.CLOUD_OPENAI_PRICE_CACHED ?? 0.2)), cacheWrite: null, own: Boolean(own) }];
   }
 
   function usageLines(entry) {

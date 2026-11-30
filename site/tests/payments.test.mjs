@@ -218,3 +218,18 @@ test('a payment whose buyer never came back is found by the background sweep', a
   }
   assert.ok(plusUntil > Date.now(), 'Plus arrives without the buyer asking');
 });
+
+test('sparks for money: a pack is paid for real, then the sparks are on the balance', async () => {
+  const buyer = await person('paysparks');
+  assert.equal((await buyer('GET', '/api/bootstrap')).body.config.sparksBuy, true);
+  assert.equal((await buyer('POST', '/api/sparks/buy', { sparks: 7, method: 'cryptobot' })).status, 400, 'only the packs');
+  state.crypto = 'active';
+  const { payment } = (await buyer('POST', '/api/sparks/buy', { sparks: 500, method: 'cryptobot' })).body;
+  assert.deepEqual([payment.kind, payment.amount, payment.status], ['sparks', 8.99, 'pending']);
+  assert.equal((await buyer('GET', '/api/bootstrap')).body.account.sparks, 0, 'nothing before the money');
+  state.crypto = 'paid';
+  assert.equal((await buyer('GET', `/api/payments/${payment.id}`)).body.payment.status, 'succeeded');
+  const account = (await buyer('GET', '/api/bootstrap')).body.account;
+  assert.equal(account.sparks, 500);
+  assert.equal(account.sparkLog[0].label, 'Покупка искр');
+});

@@ -6,7 +6,7 @@ import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
-import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
+import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
@@ -3506,8 +3506,11 @@ async function openCloudUsage() {
     ...(own ? [[icon('lock'), 'Свой ключ', moneyText(own), 'платишь провайдеру напрямую']] : [])
   ].map(([mark, label, value, hint]) => `<div class="usage-card">${mark}<small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
   const rows = usage.length ? `<table class="usage-table"><thead><tr><th>Модель</th><th>Запросов</th><th>Вход</th><th>Выход</th><th>Из кэша</th><th>Стоимость</th></tr></thead><tbody>${usage.map(line => `<tr><td>${escapeHtml(shortModel(line.name))}</td><td>${line.requests}</td><td>${tokensText(line.input + line.cacheWrite)}</td><td>${tokensText(line.output)}</td><td>${tokensText(line.cacheRead)}</td><td>${moneyText(line.usd + line.ownUsd)}${line.ownUsd && !line.usd ? '<small> свой ключ</small>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td>Всего</td><td>${total.requests}</td><td>${tokensText(total.input)}</td><td>${tokensText(total.output)}</td><td>${tokensText(total.cacheRead)}</td><td>${moneyText(ours + own)}</td></tr></tfoot></table>` : '<p class="muted-line">В этом месяце облако ещё не работало.</p>';
-  const ownKey = (cloud?.models || []).some(item => item.own);
-  const prices = (cloud?.models || []).length ? `<table class="usage-table prices"><thead><tr><th>Модель</th><th>Вход</th><th>Выход</th><th>Чтение кэша</th><th>Запись в кэш</th></tr></thead><tbody>${cloud.models.map(item => `<tr><td>${escapeHtml(shortModel(item.name))}</td><td>$${item.input}</td><td>$${item.output}</td><td>$${item.cacheRead}</td><td>$${item.cacheWrite}</td></tr>`).join('')}</tbody></table><p class="hub-hint">Цены за миллион токенов${ownKey ? ' — цены Anthropic: облако идёт на твоём ключе, деньги списывает провайдер.' : ', с наценкой облака. Повторно прочитанный контекст (кэш) стоит в десятки раз дешевле обычного входа.'} Чем выше уровень рассуждений, тем больше выходных токенов и выше цена задачи.</p>` : '';
+  // Claude's models and GPT in one table; a row on a person's own key shows the provider's price.
+  const priced = [...(cloud?.models || []), ...(cloud?.gptModels || [])];
+  const ownKey = priced.some(item => item.own);
+  const cell = value => (value === null || value === undefined ? '—' : `$${value}`);
+  const prices = priced.length ? `<table class="usage-table prices"><thead><tr><th>Модель</th><th>Вход</th><th>Выход</th><th>Чтение кэша</th><th>Запись в кэш</th></tr></thead><tbody>${priced.map(item => `<tr><td>${escapeHtml(shortModel(item.name))}${item.own ? ' <small>свой ключ</small>' : ''}</td><td>${cell(item.input)}</td><td>${cell(item.output)}</td><td>${cell(item.cacheRead)}</td><td>${cell(item.cacheWrite)}</td></tr>`).join('')}</tbody></table><p class="hub-hint">Цены за миллион токенов${ownKey ? '. Строки «свой ключ» — цены провайдера: деньги списывает он, а не облако.' : ', с наценкой облака.'} Повторно прочитанный контекст (кэш) стоит в разы дешевле обычного входа; у GPT запись в кэш бесплатна. Чем выше уровень рассуждений, тем больше выходных токенов и выше цена задачи.</p>` : '';
   const tasks = (cloud?.tasks || []).map(task => `<a class="usage-task" href="#/ai/w/${encodeURIComponent(task.workspaceId)}" data-action="close-modal"><span><b>${escapeHtml(task.prompt || 'Задача')}</b><small>${escapeHtml([task.folder, shortModel(task.model), effortNames[task.effort] ? effortNames[task.effort].toLowerCase() : '', `${tokensText(task.input + task.output)} токенов`, timeAgo(task.at)].filter(Boolean).join(' · '))}</small></span><em>${moneyText(task.usd)}</em></a>`).join('');
   const paused = cloud?.paused?.claude || cloud?.paused?.gpt ? `<p class="run-issue">${icon('coins')}<span><b>Облако на паузе:</b> у ключа сервиса закончились деньги у ${cloud.paused.claude ? 'Anthropic' : 'OpenAI'}. Это не твой баланс.</span></p>` : '';
   const body = modal.querySelector?.('.usage-sheet');
@@ -3607,12 +3610,20 @@ async function loadBox(quiet = false) {
   ai.boxLoading = true;
   try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
   ai.boxLoading = false;
+  ai.boxAt = Date.now();
   const current = route();
-  if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') {
-    renderKeepingInput();
-    // While it starts or stops, the page asks again every few seconds.
-    if (['starting', 'stopping'].includes(ai.box?.box?.status)) setTimeout(() => loadBox(true), 4000);
-  }
+  if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') renderKeepingInput();
+}
+
+// Every time the page is drawn: the state is asked again when it is older than 15 seconds, and every 4 seconds
+// while the computer starts or stops — also after leaving the page and coming back, so «Запускается» never sticks.
+function watchBox() {
+  if (ai.boxLoading || ai.boxTimer || !ai.box) return;
+  const age = Date.now() - (ai.boxAt || 0);
+  const busy = ['starting', 'stopping'].includes(ai.box.box?.status);
+  const wait = busy ? Math.max(0, 4000 - age) : age > 15000 ? 0 : -1;
+  if (wait < 0) return;
+  ai.boxTimer = setTimeout(() => { ai.boxTimer = null; loadBox(true); }, wait);
 }
 
 const boxStatusText = { starting: 'Запускается · 1–2 мин', running: 'Работает', stopping: 'Сохраняет файлы', stopped: 'Остановлен' };
@@ -3624,6 +3635,7 @@ function boxPageHtml() {
     if (!ai.boxLoading) setTimeout(() => loadBox(), 0);
     return ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : `<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>`;
   }
+  watchBox();
   const view = ai.box;
   const box = view.box;
   const chosen = ai.boxSize || box?.size || 'standard';
@@ -4759,6 +4771,7 @@ async function afterPayment(payment) {
     if (promotion) openProject(promotion.projectId);
     toast('Готово: пост продвигается в ленте');
   } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${usd(payment.amount)}`);
+  else if (payment.kind === 'sparks') toast(`Готово: ${String(payment.description).replace(/ для dotop$/, '')} на балансе`);
   else toast('Плюс подключён — лента без рекламы');
 }
 
@@ -5869,6 +5882,11 @@ document.addEventListener('click', async event => {
   else if (action === 'task-to-update') taskToUpdate(id, target.dataset.project, target);
   else if (action === 'boost-gift') boostGift(id, target.dataset.pay, target);
   else if (action === 'plus-sparks') plusForSparks(target);
+  else if (action === 'sparks-buy') {
+    if (needLogin('Чтобы купить искры, войди в аккаунт')) return;
+    target.disabled = true;
+    buy(target, '/api/sparks/buy', { sparks: Number(target.dataset.sparks) }).catch(error => toast(error.message)).finally(() => { target.disabled = false; });
+  }
   else if (action === 'sparks-sheet') openSparks();
   else if (action === 'shop-buy') shopBuy(target);
   else if (action === 'shop-wear') shopWear(target);
@@ -6246,6 +6264,23 @@ document.addEventListener('click', async event => {
       toast('Компьютер отвязан');
     } catch (error) { toast(error.message); }
   }
+});
+
+// Phones: the mode switch in the task field shows only the chosen mode. A tap opens all three — the «?» and the
+// file and voice buttons step aside, the send button stays — and choosing one (or a tap elsewhere) closes it.
+document.addEventListener('click', event => {
+  const label = event.target?.closest?.('.task-composer .mode-pick label');
+  const pick = label?.closest?.('.mode-pick');
+  const closeModes = item => { item.classList?.remove('open'); item.closest?.('.composer-row')?.classList?.remove('modes-open'); };
+  if (!pick?.classList) { document.querySelectorAll?.('.task-composer .mode-pick.open')?.forEach?.(closeModes); return; }
+  if (!window.matchMedia?.('(max-width: 760px)').matches) return;
+  if (!pick.classList.contains('open')) {
+    event.preventDefault();
+    pick.classList.add('open');
+    pick.closest?.('.composer-row')?.classList?.add('modes-open');
+    return;
+  }
+  setTimeout(() => closeModes(pick), 0);
 });
 
 document.addEventListener('submit', async event => {
@@ -8040,7 +8075,7 @@ function openSparks() {
   const log = sparkLogHtml();
   const cheapest = Math.min(sparkPrices.boostDay, ...sparkItems.map(item => item.price));
   const shopHint = balance >= cheapest ? 'Хватает на покупку — загляни' : `Самое доступное — от ${cheapest} искр`;
-  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры дают авторы за помощь: принятые отчёты о багах, полезные отзывы и закреплённые комментарии. Баланс видишь только ты.</p><p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
+  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры дают авторы за помощь: принятые отчёты о багах, полезные отзывы и закреплённые комментарии. Баланс видишь только ты.</p><p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
 }
 
 /* The spark shop: Plus for a week, a day of promotion and looks that stay for good */
@@ -8070,7 +8105,18 @@ function renderSparksPage() {
   const plusRow = `<div class="shop-item"><span class="shop-art shop-icon plus">${icon('crown')}</span><span class="shop-text"><b>Неделя Плюса</b><small>${hasPlusNow() ? 'Продлит твой Плюс на 7 дней' : 'Без рекламы, все темы и украшения'}</small></span><button class="btn ${afford(sparkPrices.plusWeek) ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="plus-sparks" ${afford(sparkPrices.plusWeek) ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.plusWeek}</button></div>`;
   const boostRow = `<div class="shop-item"><span class="shop-art shop-icon boost">${icon('megaphone')}</span><span class="shop-text"><b>День продвижения</b><small>${mine.length ? 'Твой пост в рекламе ленты сутки · до 300 показов' : 'Сначала опубликуй проект'}</small></span><button class="btn ${afford(sparkPrices.boostDay) && mine.length ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="shop-boost" ${afford(sparkPrices.boostDay) && mine.length ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.boostDay}</button></div>`;
   const log = sparkLogHtml();
-  return `<div class="page narrow sparks-page"><section class="spark-hero"><span class="spark-mark">${icon('sparkle')}</span><div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')} · видишь только ты</span></div></section><h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
+  return `<div class="page narrow sparks-page"><section class="spark-hero"><span class="spark-mark">${icon('sparkle')}</span><div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')} · видишь только ты</span></div></section>${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
+}
+
+// Sparks for money: three packs; the bigger ones give a little more for a dollar.
+function sparkPacksHtml() {
+  if (!remote?.config?.sparksBuy) return '';
+  const base = sparkPacks[0].price / sparkPacks[0].sparks;
+  const packs = sparkPacks.map(pack => {
+    const save = Math.round((1 - pack.price / pack.sparks / base) * 100);
+    return `<button class="spark-pack ${pack.best ? 'best' : ''}" data-action="sparks-buy" data-sparks="${pack.sparks}">${pack.best ? '<i class="plan-best">Выгодно</i>' : ''}<span class="spark-pack-n">${icon('sparkle')}<b>${pack.sparks}</b></span><small>${plural(pack.sparks, 'искра', 'искры', 'искр')}${save > 0 ? ` · −${save}%` : ''}</small><strong>${usd(pack.price)}</strong></button>`;
+  }).join('');
+  return `<h2 class="block-title">Купить искры</h2><p class="hub-hint">Подари автору, возьми день продвижения, неделю Плюса или оформление профиля.</p><div class="spark-packs">${packs}</div>`;
 }
 
 async function shopBuy(button) {
@@ -8631,7 +8677,7 @@ async function openInviteSheet() {
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
 const adminTabs = [['', 'Обзор', 'grid'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
-const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака' };
+const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака', sparks: 'Искры' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
 const adminGuides = {

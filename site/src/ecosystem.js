@@ -108,6 +108,13 @@ export const sparkRules = {
   pinned: { amount: 10, label: 'Комментарий закрепили', hint: 'Автор закрепил твой комментарий сверху' }
 };
 export const sparkPrices = { boostDay: 100, plusWeek: 300 };
+// Sparks for money. A spark is worth about two cents, so bought sparks never make a day of promotion cheaper than
+// paying for it (100 sparks or $1.99, $1.59 with Plus); the bigger packs give a little more.
+export const sparkPacks = [
+  { sparks: 100, price: 1.99 },
+  { sparks: 500, price: 8.99, best: true },
+  { sparks: 1500, price: 24.99 }
+];
 
 /* Playtests: the author hands players a task, a build, a prompt and, if wanted, the project folder in
    ИИ-мир; the players send back a report step by step. One open playtest per project. */

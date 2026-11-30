@@ -746,6 +746,8 @@ test('cloud mode: Codex reaches GPT through dotop with our key, an opaque user i
   assert.equal((await call({ model: 'gpt-5-codex', input: 'x' }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403);
   const cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
   assert.deepEqual([cloud.gpt, cloud.claude, cloud.requests], [true, true, 1]);
+  assert.equal(cloud.gptModels.length, 1, 'GPT has its line in the price table');
+  assert.ok(cloud.gptModels[0].input > 2 && cloud.gptModels[0].cacheWrite === null, 'our price, no cache-write price');
   assert.ok(cloud.usedUsd >= 0);
   assert.equal((await owner('POST', `/api/workspaces/${hello.workspaces.g}/tasks`, { prompt: 'Почини', mode: 'edit', engine: 'cloud-gpt' })).status, 200);
 

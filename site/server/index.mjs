@@ -18,7 +18,7 @@ import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebho
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, sparkPacks, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
@@ -841,6 +841,14 @@ function activatePayment(payment) {
     // The ИИ-мир cloud balance: the whole sum goes on it (our margin is in the price per token).
     const user = D.users[payment.userId];
     if (user && paidForReal(payment)) user.cloudUsd = Math.round(((Number(user.cloudUsd) || 0) + payment.amount) * 1e4) / 1e4;
+  } else if (payment.kind === 'sparks') {
+    // Bought sparks: only for real money, like the cloud — a test payment would hand out promotion for nothing.
+    const user = D.users[payment.userId];
+    const pack = sparkPacks.find(item => item.sparks === Number(payment.ref));
+    if (user && pack && paidForReal(payment)) {
+      user.sparks = (user.sparks || 0) + pack.sparks;
+      user.sparkLog = [{ amount: pack.sparks, label: 'Покупка искр', at: now }, ...(user.sparkLog || [])].slice(0, 30);
+    }
   } else if (payment.kind === 'plus') {
     const user = D.users[payment.userId];
     if (user) {
@@ -1079,6 +1087,16 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
   const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${amount}`, title: `Облако ИИ-мира · $${amount}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
+  return { payment: paymentView(payment) };
+});
+
+// Sparks for money, in packs (sparkPacks in src/ecosystem.js); real payments only, like the cloud balance.
+on('POST', '/api/sparks/buy', async ({ request, user, body }) => {
+  needUser(user);
+  const pack = sparkPacks.find(item => item.sparks === Number(body.sparks));
+  if (!pack) fail(400, 'Нет такого набора искр');
+  if (!cloudTopupOpen()) fail(503, 'Искры можно купить, когда подключена настоящая оплата');
+  const payment = await startPayment(request, user, { kind: 'sparks', amount: pack.price, description: `${pack.sparks} искр для dotop`, title: `${pack.sparks} искр`, ref: String(pack.sparks), back: '#/sparks', method: body.method });
   return { payment: paymentView(payment) };
 });
 
@@ -1444,7 +1462,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
-    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
+    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), sparksBuy: cloudTopupOpen(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
 });
 

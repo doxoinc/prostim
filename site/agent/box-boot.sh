@@ -8,6 +8,9 @@
 set -u
 WORK="${DOTOP_WORK:-/work}"
 export HOME="$WORK"
+# The computer is a person's own microVM and everything runs as root there. Claude Code refuses «full
+# access» (--dangerously-skip-permissions) as root unless it is told this is a deliberate sandbox.
+export IS_SANDBOX=1
 mkdir -p "$WORK"
 cd "$WORK" || exit 1
 api() { curl -fsS --retry 3 -H "Authorization: Bearer $DOTOP_TOKEN" "$@"; }
