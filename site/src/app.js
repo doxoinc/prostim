@@ -114,7 +114,7 @@ const categoryNames = { games: 'Игры', apps: 'Приложения', tools: 
 const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
 // Лента and ИИ-мир come first: they are what dotop is about now; Steam publishing is the last tab.
 const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
-const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры', help: 'Справка' };
+const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры', help: 'Справка', admin: 'Админка' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
 const number = new Intl.NumberFormat('ru-RU');
 const money = value => `$${number.format(Math.round(value))}`;
@@ -481,6 +481,7 @@ function render(force = true) {
     else if (view === 'settings') main.innerHTML = renderSettings();
     else if (view === 'sparks') main.innerHTML = renderSparksPage();
     else if (view === 'help') main.innerHTML = renderHelp(current.page);
+    else if (view === 'admin') main.innerHTML = renderAdmin(current.page);
     else if (view === 'me') main.innerHTML = online && !me ? renderAuthPage() : renderProfile(myHandle(), current.page);
     else if (view === 'u') main.innerHTML = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
     else main.innerHTML = renderFeed();
@@ -513,7 +514,7 @@ function renderChrome(view, current) {
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
     const title = thread ? thread.name : view === 'u' ? `@${current.page}` : view === 'me' && online && !me ? 'Вход' : sectionTitles[view];
-    const back = thread || view === 'u' || view === 'settings' || view === 'sparks';
+    const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'admin';
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
@@ -551,7 +552,7 @@ function placeServicesBar() {
   servicesBarX = x;
 }
 
-const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, help: 5.7, u: 6 };
+const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, admin: 5.6, help: 5.7, u: 6 };
 
 // New content slides in from the side we are moving to; inside a section it just fades up.
 function animateRoute(before, after) {
@@ -5724,6 +5725,11 @@ document.addEventListener('click', async event => {
   else if (action === 'boost-info') openAdInfo(target.dataset.id);
   else if (action === 'boost') openBoost(id);
   else if (action === 'plus') openPlus();
+  else if (action === 'code-sheet') openCodeSheet();
+  else if (action === 'invite-sheet') openInviteSheet();
+  else if (action === 'invite-share') navigator.share?.({ title: 'dotop', text: 'Присоединяйся к dotop — лента проектов, Steam и ИИ в твоём проекте', url: target.dataset.link }).catch(() => {});
+  else if (action === 'admin-open') go('#/admin');
+  else if (action.startsWith('admin-')) adminAction(action, target);
   else if (action === 'pay-test') payTest(id, target);
   else if (action === 'plus-pay') {
     target.disabled = true;
@@ -6283,6 +6289,8 @@ document.addEventListener('submit', async event => {
     }
     return;
   }
+  if (form.id === 'code-form') { await redeemCode(form, value('code'), submit); return; }
+  if (form.dataset?.adminKeys || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
   if (form.id === 'boost-form') {
     if (submit) submit.disabled = true;
     try {
@@ -6641,6 +6649,7 @@ document.addEventListener('change', async event => {
   const changed = event.target;
   if (changed?.dataset?.notify) { saveNotifyPref(changed.dataset.notify, changed.checked); return; }
   if (changed?.dataset?.setting) { toggleSetting(changed.dataset.setting, changed.checked); return; }
+  if (changed?.dataset?.adminToggle) { adminSwitch(changed); return; }
   if (changed?.dataset?.steamDate) { hubCall(changed.dataset.steamDate, 'steam', { releaseAt: changed.value ? new Date(`${changed.value}T12:00:00`).getTime() : 0 }, 'Дата выхода сохранена'); return; }
   if (changed?.dataset?.demoInput !== undefined) { checkDemoField(changed); return; }
   if (changed?.dataset?.updateImage !== undefined) { attachUpdateImage(changed); return; }
@@ -8510,7 +8519,10 @@ function renderSettings() {
   const account = online ? [
     settingsRow('data-action="account-sheet"', 'send', 'Вход и почта', remote?.account?.email || 'Почта, Google, Apple, Яндекс ID, GitHub'),
     plusRowHtml(),
-    settingsRow('data-action="sparks-sheet"', 'sparkle', 'Искры', `${sparksBalance()} ${plural(sparksBalance(), 'искра', 'искры', 'искр')} · награды за помощь авторам`)
+    settingsRow('data-action="sparks-sheet"', 'sparkle', 'Искры', `${sparksBalance()} ${plural(sparksBalance(), 'искра', 'искры', 'искр')} · награды за помощь авторам`),
+    remote?.config?.codes ? settingsRow('data-action="code-sheet"', 'ticket', 'Бонус-код', 'Ввести код и получить подарок') : '',
+    remote?.config?.referrals ? settingsRow('data-action="invite-sheet"', 'gift', 'Пригласить друзей', 'Своя ссылка и награды за друзей') : '',
+    remote?.account?.admin ? settingsRow('data-action="admin-open"', 'shield', 'Админка', 'Оплата, функции, бонус-коды, приглашения') : ''
   ].join('') : '';
   const blocked = blockedList();
   const privacyHtml = online ? `<div class="set-field"><b>Кто может писать мне</b>${iconSeg('messages', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }], ['nobody', 'Никто', 'lock', { caption: 'Никто' }]], privacy.messages, true)}<small>Тот, кто уже написал тебе первым, сможет ответить</small></div><div class="set-field"><b>Кто комментирует мои проекты</b>${iconSeg('comments', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }]], privacy.comments, true)}</div>${settingsToggle('reposts', 'repost', 'Показывать мои репосты', 'Вкладка «Репосты» в профиле и пометка в ленте у подписчиков', privacy.reposts !== false)}${settingsRow('data-action="blocked-sheet"', 'ban', 'Заблокированные', blocked.length ? `${blocked.length} ${plural(blocked.length, 'человек', 'человека', 'человек')}` : 'Никого')}` : '';
@@ -8570,6 +8582,241 @@ function openBlockedSheet() {
   const blocked = blockedList();
   const rows = blocked.map(handle => `<div class="account-row">${icon('ban')}<span><b>@${escapeHtml(handle)}</b></span><button class="btn btn-ghost btn-sm" data-action="block" data-handle="${escapeHtml(handle)}">Разблокировать</button></div>`).join('');
   showDialog(`<div class="sheet-body"><h2 id="modal-title">Заблокированные</h2>${rows ? `<div class="blocked-list">${rows}</div>` : '<p class="fine">Никого. Заблокировать можно в меню «…» на посте или в профиле.</p>'}</div>`, { kind: 'blocked' });
+}
+
+/* Bonus codes and invitations: rows in «Настройки → Аккаунт» */
+
+function openCodeSheet() {
+  if (needLogin('Чтобы ввести бонус-код, войди в аккаунт')) return;
+  showDialog(`<div class="sheet-body"><span class="boost-mark">${icon('ticket')}</span><h2 id="modal-title">Бонус-код</h2><p class="lead">Код от dotop, блогера или с мероприятия: дни Плюса, искры или баланс облака.</p><form id="code-form" class="form"><input name="code" placeholder="Например, START-7" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required aria-label="Бонус-код"><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('gift')} Получить</button></form></div>`, { kind: 'code' });
+}
+
+async function redeemCode(form, code, submit) {
+  if (submit) submit.disabled = true;
+  try {
+    const result = await apiCall('POST', '/api/codes/redeem', { code });
+    if (remote?.account) Object.assign(remote.account, { plusUntil: result.plusUntil, sparks: result.sparks, sparkLog: result.sparkLog, ...(result.plusUntil ? { plusTrial: false } : {}) });
+    if (result.reward?.kind === 'cloud') reloadAll({ rerender: false });
+    watchPlusEnd();
+    closeAnimated();
+    haptic('success');
+    toast(`Готово: ${result.text}`);
+    rerenderSettings();
+  } catch (error) {
+    formError(form, error.message);
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+async function openInviteSheet() {
+  if (needLogin('Чтобы приглашать друзей, войди в аккаунт')) return;
+  showDialog(`<div class="sheet-body invite-sheet"><span class="boost-mark">${icon('gift')}</span><h2 id="modal-title">Пригласить друзей</h2><div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div></div>`, { kind: 'invite' });
+  try {
+    const info = await apiCall('GET', '/api/referrals');
+    if (dialogContext?.kind !== 'invite') return;
+    const rules = [info.friend ? ['user', 'Другу', `${info.friend} сразу после регистрации`] : null, info.inviter ? ['crown', 'Тебе', `${info.inviter}, когда друг впервые оплатит`] : null].filter(Boolean);
+    modal.querySelector('.sheet-body').innerHTML = `<span class="boost-mark">${icon('gift')}</span><h2 id="modal-title">Пригласить друзей</h2>${info.on ? '' : '<p class="test-note">Приглашения сейчас выключены — ссылка заработает, когда их включат.</p>'}<div class="invite-link"><span>${escapeHtml(info.link)}</span><button class="icon-btn" data-action="copy" data-copy="${escapeHtml(info.link)}" aria-label="Скопировать ссылку" title="Скопировать">${icon('doc')}</button>${navigator.share ? `<button class="icon-btn" data-action="invite-share" data-link="${escapeHtml(info.link)}" aria-label="Поделиться" title="Поделиться">${icon('share')}</button>` : ''}</div>${rules.length ? `<div class="invite-rules">${rules.map(([name, who, text]) => `<div>${icon(name)}<span><b>${who}</b><small>${escapeHtml(text)}</small></span></div>`).join('')}</div>` : ''}<div class="invite-stats"><span><b>${info.joined}</b>${plural(info.joined, 'пришёл', 'пришли', 'пришли')}</span><span><b>${info.paid}</b>${plural(info.paid, 'оплатил', 'оплатили', 'оплатили')}</span></div><p class="fine">Ссылка помнит тебя 30 дней. Свои же аккаунты не считаются.</p>`;
+  } catch (error) {
+    const body = modal.querySelector('.sheet-body');
+    if (body && dialogContext?.kind === 'invite') body.innerHTML = `<h2 id="modal-title">Пригласить друзей</h2><p class="form-error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+/* «Админка» (#/admin): payment keys and switches, features, bonus codes, invitations, admins. Only for admins;
+   the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
+
+const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
+const adminTabs = [['', 'Обзор', 'grid'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака' };
+const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
+const adminGuides = {
+  stars: {
+    links: [['https://t.me/BotFather', '@BotFather']],
+    steps: ['Открой @BotFather в Telegram', '/newbot — новый бот для dotop; или /mybots → бот → API Token', 'Скопируй токен вида 123456789:AA… и вставь сюда'],
+    note: 'Бот — только для dotop: при первой оплате сервер сам направит его сообщения сюда, а другой сайт этого бота перестанет слышать.'
+  },
+  cryptobot: {
+    links: [['https://t.me/CryptoBot', '@CryptoBot']],
+    steps: ['@CryptoBot → Crypto Pay → Create App, или My Apps → приложение', 'API Token → скопируй и вставь сюда', 'Webhooks → Enable Webhooks → адрес ниже'],
+    hook: 'cryptobot',
+    note: 'Без webhook оплата тоже засчитается: сервер сам спрашивает CryptoBot раз в пару минут.'
+  },
+  nowpayments: {
+    links: [['https://account.nowpayments.io/store-settings', 'Настройки магазина']],
+    steps: ['account.nowpayments.io → Settings → Payments → API keys → Add new key', 'Там же: Instant payment notifications → IPN secret key → Generate', 'В Payment settings должен быть кошелёк для выплат']
+  },
+  paypal: {
+    links: [['https://developer.paypal.com/dashboard/applications/live', 'PayPal Developer']],
+    steps: ['developer.paypal.com → Apps & Credentials → переключатель Live', 'Create App (Merchant) или открой своё приложение', 'Скопируй Client ID и Secret'],
+    note: 'Ключи вкладки Sandbox — только для проверки, деньги с ними не приходят.'
+  }
+};
+
+async function loadAdmin() {
+  adminState.loading = true;
+  adminState.at = Date.now();
+  try {
+    adminState.data = await apiCall('GET', '/api/admin');
+    adminState.error = '';
+  } catch (error) {
+    adminState.error = error.message;
+  }
+  adminState.loading = false;
+  rerenderAdmin();
+}
+
+function rerenderAdmin() {
+  if (route().section !== 'admin') return;
+  const scroll = window.scrollY;
+  main.innerHTML = renderAdmin(route().page);
+  window.scrollTo?.(0, scroll);
+}
+
+// Every change goes through here: the server answers with the whole page's data.
+async function adminCall(method, path, body, okText = 'Сохранено') {
+  try {
+    const result = await apiCall(method, path, body);
+    if (result.overview) adminState.data = result;
+    if (result.check) adminState.checks[result.check.method] = result.check;
+    if (okText) toast(okText);
+    rerenderAdmin();
+    return result;
+  } catch (error) {
+    toast(error.message);
+    rerenderAdmin();
+    return null;
+  }
+}
+
+const adminChip = (kind, text) => `<span class="adm-chip ${kind}">${escapeHtml(text)}</span>`;
+const adminToggle = (attrs, title, hint, on, iconName = 'gear') => `<label class="toggle-row"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span>${icon(iconName)}<b>${escapeHtml(title)}</b><small>${escapeHtml(hint)}</small></span><i class="toggle" aria-hidden="true"></i></label>`;
+const adminDate = time => (time ? new Date(time).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const rewardSelect = (name, rewards, current) => `<select class="field" name="${name}" aria-label="Награда">${[['', 'Ничего'], ...rewards.map(item => [item.id, item.label])].map(([id, label]) => `<option value="${id}" ${(current?.kind || '') === id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
+
+function renderAdmin(tab = '') {
+  if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы открыть админку')}</div>`;
+  if (!remote?.account?.admin) return `<div class="page narrow"><div class="note">${icon('lock')}<p>Это страница для админов dotop.</p></div></div>`;
+  const data = adminState.data;
+  if (!data) {
+    if (!adminState.loading) setTimeout(() => loadAdmin(), 0);
+    return `<div class="page narrow">${adminState.error ? `<p class="form-error">${escapeHtml(adminState.error)}</p>` : '<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>'}</div>`;
+  }
+  // Shown at once from the last load, and asked again in the background when it is older than half a minute.
+  if (!adminState.loading && Date.now() - (adminState.at || 0) > 30000) setTimeout(() => loadAdmin(), 0);
+  const current = adminTabs.some(([id]) => id === tab) ? tab : '';
+  const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`).join('')}</nav>`;
+  const body = current === 'pay' ? adminPayHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
+}
+
+function adminOverviewHtml(data) {
+  const view = data.overview;
+  const mode = data.payments.mode;
+  const tiles = [['users', 'Люди', view.users, `+${view.newWeek} за неделю`], ['crown', 'В Плюсе', view.plus, ''], ['coins', 'Оплачено', usd(view.paidUsd), `${view.paidCount} ${plural(view.paidCount, 'платёж', 'платежа', 'платежей')}`], ['clock', 'Ждут оплаты', view.pending, '']];
+  const methods = Object.entries(view.byMethod).map(([id, entry]) => `<div class="adm-line"><b>${escapeHtml(data.payments.providers.find(item => item.id === id)?.label || id)}</b><span>${entry.count} · ${usd(entry.usd)}</span></div>`).join('');
+  const rows = view.recent.map(item => {
+    const [kind, text] = adminStatus[item.status] || ['off', item.status];
+    return `<tr><td>${adminDate(item.at)}</td><td>@${escapeHtml(item.handle)}</td><td>${escapeHtml(adminKinds[item.kind] || item.kind)}</td><td>${item.currency === 'USD' ? usd(item.amount) : `${item.amount} ₽`}</td><td>${escapeHtml(data.payments.providers.find(provider => provider.id === item.method)?.label || (item.mode === 'test' ? 'тест' : item.method || '—'))}</td><td>${adminChip(kind, text)}</td></tr>`;
+  }).join('');
+  const banner = mode === 'live' ? '' : `<a class="adm-banner" href="#/admin/pay">${icon('lock')}<span><b>${mode === 'test' ? 'Оплата в тестовом режиме' : 'Оплата выключена'}</b><small>Добавь ключи хотя бы одного способа — и деньги пойдут по-настоящему</small></span>${icon('chevronRight')}</a>`;
+  return `${banner}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div>${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
+}
+
+function adminPayHtml(data) {
+  const pay = data.payments;
+  const live = pay.providers.filter(item => item.live).map(item => item.label);
+  const head = pay.mode === 'live' ? adminChip('ok', `Настоящая оплата: ${live.join(', ')}`) : pay.mode === 'test' ? adminChip('wait', 'Тестовый режим — нет ключей') : adminChip('off', 'Оплата выключена');
+  const cards = pay.providers.map(provider => {
+    const guide = adminGuides[provider.id] || { steps: [], links: [] };
+    const check = adminState.checks[provider.id];
+    const status = provider.live ? adminChip('ok', provider.sandbox ? 'Работает · песочница' : 'Работает') : provider.ready ? adminChip('off', 'Выключен') : adminChip('wait', 'Нет ключей');
+    const fromPage = provider.keys.some(key => key.from === 'page');
+    const fields = provider.keys.map(key => `<label class="adm-key"><span>${icon('key')}${escapeHtml(key.label)}</span><input class="field" type="password" name="${key.name}" placeholder="${key.set ? `•••• ${escapeHtml(key.tail)} · ${key.from === 'page' ? 'с этой страницы' : 'из AWS'}` : 'не задан'}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>`).join('');
+    const hook = guide.hook ? `<div class="adm-hook"><small>Адрес для webhook</small>${codeBlock(pay.hooks[guide.hook])}</div>` : '';
+    const howTo = `<details class="adm-guide"><summary>${icon('question')} Где взять ключи</summary><ol>${guide.steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>${hook}${guide.note ? `<p class="fine">${escapeHtml(guide.note)}</p>` : ''}<div class="cstep-links">${guide.links.map(([url, label]) => externalLink(url, 'link-pill', `${icon('external')}${escapeHtml(label)}`)).join('')}</div></details>`;
+    const checkLine = check ? `<p class="adm-check ${check.ok ? 'ok' : 'bad'}">${icon(check.ok ? 'check' : 'close')}<span>${escapeHtml(check.text)}${check.hook && !location.host.endsWith(check.hook) ? ` · webhook бота сейчас ведёт на ${escapeHtml(check.hook)}` : ''}</span></p>` : '';
+    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${escapeHtml(provider.label)}</h2>${status}</div>${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
+  }).join('');
+  return `<div class="adm-intro">${head}<p class="fine">Вставь ключ и нажми «Сохранить» — сервер сразу проверит его у сервиса. Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа.</p></div>${cards}<section class="adm-card">${adminToggle('data-admin-toggle="test-payments"', 'Тестовые платежи, пока нет ключей', 'Кнопка «Оплатить (тест)» без денег. Как только есть хоть один ключ, оплата настоящая', pay.testPayments, 'lock')}</section>`;
+}
+
+function adminFeaturesHtml(data) {
+  const icons = { boxes: 'cloud', codes: 'ticket', referrals: 'gift', demoAds: 'megaphone' };
+  return `<section class="adm-card">${data.features.map(feature => `${adminToggle(`data-admin-toggle="feature" data-id="${feature.id}"`, feature.label, feature.hint, feature.on, icons[feature.id] || 'gear')}${feature.id === 'boxes' && feature.ready === false ? '<p class="fine adm-under">В AWS ещё не настроен: deploy/aws/boxes-setup.sh</p>' : ''}`).join('')}</section>`;
+}
+
+function adminCodesHtml(data) {
+  const rows = data.codes.map(item => {
+    const used = `${item.uses}${item.maxUses ? ` из ${item.maxUses}` : ''}`;
+    const expired = item.expiresAt && item.expiresAt < Date.now();
+    return `<div class="adm-code ${item.active && !expired ? '' : 'off'}"><div class="adm-code-main"><button class="adm-code-name" data-action="copy" data-copy="${escapeHtml(item.code)}" title="Скопировать">${escapeHtml(item.code)}${icon('doc')}</button><small>${escapeHtml(item.rewardText)} · ${used} ${plural(item.uses, 'раз', 'раза', 'раз')}${item.expiresAt ? ` · ${expired ? 'истёк' : 'до'} ${shortDate(item.expiresAt)}` : ''}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</small></div><label class="adm-switch" title="${item.active ? 'Выключить' : 'Включить'}"><input type="checkbox" data-admin-toggle="code" data-code="${escapeHtml(item.code)}" ${item.active ? 'checked' : ''} aria-label="Код работает"><i class="toggle" aria-hidden="true"></i></label><button class="icon-btn" data-action="admin-code-delete" data-code="${escapeHtml(item.code)}" aria-label="Удалить код" title="Удалить">${icon('trash')}</button></div>`;
+  }).join('');
+  const form = `<form id="admin-code-form" class="adm-form"><div class="adm-grid"><label><span>Код</span><input class="field" name="code" placeholder="Пусто — придумаем сами" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label><span>Что даёт</span>${rewardSelect('kind', data.rewards, { kind: 'plus' })}</label><label><span>Сколько</span><input class="field" name="amount" type="number" min="0.01" step="any" value="7" required></label><label><span>Сколько раз</span><input class="field" name="maxUses" type="number" min="0" step="1" value="100"><small>0 — без ограничений</small></label><label><span>Дней действует</span><input class="field" name="days" type="number" min="0" step="1" value="30"><small>0 — бессрочно</small></label><label><span>Заметка</span><input class="field" name="note" maxlength="120" placeholder="Для кого код"></label></div><button class="btn btn-grad btn-sm" type="submit">${icon('plus')} Создать код</button></form>`;
+  const off = data.features.find(item => item.id === 'codes')?.on === false ? `<p class="test-note">Бонус-коды выключены в «Функциях» — ввести их сейчас нельзя.</p>` : '';
+  return `${off}<section class="adm-card"><h2>Новый код</h2>${form}</section><section class="adm-card"><h2>Коды</h2>${rows || '<p class="fine">Кодов пока нет.</p>'}<p class="fine">Каждый человек вводит код один раз: «Настройки → Бонус-код».</p></section>`;
+}
+
+function adminInviteHtml(data) {
+  const ref = data.referral;
+  const top = ref.top.map((person, index) => `<div class="adm-line"><span>${index + 1}. <b>@${escapeHtml(person.handle)}</b></span><small>${person.joined} ${plural(person.joined, 'пришёл', 'пришли', 'пришли')} · ${person.paid} ${plural(person.paid, 'оплатил', 'оплатили', 'оплатили')}</small></div>`).join('');
+  const field = (who, label, hint, value) => `<label><span>${label}</span>${rewardSelect(`${who}Kind`, data.rewards, value)}<small>${hint}</small></label><label><span>Сколько</span><input class="field" name="${who}Amount" type="number" min="0" step="any" value="${value?.amount || ''}"></label>`;
+  return `<section class="adm-card">${adminToggle('data-admin-toggle="feature" data-id="referrals"', 'Приглашения включены', 'Ссылка /?ref=ник в «Настройки → Пригласить друзей»', ref.on, 'gift')}</section><div class="adm-tiles"><div class="adm-tile">${icon('users')}<small>Пришли по ссылкам</small><b>${ref.joined}</b></div><div class="adm-tile">${icon('coins')}<small>Из них оплатили</small><b>${ref.paid}</b></div></div><section class="adm-card"><h2>Награды</h2><form id="admin-ref-form" class="adm-form"><div class="adm-grid">${field('friend', 'Другу', 'Сразу после регистрации по ссылке', ref.friend)}${field('inviter', 'Пригласившему', 'Когда друг впервые оплатит по-настоящему', ref.inviter)}</div><button class="btn btn-primary btn-sm" type="submit">Сохранить</button></form><p class="fine">Пригласивший получает награду только за оплату друга — так фальшивые аккаунты ничего не дают. Подарок другу лучше давать днями Плюса: искры можно передарить.</p></section>${top ? `<section class="adm-card"><h2>Кто больше всех привёл</h2>${top}</section>` : ''}`;
+}
+
+function adminAdminsHtml(data) {
+  const rows = data.admins.map(person => `<div class="adm-line"><span><b>@${escapeHtml(person.handle)}</b>${person.name ? ` · ${escapeHtml(person.name)}` : ''}</span>${person.locked ? `<small>${icon('lock')} из настроек сервера</small>` : person.handle === me?.handle ? '<small>это ты</small>' : `<button class="btn btn-ghost btn-sm" data-action="admin-remove" data-id="${escapeHtml(person.id)}">Убрать</button>`}</div>`).join('');
+  return `<section class="adm-card"><h2>Админы</h2>${rows}<form id="admin-add-form" class="adm-inline"><input class="field" name="handle" placeholder="@ник" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Ник нового админа"><button class="btn btn-primary btn-sm" type="submit">Добавить</button></form><p class="fine">Админ видит оплату, ключи (только последние 4 символа) и может всё менять на этой странице. Админов из ADMIN_HANDLES (AWS → SSM) отсюда убрать нельзя.</p></section>`;
+}
+
+async function submitAdmin(form, data, submit) {
+  const value = name => String(data.get(name) || '').trim();
+  if (submit) submit.disabled = true;
+  try {
+    if (form.dataset.adminKeys) {
+      const method = form.dataset.adminKeys;
+      const keys = Object.fromEntries([...data.entries()].map(([name, entry]) => [name, String(entry).trim()]).filter(([, entry]) => entry));
+      if (!Object.keys(keys).length) { toast('Вставь хотя бы один ключ'); return; }
+      const result = await adminCall('POST', '/api/admin/payments', { method, keys }, '');
+      if (result) toast(result.check ? (result.check.ok ? 'Ключи сохранены и работают' : 'Ключи сохранены, но сервис их не принял') : 'Ключи сохранены');
+    } else if (form.id === 'admin-code-form') {
+      const result = await adminCall('POST', '/api/admin/codes', { code: value('code'), kind: value('kind'), amount: Number(value('amount')), maxUses: Number(value('maxUses')), days: Number(value('days')), note: value('note') }, '');
+      if (result) toast(`Код ${result.codes[0]?.code || ''} создан`);
+    } else if (form.id === 'admin-ref-form') {
+      await adminCall('POST', '/api/admin/referral', { friend: { kind: value('friendKind'), amount: Number(value('friendAmount')) }, inviter: { kind: value('inviterKind'), amount: Number(value('inviterAmount')) } });
+    } else if (form.id === 'admin-add-form') {
+      await adminCall('POST', '/api/admin/admins', { handle: value('handle') }, 'Админ добавлен');
+    }
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+function adminSwitch(changed) {
+  const kind = changed.dataset.adminToggle;
+  const on = changed.checked;
+  if (kind === 'method') adminCall('POST', '/api/admin/payments', { method: changed.dataset.method, on }, on ? 'Способ включён' : 'Способ выключен');
+  else if (kind === 'sandbox') adminCall('POST', '/api/admin/payments', { method: changed.dataset.method, sandbox: on });
+  else if (kind === 'test-payments') adminCall('POST', '/api/admin/test-payments', { on });
+  else if (kind === 'feature') adminCall('POST', '/api/admin/features', { id: changed.dataset.id, on }, on ? 'Включено' : 'Выключено').then(() => reloadAll({ rerender: false }));
+  else if (kind === 'code') adminCall('PATCH', `/api/admin/codes/${encodeURIComponent(changed.dataset.code)}`, { active: on }, on ? 'Код работает' : 'Код выключен');
+}
+
+async function adminAction(action, target) {
+  if (action === 'admin-reload') { adminState.data = null; rerenderAdmin(); }
+  else if (action === 'admin-check') {
+    target.disabled = true;
+    const result = await adminCall('POST', '/api/admin/payments/check', { method: target.dataset.method }, '');
+    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже');
+  } else if (action === 'admin-clear') {
+    // Two taps: the first one asks.
+    if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно убрать?'; return; }
+    delete adminState.checks[target.dataset.method];
+    adminCall('POST', '/api/admin/payments', { method: target.dataset.method, clear: true }, 'Ключи убраны');
+  } else if (action === 'admin-code-delete') {
+    if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.classList.add('armed'); target.title = 'Нажми ещё раз, чтобы удалить'; toast('Нажми ещё раз, чтобы удалить'); return; }
+    adminCall('DELETE', `/api/admin/codes/${encodeURIComponent(target.dataset.code)}`, null, 'Код удалён');
+  } else if (action === 'admin-remove') adminCall('DELETE', `/api/admin/admins/${encodeURIComponent(target.dataset.id)}`, null, 'Админ убран');
 }
 
 /* A second layer above the sheet: cropping a picture, choosing what stays in view */
@@ -10272,8 +10519,14 @@ async function boot() {
   const params = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '') : null;
   if (params?.has('auth_error')) toast(params.get('auth_error'));
   if (params?.has('payment') && online) checkReturnedPayment(params.get('payment'));
+  // An invitation (/?ref=<handle>): remembered for 30 days in a cookie the server reads when the account is made.
+  const invitedBy = String(params?.get('ref') || '').replace(/[^\w]/g, '').slice(0, 20);
+  if (invitedBy && online) {
+    document.cookie = `dotop_ref=${invitedBy}; max-age=${30 * 86400}; path=/; samesite=lax`;
+    if (!me && remote?.config?.referrals) toast(`Тебя пригласил @${invitedBy} — зарегистрируйся, и тебя ждёт подарок`);
+  }
   if (online && me) openPlusFromLink();
-  if (params?.has('auth_error') || params?.has('payment')) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
+  if (params?.has('auth_error') || params?.has('payment') || params?.has('ref')) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
 }
 
 boot();

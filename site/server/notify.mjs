@@ -11,7 +11,7 @@ export const noticeGroups = {
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready'] },
-  account: { label: 'Плюс', hint: 'Когда Плюс скоро закончится и когда закончился', types: ['plus-ending', 'plus-ended'] }
+  account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
 const LIST_LIMIT = 150;
@@ -74,6 +74,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'demo-ready': return `Новая веб-версия «${title}» собрана — поставь её в пост`;
     case 'plus-ending': return `Плюс закончится ${item.snippet || 'скоро'}. Продли, чтобы не потерять оформление, ленту без рекламы и облако ИИ-мира — сам он не продлевается и денег не списывает`;
     case 'plus-ended': return 'Плюс закончился: оформление профиля, лента без рекламы и облако Плюса выключены. Продлить можно в любой момент';
+    case 'referral': return item.snippet ? `${who} оплатил dotop — тебе за приглашение ${item.snippet}` : `${who} зарегистрировался по твоей ссылке`;
     default: return item.snippet || 'Новое событие';
   }
 }

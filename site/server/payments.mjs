@@ -22,7 +22,10 @@ const METHODS = {
   paypal: { label: 'PayPal', hint: 'карта или аккаунт PayPal', icon: 'globe', ready: env => Boolean(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET) }
 };
 
-export const payMethods = (env = process.env) => Object.entries(METHODS).filter(([, method]) => method.ready(env)).map(([id, method]) => ({ id, label: method.label, hint: method.hint, icon: method.icon }));
+// A method is offered when its keys are set and an admin has not switched it off (PAY_METHODS_OFF, see admin.mjs).
+const switchedOff = env => String(env.PAY_METHODS_OFF || '').split(',').map(item => item.trim()).filter(Boolean);
+export const methodReady = (id, env = process.env) => Boolean(METHODS[id]?.ready(env));
+export const payMethods = (env = process.env) => Object.entries(METHODS).filter(([id, method]) => method.ready(env) && !switchedOff(env).includes(id)).map(([id, method]) => ({ id, label: method.label, hint: method.hint, icon: method.icon }));
 
 export function paymentsMode(env = process.env) {
   if (payMethods(env).length) return 'live';
@@ -103,6 +106,54 @@ async function paypalAuth(env) {
   return paypalToken.value;
 }
 const paypalHeaders = async (env, extra = {}) => ({ Authorization: `Bearer ${await paypalAuth(env)}`, 'Content-Type': 'application/json', ...extra });
+
+// Keys changed on the admin page: forget the PayPal token and the webhook set with the old ones.
+export function resetPaymentCaches() {
+  paypalToken = { value: '', until: 0 };
+  telegramHook = '';
+}
+
+// The admin page's «Проверить»: the provider itself says whether the keys work. A key that fails may be from the
+// other network (a sandbox key with real money switched on, or the other way round): that is asked too.
+const SANDBOX = { cryptobot: 'CRYPTOPAY_TESTNET', nowpayments: 'NOWPAYMENTS_SANDBOX', paypal: 'PAYPAL_SANDBOX' };
+async function askProvider(method, env) {
+  if (method === 'stars') {
+    const me = await telegram(env, 'getMe', {});
+    const hook = await telegram(env, 'getWebhookInfo', {}).catch(() => ({}));
+    const host = hook?.url ? new URL(hook.url).host : '';
+    return { text: `Бот @${me?.username || '?'}`, hook: host };
+  }
+  if (method === 'cryptobot') {
+    const data = await call(`${base.cryptobot(env)}/getMe`, { headers: cryptoHeaders(env) }, 'CryptoBot');
+    if (!data.ok) throw new Error('CryptoBot не принял токен');
+    return { text: `Приложение «${data.result?.name || '?'}»` };
+  }
+  if (method === 'nowpayments') {
+    const data = await call(`${base.nowpayments(env)}/merchant/coins`, { headers: { 'x-api-key': env.NOWPAYMENTS_API_KEY } }, 'NOWPayments');
+    const coins = (data.selectedCurrencies || []).length;
+    return { text: `Ключ работает${coins ? `, монет в магазине: ${coins}` : ''}${env.NOWPAYMENTS_IPN_SECRET ? '' : '. Нет IPN secret — без него оплата не засчитается'}` };
+  }
+  if (method === 'paypal') {
+    await call(`${base.paypal(env)}/v1/oauth2/token`, { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${env.PAYPAL_CLIENT_ID}:${env.PAYPAL_CLIENT_SECRET}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials' }, 'PayPal');
+    return { text: 'Приложение PayPal работает' };
+  }
+  throw new Error('Нет такого способа');
+}
+
+export async function checkProvider(method, env = process.env) {
+  if (!METHODS[method]?.ready(env)) return { ok: false, text: 'Ключей нет — вставь их и сохрани' };
+  const sandbox = SANDBOX[method] ? env[SANDBOX[method]] === '1' : false;
+  try {
+    const result = await askProvider(method, env);
+    return { ok: true, ...result, text: `${result.text}${sandbox ? ' · песочница, настоящие деньги не придут' : ''}` };
+  } catch (error) {
+    if (SANDBOX[method]) {
+      const other = await askProvider(method, { ...env, [SANDBOX[method]]: sandbox ? '' : '1' }).then(() => true, () => false);
+      if (other) return { ok: false, text: sandbox ? 'Это ключи для настоящих денег — выключи «Песочница»' : 'Это ключи песочницы — настоящие деньги с ними не придут. Возьми ключи Live или включи «Песочница» для проверки' };
+    }
+    return { ok: false, text: error.status === 401 || error.status === 403 ? 'Сервис не принял ключ' : error.message };
+  }
+}
 
 /* One interface for all */
 

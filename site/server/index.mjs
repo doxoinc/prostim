@@ -14,7 +14,8 @@ import { cleanDemoUrl, cleanFocus, cleanPostFields, forkSource, normalizeUrl } f
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
-import { answerPreCheckout, createProviderPayment, cryptoPayWebhookOk, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, telegramWebhookOk } from './payments.mjs';
+import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebhookOk, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
+import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
@@ -62,6 +63,9 @@ const mailer = createMailer(process.env, DATA_DIR);
 // With a real mailbox every new account confirms its e-mail; REQUIRE_EMAIL=0 or 1 overrides that.
 const REQUIRE_EMAIL = process.env.REQUIRE_EMAIL ? process.env.REQUIRE_EMAIL === '1' : mailer.real;
 const D = db.data;
+// The admin page's settings (payment keys, switches, features) go over the environment before anything reads it.
+const admin = createAdmin({ D, save: () => db.save(), grant: (user, reward, label) => grantReward(user, reward, label) });
+admin.apply();
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
@@ -603,6 +607,7 @@ on('POST', '/api/auth/register', async ({ request, body }) => {
   if (REQUIRE_EMAIL) fail(400, 'Подтверди почту: на неё придёт код');
   const fields = newAccountFields(body);
   const user = createUser({ handle: fields.handle, name: fields.name, passwordHash: await hashPassword(fields.password) });
+  attachReferral(request, user);
   return { body: { ok: true }, headers: await startSession(request, user) };
 });
 
@@ -672,6 +677,7 @@ on('POST', '/api/auth/email/verify', async ({ request, body, user }) => {
     if (userByEmail(email)) fail(409, 'Эта почта уже привязана к аккаунту — войди по ней');
     if (userByHandle(entry.pending.handle)) fail(409, 'Этот ник уже заняли, пока ты вводил код — выбери другой');
     const created = createUser({ ...entry.pending, email });
+    attachReferral(request, created);
     return { body: { ok: true, created: true }, headers: await startSession(request, created, 'code') };
   }
   if (entry.purpose === 'login') {
@@ -753,6 +759,7 @@ on('GET', '/api/auth/oauth/:provider/callback', async ({ request, response, para
     const name = cleanText(profile.name, 40) || profile.login || 'Без имени';
     const mailbox = email.endsWith('@privaterelay.appleid.com') ? '' : email.split('@')[0];
     account = createUser({ handle: freeHandle(profile.login, mailbox, name), name, email, oauth: { [provider]: profile.id } });
+    attachReferral(request, account);
   }
   const session = await startSession(request, account, 'oauth');
   return redirect(response, '/#/me', [clear, session['Set-Cookie']]);
@@ -843,8 +850,54 @@ function activatePayment(payment) {
       user.plusPaidAt ||= now;
     }
   }
+  if (payment.mode === 'live') rewardInviter(payment);
   db.save();
   pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
+}
+
+/* Rewards: bonus codes and invitations give days of Plus, sparks or dollars on the cloud balance */
+
+function grantReward(user, reward, label) {
+  if (!user || !reward) return;
+  const now = Date.now();
+  if (reward.kind === 'plus') {
+    // Gifted days are Plus without the cloud of paid Plus, like a week for sparks.
+    user.plus = { until: Math.max(now, user.plus?.until || 0) + reward.amount * 864e5, since: user.plus?.since || now, ...(user.plus?.paidUntil ? { paidUntil: user.plus.paidUntil } : {}) };
+  } else if (reward.kind === 'sparks') {
+    user.sparks = (user.sparks || 0) + reward.amount;
+    user.sparkLog = [{ amount: reward.amount, label, at: now }, ...(user.sparkLog || [])].slice(0, 30);
+  } else if (reward.kind === 'cloud') {
+    user.cloudUsd = Math.round(((Number(user.cloudUsd) || 0) + reward.amount) * 1e4) / 1e4;
+  }
+  db.save();
+}
+
+// An invitation is /?ref=<handle>: the page keeps a cookie for 30 days and the account made with it remembers who
+// invited. The friend gets their gift at once; the one who invited gets theirs when the friend first pays for real,
+// so made-up accounts bring nothing.
+function attachReferral(request, user) {
+  if (!admin.featureOn('referrals')) return;
+  const handle = String(parseCookies(request.headers.cookie).dotop_ref || '').replace(/^@/, '').trim();
+  const inviter = handle ? userByHandle(handle) : null;
+  if (!inviter || inviter.id === user.id || inviter.demo || user.referredBy) return;
+  user.referredBy = inviter.id;
+  user.referredAt = Date.now();
+  const { friend } = admin.referral();
+  if (friend) grantReward(user, friend, `Приглашение от @${inviter.handle}`);
+  notifier.notify(inviter.id, { type: 'referral', actorId: user.id, url: '/#/settings' });
+  db.save();
+}
+
+function rewardInviter(payment) {
+  const friend = D.users[payment.userId];
+  if (!friend?.referredBy || friend.referralPaidAt) return;
+  friend.referralPaidAt = Date.now();
+  const inviter = D.users[friend.referredBy];
+  const { on, inviter: reward } = admin.referral();
+  if (!inviter || !on || !reward) return;
+  friend.referralReward = reward;
+  grantReward(inviter, reward, `Друг @${friend.handle} оплатил`);
+  notifier.notify(inviter.id, { type: 'referral', actorId: friend.id, snippet: rewardText(reward), url: '/#/settings' });
 }
 
 // Prices are in US dollars. With real providers the buyer's method picks where they pay (see payments.mjs).
@@ -1103,6 +1156,173 @@ on('POST', '/api/payments/telegram', async ({ request }) => {
   return { ok: true };
 });
 
+/* «Админка» (#/admin, server/admin.mjs): payment keys and switches, features, bonus codes, invitations, admins */
+
+const needAdmin = user => { needUser(user); if (!admin.isAdmin(user)) fail(403, 'Это страница для админов dotop'); return user; };
+const adminFail = error => fail(error.status || 500, error.message);
+
+function adminView(request) {
+  const now = Date.now();
+  const origin = siteOrigin(request);
+  const people = Object.values(D.users).filter(user => !user.demo && !user.official);
+  const payments = Object.values(D.payments);
+  const paid = payments.filter(payment => payment.mode === 'live' && payment.status === 'succeeded');
+  const byMethod = {};
+  for (const payment of paid) {
+    const entry = byMethod[payment.method] ||= { count: 0, usd: 0 };
+    entry.count += 1;
+    entry.usd = Math.round((entry.usd + payment.amount) * 100) / 100;
+  }
+  const live = payMethods().map(item => item.id);
+  const invited = people.filter(user => user.referredBy);
+  const inviters = new Map();
+  for (const user of invited) {
+    const entry = inviters.get(user.referredBy) || { joined: 0, paid: 0 };
+    entry.joined += 1;
+    if (user.referralPaidAt) entry.paid += 1;
+    inviters.set(user.referredBy, entry);
+  }
+  const personCard = user => (user ? { id: user.id, handle: user.handle, name: user.name } : null);
+  return {
+    overview: {
+      users: people.length,
+      newWeek: people.filter(user => now - (user.createdAt || 0) < 7 * 864e5).length,
+      plus: people.filter(hasPlus).length,
+      paidCount: paid.length,
+      paidUsd: Math.round(paid.reduce((sum, payment) => sum + payment.amount, 0) * 100) / 100,
+      pending: payments.filter(payment => payment.mode === 'live' && payment.status === 'pending').length,
+      byMethod,
+      recent: payments.sort((left, right) => right.createdAt - left.createdAt).slice(0, 15).map(payment => ({ id: payment.id, at: payment.createdAt, handle: D.users[payment.userId]?.handle || '', kind: payment.kind, amount: payment.amount, currency: payment.currency || 'RUB', method: payment.method || '', mode: payment.mode, status: payment.status }))
+    },
+    payments: {
+      mode: paymentsMode(),
+      testPayments: process.env.PAYMENTS_TEST !== '0',
+      providers: Object.entries(PROVIDERS).map(([id, provider]) => ({
+        id, label: provider.label, ready: methodReady(id), on: !admin.off.includes(id), live: live.includes(id),
+        sandbox: provider.sandbox ? process.env[provider.sandbox] === '1' : null,
+        keys: provider.keys.map(([name, label]) => ({ ...admin.keyView(name), label }))
+      })),
+      hooks: { cryptobot: `${origin}/api/payments/cryptobot`, nowpayments: `${origin}/api/payments/nowpayments`, stars: `${origin}/api/payments/telegram` }
+    },
+    features: Object.entries(FEATURES).map(([id, feature]) => ({ id, label: feature.label, hint: feature.hint, on: admin.featureOn(id), ...(id === 'boxes' ? { ready: boxes.enabled } : {}) })),
+    codes: Object.values(D.codes).sort((left, right) => right.createdAt - left.createdAt).map(admin.codeView),
+    referral: {
+      ...admin.referral(),
+      joined: invited.length,
+      paid: invited.filter(user => user.referralPaidAt).length,
+      top: [...inviters].sort((left, right) => right[1].paid - left[1].paid || right[1].joined - left[1].joined).slice(0, 10).map(([id, entry]) => ({ ...personCard(D.users[id]), ...entry }))
+    },
+    rewards: Object.entries(REWARDS).map(([id, reward]) => ({ id, label: reward.label, step: reward.step, max: reward.max })),
+    admins: [
+      ...admin.envAdmins().map(handle => ({ ...(personCard(userByHandle(handle)) || { handle, name: '' }), locked: true })),
+      ...admin.admins.map(id => personCard(D.users[id])).filter(Boolean).map(person => ({ ...person, locked: false }))
+    ],
+    log: admin.log.slice(0, 30)
+  };
+}
+
+on('GET', '/api/admin', async ({ request, user }) => { needAdmin(user); return adminView(request); });
+
+// One provider: new keys (only those typed), on or off, the sandbox, or «Убрать» the keys set on this page.
+on('POST', '/api/admin/payments', async ({ request, user, body }) => {
+  needAdmin(user);
+  const method = String(body.method || '');
+  if (!PROVIDERS[method]) fail(400, 'Нет такого способа оплаты');
+  try {
+    if (body.clear) admin.clearKeys(method, user);
+    if (body.keys && typeof body.keys === 'object') admin.setKeys(method, body.keys, user);
+    if (typeof body.on === 'boolean') admin.setMethodOn(method, body.on, user);
+    if (typeof body.sandbox === 'boolean') admin.setSandbox(method, body.sandbox, user);
+  } catch (error) { adminFail(error); }
+  resetPaymentCaches();
+  const check = body.keys && methodReady(method) ? await checkProvider(method) : null;
+  return { ...adminView(request), check: check ? { method, ...check } : null };
+});
+
+on('POST', '/api/admin/payments/check', async ({ user, body }) => {
+  needAdmin(user);
+  const method = String(body.method || '');
+  if (!PROVIDERS[method]) fail(400, 'Нет такого способа оплаты');
+  return { check: { method, ...await checkProvider(method) } };
+});
+
+on('POST', '/api/admin/test-payments', async ({ request, user, body }) => {
+  needAdmin(user);
+  admin.setTestPayments(Boolean(body.on), user);
+  return adminView(request);
+});
+
+on('POST', '/api/admin/features', async ({ request, user, body }) => {
+  needAdmin(user);
+  const id = String(body.id || '');
+  if (!FEATURES[id]) fail(400, 'Нет такой функции');
+  admin.setFeature(id, Boolean(body.on), user);
+  if (id === 'demoAds') { seedDemoAds(); db.save(); }
+  return adminView(request);
+});
+
+on('POST', '/api/admin/codes', async ({ request, user, body }) => {
+  needAdmin(user);
+  try { admin.createCode(body, user); } catch (error) { adminFail(error); }
+  return adminView(request);
+});
+
+on('PATCH', '/api/admin/codes/:code', async ({ request, user, params, body }) => {
+  needAdmin(user);
+  if (!admin.setCodeActive(params.code, Boolean(body.active), user)) fail(404, 'Нет такого кода');
+  return adminView(request);
+});
+
+on('DELETE', '/api/admin/codes/:code', async ({ request, user, params }) => {
+  needAdmin(user);
+  admin.deleteCode(params.code, user);
+  return adminView(request);
+});
+
+on('POST', '/api/admin/referral', async ({ request, user, body }) => {
+  needAdmin(user);
+  admin.setReferral(body, user);
+  return adminView(request);
+});
+
+on('POST', '/api/admin/admins', async ({ request, user, body }) => {
+  needAdmin(user);
+  const target = userByHandle(String(body.handle || '').replace(/^@/, '').trim());
+  if (!target || target.demo) fail(404, 'Нет такого человека');
+  admin.addAdmin(target, user);
+  return adminView(request);
+});
+
+on('DELETE', '/api/admin/admins/:id', async ({ request, user, params }) => {
+  needAdmin(user);
+  if (params.id === user.id) fail(400, 'Себя убрать нельзя — попроси другого админа');
+  admin.removeAdmin(params.id, user);
+  return adminView(request);
+});
+
+/* Bonus codes and invitations, for everyone */
+
+const codeLimit = limiter(10, 10 * 60 * 1000);
+on('POST', '/api/codes/redeem', async ({ request, user, body }) => {
+  needUser(user);
+  if (!codeLimit(`${user.id}:${clientIp(request)}`)) fail(429, 'Слишком много попыток, подожди 10 минут');
+  if (!cleanCode(body.code)) fail(400, 'Введи код');
+  let reward;
+  try { reward = admin.redeem(user, body.code); } catch (error) { adminFail(error); }
+  return { reward, text: rewardText(reward), plusUntil: hasPlus(user) ? user.plus.until : 0, sparks: user.sparks || 0, sparkLog: user.sparkLog || [] };
+});
+
+on('GET', '/api/referrals', async ({ request, user }) => {
+  needUser(user);
+  const config = admin.referral();
+  const friends = Object.values(D.users).filter(item => item.referredBy === user.id);
+  return {
+    on: config.on, link: `${siteOrigin(request)}/?ref=${encodeURIComponent(user.handle)}`,
+    joined: friends.length, paid: friends.filter(item => item.referralPaidAt).length,
+    inviter: config.inviter ? rewardText(config.inviter) : '', friend: config.friend ? rewardText(config.friend) : ''
+  };
+});
+
 // Impressions and taps on ads, counted once per viewer per promotion and half hour.
 const adEvents = new Map();
 // `/api/boosts/…`, not `/api/ads/…`: EasyList blocks `||onrender.com/api/ads/`, so with a blocker no
@@ -1215,7 +1435,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     taste: meId ? D.tastes[meId] || null : null,
     myRatings: meId ? Object.fromEntries(D.ratings.filter(rating => rating.raterId === meId).map(rating => [D.users[rating.targetId]?.handle, { score: rating.score, text: rating.text }])) : {},
     workspaces: meId ? Object.values(D.workspaces).filter(workspace => roleFor(workspace, meId)).map(workspace => workspaceView(workspace, meId)) : [],
-    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial) } : null,
+    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), admin: admin.isAdmin(user) } : null,
     activity: meId ? { unread: notifier.unread(meId) } : { unread: 0 },
     watching: meId ? D.projects.filter(project => (project.watchers || []).includes(meId)).map(project => project.id) : [],
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],
@@ -1224,7 +1444,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
-    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
+    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
 });
 
@@ -2921,9 +3141,10 @@ on('DELETE', '/api/devices/:id', async ({ user, params }) => {
 
 /* Cloud computers: start, stop, what it costs; and the files of a box between its sessions */
 
-on('GET', '/api/box', async ({ user }) => { needUser(user); return boxes.view(user); });
+on('GET', '/api/box', async ({ user }) => { needUser(user); const view = boxes.view(user); if (!admin.featureOn('boxes')) view.enabled = false; return view; });
 on('POST', '/api/box/start', async ({ request, user, body }) => {
   needUser(user);
+  if (!admin.featureOn('boxes')) fail(503, 'Облачный ПК временно выключен');
   try { return await boxes.start(user, String(body.size || 'standard'), siteOrigin(request)); } catch (error) { fail(error.status || 500, error.message); }
 });
 on('POST', '/api/box/stop', async ({ user }) => { needUser(user); return await boxes.stop(user); });
