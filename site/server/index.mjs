@@ -868,9 +868,16 @@ async function startPayment(request, user, { kind, amount, description, title = 
   return payment;
 }
 
-// The provider is asked, never trusted from a notification alone; Stars come only by their webhook.
-async function refreshPayment(payment) {
-  if (payment.mode !== 'live' || payment.status !== 'pending' || !payment.providerId) return payment;
+// The provider is asked, never trusted from a notification alone; Stars come only by their webhook. One
+// question per payment at a time: the page, a webhook and the sweep below may ask at once.
+const asking = new Map();
+function refreshPayment(payment) {
+  if (payment.mode !== 'live' || payment.status !== 'pending' || !payment.providerId) return Promise.resolve(payment);
+  if (!asking.has(payment.id)) asking.set(payment.id, askProvider(payment).finally(() => asking.delete(payment.id)));
+  return asking.get(payment.id);
+}
+
+async function askProvider(payment) {
   const remote = await providerStatus(payment).catch(error => { console.error(`payment ${payment.method} status:`, error.message); return null; });
   if (remote?.paid) activatePayment(payment);
   else if (remote?.canceled) {
@@ -880,6 +887,27 @@ async function refreshPayment(payment) {
     db.save();
   }
   return payment;
+}
+
+// Pending payments are also asked about in the background, so money is never lost when the buyer pays and
+// closes the tab, or when a CryptoBot app's webhook points to another site: every sweep in the first hour,
+// then every 10 minutes for a day. PayPal: an approved order is captured here. Stars and NOWPayments
+// without a payment id yet have nothing to ask — their webhooks bring it.
+const SWEEP_EVERY = Number(process.env.PAYMENTS_SWEEP_MS) || 2 * 60 * 1000;
+let sweeping = false;
+async function sweepPayments(now = Date.now()) {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    for (const payment of Object.values(D.payments)) {
+      if (payment.mode !== 'live' || payment.status !== 'pending' || !payment.providerId) continue;
+      if (payment.method === 'stars' || (payment.method === 'nowpayments' && !payment.providerPaymentId)) continue;
+      const age = now - (payment.createdAt || 0);
+      if (age > 864e5 || (age > 3600e3 && now - (payment.sweptAt || 0) < 600e3)) continue;
+      payment.sweptAt = now;
+      await refreshPayment(payment);
+    }
+  } finally { sweeping = false; }
 }
 
 on('POST', '/api/promotions', async ({ request, user, body }) => {
@@ -995,7 +1023,7 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   const amount = Number(body.amount);
   if (!cloudPacks.includes(amount)) fail(400, 'Нет такой суммы пополнения');
   // A test payment would hand out real model calls for nothing.
-  if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат оплату через ЮKassa');
+  if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
   const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${amount}`, title: `Облако ИИ-мира · $${amount}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
   return { payment: paymentView(payment) };
@@ -3168,9 +3196,11 @@ server.listen(PORT, HOST, () => {
   setInterval(() => cleanStorage('по расписанию'), 6 * 3600 * 1000).unref?.();
   setTimeout(() => syncAllSteam().catch(() => {}), 20 * 1000).unref?.();
   setInterval(() => boxes.tick().catch(error => console.error('boxes:', error.message)), 60 * 1000).unref?.();
+  setInterval(() => sweepPayments().catch(error => console.error('payments:', error.message)), SWEEP_EVERY).unref?.();
   setInterval(() => syncAllSteam().catch(() => {}), STEAM_EVERY).unref?.();
   console.log(`dotop: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   // What the sign-in screen will offer: visible in the Render logs right after a deploy.
+  console.log(`Оплата: ${paymentsMode() === 'live' ? payMethods().map(item => item.id).join(', ') : paymentsMode() === 'test' ? 'тестовый режим' : 'выключена'}`);
   console.log(`Почта: ${mailer.kind || 'не настроена'}${mailer.real ? ` (от ${mailer.from.email})` : ''} · вход через: ${oauthProviders().join(', ') || 'только ник и почта'}`);
   if (mailer.kind === 'smtp' && process.env.RENDER) console.log('Письма идут по SMTP: на бесплатном плане Render порты 25, 465 и 587 закрыты — нужен платный план или RESEND_API_KEY / BREVO_API_KEY.');
 });

@@ -66,7 +66,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-pay-'));
   const mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_TEST_TOPUP: '', TELEGRAM_BOT_TOKEN: 'tg-test', TELEGRAM_API_URL: `${mockUrl}/telegram`, CRYPTOPAY_TOKEN: 'cp-test', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, NOWPAYMENTS_API_KEY: 'np-key', NOWPAYMENTS_IPN_SECRET: 'np-secret', NOWPAYMENTS_API_URL: `${mockUrl}/nowpayments`, PAYPAL_CLIENT_ID: 'pp-id', PAYPAL_CLIENT_SECRET: 'pp-secret', PAYPAL_API_URL: `${mockUrl}/paypal` }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_TEST_TOPUP: '', TELEGRAM_BOT_TOKEN: 'tg-test', TELEGRAM_API_URL: `${mockUrl}/telegram`, CRYPTOPAY_TOKEN: 'cp-test', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, NOWPAYMENTS_API_KEY: 'np-key', NOWPAYMENTS_IPN_SECRET: 'np-secret', NOWPAYMENTS_API_URL: `${mockUrl}/nowpayments`, PAYPAL_CLIENT_ID: 'pp-id', PAYPAL_CLIENT_SECRET: 'pp-secret', PAYPAL_API_URL: `${mockUrl}/paypal`, PAYMENTS_SWEEP_MS: '200' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -202,4 +202,19 @@ test('PayPal: an order to approve, captured by the server once the buyer is back
   assert.equal((await buyer('GET', `/api/payments/${payment.id}`)).body.payment.status, 'succeeded');
   await buyer('GET', `/api/payments/${payment.id}`);
   assert.equal(seen.captures, 1, 'captured once');
+});
+
+test('a payment whose buyer never came back is found by the background sweep', async () => {
+  const buyer = await person('paysweep');
+  state.crypto = 'active';
+  const { payment } = (await buyer('POST', '/api/plus', { method: 'cryptobot' })).body;
+  assert.equal(payment.status, 'pending');
+  // Paid in Telegram, the tab closed, no webhook: nobody asks /api/payments/:id.
+  state.crypto = 'paid';
+  let plusUntil = 0;
+  for (let attempt = 0; attempt < 40 && !plusUntil; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    plusUntil = (await buyer('GET', '/api/bootstrap')).body.account.plusUntil || 0;
+  }
+  assert.ok(plusUntil > Date.now(), 'Plus arrives without the buyer asking');
 });
