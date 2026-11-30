@@ -7102,20 +7102,43 @@ function projectReadiness(project) {
   return steamReadiness(project, { watchers: project.watchers || 0, stats, retention: quality.impressions >= 20 ? quality.retention : 0, repo: project.repo, reports: testReports(project).length });
 }
 
+// Short words for the tiles of the way to Steam; the full name stays in the tile's title.
+const readyShort = { build: 'Билд', trailer: 'Трейлер', shots: 'Скриншоты', text: 'Описание', art: 'Капсулы', price: 'Цена', watchers: 'Следят', plays: 'Демо', retention: 'Досмотр', wishlists: 'В Steam', reports: 'Тестеры', readme: 'README', license: 'Лицензия', screens: 'Скрины', buildFiles: 'Билд' };
+// The stages of the way to Steam as icons; the chosen one also shows its word.
+const steamStageIcons = { none: 'ban', preparing: 'flag', applied: 'send', coming: 'clock', released: 'rocket' };
+const steamStageShort = { none: 'Без Steam', preparing: 'Готовлюсь', applied: 'Заявка', coming: 'Скоро', released: 'Вышла' };
+
+function steamStagesHtml(project) {
+  const pid = escapeHtml(project.id);
+  const status = project.steam?.status || 'none';
+  const at = steamStatuses.findIndex(([key]) => key === status);
+  return `<div class="seg steam-steps" role="radiogroup" aria-label="Путь в Steam">${steamStatuses.map(([key, label], index) => `<button role="radio" aria-checked="${status === key}" class="${status === key ? 'on' : index > 0 && index < at ? 'past' : ''}" data-action="hub-steam" data-id="${pid}" data-status="${key}" aria-label="${label}" title="${label}">${icon(steamStageIcons[key] || 'gamepad')}<span>${steamStageShort[key] || label}</span></button>`).join('')}</div>`;
+}
+
+// One tile of the way to Steam: an icon, a short word and a tick once it is done. The author ticks the
+// checklist; the feed and the repository fill theirs on their own, with a bar toward the goal.
+function readyTileHtml(item, pid) {
+  const short = readyShort[item.id] || item.title;
+  const tick = `<i class="ready-tick">${icon('check')}</i>`;
+  if (item.kind === 'manual') return `<button class="ready-tile ${item.done ? 'on' : ''}" data-action="hub-check" data-id="${pid}" data-item="${item.id}" aria-pressed="${item.done}" title="${item.title}">${icon(item.icon)}<span>${short}</span>${tick}</button>`;
+  if (item.kind === 'feed') {
+    const unit = item.unit || '';
+    return `<div class="ready-tile metric ${item.done ? 'on' : ''}" title="${item.title}: ${item.value}${unit} из ${item.goal}${unit}">${icon(item.icon)}<b>${item.value}${unit}<small>/${item.goal}${unit}</small></b><i class="ready-bar"><i style="width:${Math.round(item.share * 100)}%"></i></i><span>${short}</span>${tick}</div>`;
+  }
+  return `<div class="ready-tile ${item.done ? 'on' : ''}" title="${item.title}">${icon(item.icon)}<span>${short}</span>${tick}</div>`;
+}
+
 function hubSteamHtml(project) {
   const pid = escapeHtml(project.id);
   const steam = project.steam || { status: 'none' };
   const readiness = projectReadiness(project);
-  const group = (kind, title, extra = '') => {
+  const group = (kind, title) => {
     const items = readiness.items.filter(item => item.kind === kind);
-    if (!items.length) return extra;
-    const rows = items.map(item => kind === 'manual'
-      ? `<button class="ready-row ${item.done ? 'on' : ''}" data-action="hub-check" data-id="${pid}" data-item="${item.id}" aria-pressed="${item.done}">${icon(item.icon)}<span>${item.title}</span><i class="ready-tick">${icon('check')}</i></button>`
-      : `<div class="ready-row ${item.done ? 'on' : ''}">${icon(item.icon)}<span>${item.title}${kind === 'feed' ? `<small>${item.value}${item.unit || ''} из ${item.goal}${item.unit || ''}</small><i class="ready-bar"><i style="width:${Math.round(item.share * 100)}%"></i></i>` : ''}</span><i class="ready-tick">${icon(item.done ? 'check' : 'minus')}</i></div>`).join('');
-    return `<div class="ready-group"><h4>${title}</h4>${rows}${extra}</div>`;
+    if (!items.length) return '';
+    return `<div class="ready-group"><h4>${title}<span>${items.filter(item => item.done).length}/${items.length}</span></h4><div class="ready-tiles of-${kind}">${items.map(item => readyTileHtml(item, pid)).join('')}</div></div>`;
   };
-  const repoNote = project.repo ? `<small class="ready-note">Проверено ${timeAgo(project.repo.at) || 'только что'} · файлов: ${project.repo.files}</small>` : '';
-  const repoButton = project.workspaceId ? `<button class="btn btn-ghost btn-sm" data-action="hub-repo-check" data-id="${pid}">${icon('refresh')} ${project.repo ? 'Проверить снова' : 'Проверить репозиторий'}</button>${repoNote}` : '<p class="hub-hint">Свяжи пост с папкой во вкладке «Код и ИИ» — и репозиторий проверится сам.</p>';
+  const repoNote = project.repo ? `<small class="ready-note">Репозиторий проверен ${timeAgo(project.repo.at) || 'только что'} · файлов: ${project.repo.files}</small>` : '';
+  const repoButton = project.workspaceId ? `<button class="btn btn-ghost btn-sm" data-action="hub-repo-check" data-id="${pid}">${icon('refresh')} ${project.repo ? 'Проверить снова' : 'Репозиторий'}</button>` : '';
   const texts = steamTexts.get(project.id);
   const textBlock = texts ? `<div class="steam-texts"><div class="steam-text"><b>Короткое описание</b><p>${escapeHtml(texts.short)}</p><button class="text-link inline" data-action="copy" data-copy="${escapeHtml(texts.short)}">${icon('doc')} Скопировать</button></div><div class="steam-text"><b>Об игре</b>${texts.about.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${texts.features.length ? `<ul>${texts.features.map(feature => `<li>${escapeHtml(feature)}</li>`).join('')}</ul>` : ''}<button class="text-link inline" data-action="copy" data-copy="${escapeHtml([...texts.about, ...texts.features.map(feature => `• ${feature}`)].join('\n\n'))}">${icon('doc')} Скопировать</button></div>${texts.tags.length ? `<div class="steam-text"><b>Теги</b><p>${texts.tags.map(escapeHtml).join(', ')}</p></div>` : ''}<small class="ready-note">${texts.source === 'ai' ? 'Написал Claude по посту' : 'Собрано из поста'}${texts.readme ? ' и README' : ''}</small></div>` : '';
   const date = steam.status === 'coming' ? `<label class="steam-date">${icon('clock')}<span>Дата выхода</span><input type="date" data-steam-date="${pid}" value="${steam.releaseAt ? new Date(steam.releaseAt).toISOString().slice(0, 10) : ''}"></label>` : '';
@@ -7123,7 +7146,9 @@ function hubSteamHtml(project) {
   const apply = project.applicationId
     ? `<div class="hub-notice done">${icon('check')}<span><b>Заявка у издателя</b><small>Ответ придёт в чат от про.стим${hasPlusNow() ? ' · с Плюсом смотрят первой' : ''}</small></span></div>`
     : `<button class="btn btn-grad btn-block" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '<p class="hub-hint">С Плюсом заявку смотрят первой и бесплатно проверяют документы.</p>' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> заявку смотрят первой и бесплатно проверяют документы.</p>`}`;
-  return `${noticed}<div class="seg steam-seg" role="radiogroup">${steamStatuses.map(([key, label]) => `<button role="radio" aria-checked="${steam.status === key}" class="${steam.status === key ? 'on' : ''}" data-action="hub-steam" data-id="${pid}" data-status="${key}">${label.replace('Готовлюсь к Steam', 'Готовлюсь').replace('Заявка у издателя', 'Заявка').replace('Скоро в Steam', 'Скоро').replace('Вышла в Steam', 'Вышла')}</button>`).join('')}</div>${date}<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total}: чек-лист, отклик в ленте и репозиторий</small></span></div>${group('manual', 'Чек-лист')}${group('feed', 'Что показывает лента')}${group('repo', 'Репозиторий', '', '')}<div class="ready-group">${project.repo ? '' : '<h4>Репозиторий</h4>'}${repoButton}</div><div class="ready-group"><h4>Страница в Steam</h4><button class="btn btn-ghost btn-sm" data-action="hub-steam-texts" data-id="${pid}">${icon('wand')} ${texts ? 'Написать заново' : 'Тексты для страницы Steam'}</button>${textBlock}</div>${apply}`;
+  const head = `<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total} · чек-лист, лента${project.repo ? ', репозиторий' : ''}</small></span></div>`;
+  const tools = `<div class="ready-group"><div class="hub-actions">${repoButton}<button class="btn btn-ghost btn-sm" data-action="hub-steam-texts" data-id="${pid}">${icon('wand')} ${texts ? 'Тексты заново' : 'Тексты для Steam'}</button></div>${repoNote}${project.workspaceId ? '' : '<p class="hub-hint small">Свяжи пост с папкой во вкладке «Код и ИИ» — и репозиторий проверится сам.</p>'}${textBlock}</div>`;
+  return `${noticed}${steamStagesHtml(project)}${date}${head}${group('manual', 'Чек-лист')}${group('feed', 'Что показывает лента')}${group('repo', 'Репозиторий')}${tools}${apply}`;
 }
 
 function projectHubHtml(project) {
@@ -7132,7 +7157,7 @@ function projectHubHtml(project) {
   const newReports = testReports(project).filter(comment => comment.test?.current && !comment.accepted && !comment.tasked && !comment.resolved).length;
   const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ['steam', 'gamepad', 'Steam']];
   const body = hubTab === 'code' ? hubCodeHtml(project) : hubTab === 'steam' ? hubSteamHtml(project) : hubTab === 'reviews' ? hubFeedbackHtml(project) : hubTab === 'testers' ? hubTestersHtml(project) : hubFeedHtml(project);
-  return `<section class="hub" data-hub="${escapeHtml(project.id)}"><div class="hub-tabs" role="tablist" aria-label="Проект">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${hubTab === key}" class="${hubTab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${demoDraftHtml(project)}${body}</div></section>`;
+  return `<section class="hub" data-hub="${escapeHtml(project.id)}"><div class="hub-tabs" role="tablist" aria-label="Проект">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${hubTab === key}" class="${hubTab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${demoDraftHtml(project)}${body}</div></section>`;
 }
 
 // A web build the agent finished: one tap puts it into the post.
@@ -8784,7 +8809,7 @@ function updatesHtml(project) {
   const list = project.updates || [];
   if (!list.length && !(mine && online)) return '';
   const rows = list.slice(0, 12).map(update => `<article class="update">${update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`}<div class="update-body"><b>${escapeHtml(update.title)}</b><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.text ? `<p>${escapeHtml(update.text).replace(/\n/g, '<br>')}</p>` : ''}${uploadUrl(update.image) ? `<img src="${uploadUrl(update.image)}" alt="" loading="lazy">` : ''}</div>${mine && online ? `<button class="icon-btn" data-action="delete-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</article>`).join('');
-  const add = mine && online ? `<button class="btn btn-ghost btn-sm" data-action="new-update" data-id="${escapeHtml(project.id)}">${icon('plus')} Обновление</button>` : '';
+  const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${escapeHtml(project.id)}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
   return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: версия, фичи, исправления. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
 }
 

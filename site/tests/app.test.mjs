@@ -893,6 +893,22 @@ test('holding a grid tile opens the post the way a tap opens it in the feed; a r
   runInContext('peek = null', app.context);
 });
 
+test('the author\'s Steam tab is compact: stage icons, tiles with short words, the full name kept for each', () => {
+  const app = createApp();
+  const html = runInContext(`hubSteamHtml({ id: 'p1', title: 'Игра', handle: 'me', category: 'games', comments: [], steam: { status: 'applied', checklist: { build: true } } })`, app.context);
+  const stages = html.match(/<div class="seg steam-steps"[\s\S]*?<\/div>/)[0];
+  assert.equal((stages.match(/role="radio"/g) || []).length, 5);
+  assert.match(stages, /class="on"[^>]*data-status="applied"[^>]*aria-label="Заявка у издателя"/, 'the chosen stage, named in full for screen readers');
+  assert.match(stages, /class="past"[^>]*data-status="preparing"/, 'stages already passed are marked');
+  assert.match(html, /<button class="ready-tile on" data-action="hub-check"[^>]*data-item="build"[^>]*title="Рабочий билд">[\s\S]*?<span>Билд<\/span>/, 'a ticked checklist tile: short word, full name in its title');
+  assert.equal((html.match(/class="ready-tile[^"]*" data-action="hub-check"/g) || []).length, 6);
+  assert.match(html, /<h4>Чек-лист<span>1\/6<\/span><\/h4>/);
+  assert.match(html, /<div class="ready-tiles of-feed">(?:[\s\S]*?class="ready-tile metric){5}/, 'five feed signals as small tiles');
+  assert.doesNotMatch(html, /ready-row/, 'no full-width rows any more');
+  const hub = runInContext(`online = true; me = { handle: 'me' }; isMine = () => true; hubTab = 'steam'; projectHubHtml({ id: 'p1', title: 'Игра', handle: 'me', category: 'games', comments: [], steam: { status: 'none' } })`, app.context);
+  assert.match(hub, /aria-selected="true" class="on"[^>]*data-tab="steam" aria-label="Steam"/, 'tabs keep their names for screen readers while they show only icons');
+});
+
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };
