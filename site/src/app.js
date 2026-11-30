@@ -1109,8 +1109,13 @@ function feedDrawCount() {
   return count;
 }
 
+// The widest a grid of so many columns grows on a computer (the same numbers are in styles.css).
+const GRID_WIDTH = { 2: 720, 3: 900, 4: 1080 };
+
 function renderFeed() {
   if (!feedOrder || feedOrder.key !== feedKey()) buildFeedOrder();
+  // A window made narrower than 4 columns allow keeps the smallest grid it can show.
+  if (feedLayout > maxLayout()) feedLayout = gridColumns = maxLayout();
   if (feedLayout > 1) return renderFeedGrid();
   feedOrder.drawn = feedDrawCount();
   const items = feedOrder.entries.slice(0, feedOrder.drawn).map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
@@ -1123,10 +1128,20 @@ function renderFeed() {
    videos stand still on a frame — so nothing plays and the feed's own logic (video, ads, views) stays as it
    was. A tap on a tile opens the feed on that post, growing out of the tile; holding a tile opens the post. */
 
+// How many columns the grid may have: 3 on a phone or a narrow window, 4 where there is room for it.
+const maxLayout = () => ((globalThis.innerWidth || 0) >= 1100 ? 4 : 3);
+const gridIcons = { 2: 'grid', 3: 'grid9', 4: 'grid16' };
+const columnsText = count => `${count} ${plural(count, 'колонка', 'колонки', 'колонок')}`;
+
+// A phone has one button (and pinching): the feed ↔ the grid. A computer has two side by side: «Лента» —
+// vertical reels; «Сетка» — the grid, and each next press makes it smaller (2 → 3 → 4 columns) and then
+// starts over from the largest.
 function layoutButtonHtml() {
   const grid = feedLayout > 1;
   const label = grid ? 'Обычная лента' : 'Лента сеткой';
-  return `<button class="top-layout" data-action="feed-layout" aria-label="${label}" title="${label}">${icon(grid ? 'rows' : 'grid')}</button>`;
+  const next = grid ? (feedLayout < maxLayout() ? feedLayout + 1 : 2) : gridColumns;
+  const gridLabel = grid ? `Сетка · ${columnsText(feedLayout)}. Нажми — ${next > feedLayout ? 'мельче' : 'крупнее'}` : `Сетка · ${columnsText(gridColumns)}`;
+  return `<span class="layout-controls"><button class="top-layout" data-action="feed-layout" aria-label="${label}" title="${label}">${icon(grid ? 'rows' : 'grid')}</button><span class="layout-switch" role="group" aria-label="Вид ленты"><button class="${grid ? '' : 'on'}" data-action="feed-reels" aria-pressed="${!grid}" aria-label="Вертикальная лента" title="Вертикальная лента">${icon('reel')}</button><button class="${grid ? 'on' : ''}" data-action="feed-grid-step" aria-pressed="${grid}" aria-label="${gridLabel}" title="${gridLabel}">${icon(gridIcons[grid ? feedLayout : gridColumns] || 'grid')}${grid ? `<small>${feedLayout}</small>` : ''}</button></span></span>`;
 }
 
 // Posts of the feed in its order, without ads and separators; nth tells repeats of a post in later rounds apart.
@@ -1266,18 +1281,19 @@ function currentFeedEntry() {
   if (!item) return null;
   const id = item.dataset.project;
   const nth = Math.max(0, [...feed.querySelectorAll(`.feed-item[data-project="${id.replace(/["\\]/g, '')}"]:not(.is-boosted)`)].indexOf(item));
-  return { id, nth, rect: item.querySelector?.('.card-media')?.getBoundingClientRect?.() || null };
+  return { id, nth, item, rect: item.querySelector?.('.card-media')?.getBoundingClientRect?.() || null };
 }
 
 const motionOk = () => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 const LAYOUT_EASE = 'cubic-bezier(.2, .8, .2, 1)';
 
 function setFeedLayout(next, point = null) {
-  const layout = Math.max(1, Math.min(3, next));
+  const layout = Math.max(1, Math.min(maxLayout(), next));
   if (layout === feedLayout || route().section !== 'feed') return;
   haptic('select');
   if (feedLayout === 1) {
     gridFocus = currentFeedEntry();
+    fadeOutParts(gridFocus?.item);
     endView();
     feedLayout = layout;
     gridColumns = layout;
@@ -1288,8 +1304,10 @@ function setFeedLayout(next, point = null) {
     const grid = document.querySelector('#feed-grid');
     const tile = (point && tileAtPoint(point)) || firstVisibleTile(grid);
     feedJump = tile ? { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect() } : null;
+    const ghost = gridGhost(feedJump?.rect);
     feedLayout = 1;
     render();
+    dissolveGhost(ghost);
     return;
   }
   relayoutGrid(layout, point);
@@ -1298,8 +1316,51 @@ function setFeedLayout(next, point = null) {
 function openFromGrid(tile) {
   if (!tile?.dataset?.id) return;
   feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect?.() || null };
+  const ghost = gridGhost(feedJump.rect);
   feedLayout = 1;
   render();
+  dissolveGhost(ghost);
+}
+
+// Grid → feed, like opening a photo: a copy of the grid stays under the feed for a moment and dissolves,
+// growing a little toward the opened tile, while the post grows out of that tile on top of it.
+function gridGhost(rect) {
+  const grid = document.querySelector('#feed-grid');
+  if (!grid || !motionOk() || typeof grid.cloneNode !== 'function' || typeof grid.animate !== 'function') return null;
+  const box = grid.getBoundingClientRect();
+  const ghost = grid.cloneNode(true);
+  ghost.removeAttribute('id');
+  ghost.classList.add('grid-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.style.transform = '';
+  ghost.style.transition = '';
+  document.body.append(ghost);
+  ghost.scrollTop = grid.scrollTop;
+  return { ghost, origin: rect ? `${Math.round(rect.left + rect.width / 2 - box.left)}px ${Math.round(rect.top + rect.height / 2 - box.top)}px` : '50% 50%' };
+}
+
+function dissolveGhost(entry) {
+  if (!entry) return;
+  document.body.classList.add('zooming');
+  const done = () => { entry.ghost.remove(); document.body.classList.remove('zooming'); };
+  const animation = entry.ghost.animate([{ opacity: 1, transform: 'scale(1)', transformOrigin: entry.origin }, { opacity: 0, transform: 'scale(1.12)', transformOrigin: entry.origin }], { duration: 420, easing: LAYOUT_EASE, fill: 'forwards' });
+  animation.finished ? animation.finished.then(done, done) : setTimeout(done, 440);
+}
+
+// Feed → grid: the post's title and buttons fade out where they were while the post shrinks into its tile.
+function fadeOutParts(item) {
+  if (!item?.querySelectorAll || !motionOk()) return;
+  item.querySelectorAll('.card-info, .rail').forEach(part => {
+    const box = part.getBoundingClientRect();
+    if (!box.width || typeof part.cloneNode !== 'function') return;
+    const clone = part.cloneNode(true);
+    clone.classList.add('fading-part');
+    Object.assign(clone.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, right: 'auto', bottom: 'auto', margin: '0', zIndex: '29', pointerEvents: 'none' });
+    document.body.append(clone);
+    const remove = () => clone.remove();
+    const animation = clone.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' });
+    if (animation?.finished) animation.finished.then(remove, remove); else remove();
+  });
 }
 
 function tileAtPoint(point) {
@@ -1327,9 +1388,9 @@ function relayoutGrid(layout, point) {
   dropPinchScale(grid);
   feedLayout = layout;
   gridColumns = layout;
-  grid.classList.remove('cols-2', 'cols-3');
+  grid.classList.remove('cols-2', 'cols-3', 'cols-4');
   grid.classList.add(`cols-${layout}`);
-  document.querySelector('.top-layout')?.replaceWith?.(htmlElement(layoutButtonHtml()));
+  document.querySelector('.layout-controls')?.replaceWith?.(htmlElement(layoutButtonHtml()));
   fillGrid(grid);
   if (anchor) grid.scrollTop = Math.max(0, grid.scrollTop + anchor.getBoundingClientRect().top - anchorTop);
   gridScrollTop = grid.scrollTop;
@@ -1401,12 +1462,12 @@ const PINCH_IN = 1.38; // this much farther apart: one step in
 // where there is no next step (3 columns zooming out, the feed zooming in) it gives a little and then
 // resists more and more, like the iPhone's rubber band — it never stops dead.
 function pinchVisual(ratio, layout = feedLayout) {
-  if (ratio < 1) return layout < 3 ? 1 - (1 - ratio) * 0.55 : 1 - 0.1 * (1 - 1 / (1 + (1 - ratio) * 3.2));
+  if (ratio < 1) return layout < maxLayout() ? 1 - (1 - ratio) * 0.55 : 1 - 0.1 * (1 - 1 / (1 + (1 - ratio) * 3.2));
   return layout > 1 ? 1 + (ratio - 1) * 0.5 : 1 + 0.08 * (1 - 1 / (1 + (ratio - 1) * 2.4));
 }
 
 function pinchStep(ratio, point) {
-  if (ratio < PINCH_OUT && feedLayout < 3) { setFeedLayout(feedLayout + 1, point); return true; }
+  if (ratio < PINCH_OUT && feedLayout < maxLayout()) { setFeedLayout(feedLayout + 1, point); return true; }
   if (ratio > PINCH_IN && feedLayout > 1) { setFeedLayout(feedLayout - 1, point); return true; }
   return false;
 }
@@ -1487,7 +1548,7 @@ function onPinchWheel(event) {
   clearTimeout(wheelPinch.timer);
   wheelPinch.timer = setTimeout(() => { wheelPinch.sum = 0; pinchFeedback(1); }, 160);
   const ratio = Math.exp(-wheelPinch.sum / 160);
-  const possible = wheelPinch.sum > 0 ? feedLayout < 3 : feedLayout > 1;
+  const possible = wheelPinch.sum > 0 ? feedLayout < maxLayout() : feedLayout > 1;
   if (possible && Date.now() >= wheelPinch.until && Math.abs(wheelPinch.sum) >= 40) {
     setFeedLayout(feedLayout + (wheelPinch.sum > 0 ? 1 : -1), point);
     wheelPinch.sum = 0;
@@ -5095,6 +5156,8 @@ document.addEventListener('click', async event => {
   else if (action === 'slide') changeSlide(id, Number(target.dataset.direction));
   else if (action === 'feed-step') stepFeed(Number(target.dataset.direction));
   else if (action === 'feed-layout') setFeedLayout(feedLayout > 1 ? 1 : gridColumns);
+  else if (action === 'feed-reels') setFeedLayout(1);
+  else if (action === 'feed-grid-step') setFeedLayout(feedLayout === 1 ? gridColumns : feedLayout < maxLayout() ? feedLayout + 1 : 2);
   else if (action === 'grid-open') openFromGrid(target);
   else if (action === 'step') {
     openStep = id;
@@ -7489,7 +7552,7 @@ function haptic(kind = 'tap') {
 
 // Which taps answer with which tick. Everything else stays silent: a buzz on every button tires.
 const hapticActions = {
-  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'feed-layout': 'select', 'grid-open': 'tap', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
+  vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'feed-layout': 'select', 'feed-reels': 'select', 'feed-grid-step': 'select', 'grid-open': 'tap', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
   'comment-accept': 'success', 'playtest-join': 'tap', 'pin-comment': 'tap', 'plus-trial': 'tap',
   'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'
@@ -8510,8 +8573,9 @@ let warmTimer = 0;
 
 // How many tiles one screen of the 3-column grid holds, with a row to spare.
 function gridReach(width = document.querySelector('#feed, #feed-grid')?.clientWidth || globalThis.innerWidth || 375, height = globalThis.innerHeight || 800) {
-  const tileHeight = ((Math.min(780, width) - 8) / 3) * (4 / 3);
-  return 3 * (Math.ceil(height / Math.max(60, tileHeight)) + 1);
+  const columns = maxLayout();
+  const tileHeight = ((Math.min(GRID_WIDTH[columns] || 900, width) - 8) / columns) * (4 / 3);
+  return columns * (Math.ceil(height / Math.max(60, tileHeight)) + 1);
 }
 
 function stillUrl(project) {

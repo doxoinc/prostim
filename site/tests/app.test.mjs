@@ -739,6 +739,25 @@ test('the feed draws only up to the post a tile opens and a few more, not everyt
   assert.match(tiles, /<span class="grid-meta"><b>R1<\/b><small>Игры<\/small><\/span>/, 'title and category in every tile');
 });
 
+test('on a computer two buttons: vertical reels, and a grid button that steps 2 → 3 → 4 columns and over again', () => {
+  const app = createApp();
+  runInContext('globalThis.innerWidth = 1400; feedLayout = 1; gridColumns = 2;', app.context);
+  const feed = runInContext('layoutButtonHtml()', app.context);
+  assert.match(feed, /class="layout-switch" role="group" aria-label="Вид ленты"><button class="on" data-action="feed-reels" aria-pressed="true"/, 'reels on in the feed');
+  assert.match(feed, /data-action="feed-grid-step" aria-pressed="false" aria-label="Сетка · 2 колонки"/);
+  assert.match(feed, /class="top-layout" data-action="feed-layout"/, 'the phone keeps its single button');
+  runInContext('feedLayout = 3;', app.context);
+  const three = runInContext('layoutButtonHtml()', app.context);
+  assert.match(three, /aria-label="Сетка · 3 колонки\. Нажми — мельче"/);
+  assert.match(three, /<small>3<\/small>/);
+  runInContext('feedLayout = 4;', app.context);
+  assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Сетка · 4 колонки\. Нажми — крупнее"/, 'the smallest grid goes back to the largest');
+  assert.equal(runInContext('maxLayout()', app.context), 4, 'a wide window has room for 4 columns');
+  runInContext('globalThis.innerWidth = 800;', app.context);
+  assert.equal(runInContext('maxLayout()', app.context), 3);
+  assert.ok(runInContext('pinchVisual(0.5, 3)', app.context) > 0.9, 'and 3 is then the last step, with the rubber band');
+});
+
 test('a project card shows engines as short one-line tags and a short status beside the computer name', () => {
   const app = createApp();
   const workspace = `({ id: 'w1', name: 'demo', role: 'owner', present: true, device: { id: 'd1', name: 'MacBook Pro', online: false, lastSeen: Date.now() - 3 * 3600 * 1000,
@@ -749,4 +768,13 @@ test('a project card shows engines as short one-line tags and a short status bes
   assert.match(card, /<span>GPT<\/span>/);
   assert.doesNotMatch(card, /Демо-движок/, 'the demo engine is not listed');
   assert.match(card, /<span class="ws-device">MacBook Pro<\/span><span class="ws-seen " title="не в сети · был [^"]+">не в сети<\/span>/, 'when it was last seen goes to the tooltip');
+});
+
+test('the 3×3 and 4×4 grid icons are filled cells, so their gaps stay visible at button size', () => {
+  const app = createApp();
+  for (const name of ['grid9', 'grid16']) {
+    const svg = runInContext(`icon('${name}')`, app.context);
+    assert.match(svg, /<g fill="currentColor" stroke="none">/, `${name} is filled, not outlined`);
+    assert.equal((svg.match(/<rect /g) || []).length, name === 'grid9' ? 9 : 16);
+  }
 });
