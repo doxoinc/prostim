@@ -409,9 +409,9 @@ test('one project across the feed, ИИ-мир and Steam: links, tasks from comm
   assert.equal((await fan('GET', '/api/notifications')).body.items[0].text, '«Маяк»: скоро в Steam — добавь в желаемое');
   const released = (await author('POST', `/api/projects/${post.id}/steam`, { status: 'released' })).body;
   assert.equal(released.releaseBoost, true);
-  assert.deepEqual(released.project.steam, { status: 'released', releaseAt: 0, checklist: { build: true } });
+  assert.deepEqual(released.project.steam, { status: 'released', releaseAt: 0, price: null, checklist: { build: true } });
   assert.ok((await stranger('GET', '/api/bootstrap')).body.ads.some(ad => ad.projectId === post.id), 'the release day comes with a free promotion');
-  assert.deepEqual((await stranger('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.id).steam, { status: 'released', releaseAt: 0 }, 'others see the status, not the checklist');
+  assert.deepEqual((await stranger('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.id).steam, { status: 'released', releaseAt: 0, price: null }, 'others see the status, not the checklist');
   device.close();
 });
 

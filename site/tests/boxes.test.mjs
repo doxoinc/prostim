@@ -51,9 +51,14 @@ test('the boot script is served to the computers, and Plus lists the cloud compu
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /shellscript/);
   assert.match(await response.text(), /dotop-tools/);
+  const android = await fetch(`${base}/android.sh`);
+  assert.equal(android.status, 200, 'the one-command Android setup');
+  const script = await android.text();
+  assert.match(script, /pkg install -y nodejs git/);
+  assert.match(script, /--name "Телефон Android"/);
   const { plusPlan, plusCompare } = await import('../src/ads.js');
-  assert.ok(plusPlan.perks.some(perk => /Облачный компьютер/.test(perk)));
-  assert.ok(plusCompare.some(([label]) => /Облачный компьютер/.test(label)));
+  assert.ok(plusPlan.perks.some(perk => /Облачный ПК/.test(perk)));
+  assert.ok(plusCompare.some(([label]) => /Облачный ПК/.test(label)));
 });
 
 test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its files survive a stop', async () => {
@@ -72,7 +77,7 @@ test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its
   assert.equal(started.body.minutesLeft, 600, 'ten hours a month in Plus');
 
   // The agent inside connects by itself, with the box's own token, and brings its project.
-  const workspace = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облако dotop'), 'agent online');
+  const workspace = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облачный ПК'), 'agent online');
   assert.equal(workspace.name, 'мой-проект');
   assert.equal(workspace.role, 'owner');
   assert.equal((await me('GET', '/api/box')).body.box.status, 'running', 'running as soon as its agent is here, not at the next minute');

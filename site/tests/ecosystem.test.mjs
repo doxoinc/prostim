@@ -27,8 +27,8 @@ test('readiness for Steam adds up the checklist, the feed and the repository', (
 });
 
 test('Steam status keeps only known values and merges the checklist', () => {
-  assert.deepEqual(cleanSteam({ status: 'released', checklist: { build: true, hack: true }, releaseAt: 1700000000000 }), { status: 'released', checklist: { build: true }, releaseAt: 1700000000000 });
-  assert.deepEqual(cleanSteam({ status: 'nope', checklist: { trailer: true } }, { status: 'coming', checklist: { build: true }, releaseAt: 5 }), { status: 'coming', checklist: { build: true, trailer: true }, releaseAt: 5 });
+  assert.deepEqual(cleanSteam({ status: 'released', checklist: { build: true, hack: true }, releaseAt: 1700000000000 }), { status: 'released', checklist: { build: true }, releaseAt: 1700000000000, price: null });
+  assert.deepEqual(cleanSteam({ status: 'nope', checklist: { trailer: true } }, { status: 'coming', checklist: { build: true }, releaseAt: 5 }), { status: 'coming', checklist: { build: true, trailer: true }, releaseAt: 5, price: null });
   assert.equal(cleanSteam(null).status, 'none');
 });
 

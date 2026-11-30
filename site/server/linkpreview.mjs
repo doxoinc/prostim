@@ -213,15 +213,27 @@ export function steamRelease(data) {
   return { status: release.coming_soon ? 'coming' : 'released', releaseAt: steamDate(release.date) };
 }
 
+// What the game costs on Steam, in dollars (cc=us): «$0.99», on sale with the old price and the percent.
+// Not out yet, or no price in the store — null.
+export function steamPrice(data) {
+  const price = data?.price_overview;
+  if (!price || !Number.isFinite(Number(price.final))) return null;
+  return {
+    amount: Math.round(Number(price.final)), initial: Math.round(Number(price.initial) || Number(price.final)),
+    currency: String(price.currency || 'USD').slice(0, 3), discount: Math.round(Number(price.discount_percent) || 0),
+    text: String(price.final_formatted || '').replace(/\s*USD$/, '').trim().slice(0, 24)
+  };
+}
+
 export function steamAppId(url) {
   return /^https:\/\/store\.steampowered\.com\/app\/(\d+)/.exec(String(url || ''))?.[1] || '';
 }
 
 // Just the release of a game, for posts that already link to it.
 export async function steamState(appid, env = {}) {
-  const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us&filters=release_date`, { env, accept: 'application/json', timeout: 8000 });
+  const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us&filters=release_date,price_overview`, { env, accept: 'application/json', timeout: 8000 });
   const data = JSON.parse(api.bytes.toString('utf8'))?.[appid];
-  return data?.success && data.data ? steamRelease(data.data) : null;
+  return data?.success && data.data ? { ...steamRelease(data.data), price: steamPrice(data.data) } : null;
 }
 
 export function steamDraft(data, url) {
@@ -238,7 +250,7 @@ export function steamDraft(data, url) {
     platforms,
     pricing: data.is_free ? 'free' : 'paid',
     stage: data.release_date?.coming_soon ? (data.demos?.length ? 'demo' : 'beta') : 'release',
-    steam: steamRelease(data),
+    steam: { ...steamRelease(data), price: steamPrice(data) },
     links: [url],
     images,
     page: steamPage(data.detailed_description || data.about_the_game, 'Об игре').length ? steamPage(data.detailed_description || data.about_the_game, 'Об игре') : pageFromText(description, 'Об игре'),
@@ -307,7 +319,7 @@ export async function linkDraft(value, env = {}) {
   const host = hostOf(url.href);
   const steam = host === 'store.steampowered.com' && /\/app\/(\d+)/.exec(url.pathname)?.[1];
   if (steam) {
-    const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${steam}&l=russian&cc=ru`, { env, accept: 'application/json' });
+    const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${steam}&l=russian&cc=us`, { env, accept: 'application/json' });
     const data = JSON.parse(api.bytes.toString('utf8'))?.[steam];
     if (!data?.success || !data.data) throw new Error('Steam не отдал страницу игры');
     return steamDraft(data.data, url.href);

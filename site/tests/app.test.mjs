@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 
-const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'compress.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
+const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'compress.js', 'help.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
   .map(content => content.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''))
   .join('\n');
 
@@ -59,7 +59,7 @@ test('normal app entry renders all main sections and direct project links', () =
   app.navigate('#/steam/discussions');
   assert.match(app.elements.get('main').innerHTML, /Обсуждения Steam/);
   app.navigate('#/ai/connections');
-  assert.match(app.elements.get('main').innerHTML, /Подключи проект/);
+  assert.match(app.elements.get('main').innerHTML, /<h1 class="page-title">Подключить<\/h1>/);
   app.navigate('#/ai/connect/cloud');
   assert.match(app.elements.get('main').innerHTML, /Google Drive/);
   app.navigate('#/ai');
@@ -466,19 +466,19 @@ test('the cloud card: pay by balance or Plus when nothing is left, and the balan
   };
   const base = { available: true, claude: true, gpt: false, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, includedUsd: 6, paidUsd: 0, prices: [{ name: 'Claude Opus 5.5', input: 4.8, output: 24 }], own: { claude: null, gpt: null } };
   const empty = card({ ...base, needsPay: true, balanceUsd: 0 });
-  assert.match(empty, /по балансу или в Плюсе/);
+  assert.match(empty, /По балансу или в Плюсе/);
   assert.match(empty, /data-action="cloud-topup"/);
-  assert.match(empty, /\$6\.00 каждый месяц/);
+  assert.match(empty, /data-action="plus"/, 'no Plus yet: its button is right there');
+  assert.match(empty, /href="#\/help\/ai-engines"/, 'how it works is in «Справка»');
   const funded = card({ ...base, needsPay: false, balanceUsd: 0.6 });
-  assert.match(funded, /Баланс <b>\$0\.60<\/b>/, 'a small balance keeps its cents');
+  assert.match(funded, /<b>\$0\.60<\/b>/, 'a small balance keeps its cents');
   assert.doesNotMatch(funded, /cloud-meter/, 'no Plus, no free amount: nothing to meter');
   const trial = card({ ...base, plus: true, plusPaid: false, trialUsd: 0.6, limitUsd: 0.5, usedUsd: 0.1, needsPay: false, balanceUsd: 0 });
-  assert.match(trial, /Из пробного Плюса в этом месяце использовано 20%/);
-  assert.match(trial, /В пробном Плюсе облако на \$0\.60, в <button[^>]*>оплаченном<\/button> — на \$6\.00 в месяц/);
+  assert.match(trial, /Плюс · 20% за месяц/);
+  assert.doesNotMatch(trial, /data-action="plus"/);
   const plus = card({ ...base, plus: true, plusPaid: true, limitUsd: 5, usedUsd: 5, needsPay: false, balanceUsd: 812.4, paidUsd: 3.2 });
-  assert.match(plus, /Из Плюса в этом месяце использовано 100% — дальше списывается с баланса/);
-  assert.match(plus, /Баланс <b>\$812<\/b>/, "no cents from $100 up");
-  assert.match(plus, /С баланса в этом месяце: \$3\.20/);
+  assert.match(plus, /Плюс · 100% за месяц · дальше с баланса/);
+  assert.match(plus, /<b>\$812<\/b>/, "no cents from $100 up");
 });
 
 
@@ -488,7 +488,7 @@ test('the end of Plus is shown with the hour when it is near, so a trial day say
   assert.doesNotMatch(runInContext('plusEndText(Date.now() + 20 * 864e5)', app.context), /:\d{2}/);
 });
 
-test('support on a post: gifts and the goal for visitors, a quiet start for the author, nothing offline', () => {
+test('support on a post: one row with «Поддержать» that opens the gift panel, a quiet start for the author, nothing offline', () => {
   const app = createApp();
   const html = (handle, funding, sparks = 40) => {
     runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: { sparks: ${sparks} }, me: { handle: 'fan' } };`, app.context);
@@ -496,29 +496,22 @@ test('support on a post: gifts and the goal for visitors, a quiet start for the 
   };
   const funding = { goal: 1000, raised: 250, people: 3, text: 'Звук для второй главы', link: 'https://boosty.to/rover', investors: true, supporters: [{ handle: 'a', name: 'Аня', amount: 200 }], recent: [{ handle: 'a', name: 'Аня', gift: 'flame', amount: 100, text: 'Жду!', at: 1 }] };
   const visitor = html('author', funding);
-  assert.match(visitor, /<span class="support-sum">250 из 1\s000 искр<\/span> · 3 человека<\/small>/, 'the folded row says what is raised and by how many');
-  assert.match(visitor, /<details class="support-fold" data-support="p1" >/, 'folded on a phone');
-  assert.match(visitor, /<span class="support-open">Поддержать<\/span>/, 'and its button unfolds it');
+  assert.match(visitor, /<span class="support-sum">250 из 1\s000 искр<\/span> · 3 человека<\/small>/, 'the row says what is raised and by how many');
+  assert.match(visitor, /<button class="support-open" data-action="support-open" data-id="p1">/, 'one button, straight to the gift panel');
   assert.match(visitor, /aria-valuenow="25"/, '250 of 1000 is a quarter');
-  assert.equal((visitor.match(/data-action="gift"/g) || []).length, 5, 'five gifts');
-  assert.match(visitor, /class="gift short" data-action="gift" data-id="p1" data-gift="build"/, 'a gift above the balance looks out of reach');
-  assert.match(visitor, /boosty\.to/);
+  assert.doesNotMatch(visitor, /<details|data-action="gift"|gift-grid/, 'no fold and no gift buttons on the post itself');
+  assert.match(visitor, /data-action="supporters" data-id="p1"/, 'faces of who helped');
   assert.doesNotMatch(visitor, /invest|Инвестиции/, 'financing has a card of its own, not a button among the gifts');
+  assert.equal(runInContext('defaultGiftId()', app.context), 'bug', 'the panel opens on a gift the balance covers');
   const card = runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding })})`, app.context);
   assert.match(card, /<section class="post-section deal-card">/);
   assert.match(card, /data-action="funding-request" data-id="p1"[^>]*>.*Связаться по финансированию/);
   assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'fan', funding })})`, app.context), '', 'not on your own post');
   assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding: { ...funding, investors: false } })})`, app.context), '', 'only when the author looks for money');
-  assert.match(visitor, /«Жду!»/);
   const author = html('fan', funding);
-  assert.doesNotMatch(author, /data-action="gift"/, 'no gifts to yourself');
+  assert.doesNotMatch(author, /support-open/, 'no support for yourself');
   assert.match(author, /data-action="funding-edit"/);
-  assert.doesNotMatch(author, /support-open/, 'the author has only the arrow');
-  runInContext('globalThis.innerWidth = 1400;', app.context);
-  assert.match(html('author', funding), /<details class="support-fold" data-support="p1" open>/, 'open on a computer');
-  assert.match(runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', handle: 'author', funding })}, false)`, app.context), /data-support="p1" >/, 'a redraw keeps it folded');
   assert.doesNotMatch(html('author', { goal: 500, raised: 0, people: 0 }), /человек/, 'nobody yet: just the sum');
-  runInContext('globalThis.innerWidth = 375;', app.context);
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
   assert.match(empty, /Включить поддержку проекта/);
   runInContext('online = false;', app.context);

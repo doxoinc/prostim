@@ -5,6 +5,7 @@ import { commentHelp, emptyHelp, addHelp, helpSummary } from '../src/trust.js';
 import { rankFeed, hiddenByPrefs, emptyTaste } from '../src/recommend.js';
 import { normalizeUrl, cleanDemoUrl, cleanPage, linkKind, cleanFocus, pageHtml } from '../src/page.js';
 import { parseMeta, htmlToText, steamDraft, steamPage, steamDate, steamRelease, githubDraft, pageFromText, metaDraft } from '../server/linkpreview.mjs';
+import { cleanSteam } from '../src/ecosystem.js';
 
 test('links without https:// are accepted, other schemes are not', () => {
   assert.equal(normalizeUrl('t.me/game_channel'), 'https://t.me/game_channel');
@@ -124,6 +125,12 @@ test('a Steam page comes over whole: headings, text, lists and its GIFs in order
   assert.equal(draft.steam.status, 'released', 'a game that is out is not «В желаемое»');
   assert.equal(draft.stage, 'release');
   assert.ok(draft.page.some(block => block.type === 'image'), 'the post page keeps the GIFs');
+  assert.equal(draft.steam.price, null, 'no price in the store answer — none on the post');
+  const priced = steamDraft({ name: 'The Last of RAM', release_date: { coming_soon: false, date: 'Sep 10, 2026' }, price_overview: { currency: 'USD', initial: 199, final: 99, discount_percent: 50, final_formatted: '$0.99 USD' } }, 'https://store.steampowered.com/app/1/');
+  assert.deepEqual(priced.steam.price, { amount: 99, initial: 199, currency: 'USD', discount: 50, text: '$0.99' }, 'the Steam price comes with the import');
+  assert.deepEqual(cleanSteam({ status: 'released', price: priced.steam.price }).price, priced.steam.price);
+  assert.equal(cleanSteam({ status: 'released', price: { amount: 'x' } }).price, null);
+  assert.deepEqual(cleanSteam({ status: 'released' }, { price: priced.steam.price }).price, priced.steam.price, 'a status change keeps the price');
 });
 
 test('comments: pinned first, then best mixes fresh and liked, replies stay in order under their thread', () => {

@@ -17,7 +17,7 @@ import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } fro
 import { answerPreCheckout, createProviderPayment, cryptoPayWebhookOk, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, telegramWebhookOk } from './payments.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
@@ -240,7 +240,7 @@ function projectView(project, meId) {
     reposts: (project.reposts || []).length,
     reposters: (project.reposts || []).filter(id => id === meId || privacyOf(D.users[id]).reposts).slice(-30).map(id => D.users[id]?.handle).filter(Boolean),
     flagged: project.ownerId === meId && Boolean(project.flagged),
-    steam: { status: project.steam?.status || 'none', releaseAt: project.steam?.releaseAt || 0, ...(project.ownerId === meId ? { checklist: project.steam?.checklist || {} } : {}) },
+    steam: { status: project.steam?.status || 'none', releaseAt: project.steam?.releaseAt || 0, price: project.steam?.price || null, ...(project.ownerId === meId ? { checklist: project.steam?.checklist || {} } : {}) },
     ...(project.ownerId === meId ? { workspaceId: project.workspaceId || '', repo: project.repo || null, publisherNoticed: project.publisherNoticed || 0, applicationId: project.applicationId || '', demoDraft: project.demoDraft?.url !== project.demo ? project.demoDraft || null : null } : {}),
     comments: project.comments.filter(comment => !comment.hidden && !blockedEither(meId, comment.userId)).map(comment => ({
       id: comment.id, ...personRef(comment.userId, comment.name), text: comment.text || '', time: comment.time || '', createdAt: comment.createdAt,
@@ -378,7 +378,7 @@ const boxes = createBoxes({
     const raw = token();
     let device = box.deviceId && D.devices[box.deviceId];
     if (!device) {
-      device = { id: `d-${randomUUID().slice(0, 12)}`, ownerId: user.id, name: 'Облако dotop', platform: 'dotop-cloud', allow: 'full', engines: [], createdAt: Date.now(), lastSeen: 0, cloud: true };
+      device = { id: `d-${randomUUID().slice(0, 12)}`, ownerId: user.id, name: 'Облачный ПК', platform: 'dotop-cloud', allow: 'full', engines: [], createdAt: Date.now(), lastSeen: 0, cloud: true };
       D.devices[device.id] = device;
     }
     Object.assign(device, { tokenHash: sha256(raw), revoked: false });
@@ -1461,7 +1461,7 @@ on('POST', '/api/projects', async ({ user, request }) => {
     url: fields.links[0] || safeHttpUrl(cleanText(body.url, 500)), scene: legacyScenes.includes(body.scene) ? body.scene : '',
     slides: 1, images: media.filter(item => item.type === 'image').map(item => item.url), media, video: videoLink(body.video), tags: postTags(body.tags),
     createdAt: Date.now(), seedVotes: 0, votes: [], saves: [], comments: [], updates: [], watchers: [], reposts: [], ...fields,
-    ...(['coming', 'released'].includes(body.steam?.status) ? { steam: cleanSteam({ status: body.steam.status, releaseAt: Number(body.steam.releaseAt) || 0 }) } : {})
+    ...(['coming', 'released'].includes(body.steam?.status) ? { steam: cleanSteam({ status: body.steam.status, releaseAt: Number(body.steam.releaseAt) || 0, price: body.steam.price }) } : {})
   };
   D.projects.push(project);
   db.save();
@@ -1530,15 +1530,18 @@ const STEAM_EVERY = 12 * 3600 * 1000;
 async function syncSteam(project, force = false) {
   if (process.env.STEAM_SYNC === '0') return;
   const appid = (project.links || []).map(steamAppId).find(Boolean);
-  if (!appid || (!force && Date.now() - (project.steamCheckedAt || 0) < STEAM_EVERY)) return;
+  // Version 2 also reads the price: posts checked before it are checked again at once.
+  if (!appid || (!force && Date.now() - (project.steamCheckedAt || 0) < STEAM_EVERY && project.steamSync === 2)) return;
   project.steamCheckedAt = Date.now();
+  project.steamSync = 2;
   let state = null;
   try { state = await steamState(appid, process.env); } catch {}
   if (!state) return;
   const current = project.steam || {};
   const releaseAt = state.releaseAt || (state.status === 'coming' ? current.releaseAt || 0 : 0);
-  if (current.status === state.status && (current.releaseAt || 0) === releaseAt) return;
-  project.steam = cleanSteam({ status: state.status, releaseAt }, current);
+  const samePrice = JSON.stringify(cleanSteamPrice(current.price)) === JSON.stringify(cleanSteamPrice(state.price));
+  if (current.status === state.status && (current.releaseAt || 0) === releaseAt && samePrice) { db.save(); return; }
+  project.steam = cleanSteam({ status: state.status, releaseAt, price: state.price }, current);
   db.save();
 }
 async function syncAllSteam() {
@@ -2190,7 +2193,7 @@ on('POST', '/api/projects/:id/steam', async ({ user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const before = project.steam?.status || 'none';
-  project.steam = cleanSteam(body, project.steam);
+  project.steam = cleanSteam({ ...body, price: undefined }, project.steam); // the price comes from Steam only
   const status = project.steam.status;
   if (status !== before && (status === 'coming' || status === 'released')) {
     const snippet = status === 'released' ? 'вышла в Steam' : 'скоро в Steam — добавь в желаемое';
@@ -3109,6 +3112,7 @@ const server = http.createServer(async (request, response) => {
   if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit() });
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
+  if (pathname === '/android.sh') return serveFile(request, response, path.join(root, 'agent', 'android.sh'));
   if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);

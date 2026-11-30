@@ -10,6 +10,7 @@ import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updat
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
+import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { postStages, postPlatforms, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
 
 const main = document.querySelector('main');
@@ -103,7 +104,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { pairAwake: true, pairGodot: false, attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
 
 const photos = {
   forest: 'https://images.squarespace-cdn.com/content/v1/616632df4479e534656ecf49/294a683d-1d98-44ae-8cf9-1ad265169dea/marita-kavelashvili-ugnrXk1129g-unsplash.jpg',
@@ -113,7 +114,7 @@ const categoryNames = { games: 'Игры', apps: 'Приложения', tools: 
 const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
 // Лента and ИИ-мир come first: they are what dotop is about now; Steam publishing is the last tab.
 const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
-const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры' };
+const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры', help: 'Справка' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
 const number = new Intl.NumberFormat('ru-RU');
 const money = value => `$${number.format(Math.round(value))}`;
@@ -479,6 +480,7 @@ function render(force = true) {
     else if (view === 'activity') main.innerHTML = renderActivity();
     else if (view === 'settings') main.innerHTML = renderSettings();
     else if (view === 'sparks') main.innerHTML = renderSparksPage();
+    else if (view === 'help') main.innerHTML = renderHelp(current.page);
     else if (view === 'me') main.innerHTML = online && !me ? renderAuthPage() : renderProfile(myHandle(), current.page);
     else if (view === 'u') main.innerHTML = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
     else main.innerHTML = renderFeed();
@@ -549,7 +551,7 @@ function placeServicesBar() {
   servicesBarX = x;
 }
 
-const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, u: 6 };
+const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, help: 5.7, u: 6 };
 
 // New content slides in from the side we are moving to; inside a section it just fades up.
 function animateRoute(before, after) {
@@ -3541,16 +3543,17 @@ function workspaceCard(workspace) {
 }
 
 function aiHowHtml() {
-  return `<section class="how"><h2 class="row-title">Как это устроено</h2><div class="how-flow"><div class="how-node">${icon('user')}<b>Телефон или браузер</b><small>Пишешь задачу и видишь каждый шаг</small></div><i class="how-line"></i><div class="how-node accent">${logoMark}<b>dotop</b><small>Передаёт задачи и шаги, файлы не хранит</small></div><i class="how-line"></i><div class="how-node">${icon('code')}<b>Твой компьютер</b><small>Агент запускает Claude Code или Codex в папке проекта</small></div></div><p class="privacy">${icon('lock')} Проект остаётся на компьютере. На сайт приходят только шаги задачи, diff и файлы, которые ты открыл.</p></section>`;
+  const where = connectWays.map(([id, iconName, title]) => `<a class="how-way" href="#/ai/connect/${id}">${icon(iconName)}<span>${title}</span></a>`).join('');
+  return `<section class="how"><div class="connect-sub"><h2 class="row-title">Как это устроено</h2>${helpLink('ai-how')}</div><div class="how-flow"><div class="how-node">${icon('phone')}<b>Ты</b><small>пишешь задачу</small></div><i class="how-line"></i><div class="how-node accent">${logoMark}<b>dotop</b><small>передаёт шаги</small></div><i class="how-line"></i><div class="how-node how-where">${where}</div></div><p class="privacy">${icon('lock')} Файлы остаются на устройстве</p></section>`;
 }
 
 function renderAiHub() {
-  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Подключи компьютер один раз, а потом ставь задачи с телефона. Видно, что ИИ думает, какие файлы читает и как их меняет.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить компьютер</a><a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a></div></section>`;
+  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Компьютер, Android или облачный ПК — задачи ставишь с телефона.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a><a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a></div></section>`;
   if (!online) return `<div class="page">${aiNav('')}${hero}<div class="note">${icon('lock')}<p>Это локальная копия сайта. Подключение компьютера работает на сервере dotop — запусти <code>npm start</code> или открой опубликованный сайт.</p></div>${aiHowHtml()}</div>`;
   if (!me) return `<div class="page">${aiNav('')}${hero}${aiHowHtml()}<div class="narrow-block">${loginCard('Войди, чтобы подключить свой компьютер и проекты')}</div></div>`;
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
   const shared = ai.workspaces.filter(workspace => workspace.role !== 'owner' && workspace.present);
-  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>1</b>Запусти агент на компьютере</span><span><b>2</b>Выбери папку проекта</span><span><b>3</b>Пиши задачи отсюда</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить компьютер</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
+  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
   return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${aiHowHtml()}</div>`;
 }
 
@@ -3572,26 +3575,50 @@ function myDevicesHtml() {
   return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
 }
 
-/* «Облако dotop»: a person's own Linux on our servers, for an iPhone or any phone without a computer, and for
-   Blender and Unity. The page shows the sizes and prices, the Plus hours left, and starts or stops it. */
+/* «Подключить»: where the agent runs — a computer, an Android phone (Termux) or the cloud PC. Each page keeps
+   only what is needed to act; the how and why is in «Справка», behind the «?» next to each step. */
+
+// What this device is: an iPhone goes to the cloud PC, an Android phone to Termux, a computer to the agent.
+function deviceKind() {
+  const agent = globalThis.navigator?.userAgent || '';
+  if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && (globalThis.navigator?.maxTouchPoints || 0) > 1)) return 'ios';
+  if (/Android/.test(agent)) return 'android';
+  return 'desktop';
+}
+
+const connectWays = [['pc', 'code', 'Компьютер', 'Mac · Windows · Linux'], ['phone', 'phone', 'Android', 'через Termux'], ['box', 'cloud', 'Облачный ПК', 'iPhone · без компьютера']];
+const connectExtras = [['folder', 'folder', 'Папка в браузере'], ['github', 'branch', 'GitHub'], ['cloud', 'drive', 'Диски']];
+const connectBadge = { desktop: ['pc', 'лучший'], android: ['phone', 'этот телефон'], ios: ['box', 'для iPhone'] };
+
+function connectMethod(extra = '') {
+  return [...connectWays, ...connectExtras].some(([id]) => id === extra) ? extra : { ios: 'box', android: 'phone', desktop: 'pc' }[deviceKind()];
+}
+
+const helpLink = (id, label = 'Как это работает') => `<a class="help-q" href="#/help/${id}" aria-label="${label}" title="${label}">${icon('question')}</a>`;
+
+// A step: an icon in a circle on a line that joins the steps, a short title and what to do.
+function connectStep(iconName, title, body, help = '') {
+  return `<li class="cstep"><span class="cstep-mark">${icon(iconName)}</span><div class="cstep-body"><h3>${title}${help ? helpLink(help) : ''}</h3>${body}</div></li>`;
+}
+
 async function loadBox(quiet = false) {
   if (!online || !me || ai.boxLoading) return;
   ai.boxLoading = true;
   try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
   ai.boxLoading = false;
   const current = route();
-  if (current.section === 'ai' && current.page === 'connect' && current.extra === 'box') {
+  if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') {
     renderKeepingInput();
     // While it starts or stops, the page asks again every few seconds.
     if (['starting', 'stopping'].includes(ai.box?.box?.status)) setTimeout(() => loadBox(true), 4000);
   }
 }
 
-const boxStatusText = { starting: 'Запускается — обычно 1–2 минуты', running: 'Работает', stopping: 'Сохраняет файлы и останавливается', stopped: 'Остановлен' };
+const boxStatusText = { starting: 'Запускается · 1–2 мин', running: 'Работает', stopping: 'Сохраняет файлы', stopped: 'Остановлен' };
 
 function boxPageHtml() {
-  if (!online) return `<div class="note">${icon('lock')}<p>Облачный компьютер работает на сервере dotop.</p></div>`;
-  if (!me) return `<div class="narrow-block">${loginCard('Облачный компьютер привязывается к твоему аккаунту')}</div>`;
+  if (!online) return `<div class="note">${icon('lock')}<p>Облачный ПК работает на сервере dotop.</p></div>`;
+  if (!me) return `<div class="narrow-block">${loginCard('Облачный ПК привязывается к твоему аккаунту')}</div>`;
   if (!ai.box) {
     if (!ai.boxLoading) setTimeout(() => loadBox(), 0);
     return ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : `<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>`;
@@ -3603,39 +3630,44 @@ function boxPageHtml() {
   const hours = left => { const minutes = Math.floor(left); return `${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ''}`; };
   const live = box && ['starting', 'running', 'stopping'].includes(box.status);
   const status = live
-    ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusText[box.status] || box.status)}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))} · проекты — в ИИ-мире, как у обычного компьютера</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>`
+    ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusText[box.status] || box.status)}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))}</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>`
     : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
-  const sizes = `<div class="box-sizes" role="radiogroup" aria-label="Мощность">${view.sizes.map(size => `<label class="box-size ${chosen === size.key ? 'on' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live ? 'disabled' : ''}><b>${escapeHtml(size.label)}</b><small>${size.cpu} ядра · ${size.memory} ГБ · диск ${size.disk} ГБ</small><span>${escapeHtml(size.what)}</span><em>${size.key === 'standard' ? '10 ч/мес в Плюсе, дальше ' : ''}$${size.priceUsdHour.toFixed(2)} в час</em></label>`).join('')}</div>`;
+  const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'monitor'] };
+  const sizes = `<div class="box-sizes" role="radiogroup" aria-label="Мощность">${view.sizes.map(size => `<label class="box-size ${chosen === size.key ? 'on' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`).join('')}</div>`;
   const action = !view.enabled
-    ? `<button class="btn btn-grad btn-block" disabled>${icon('cloud')} Скоро — подключаем серверы</button>`
-    : !view.plus ? `<button class="btn btn-grad btn-block" data-action="plus">${icon('crown')} Облачный компьютер — в Плюсе</button>`
-    : live ? `<button class="btn btn-ghost btn-block" data-action="box-stop" ${box.status === 'stopping' ? 'disabled' : ''}>${icon('close')} Остановить и сохранить файлы</button>`
-    : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить «${escapeHtml(sizeLabel(chosen))}»</button>`;
-  const money = view.plus ? `<p class="fine box-note">В Плюсе осталось ${hours(view.minutesLeft)} «Стандарта» в этом месяце · баланс $${view.balanceUsd.toFixed(2)} · <button class="text-link inline" data-action="cloud-usage">пополнить</button></p>` : '';
-  return `<section class="block box-page"><h2 class="block-title">${icon('cloud')} Облачный компьютер dotop</h2><p class="lead">Свой Linux на нашем сервере: работает с iPhone и Android, когда компьютера нет под рукой. Внутри — тот же агент: Claude Code и Codex выполняют задачи, файлы проектов сохраняются между сессиями. У каждого — своя отдельная машина: чужие файлы и процессы её не видят.</p>${status}<span class="pt-label">Мощность</span>${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}
-<ul class="box-facts"><li>${icon('clock')}<span>Сам останавливается через ${view.idleMinutes} минут без задач — минуты не тратятся впустую. Оплата поминутная.</span></li><li>${icon('folder')}<span>Файлы — до 3 ГБ. Кеши и <code>node_modules</code> не хранятся: они возвращаются командой <code>npm install</code>.</span></li><li>${icon('gamepad')}<span>Godot: <code>dotop-tools godot</code> — сборка игры для веба и других платформ без окна. Blender («Мощный», «Студия»): <code>dotop-tools blender</code> — рендер и сцены по скриптам Python.</span></li><li>${icon('monitor')}<span>Unity — сборки в пакетном режиме с твоей лицензией. Окно редактора Unity или Blender с телефона — следующий шаг: для него нужен компьютер с видеокартой.</span></li></ul></section>`;
+    ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Скоро</button>`
+    : !view.plus ? `<button class="btn btn-grad btn-block" data-action="plus">${icon('crown')} В Плюсе</button>`
+    : live ? `<button class="btn btn-ghost btn-block" data-action="box-stop" ${box.status === 'stopping' ? 'disabled' : ''}>${icon('pause')} Остановить</button>`
+    : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить</button>`;
+  const money = view.plus ? `<p class="box-money"><span>${icon('crown')} ${hours(view.minutesLeft)}</span><span>${icon('coins')} $${view.balanceUsd.toFixed(2)} <button class="text-link inline" data-action="cloud-usage">${icon('plus')}</button></span></p>` : '';
+  const facts = `<div class="box-facts">${[['lock', 'Своя машина'], ['folder', 'Файлы до 3 ГБ'], ['clock', `Стоп через ${view.idleMinutes} мин без задач`]].map(([name, text]) => `<span>${icon(name)}${text}</span>`).join('')}</div>`;
+  return `<section class="block box-page"><div class="connect-sub"><h2 class="block-title">${icon('cloud')} Облачный ПК</h2>${helpLink('ai-cloud')}</div>${status}${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}${facts}</section>`;
 }
 
-// Android: the same agent in Termux, a full Linux on the phone. It never sleeps while the box is ticked.
+// Android: one command in Termux prepares it, installs the engines and connects the phone.
 function androidCommand() {
   const origin = location.origin;
   const code = ai.pair?.code || 'КОД';
-  const dir = ai.pairGodot ? '~/storage/shared/Godot/моя-игра' : '~/projects/мой-проект';
-  return `mkdir -p ${dir} && cd ${dir} && curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs --server ${origin} --code ${code} --dir . --allow ${ai.pairAllow} --name "Телефон Android"${ai.pairAwake ? ' --keep-awake' : ''}`;
+  return `curl -fsSL ${origin}/android.sh -o ~/dotop.sh && bash ~/dotop.sh --server ${origin} --code ${code} --allow ${ai.pairAllow}${ai.pairAwake ? ' --keep-awake' : ''}${ai.pairGodot ? ' --godot' : ''}`;
 }
 
+const accessChips = () => chipRadio('pair-allow', [['read', modeNames.read, 'eye'], ['edit', modeNames.edit, 'pen'], ['full', modeNames.full, 'flame']], ai.pairAllow);
+const toggleChip = (name, on, iconName, label) => `<label class="toggle-chip"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${icon(iconName)}${label}</span></label>`;
+
 function phoneSetupHtml(expired, minutes, status) {
-  const iphone = `<section class="block phone-card"><span class="row-mark">${icon('phone')}</span><div><h2 class="block-title">iPhone и iPad</h2><p class="lead">iOS не даёт запускать программы на телефоне, поэтому там работают через облачный компьютер dotop: проект и ИИ живут на нашем сервере, а телефон — пульт. Так же можно и с Android.</p><a class="btn btn-ghost btn-sm" href="#/ai/connect/box">${icon('cloud')} Облако dotop</a></div></section>`;
-  const prepare = `pkg update -y && pkg install -y nodejs git${ai.pairGodot ? ' && termux-setup-storage' : ''}`;
-  const engines = `npm install -g @anthropic-ai/claude-code${cloudFor('gpt') ? ' @openai/codex' : ''}`;
-  return `${iphone}<h2 class="block-title phone-title">Android: телефон как компьютер</h2><ol class="setup">
-<li><h3>Поставь Termux</h3><p>Termux — полноценный Linux на телефоне: Node.js, git, Python, Claude Code. Ставь из <a class="text-link inline" href="https://f-droid.org/packages/com.termux/" target="_blank" rel="noopener noreferrer">F-Droid</a> или с <a class="text-link inline" href="https://github.com/termux/termux-app/releases" target="_blank" rel="noopener noreferrer">GitHub</a> — в Google Play старая версия, она не обновляется.</p></li>
-<li><h3>Подготовь его одной командой</h3>${codeBlock(prepare, 'Скопировать команду')}<p class="fine">Потом движок ИИ${cloudFor('claude') ? ' — входить в аккаунт Anthropic не обязательно, он работает через облако dotop' : ''}:</p>${codeBlock(engines, 'Скопировать команду')}</li>
-<li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p>
-<label class="toggle-row"><input type="checkbox" name="pair-awake" ${ai.pairAwake ? 'checked' : ''}><span>${icon('sun')}<b>Не давать телефону уснуть</b><small>Пока агент работает, Android не остановит его при погасшем экране. Телефон тратит больше заряда — лучше держать на зарядке</small></span><i class="toggle" aria-hidden="true"></i></label>
-<label class="toggle-row"><input type="checkbox" name="pair-godot" ${ai.pairGodot ? 'checked' : ''}><span>${icon('gamepad')}<b>Проект на Godot</b><small>Папка будет в общей памяти — её откроет Godot Editor для Android: ИИ правит файлы, а игру запускаешь и смотришь в редакторе</small></span><i class="toggle" aria-hidden="true"></i></label></li>
-<li><h3>Запусти в Termux</h3>${codeBlock(androidCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}<p class="fine">Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Сайты, боты, скрипты и программы на Node, Python и Godot собираются прямо на телефоне. Unity и Blender на телефоне не работают — для них облачный компьютер dotop.</p></li>
-<li><h3>Готово</h3>${status}</li></ol>`;
+  const store = `<div class="cstep-links">${externalLink('https://f-droid.org/packages/com.termux/', 'link-pill', `${icon('download')}F-Droid`)}${externalLink('https://github.com/termux/termux-app/releases', 'link-pill', `${icon('branch')}GitHub`)}</div><small class="cstep-hint">Не из Google Play — там старая версия</small>`;
+  const options = `<div class="toggle-chips">${toggleChip('pair-awake', ai.pairAwake, 'sun', 'Не спать')}${toggleChip('pair-godot', ai.pairGodot, 'gamepad', 'Godot')}</div>${accessChips()}`;
+  return `<ol class="csteps">${connectStep('download', 'Termux', store, 'ai-android')}${connectStep('gear', 'Настройки', options, ai.pairGodot ? 'ai-godot' : 'ai-access')}${connectStep('code', 'Вставь в Termux', `${codeBlock(androidCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}`)}${connectStep('check', 'Готово', status)}</ol>`;
+}
+
+function engineCommand() {
+  if (ai.pairEngine === 'codex') return 'npm install -g @openai/codex';
+  return ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash';
+}
+
+function computerSetupHtml(expired, minutes, status) {
+  const engine = `<div class="cstep-row">${chipRadio('pair-engine', [['claude', 'Claude Code', 'code'], ['codex', 'Codex', 'sparkle']], ai.pairEngine || 'claude')}${chipRadio('pair-os', [['unix', 'macOS · Linux', 'monitor'], ['win', 'Windows', 'grid']], ai.pairOs)}</div>${codeBlock(engineCommand())}${cloudFor(ai.pairEngine === 'codex' ? 'gpt' : 'claude') ? `<small class="cstep-hint">${icon('cloud')} Вход в аккаунт не нужен — модели через облако dotop</small>` : `<small class="cstep-hint">Потом войди: ${ai.pairEngine === 'codex' ? '<code>codex login</code>' : '<code>/login</code> в <code>claude</code>'}</small>`}`;
+  return `<ol class="csteps">${connectStep('download', 'Движок', engine, 'ai-engines')}${connectStep('shield', 'Доступ', accessChips(), 'ai-access')}${connectStep('code', 'В папке проекта', `${codeBlock(agentCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}`, 'ai-computer')}${connectStep('check', 'Готово', status)}</ol>`;
 }
 
 function agentCommand() {
@@ -3648,7 +3680,7 @@ function agentCommand() {
 }
 
 function pairCodeHtml(expired, minutes) {
-  return `<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div>`;
+  return `<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>${icon('link')}</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `${minutes} мин`}</small><button class="icon-btn" data-action="new-code" aria-label="${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}" title="Новый код">${icon('refresh')}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="icon-btn" data-action="share-command" aria-label="Отправить себе" title="Отправить себе">${icon('share')}</button>` : ''}</div>`;
 }
 
 function codeBlock(text, label = 'Скопировать') {
@@ -3656,39 +3688,32 @@ function codeBlock(text, label = 'Скопировать') {
 }
 
 function renderConnect(method = '') {
-  const methods = [['', 'code', 'Компьютер', 'Claude Code или Codex'], ['phone', 'phone', 'Телефон', 'Android · iPhone'], ['box', 'cloud', 'Облако dotop', 'без компьютера, в Плюсе'], ['folder', 'folder', 'Папка', 'в этом браузере'], ['github', 'branch', 'GitHub', 'открытый репозиторий'], ['cloud', 'drive', 'Диски', 'Google, Яндекс']];
-  const active = methods.some(([id]) => id === method) ? method : '';
-  const picker = `<div class="method-grid">${methods.map(([id, iconName, title, text]) => `<a class="method ${id === active ? 'on' : ''}" href="#/ai/connect${id ? `/${id}` : ''}">${icon(iconName)}<b>${title}</b><small>${text}</small>${id === '' ? '<em>лучший вариант</em>' : ''}</a>`).join('')}</div>`;
+  const active = connectMethod(method);
+  const [badgeFor, badge] = connectBadge[deviceKind()];
+  const picker = `<div class="way-grid">${connectWays.map(([id, iconName, title, text]) => `<a class="way ${id === active ? 'on' : ''}" href="#/ai/connect/${id}" ${id === active ? 'aria-current="page"' : ''}><span class="way-mark">${icon(iconName)}</span><b>${title}</b><small>${text}</small>${id === badgeFor ? `<em>${badge}</em>` : ''}</a>`).join('')}</div><div class="way-extras">${connectExtras.map(([id, iconName, title]) => `<a class="link-pill ${id === active ? 'on' : ''}" href="#/ai/connect/${id}">${icon(iconName)}${title}</a>`).join('')}</div>`;
   let body = '';
-  if (active === 'folder') {
-    body = `<section class="block"><h2 class="block-title">Папка в этом браузере</h2><p class="lead">Chrome и Edge на компьютере могут открыть папку и сохранять изменения прямо в неё. Код никуда не загружается. ИИ-задачи в этом режиме не выполняются — для них нужен агент.</p><div class="hero-actions"><button class="btn btn-primary" data-action="local-folder">${icon('folder')} Выбрать папку</button><button class="btn btn-ghost" data-action="demo-source" data-provider="local">Пример</button></div></section>`;
-  } else if (active === 'github') {
-    body = `<section class="block"><h2 class="block-title">GitHub</h2><p class="lead">Открытый репозиторий можно посмотреть без установки. Чтобы ИИ менял код и делал коммиты, склонируй репозиторий на компьютер и подключи папку агентом — так не нужно загружать весь проект на сервер.</p><form id="github-form" class="form"><input name="repository" type="url" placeholder="https://github.com/автор/проект" aria-label="Адрес публичного репозитория" required><button type="submit" class="btn btn-primary btn-block">${icon('download')} Открыть</button><p id="github-status" class="fine" role="status">Публичный репозиторий · только чтение</p></form></section>`;
-  } else if (active === 'box') {
+  if (active === 'box') {
     body = boxPageHtml();
+  } else if (active === 'folder') {
+    body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('folder')} Папка в браузере</h2></div><p class="cstep-hint">Chrome и Edge на компьютере · без ИИ-задач</p><div class="hero-actions"><button class="btn btn-primary" data-action="local-folder">${icon('folder')} Выбрать папку</button><button class="btn btn-ghost" data-action="demo-source" data-provider="local">Пример</button></div></section>`;
+  } else if (active === 'github') {
+    body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('branch')} GitHub</h2></div><form id="github-form" class="form"><input name="repository" type="url" placeholder="https://github.com/автор/проект" aria-label="Адрес публичного репозитория" required><button type="submit" class="btn btn-primary btn-block">${icon('download')} Открыть</button><p id="github-status" class="fine" role="status">Публичный репозиторий · только чтение</p></form></section>`;
   } else if (active === 'cloud') {
-    body = `<section class="block"><h2 class="block-title">Google Drive и Яндекс Диск</h2><p class="lead">Вход через аккаунт заработает после регистрации приложения у Google и Яндекса. Пока проще всего: включи синхронизацию диска на компьютере и подключи синхронизированную папку агентом.</p><div class="hero-actions"><button class="btn btn-ghost" data-action="demo-source" data-provider="google">${icon('drive')} Пример Drive</button><button class="btn btn-ghost" data-action="demo-source" data-provider="yandex">${icon('cloud')} Пример Яндекс</button></div></section>`;
+    body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('drive')} Google Drive и Яндекс Диск</h2></div><p class="cstep-hint">Скоро. Пока — синхронизированная папка на компьютере</p><div class="hero-actions"><button class="btn btn-ghost" data-action="demo-source" data-provider="google">${icon('drive')} Пример Drive</button><button class="btn btn-ghost" data-action="demo-source" data-provider="yandex">${icon('cloud')} Пример Яндекс</button></div></section>`;
   } else if (!online) {
-    body = `<div class="note">${icon('lock')}<p>Агент подключается к серверу dotop. Открой опубликованный сайт или запусти сервер командой <code>npm start</code>.</p></div>`;
+    body = `<div class="note">${icon('lock')}<p>Агент подключается к серверу dotop. Открой опубликованный сайт или запусти <code>npm start</code>.</p></div>`;
   } else if (!me) {
-    body = `<div class="narrow-block">${loginCard('Компьютер привязывается к твоему аккаунту')}</div>`;
+    body = `<div class="narrow-block">${loginCard('Устройство привязывается к твоему аккаунту')}</div>`;
   } else {
     const expired = !ai.pair || ai.pair.expiresAt < Date.now();
     const minutes = ai.pair ? Math.max(0, Math.round((ai.pair.expiresAt - Date.now()) / 60000)) : 0;
     const status = ai.paired
-      ? `<div class="pair-status ok">${icon('check')}<div><b>Компьютер «${escapeHtml(ai.paired.name)}» подключён</b><small>Проект появится через пару секунд</small></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
-      : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём компьютер</b><small>Страница обновится сама, когда агент подключится</small></div></div>`;
-    body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : `<ol class="setup">
-<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudFor('claude') ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако dotop' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudFor('claude') ? 'Этого достаточно для облака dotop. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudFor('gpt') ? 'Для облака dotop этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
-<li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
-<li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}<p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
-<li><h3>Готово</h3>${status}</li></ol>`;
+      ? `<div class="pair-status ok">${icon('check')}<div><b>«${escapeHtml(ai.paired.name)}» подключён</b></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
+      : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём устройство</b></div></div>`;
+    body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : computerSetupHtml(expired, minutes, status);
   }
-  return `<div class="page">${aiNav('connect')}<h1 class="page-title">Подключи проект</h1>${cloudCardHtml()}${active === '' ? ownKeysHtml() : ''}${picker}${body}${active === '' ? aiStorageHtml() : ''}</div>`;
-}
-
-function aiStorageHtml() {
-  return `<section class="block storage"><h2 class="block-title">Почему проект не загружается на сервер</h2><div class="storage-grid"><div><b>${icon('code')} Агент на компьютере</b><p>Задачи выполняются там, где лежит проект — хоть 1000 ГБ. Сайт передаёт только текст задачи и шаги работы.</p></div><div><b>${icon('branch')} Только Git</b><p>Если компьютер выключен, проект можно держать в репозитории и подключить облачную машину с агентом: она клонирует только нужную ветку.</p></div><div><b>${icon('lock')} Доступ</b><p>Предел (анализ, правки, полный) задаёшь на компьютере. Другим людям можно открыть просмотр или постановку задач.</p></div></div></section>`;
+  const models = active === 'pc' || active === 'phone' ? `${cloudCardHtml()}${active === 'pc' ? ownKeysHtml() : ''}` : '';
+  return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${picker}${body}${models}</div>`;
 }
 
 async function ensurePairCode(force = false) {
@@ -4151,7 +4176,7 @@ function updateWorkspaceHead(id) {
 
 function afterAiRender(current, changedPage) {
   const page = current.page === 'connections' ? 'connect' : current.page;
-  if (page === 'connect' && (!current.extra || current.extra === 'phone')) ensurePairCode();
+  if (page === 'connect' && ['pc', 'phone'].includes(connectMethod(current.extra))) ensurePairCode();
   if (page === 'w' && current.extra) {
     loadWorkspace(current.extra);
     const detail = ai.details.get(current.extra);
@@ -4267,26 +4292,21 @@ function ownKeysHtml() {
     return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${via}</small></span>${state}</div>`;
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
-  return `<section class="own-keys" aria-labelledby="own-keys-title"><div class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b id="own-keys-title">Свой ключ API</b><p>Задачи идут через dotop, но на твоём ключе Anthropic или OpenAI: платишь провайдеру сам, по его ценам, — Плюс и лимит облака не нужны. Ключ хранится зашифрованным; целиком его больше не покажем никому, даже тебе.</p></div></div>${rows}${used}</section>`;
+  const saved = Object.values(cloud.own || {}).some(Boolean);
+  return `<details class="own-keys" ${ai.ownKeyOpen ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b>Свой ключ API</b><small>${saved ? 'Подключён' : 'Anthropic или OpenAI — платишь провайдеру сам'}</small></div>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
 }
 
 function cloudCardHtml() {
   const cloud = online ? remote?.cloud : null;
   if (!cloud?.available) return '';
   if (cloud.region === 'blocked') {
-    return `<section class="cloud-card off"><span class="cloud-mark">${icon('lock')}</span><div><b>Облако dotop недоступно в твоём регионе</b><p>Можно подключить свой Claude Code или Codex — на свой страх и риск: их сервисы официально не работают в твоём регионе и могут заблокировать аккаунт. Мы за это не отвечаем.</p></div></section>`;
+    return `<section class="models-card off"><span class="cloud-mark">${icon('lock')}</span><div class="models-main"><b>Модели через dotop недоступны в твоём регионе</b><small>Можно свой Claude Code или Codex — на свой риск</small></div>${helpLink('ai-engines')}</section>`;
   }
-  const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
-  const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
-  const balance = `<div class="cloud-balance"><span>Баланс <b>${dollars(cloud.balanceUsd)}</b></span><button class="btn btn-ghost btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить</button></div>`;
-  if (cloud.needsPay) {
-    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако dotop — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через dotop: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${dollars(cloud.includedUsd)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
-  }
+  const engines = cloud.claude && cloud.gpt ? 'Claude · GPT' : cloud.gpt ? 'GPT' : 'Claude';
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
-  const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? (cloud.plusPaid ? 'Из Плюса' : 'Из пробного Плюса') : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
-  const paid = cloud.paidUsd ? `<small>С баланса в этом месяце: ${dollars(cloud.paidUsd)}</small>` : '';
-  const more = cloud.plusPaid ? '' : cloud.plus ? `<small>В пробном Плюсе облако на ${dollars(cloud.trialUsd)}, в <button class="text-link inline" data-action="plus">оплаченном</button> — на ${dollars(cloud.includedUsd)} в месяц.</small>` : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${dollars(cloud.includedUsd)} в месяц включено.</small>`;
-  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако dotop</b><p>Задачи выполняет ${engines} через dotop: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
+  const meter = cloud.limitUsd > 0 && !cloud.needsPay ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div>` : '';
+  const line = cloud.needsPay ? 'По балансу или в Плюсе' : cloud.limitUsd > 0 ? `${cloud.plus ? 'Плюс' : 'Бесплатно'} · ${share}% за месяц${share >= 100 ? ' · дальше с баланса' : ''}` : 'Без своего аккаунта';
+  return `<section class="models-card"><span class="cloud-mark">${icon('sparkle')}</span><div class="models-main"><b>Модели ${engines} через dotop</b><small>${line}</small>${meter}</div><span class="models-balance"><b>${dollars(cloud.balanceUsd)}</b><button class="icon-btn" data-action="cloud-topup" aria-label="Пополнить баланс" title="Пополнить">${icon('plus')}</button>${cloud.plus ? '' : `<button class="icon-btn" data-action="plus" aria-label="Плюс" title="Плюс">${icon('crown')}</button>`}</span>${helpLink('ai-engines')}</section>`;
 }
 
 // The cloud's money: cents always shown below $100, so a balance of $0.60 does not read as nothing.
@@ -4505,6 +4525,15 @@ function storeGalleryHtml(project) {
   return `<div class="store-media"><div class="store-gallery">${slidesHtml}</div>${controls}</div>`;
 }
 
+// «$0.99», on sale «$4.99 −50%»: the price the Steam store shows, read when the post is made and every 12 hours.
+function steamPriceText(project) {
+  const price = project.steam?.price;
+  if (!price || !Number.isFinite(price.amount)) return '';
+  let text = price.text;
+  if (!text) { try { text = new Intl.NumberFormat('en-US', { style: 'currency', currency: price.currency || 'USD' }).format(price.amount / 100); } catch { text = `$${(price.amount / 100).toFixed(2)}`; } }
+  return `${text}${price.discount ? ` −${price.discount}%` : ''}`;
+}
+
 function storeLinksHtml(project) {
   const links = (project.links?.length ? project.links : [project.url]).map(linkKind).filter(Boolean);
   const [first, ...rest] = links;
@@ -4512,7 +4541,7 @@ function storeLinksHtml(project) {
   const play = project.demo ? `<button class="btn btn-grad store-cta" data-action="play-demo" data-id="${escapeHtml(project.id)}">${icon('play')} Играть в браузере${rating ? ` <small class="cta-rating">★${rating} · ${project.demoRating.count}</small>` : ''}</button>` : '';
   const tracked = html => html.replace('<a ', `<a data-action="post-link" data-id="${escapeHtml(project.id)}" `);
   const primary = play ? play + (first ? tracked(externalLink(first.url, 'link-pill', `${icon(first.icon)}${escapeHtml(linkCta[first.kind] || first.label)}`)) : '') : first
-    ? tracked(externalLink(first.url, 'btn btn-primary store-cta', `${icon(first.icon)} ${escapeHtml(first.kind === 'steam' && project.steam?.status === 'coming' ? 'В желаемое Steam' : linkCta[first.kind] || 'Открыть сайт')}`))
+    ? tracked(externalLink(first.url, 'btn btn-primary store-cta', `${icon(first.icon)} ${escapeHtml(first.kind === 'steam' && project.steam?.status === 'coming' ? 'В желаемое Steam' : linkCta[first.kind] || 'Открыть сайт')}${first.kind === 'steam' && steamPriceText(project) ? ` <small class="cta-price">${escapeHtml(steamPriceText(project))}</small>` : ''}`))
     : project.id === 'contour' ? `<button class="btn btn-primary store-cta" data-action="open-demo">${icon('play')} Попробовать</button>` : '';
   const trailer = safeUrl(project.video) ? externalLink(safeUrl(project.video), 'link-pill', `${icon('play')}Трейлер`) : '';
   const pills = rest.map(link => externalLink(link.url, 'link-pill', `${icon(link.icon)}${escapeHtml(link.label)}`)).join('');
@@ -4525,7 +4554,7 @@ function storeFactsHtml(project) {
   const facts = [
     ['flag', 'Стадия', labelOf(postStages, project.stage)],
     ['monitor', 'Платформы', list(postPlatforms, project.platforms)],
-    ['coins', 'Цена', labelOf(postPricing, project.pricing)],
+    ['coins', 'Цена', steamPriceText(project) ? `${steamPriceText(project)} в Steam` : labelOf(postPricing, project.pricing)],
     ['users', 'Автор ищет', list(postSeeking, project.seeking)],
     [project.ai ? 'sparkle' : 'code', 'Сделано с', made]
   ].filter(([, , value]) => value);
@@ -5734,6 +5763,7 @@ document.addEventListener('click', async event => {
     else location.hash = route().section === 'inbox' ? '#/inbox' : '#/feed';
   } else if (action === 'publish') openPublish();
   else if (action === 'gift') openGift(id, target.dataset.gift);
+  else if (action === 'support-open') openGift(id, defaultGiftId());
   else if (action === 'supporters') openSupporters(id);
   else if (action === 'funding-edit') openFunding(id);
   else if (action === 'funding-request') openFundingRequest(id);
@@ -5742,6 +5772,7 @@ document.addEventListener('click', async event => {
   else if (action === 'folder-publish') publishFromFolder(id);
   else if (action === 'engines-info') openEngines(id);
   else if (action === 'cloud-usage') openCloudUsage();
+  else if (action === 'help') go(target.dataset.href || '#/help');
   else if (action === 'box-start' || action === 'box-stop') {
     target.disabled = true;
     try {
@@ -6519,6 +6550,7 @@ document.addEventListener('submit', async event => {
 });
 
 document.addEventListener('input', event => {
+  if (event.target.name === 'kb-search') { filterHelp(event.target.value); return; }
   if (event.target.name === 'tune-effort') {
     const engine = event.target.dataset.engine;
     setTuneEffort(event.target.dataset.id, engine, effortLevels(engine)[Number(event.target.value)]);
@@ -6615,6 +6647,7 @@ document.addEventListener('change', async event => {
   const target = event.target;
   if (target.name === 'pair-allow') { ai.pairAllow = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-os') { ai.pairOs = target.value; renderKeepingInput(); }
+  else if (target.name === 'pair-engine') { ai.pairEngine = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-awake') { ai.pairAwake = target.checked; renderKeepingInput(); }
   else if (target.name === 'box-size') { ai.boxSize = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-godot') { ai.pairGodot = target.checked; renderKeepingInput(); }
@@ -7640,52 +7673,48 @@ function linkHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
-// The block is one row that folds: «Поддержать проект», what is raised and a thin bar. On a phone it starts
-// folded and the row's «Поддержать» opens the gifts; on a computer it starts open. A redraw (after a gift)
-// keeps it as it was.
-const supportOpenByDefault = () => (globalThis.innerWidth || 0) > 760;
-
-function supportSectionHtml(project, open = supportOpenByDefault()) {
-  if (!online) return '';
-  const funding = project.funding || {};
-  const mine = isMine(project.handle);
-  const pid = escapeHtml(project.id);
+// What is raised: «250 из 1 000 искр · 3 человека» and a thin bar — on the post's row and in the gift panel.
+function supportProgress(funding) {
   const raised = Number(funding.raised) || 0;
   const goal = Number(funding.goal) || 0;
-  const anything = raised || goal || funding.link || funding.investors || funding.text;
-  // The author sees the block only once there is something in it, or a quiet way to start.
-  if (mine && !anything) {
-    return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, твоя страница для денег (Boosty, Patreon) и кнопка для инвесторов</small></span>${icon('chevronRight')}</button>`);
-  }
   const share = goal ? Math.min(100, Math.round(raised / goal * 100)) : 0;
   const sum = `${number.format(raised)}${goal ? ` из ${number.format(goal)}` : ''} ${plural(goal || raised, 'искра', 'искры', 'искр')}`;
   const people = funding.people ? ` · ${funding.people} ${plural(funding.people, 'человек', 'человека', 'человек')}` : '';
   const bar = goal ? `<span class="support-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${share}" aria-label="Собрано ${share}%"><i style="width:${share}%"></i></span>` : '';
-  const summary = `<summary class="support-summary"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b><small><span class="support-sum">${sum}</span>${people}</small></span>${mine ? '' : '<span class="support-open">Поддержать</span>'}${icon('chevronDown')}${bar}</summary>`;
-  const goalText = funding.text ? `<p class="support-goal">${icon('flag')}<span>${escapeHtml(funding.text)}</span></p>` : '';
+  return { sum, people, bar };
+}
+
+// The block on a post is one row: the goal, who already helped and «Поддержать». The button opens the gift
+// panel at once — the gifts, the note, money by the author's link and the goal all live there.
+function supportSectionHtml(project) {
+  if (!online) return '';
+  const funding = project.funding || {};
+  const mine = isMine(project.handle);
+  const pid = escapeHtml(project.id);
+  const anything = Number(funding.raised) || Number(funding.goal) || funding.link || funding.investors || funding.text;
+  // The author sees the block only once there is something in it, or a quiet way to start.
+  if (mine && !anything) {
+    return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, ссылка для денег, инвесторы</small></span>${icon('chevronRight')}</button>`);
+  }
+  const { sum, people, bar } = supportProgress(funding);
+  const supporters = (funding.supporters || []).slice(0, 4);
+  const faces = supporters.length ? `<button class="support-faces mini" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}</button>` : '';
+  const action = mine
+    ? `<button class="icon-btn support-edit" data-action="funding-edit" data-id="${pid}" aria-label="Настроить сбор">${icon('pen')}</button>`
+    : `<button class="support-open" data-action="support-open" data-id="${pid}">${icon('sparkle')} Поддержать</button>`;
+  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b><small><span class="support-sum">${sum}</span>${people}</small></span>${faces}${action}${bar}</div></section>`;
+}
+
+// The gift the panel opens with: the biggest one the balance covers, or the smallest.
+function defaultGiftId() {
   const balance = sparksBalance();
-  const gifts = mine ? '' : `<div class="gift-grid">${postGifts.map(gift => `<button class="gift ${gift.price > balance && me ? 'short' : ''}" data-action="gift" data-id="${pid}" data-gift="${gift.id}" aria-label="${escapeHtml(gift.label)} — ${gift.price} искр"><i class="gift-ico g-${gift.id}">${icon(gift.icon)}</i><b>${escapeHtml(gift.label)}</b><small>${icon('sparkle')}${gift.price}</small></button>`).join('')}</div>`;
-  const supporters = (funding.supporters || []).slice(0, 8);
-  const faces = supporters.length ? `<button class="support-faces" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}<small>${funding.people > supporters.length ? `и ещё ${funding.people - supporters.length}` : 'Все поддержавшие'}</small>${icon('chevronRight')}</button>` : '';
-  const recent = (funding.recent || []).slice(0, 3).map(item => {
-    const gift = giftById(item.gift);
-    return `<div class="gift-row-line"><i class="gift-ico small g-${escapeHtml(item.gift)}">${icon(gift?.icon || 'sparkle')}</i><span><b>${escapeHtml(item.name)}</b> · ${escapeHtml(gift?.label || 'Подарок')}${item.text ? `<em>«${escapeHtml(item.text)}»</em>` : ''}</span><small>+${item.amount}</small></div>`;
-  }).join('');
-  const host = funding.link ? linkHost(funding.link) : '';
-  const money = funding.link ? `${externalLink(funding.link, 'btn btn-ghost btn-sm support-money', `${icon('coins')} Деньгами${host ? `<small>${escapeHtml(host)}</small>` : ''}`)}` : '';
-  const investors = funding.investors && mine ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Инвестиции», письмо придёт в чат.</p>` : '';
-  const foot = mine
-    ? `<button class="btn btn-ghost btn-sm btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — dotop их не видит.</p>`
-    : `<p class="support-note">${me ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}. ` : ''}Искры дают за помощь авторам — <button class="text-link inline" data-action="sparks-sheet">как заработать</button>.${funding.link ? ' Деньги по ссылке идут автору напрямую.' : ''}</p>`;
-  const body = `<div class="support">${goalText}${gifts}${faces}${recent ? `<div class="gift-recent">${recent}</div>` : ''}${money || investors ? `<div class="support-actions">${money}${investors}</div>` : ''}${foot}</div>`;
-  return `<section class="post-section support-section"><details class="support-fold" data-support="${pid}" ${open ? 'open' : ''}>${summary}${body}</details></section>`;
+  return [...postGifts].reverse().find(gift => gift.price <= balance && gift.price <= 50)?.id || postGifts[0].id;
 }
 
 function rerenderSupport(projectId) {
   const project = projectById(projectId);
-  const fold = modal.querySelector?.(`[data-support="${projectId}"]`);
-  const block = fold?.closest('.post-section');
-  if (project && block) block.outerHTML = supportSectionHtml(project, fold.open ?? supportOpenByDefault()) || '<span hidden></span>';
+  const block = modal.querySelector?.(`[data-support="${projectId}"]`)?.closest('.post-section');
+  if (project && block) block.outerHTML = supportSectionHtml(project) || '<span hidden></span>';
 }
 
 // A gift: what it says, an optional note for the author, and the price from the balance.
@@ -7696,7 +7725,12 @@ function openGift(projectId, giftId) {
   if (!project || !gift) return;
   const balance = sparksBalance();
   const enough = balance >= gift.price;
-  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Подарок</b><span></span></div><div class="gift-hero"><i class="gift-ico big g-${gift.id}">${icon(gift.icon)}</i><h3>${escapeHtml(gift.label)}</h3><p>${escapeHtml(gift.hint)} · для «${escapeHtml(project.title)}»</p><span class="gift-price">${icon('sparkle')}${gift.price}</span></div><div class="gift-pick">${postGifts.map(item => `<button type="button" class="${item.id === gift.id ? 'on' : ''}" data-pick="${item.id}" aria-pressed="${item.id === gift.id}"><i class="gift-ico small g-${item.id}">${icon(item.icon)}</i><small>${item.price}</small></button>`).join('')}</div><textarea class="field" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${icon('send')} Подарить за ${gift.price} ${plural(gift.price, 'искру', 'искры', 'искр')}</button><p class="support-note">${enough ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - gift.price}.` : `Нужно ${gift.price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`} Все увидят, кто и что подарил.</p></div>`, 'gift');
+  const funding = project.funding || {};
+  const { sum, people, bar } = supportProgress(funding);
+  const goal = `<div class="gift-goal">${funding.text ? `<b>${icon('flag')}${escapeHtml(funding.text)}</b>` : ''}<small>${sum}${people}</small>${bar}</div>`;
+  const host = funding.link ? linkHost(funding.link) : '';
+  const extras = funding.link || (funding.supporters || []).length ? `<div class="gift-extras">${funding.link ? externalLink(funding.link, 'link-pill', `${icon('coins')}Деньгами${host ? ` · ${escapeHtml(host)}` : ''}`) : ''}${(funding.supporters || []).length ? `<button class="link-pill" data-action="supporters" data-id="${escapeHtml(project.id)}">${icon('users')}Кто поддержал</button>` : ''}</div>` : '';
+  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}<div class="gift-hero"><i class="gift-ico big g-${gift.id}">${icon(gift.icon)}</i><h3>${escapeHtml(gift.label)}</h3><p>${escapeHtml(gift.hint)}</p><span class="gift-price">${icon('sparkle')}${gift.price}</span></div><div class="gift-pick">${postGifts.map(item => `<button type="button" class="${item.id === gift.id ? 'on' : ''}" data-pick="${item.id}" aria-pressed="${item.id === gift.id}"><i class="gift-ico small g-${item.id}">${icon(item.icon)}</i><small>${item.price}</small></button>`).join('')}</div><textarea class="field" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${icon('send')} Подарить за ${gift.price} ${plural(gift.price, 'искру', 'искры', 'искр')}</button><p class="support-note">${enough ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - gift.price}.` : `Нужно ${gift.price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`}</p>${extras}</div>`, 'gift');
   dialog.querySelectorAll('[data-pick]').forEach(button => button.addEventListener('click', () => {
     const note = dialog.querySelector('textarea').value;
     openGift(projectId, button.dataset.pick);
@@ -8403,6 +8437,63 @@ function iconSeg(name, options, current, captions = false) {
   return `<div class="seg icon-seg ${captions ? 'cap-seg' : ''}" role="radiogroup">${options.map(([value, label, iconName, extra = {}]) => `<button role="radio" aria-checked="${value === current}" class="${value === current ? 'on' : ''} ${extra.wide ? 'wide' : ''}" data-action="set-option" data-name="${name}" data-value="${value}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(iconName)}${extra.wide ? `<span>${escapeHtml(label)}</span>` : extra.caption ? `<small>${escapeHtml(extra.caption)}</small>` : ''}</button>`).join('')}</div>`;
 }
 
+/* «Справка»: sections and short articles from help.js. The index has a search box; an article has the list of
+   all articles beside it on a wide screen and the rest of its section under it. */
+function helpBlockHtml(block) {
+  const [kind, ...rest] = block;
+  const list = items => items.map(([iconName, title, text]) => [icon(iconName), escapeHtml(title), escapeHtml(text || '')]);
+  if (kind === 'steps') return `<ol class="kb-steps">${list(rest[0]).map(([mark, title, text]) => `<li><span class="kb-step-mark">${mark}</span><span><b>${title}</b>${text ? `<small>${text}</small>` : ''}</span></li>`).join('')}</ol>`;
+  if (kind === 'tiles') return `<div class="kb-tiles">${list(rest[0]).map(([mark, title, text]) => `<div class="kb-tile">${mark}<b>${title}</b>${text ? `<small>${text}</small>` : ''}</div>`).join('')}</div>`;
+  if (kind === 'flow') return `<div class="kb-flow">${list(rest[0]).map(([mark, title, text]) => `<div class="kb-node">${mark}<b>${title}</b>${text ? `<small>${text}</small>` : ''}</div>`).join(`<i class="kb-arrow">${icon('chevronRight')}</i>`)}</div>`;
+  if (kind === 'table') return `<div class="kb-table"><table><thead><tr>${rest[0].map(cell => `<th>${escapeHtml(cell)}</th>`).join('')}</tr></thead><tbody>${rest[1].map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if (kind === 'tip') return `<p class="kb-tip">${icon('bulb')}<span>${escapeHtml(rest[0])}</span></p>`;
+  if (kind === 'code') return codeBlock(rest[0]);
+  if (kind === 'cta') {
+    const [target, label, iconName] = rest;
+    return target.startsWith('#') ? `<a class="btn btn-primary kb-cta" href="${escapeHtml(target)}">${icon(iconName)} ${escapeHtml(label)}</a>` : `<button class="btn btn-primary kb-cta" data-action="${escapeHtml(target)}">${icon(iconName)} ${escapeHtml(label)}</button>`;
+  }
+  return `<p class="kb-text">${escapeHtml(rest[0])}</p>`;
+}
+
+// What is typed in the search box stays across redraws of the page.
+let helpQuery = '';
+const helpMatch = (article, query) => String(query || '').toLowerCase().split(/\s+/).filter(Boolean).every(word => helpText(article).includes(word));
+
+function renderHelp(id) {
+  const article = helpById(id);
+  const inSection = section => helpArticles.filter(item => item.section === section);
+  if (!article) {
+    const found = helpArticles.filter(item => helpMatch(item, helpQuery));
+    const sections = helpSections.map(section => {
+      const items = inSection(section.id);
+      const any = items.some(item => found.includes(item));
+      return `<section class="kb-sec" data-help-sec ${any ? '' : 'hidden'}><h2>${icon(section.icon)}${escapeHtml(section.title)}</h2><div class="kb-links">${items.map(item => `<a class="kb-link" href="#/help/${item.id}" data-help-text="${escapeHtml(helpText(item))}" ${found.includes(item) ? '' : 'hidden'}><span class="kb-link-mark">${icon(item.icon)}</span><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.lead)}</small></span>${icon('chevronRight')}</a>`).join('')}</div></section>`;
+    }).join('');
+    return `<div class="page kb-page"><div class="kb-hero"><span class="kb-mark">${icon('question')}</span><h1>Справка dotop</h1><label class="kb-search">${icon('search')}<input type="search" name="kb-search" value="${escapeHtml(helpQuery)}" placeholder="Поиск: Android, искры, Steam…" aria-label="Поиск по справке" autocomplete="off"></label></div><p class="kb-empty" ${found.length ? 'hidden' : ''}>Ничего не нашлось</p><div class="kb-secs">${sections}</div></div>`;
+  }
+  const nav = helpSections.map(section => `<div class="kb-group"><b>${icon(section.icon)}${escapeHtml(section.title)}</b>${inSection(section.id).map(item => `<a href="#/help/${item.id}" class="${item.id === article.id ? 'on' : ''}" ${item.id === article.id ? 'aria-current="page"' : ''}>${escapeHtml(item.title)}</a>`).join('')}</div>`).join('');
+  const next = inSection(article.section).filter(item => item.id !== article.id);
+  const section = helpSections.find(item => item.id === article.section);
+  return `<div class="page kb-page"><div class="kb-layout"><nav class="kb-nav" aria-label="Статьи справки">${nav}</nav><article class="kb-article"><a class="kb-back" href="#/help">${icon('chevronLeft')} Справка · ${escapeHtml(section?.title || '')}</a><span class="kb-art-mark">${icon(article.icon)}</span><h1>${escapeHtml(article.title)}</h1><p class="lead">${escapeHtml(article.lead)}</p>${article.blocks.map(helpBlockHtml).join('')}${next.length ? `<div class="kb-next"><b>Ещё в разделе</b>${next.map(item => `<a class="link-pill" href="#/help/${item.id}">${icon(item.icon)}${escapeHtml(item.title)}</a>`).join('')}</div>` : ''}</article></div></div>`;
+}
+
+// Typing filters the list in place, without a redraw, so the cursor stays where it is.
+function filterHelp(query) {
+  helpQuery = String(query || '');
+  let shown = 0;
+  main.querySelectorAll('[data-help-sec]').forEach(section => {
+    let any = false;
+    section.querySelectorAll('.kb-link').forEach(link => {
+      const hit = String(helpQuery).toLowerCase().split(/\s+/).filter(Boolean).every(word => link.dataset.helpText.includes(word));
+      link.hidden = !hit;
+      if (hit) { any = true; shown += 1; }
+    });
+    section.hidden = !any;
+  });
+  const empty = main.querySelector('.kb-empty');
+  if (empty) empty.hidden = shown > 0;
+}
+
 function settingsRow(attrs, iconName, title, hint = '', end = icon('chevronRight')) {
   return `<button class="set-row" ${attrs}><span class="row-mark">${icon(iconName)}</span><span><b>${title}</b>${hint ? `<small>${hint}</small>` : ''}</span>${end}</button>`;
 }
@@ -8427,7 +8518,7 @@ function renderSettings() {
   const feed = `${settingsRow('data-action="feed-prefs"', 'sparkle', 'Твоя лента', 'Темы и авторы: больше, меньше или никогда')}${settingsToggle('sound', 'music', 'Звук видео в ленте', 'Видео в ленте начинают играть со звуком', readSetting(SOUND_KEY, '0') === '1')}${settingsToggle('saver', 'download', 'Экономия трафика', 'Видео не играют сами, следующие посты не грузятся заранее', dataSaver)}${settingsRow('data-action="reset-taste"', 'refresh', 'Начать ленту заново', 'Забыть, что лента узнала о тебе', '')}`;
   const look = `<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
   const leave = online && me ? `<button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
-  return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
+  return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${section('Помощь', settingsRow('data-action="help"', 'question', 'Справка', 'Как всё работает — от А до Я'))}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
 }
 
 function rerenderSettings() {

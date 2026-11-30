@@ -19,7 +19,21 @@ export function cleanSteam(value, current = {}) {
   const checklist = { ...(current.checklist || {}) };
   for (const item of manualSteamItems) if (typeof source.checklist?.[item.id] === 'boolean') checklist[item.id] = source.checklist[item.id];
   const releaseAt = Number(source.releaseAt) > 0 ? Math.round(Number(source.releaseAt)) : source.releaseAt === 0 ? 0 : current.releaseAt || 0;
-  return { status, checklist, releaseAt };
+  const price = source.price !== undefined ? cleanSteamPrice(source.price) : cleanSteamPrice(current.price);
+  return { status, checklist, releaseAt, price };
+}
+
+// The price from the Steam store: cents, the currency, the sale percent and Steam's own text («$0.99»).
+export function cleanSteamPrice(value) {
+  if (!value || typeof value !== 'object') return null;
+  const amount = Math.round(Number(value.amount));
+  if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) return null;
+  return {
+    amount, initial: Math.max(amount, Math.round(Number(value.initial) || amount)),
+    currency: /^[A-Z]{3}$/.test(value.currency) ? value.currency : 'USD',
+    discount: Math.max(0, Math.min(99, Math.round(Number(value.discount) || 0))),
+    text: String(value.text || '').trim().slice(0, 24)
+  };
 }
 
 /* The way to Steam: what the author ticks, what the feed proves and what the repository shows */

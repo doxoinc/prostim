@@ -56,7 +56,7 @@ mkdir -p "$WORK/.prostim"
 DOTOP_CONFIG="$WORK/.prostim/agent.json" node -e '
   const fs = require("fs"), file = process.env.DOTOP_CONFIG;
   let config = {}; try { config = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
-  Object.assign(config, { server: process.env.DOTOP_SERVER, token: process.env.DOTOP_TOKEN, allow: "full", name: "Облако dotop" });
+  Object.assign(config, { server: process.env.DOTOP_SERVER, token: process.env.DOTOP_TOKEN, allow: "full", name: "Облачный ПК" });
   config.workspaces ||= [];
   fs.writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 });
 '
