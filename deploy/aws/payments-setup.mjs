@@ -55,7 +55,9 @@ function ask(question, { secret = false } = {}) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     let muted = false;
     if (secret) rl._writeToOutput = text => { if (!muted) rl.output.write(text); };
-    rl.question(question, answer => { rl.close(); if (secret) process.stdout.write('\n'); resolve(answer.trim()); });
+    // A pasted key may come wrapped in the terminal's paste markers or with a stray space or line break.
+    const clean = text => secret ? text.replace(/\x1b\[20[01]~/g, '').replace(/[\s\x00-\x1f\x7f]/g, '') : text.trim();
+    rl.question(question, answer => { rl.close(); if (secret) process.stdout.write('\n'); resolve(clean(answer)); });
     muted = secret;
   });
 }
@@ -76,7 +78,11 @@ async function getJson(url, options = {}) {
 async function fromRender(apiKey) {
   const headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' };
   const services = await getJson('https://api.render.com/v1/services?limit=100', { headers });
-  if (!services.ok) throw new Error(`Render не пустил с этим ключом (${services.status})`);
+  if (services.status === 401) {
+    // The table on the settings page shows the key cut short («rnd_11qj…»): the whole key is shown only once.
+    throw Object.assign(new Error(`Render не принял ключ: пришло ${apiKey.length} символов${apiKey.startsWith('rnd_') ? '' : ', а ключ Render начинается с rnd_'}. Целиком ключ показывается один раз — в окне сразу после «Create API key»; копия из таблицы обрезана`), { retry: true });
+  }
+  if (!services.ok) throw new Error(`Render ответил ${services.status}`);
   const wanted = RENDER_SERVICE.toLowerCase().replace(/[^a-z0-9]/g, '');
   const service = services.data.map(item => item.service).find(item => item.name.toLowerCase().replace(/[^a-z0-9]/g, '') === wanted)
     || services.data.map(item => item.service).find(item => item.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes('box26'));
@@ -175,9 +181,13 @@ if (checkOnly) {
   for (const name of Object.keys(KEYS)) console.log(`  ${saved[name] ? '•' : ' '} ${name}${saved[name] ? '' : ' — нет'}`);
 } else {
   say(`Откуда взять ключи — «${RENDER_SERVICE}» на Render`);
-  const renderKey = process.env.RENDER_API_KEY || await ask('  Ключ Render API (Render → Account Settings → API Keys; Enter — ввести ключи вручную): ', { secret: true });
-  if (renderKey) {
-    try { keys = { ...keys, ...await fromRender(renderKey) }; } catch (error) { bad(error.message); }
+  let renderKey = process.env.RENDER_API_KEY || await ask('  Ключ Render API (Render → Account Settings → API Keys; ввод скрыт; Enter — ввести ключи вручную): ', { secret: true });
+  for (let attempt = 1; renderKey; attempt += 1) {
+    try { keys = { ...keys, ...await fromRender(renderKey) }; break; } catch (error) {
+      bad(error.message);
+      if (!error.retry || attempt >= 3) break;
+      renderKey = await ask('  Ещё раз ключ Render API (Enter — ввести ключи вручную): ', { secret: true });
+    }
   }
   for (const name of Object.keys(KEYS)) {
     if (keys[name]) continue;
