@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- dotop brand images: avatars for Telegram, Instagram and the like, logos, a banner. ?v=<name> draws one;
+     render.mjs saves each as PNG. The mark comes from site/src/icons.js, the name is Inter 900. -->
+<html lang="ru"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800;900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: transparent; }
+  .canvas { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; font-family: Inter, sans-serif; }
+  .dark { background: radial-gradient(70% 60% at 30% 20%, #3a1020 0%, #120709 55%, #070405 100%); }
+  .grad { background: linear-gradient(135deg, #ff2e63 0%, #ff5f3d 50%, #ffb03b 100%); }
+  .light { background: #f6f4ef; }
+  .glow::before { content: ""; position: absolute; inset: -20%; background: radial-gradient(40% 35% at 70% 80%, rgba(255,176,59,.35), transparent 70%), radial-gradient(45% 40% at 20% 15%, rgba(255,46,99,.4), transparent 70%); }
+  .tile { position: relative; display: grid; place-items: center; background: #f2f1ee; color: #0b0b0c; box-shadow: 0 0.08em 0.3em rgba(0,0,0,.35); }
+  .tile.dark-tile { background: #0d0b0c; color: #f2f1ee; }
+  .bare { position: relative; display: grid; place-items: center; }
+  svg { width: 100%; height: 100%; display: block; }
+  .row { position: relative; display: flex; align-items: center; }
+  .name { font-weight: 900; letter-spacing: -.06em; line-height: 1; white-space: nowrap; background: linear-gradient(100deg, #ff2e63, #ff6a3f 50%, #ffb03b); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .04em; }
+  .app { font-weight: 800; letter-spacing: -.03em; }
+  .sub { font-weight: 700; letter-spacing: .14em; }
+</style></head><body><div id="root"></div>
+<script type="module">
+import { logoMark } from '../../site/src/icons.js';
+const tile = (size, extra = '') => `<div class="tile ${extra}" style="width:${size}px;height:${size}px;border-radius:${size * 0.285}px"><div style="width:${size * 0.7}px;height:${size * 0.7}px">${logoMark}</div></div>`;
+const bare = (size, color) => `<div class="bare" style="width:${size}px;height:${size}px;color:${color}">${logoMark}</div>`;
+const word = (size, appColor) => `<span class="name" style="font-size:${size}px">dotop</span><span class="app" style="font-size:${size * 0.47}px;color:${appColor};align-self:flex-end;margin-bottom:${size * 0.17}px">.app</span>`;
+const box = (w, h, cls, inner) => `<div class="canvas ${cls}" style="width:${w}px;height:${h}px">${inner}</div>`;
+const variants = {
+  // Avatars, 1024×1024: everything inside the middle circle, as Telegram and Instagram crop it round.
+  'avatar-dark': () => box(1024, 1024, 'dark glow', tile(500)),
+  'avatar-gradient': () => box(1024, 1024, 'grad', bare(620, '#fff')),
+  'avatar-light': () => box(1024, 1024, 'light', tile(500, 'dark-tile')),
+  'avatar-black': () => box(1024, 1024, '', bare(600, '#fff')).replace('class="canvas "', 'class="canvas" ') .replace('style="width:1024px;height:1024px"', 'style="width:1024px;height:1024px;background:#0b0b0c"'),
+  // The mark alone on a clear background
+  'mark-transparent': () => box(1024, 1024, '', tile(900)),
+  // Logos: mark + name
+  'logo-dark': () => box(2400, 800, 'dark glow', `<div class="row" style="gap:70px">${tile(380)}<div class="row">${word(330, 'rgba(255,255,255,.92)')}</div></div>`),
+  'logo-light': () => box(2400, 800, 'light', `<div class="row" style="gap:70px">${tile(380, 'dark-tile')}<div class="row">${word(330, '#141414')}</div></div>`),
+  'logo-transparent-for-dark': () => box(2400, 800, '', `<div class="row" style="gap:70px">${tile(380)}<div class="row">${word(330, '#ffffff')}</div></div>`),
+  'logo-transparent-for-light': () => box(2400, 800, '', `<div class="row" style="gap:70px">${tile(380, 'dark-tile')}<div class="row">${word(330, '#141414')}</div></div>`),
+  'logo-square': () => box(1600, 1600, 'dark glow', `<div style="position:relative;display:flex;flex-direction:column;align-items:center;gap:70px">${tile(460)}<div class="row">${word(300, 'rgba(255,255,255,.92)')}</div><div class="sub" style="font-size:64px;color:rgba(255,255,255,.6)">do · top · app</div></div>`),
+  // Banner for a channel or profile header, 1500×500 (Twitter/X, YouTube safe area in the middle)
+  'banner': () => box(1500, 500, 'dark glow', `<div style="position:relative;display:flex;align-items:center;gap:56px">${tile(210)}<div><div class="row">${word(180, 'rgba(255,255,255,.92)')}</div><div class="sub" style="font-size:34px;color:rgba(255,255,255,.7);margin-top:10px">Игры · приложения · инструменты</div></div></div>`)
+};
+const name = new URLSearchParams(location.search).get('v') || 'avatar-dark';
+document.querySelector('#root').innerHTML = variants[name]();
+window.variants = Object.keys(variants);
+await document.fonts.ready;
+document.body.dataset.ready = '1';
+</script></body></html>
