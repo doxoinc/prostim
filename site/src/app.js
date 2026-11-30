@@ -111,7 +111,7 @@ const photos = {
 };
 const categoryNames = { games: 'Игры', apps: 'Приложения', tools: 'Инструменты' };
 const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
-// Лента and ИИ-мир come first: they are what про.стим is about now; Steam publishing is the last tab.
+// Лента and ИИ-мир come first: they are what dotop is about now; Steam publishing is the last tab.
 const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
 const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
@@ -467,7 +467,7 @@ function render(force = true) {
   document.body.dataset.section = view;
   document.body.dataset.view = view === 'feed' ? 'feed' : 'page';
   document.body.classList?.toggle?.('feed-grid-on', view === 'feed' && feedLayout > 1);
-  document.title = `${sectionTitles[view]} · про.стим`;
+  document.title = `${sectionTitles[view]} · dotop`;
   renderChrome(view, current);
   const key = view === 'feed' ? `feed:${feedCategory}` : `${view}/${current.page}/${current.extra}/${current.more}`;
   if (force || key !== renderedView) {
@@ -526,7 +526,7 @@ function renderChrome(view, current) {
     ['inbox', '#/inbox', 'Входящие', 'inbox', view === 'inbox', unread],
     ['me', '#/me', profileLabel, 'user', view === 'me']
   ];
-  dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="про.стим — лента"><span class="brand-mark">${logoMark}</span><span class="label">про.стим</span></a>${items.map(([id, href, label, iconName, active, badge]) => id === 'publish'
+  dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(([id, href, label, iconName, active, badge]) => id === 'publish'
     ? `<button class="dock-item dock-publish" data-action="publish" aria-label="Опубликовать проект">${icon('plus')}<span class="label">Опубликовать</span></button>`
     : `<a class="dock-item ${active ? 'active' : ''}" href="${href}" ${active ? 'aria-current="page"' : ''} ${id === 'home' ? 'data-action="home"' : ''}>${id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(iconName)}<span class="label">${label}</span>${badge ? `<i class="badge" aria-label="Непрочитанных: ${badge}">${badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
 }
@@ -932,7 +932,7 @@ function feedAds() {
   return (remote?.ads || []).filter(ad => projectById(ad.projectId));
 }
 
-// про.стим's own cards, in turn: Plus, ИИ-мир and publishing in Steam. Plus means no ads, these included.
+// dotop's own cards, in turn: Plus, ИИ-мир and publishing in Steam. Plus means no ads, these included.
 function houseAds() {
   if (!online || hasPlusNow()) return [];
   return ['plus', 'house-ai', 'house-steam'];
@@ -940,11 +940,11 @@ function houseAds() {
 
 const houseCards = {
   'house-ai': {
-    kind: 'ai', icon: 'sparkle', title: 'ИИ-мир', label: 'Реклама про.стим: ИИ-мир', href: '#/ai', cta: 'Открыть ИИ-мир',
+    kind: 'ai', icon: 'sparkle', title: 'ИИ-мир', label: 'Реклама dotop: ИИ-мир', href: '#/ai', cta: 'Открыть ИИ-мир',
     perks: ['Отзыв из комментария — сразу задача для ИИ', 'Claude Code и Codex работают в папке твоего проекта', 'Видно каждый шаг: файлы, правки, команды']
   },
   'house-steam': {
-    kind: 'steam', icon: 'gamepad', title: 'Выпустим твою игру в Steam', label: 'Реклама про.стим: издательство в Steam', href: '#/steam', cta: 'Подробнее об издательстве',
+    kind: 'steam', icon: 'gamepad', title: 'Выпустим твою игру в Steam', label: 'Реклама dotop: издательство в Steam', href: '#/steam', cta: 'Подробнее об издательстве',
     perks: () => [`Берём ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam`, 'Права на игру остаются у тебя', 'Steam, договор и выплаты — на нас']
   }
 };
@@ -1016,7 +1016,7 @@ function boostSkipHtml() {
 
 function plusFeedItem() {
   const perks = plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама про.стим: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo house-plus" data-action="house-tap">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
+  return `<section class="feed-item is-boosted plus-card" data-boost="plus" aria-label="Реклама dotop: ${plusPlan.title}"><article class="card"><div class="card-media plus-promo house-plus" data-action="house-tap">${boostSkipHtml()}${promoArtHtml('plus')}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null)}<h2 class="plus-promo-title">${plusPlan.title}</h2><ul class="plus-promo-perks">${perks}</ul><button class="btn btn-grad plus-promo-cta" data-action="plus">${remote?.account?.plusTrial ? `Попробовать бесплатно · ${plusPlan.trialHours} часа` : `Первый месяц · ${usd(remote?.account?.plusPrice || plusPlan.price)}`}</button></div></div></article></section>`;
 }
 
 // The card before an ad gets a pearly wave along its bottom edge and a «skip» pill, so the ad never
@@ -1087,9 +1087,9 @@ function skipAd(from) {
 // What an ad is and who pays for it, from the «Реклама» label on the card.
 function openAdInfo(id) {
   const project = id && id !== 'plus' ? projectById(id) : null;
-  const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>про.стим</b><small>${id === 'house-ai' || id === 'house-steam' ? 'Реклама собственного сервиса' : 'Реклама собственной подписки'}</small></span></div>`;
+  const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>dotop</b><small>${id === 'house-ai' || id === 'house-steam' ? 'Реклама собственного сервиса' : 'Реклама собственной подписки'}</small></span></div>`;
   const noAds = hasPlusNow() ? '' : `<button class="gift-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>Лента без рекламы</b><small>С ${plusPlan.title}</small></span>${icon('chevronRight')}</button>`;
-  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение про.стим.' : `про.стим рассказывает о своей ${id === 'house-ai' ? 'платформе ИИ-мир' : id === 'house-steam' ? 'издательской программе' : 'подписке'}.`} Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.</p>${who}${noAds}</div>`, { kind: 'boost-info' });
+  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение dotop.' : `dotop рассказывает о своей ${id === 'house-ai' ? 'платформе ИИ-мир' : id === 'house-steam' ? 'издательской программе' : 'подписке'}.`} Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.</p>${who}${noAds}</div>`, { kind: 'boost-info' });
 }
 
 // The feed never ends: after the new posts a card says so, and then round after round of what is there,
@@ -2244,7 +2244,7 @@ function feedItem(project, reason = '', ad = '') {
 // as the law on advertising requires: «Реклама» and who pays for it, with a tap for the details.
 function adLabelHtml(project, house = 'plus') {
   const handle = project ? escapeHtml(project.handle) : '';
-  return `<button class="boost-label" data-action="boost-info" data-id="${project ? escapeHtml(project.id) : escapeHtml(house)}" aria-label="Рекламный пост${project ? ` от @${handle}` : ' про.стим'}. Подробнее">${icon('megaphone')}<b>Реклама</b><span>${project ? `@${handle}` : 'про.стим'}</span><i aria-hidden="true">i</i></button>`;
+  return `<button class="boost-label" data-action="boost-info" data-id="${project ? escapeHtml(project.id) : escapeHtml(house)}" aria-label="Рекламный пост${project ? ` от @${handle}` : ' dotop'}. Подробнее">${icon('megaphone')}<b>Реклама</b><span>${project ? `@${handle}` : 'dotop'}</span><i aria-hidden="true">i</i></button>`;
 }
 
 /* Attention: how long each post holds the screen, and what people do with it */
@@ -2788,7 +2788,7 @@ function authFormHtml(mode) {
 }
 
 function loginCard(text) {
-  return `<section class="auth-card"><span class="brand-mark big">${logoMark}</span><h2>Войди в про.стим</h2><p class="lead">${escapeHtml(text)}</p><div class="auth-body">${authFormHtml(authMode)}</div></section>`;
+  return `<section class="auth-card"><span class="brand-mark big">${logoMark}</span><h2>Войди в dotop</h2><p class="lead">${escapeHtml(text)}</p><div class="auth-body">${authFormHtml(authMode)}</div></section>`;
 }
 
 function renderAuthPage() {
@@ -3321,7 +3321,7 @@ function allTopics() {
 
 function topicReplies(topic) {
   if (online) return topic.replies;
-  return [...topic.replies.map(text => ({ name: topic.author === 'Вы' ? 'Вы' : 'про.стим', text })), ...(state.replies[topic.id] || [])];
+  return [...topic.replies.map(text => ({ name: topic.author === 'Вы' ? 'Вы' : 'dotop', text })), ...(state.replies[topic.id] || [])];
 }
 
 function myApplications() {
@@ -3334,7 +3334,7 @@ function steamLinkHtml(className = 'btn btn-glass', label = `${studio.name} в S
 }
 
 function studioCardHtml() {
-  const official = online ? userByHandle('prostim') : null;
+  const official = online ? userByHandle('dotop') || userByHandle('prostim') : null;
   return `<section class="block studio-card"><div class="studio-head"><span class="studio-mark">${logoMark}</span><div><h2>${escapeHtml(studio.name)}</h2><p>${escapeHtml(studio.tagline)} · ${escapeHtml(studio.country)}</p></div></div><div class="studio-facts"><span class="accent-fact">${icon('percent')} ${feePercent} с выплаты Steam</span><span>${icon('check')} Работаем по договору</span><span>${icon('coins')} Счёт и выплаты в Молдове</span><span>${icon('users')} Отвечаем в чате</span></div>${studio.team.length ? `<div class="studio-people">${studio.team.map(person => `<span>${avatar(person)}<b>${escapeHtml(person.name)}</b><small>${escapeHtml(person.role)}</small></span>`).join('')}</div>` : ''}<div class="hero-actions">${steamLinkHtml('btn btn-ghost')}<a class="btn btn-ghost" href="#/steam/studio">${icon('users')} Кто мы</a>${official ? `<a class="btn btn-ghost" href="#/inbox/prostim">${icon('inbox')} Написать</a>` : ''}</div></section>`;
 }
 
@@ -3354,7 +3354,7 @@ function faqHtml() {
   return `<section class="block"><h2 class="block-title">Частые вопросы</h2><div class="faq">${steamFaq.map(([question, answer]) => `<details class="more"><summary>${question}</summary><p>${answer}</p></details>`).join('')}</div></section>`;
 }
 
-/* Liquid chrome and waves: the visual motif of про.стим */
+/* Liquid chrome and waves: the visual motif of dotop */
 
 // Three layered waves that drift sideways; each path is drawn twice so the loop has no seam.
 let wavesSeq = 0;
@@ -3488,7 +3488,7 @@ async function openCloudUsage() {
   const tasks = (cloud?.tasks || []).map(task => `<a class="usage-task" href="#/ai/w/${encodeURIComponent(task.workspaceId)}" data-action="close-modal"><span><b>${escapeHtml(task.prompt || 'Задача')}</b><small>${escapeHtml([task.folder, shortModel(task.model), effortNames[task.effort] ? effortNames[task.effort].toLowerCase() : '', `${tokensText(task.input + task.output)} токенов`, timeAgo(task.at)].filter(Boolean).join(' · '))}</small></span><em>${moneyText(task.usd)}</em></a>`).join('');
   const paused = cloud?.paused?.claude || cloud?.paused?.gpt ? `<p class="run-issue">${icon('coins')}<span><b>Облако на паузе:</b> у ключа сервиса закончились деньги у ${cloud.paused.claude ? 'Anthropic' : 'OpenAI'}. Это не твой баланс.</span></p>` : '';
   const body = modal.querySelector?.('.usage-sheet');
-  if (body) body.innerHTML = `<h2 id="modal-title">Расход облака</h2><p class="hub-hint">Сколько облако про.стим потратило в ${monthName}, на какие модели и задачи. Сначала тратится то, что включено в Плюс, потом — баланс.</p>${paused}<div class="usage-cards">${cards}</div><h3 class="set-title">По моделям</h3>${rows}${prices ? `<h3 class="set-title">Цены</h3>${prices}` : ''}${tasks ? `<h3 class="set-title">Последние задачи</h3><div class="usage-tasks">${tasks}</div>` : ''}`;
+  if (body) body.innerHTML = `<h2 id="modal-title">Расход облака</h2><p class="hub-hint">Сколько облако dotop потратило в ${monthName}, на какие модели и задачи. Сначала тратится то, что включено в Плюс, потом — баланс.</p>${paused}<div class="usage-cards">${cards}</div><h3 class="set-title">По моделям</h3>${rows}${prices ? `<h3 class="set-title">Цены</h3>${prices}` : ''}${tasks ? `<h3 class="set-title">Последние задачи</h3><div class="usage-tasks">${tasks}</div>` : ''}`;
 }
 
 // What this computer can run and, for everything it cannot, why and what to do.
@@ -3499,13 +3499,13 @@ function openEngines(workspaceId) {
   const engines = device.engines || [];
   const rows = engines.map(engine => `<div class="engine-row ${engine.ok ? 'ok' : ''}"><i class="engine-state">${icon(engine.ok ? 'check' : 'minus')}</i><span><b>${escapeHtml(engine.label)}</b><small>${engine.ok ? (engine.version ? `готов · ${escapeHtml(engine.version)}` : 'готов') : escapeHtml(engine.note || 'недоступен')}</small></span></div>`).join('');
   const outdated = agentOutdated(device);
-  const agent = `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент про.стим ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с про.стим и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
+  const agent = `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент dotop ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с dotop и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
   const keysNeeded = engines.some(engine => !engine.ok && /ключ|облак/i.test(`${engine.note} ${engine.label}`));
   showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${remote?.cloud ? `<button class="btn btn-ghost btn-sm" data-action="cloud-usage">${icon('coins')} Расход и цены</button>` : ''}${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
 }
 
 // An engine on a project card: where it runs as an icon (cloud or this computer) and the short name beside it,
-// so «Облако про.стим · Claude» reads as ☁ Claude and stays on one line; the full name is in the tooltip.
+// so «Облако dotop · Claude» reads as ☁ Claude and stays on one line; the full name is in the tooltip.
 function engineChipHtml(engine) {
   const cloud = isCloudEngine(engine.id);
   const name = cloud ? cloudEngineLabel(engine.label) : engine.label;
@@ -3521,12 +3521,12 @@ function workspaceCard(workspace) {
 }
 
 function aiHowHtml() {
-  return `<section class="how"><h2 class="row-title">Как это устроено</h2><div class="how-flow"><div class="how-node">${icon('user')}<b>Телефон или браузер</b><small>Пишешь задачу и видишь каждый шаг</small></div><i class="how-line"></i><div class="how-node accent">${logoMark}<b>про.стим</b><small>Передаёт задачи и шаги, файлы не хранит</small></div><i class="how-line"></i><div class="how-node">${icon('code')}<b>Твой компьютер</b><small>Агент запускает Claude Code или Codex в папке проекта</small></div></div><p class="privacy">${icon('lock')} Проект остаётся на компьютере. На сайт приходят только шаги задачи, diff и файлы, которые ты открыл.</p></section>`;
+  return `<section class="how"><h2 class="row-title">Как это устроено</h2><div class="how-flow"><div class="how-node">${icon('user')}<b>Телефон или браузер</b><small>Пишешь задачу и видишь каждый шаг</small></div><i class="how-line"></i><div class="how-node accent">${logoMark}<b>dotop</b><small>Передаёт задачи и шаги, файлы не хранит</small></div><i class="how-line"></i><div class="how-node">${icon('code')}<b>Твой компьютер</b><small>Агент запускает Claude Code или Codex в папке проекта</small></div></div><p class="privacy">${icon('lock')} Проект остаётся на компьютере. На сайт приходят только шаги задачи, diff и файлы, которые ты открыл.</p></section>`;
 }
 
 function renderAiHub() {
   const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Подключи компьютер один раз, а потом ставь задачи с телефона. Видно, что ИИ думает, какие файлы читает и как их меняет.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить компьютер</a><a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a></div></section>`;
-  if (!online) return `<div class="page">${aiNav('')}${hero}<div class="note">${icon('lock')}<p>Это локальная копия сайта. Подключение компьютера работает на сервере про.стим — запусти <code>npm start</code> или открой опубликованный сайт.</p></div>${aiHowHtml()}</div>`;
+  if (!online) return `<div class="page">${aiNav('')}${hero}<div class="note">${icon('lock')}<p>Это локальная копия сайта. Подключение компьютера работает на сервере dotop — запусти <code>npm start</code> или открой опубликованный сайт.</p></div>${aiHowHtml()}</div>`;
   if (!me) return `<div class="page">${aiNav('')}${hero}${aiHowHtml()}<div class="narrow-block">${loginCard('Войди, чтобы подключить свой компьютер и проекты')}</div></div>`;
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
   const shared = ai.workspaces.filter(workspace => workspace.role !== 'owner' && workspace.present);
@@ -3577,7 +3577,7 @@ function renderConnect(method = '') {
   } else if (active === 'cloud') {
     body = `<section class="block"><h2 class="block-title">Google Drive и Яндекс Диск</h2><p class="lead">Вход через аккаунт заработает после регистрации приложения у Google и Яндекса. Пока проще всего: включи синхронизацию диска на компьютере и подключи синхронизированную папку агентом.</p><div class="hero-actions"><button class="btn btn-ghost" data-action="demo-source" data-provider="google">${icon('drive')} Пример Drive</button><button class="btn btn-ghost" data-action="demo-source" data-provider="yandex">${icon('cloud')} Пример Яндекс</button></div></section>`;
   } else if (!online) {
-    body = `<div class="note">${icon('lock')}<p>Агент подключается к серверу про.стим. Открой опубликованный сайт или запусти сервер командой <code>npm start</code>.</p></div>`;
+    body = `<div class="note">${icon('lock')}<p>Агент подключается к серверу dotop. Открой опубликованный сайт или запусти сервер командой <code>npm start</code>.</p></div>`;
   } else if (!me) {
     body = `<div class="narrow-block">${loginCard('Компьютер привязывается к твоему аккаунту')}</div>`;
   } else {
@@ -3587,7 +3587,7 @@ function renderConnect(method = '') {
       ? `<div class="pair-status ok">${icon('check')}<div><b>Компьютер «${escapeHtml(ai.paired.name)}» подключён</b><small>Проект появится через пару секунд</small></div><a class="btn btn-primary btn-sm" href="#/ai">К проектам</a></div>`
       : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём компьютер</b><small>Страница обновится сама, когда агент подключится</small></div></div>`;
     body = `<ol class="setup">
-<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudFor('claude') ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако про.стим' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudFor('claude') ? 'Этого достаточно для облака про.стим. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudFor('gpt') ? 'Для облака про.стим этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
+<li><h3>Установи Node.js и движок</h3><p>Нужен <a class="text-link inline" href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js 18+</a> и Claude Code${cloudFor('claude') ? '. Входить в аккаунт Anthropic не обязательно: без входа он работает через облако dotop' : ' с входом в твой аккаунт'}:</p><details class="more" open><summary>Claude Code</summary>${codeBlock(ai.pairOs === 'win' ? 'irm https://claude.ai/install.ps1 | iex' : 'curl -fsSL https://claude.ai/install.sh | bash')}<p class="fine">${cloudFor('claude') ? 'Этого достаточно для облака dotop. Со своей подпиской Claude можно войти командой <code>/login</code> в <code>claude</code> — тогда в задачах будут оба движка.' : 'Потом запусти <code>claude</code> и войди командой <code>/login</code>.'}</p></details><details class="more"><summary>Codex (ChatGPT)</summary>${codeBlock('npm install -g @openai/codex')}<p class="fine">${cloudFor('gpt') ? 'Для облака dotop этого достаточно. Со своей подпиской ChatGPT выполни <code>codex login</code> — тогда будут оба движка.' : 'Потом выполни <code>codex login</code>.'}</p></details><p class="fine">Без них агент работает в демо-режиме: шаги видны, файлы не меняются.</p></li>
 <li><h3>Что разрешить с сайта</h3>${chipRadio('pair-allow', Object.entries(modeNames).map(([id, label]) => [id, label]), ai.pairAllow)}<p class="fine">${escapeHtml(modeHints[ai.pairAllow])}. Это предел: с сайта нельзя попросить больше.</p></li>
 <li><h3>Запусти в папке проекта</h3><div class="os-switch">${chipRadio('pair-os', [['unix', 'macOS · Linux'], ['win', 'Windows']], ai.pairOs)}</div>${codeBlock(agentCommand(), 'Скопировать команду')}<div class="pair-code ${expired && ai.pairError ? 'failed' : ''}"><span>Код привязки</span><b>${expired ? '····-····' : escapeHtml(ai.pair.code)}</b><small>${expired ? (ai.pairError ? escapeHtml(ai.pairError) : 'получаем…') : `действует ${minutes} мин`}</small><button class="text-link" data-action="new-code">${expired && ai.pairError ? 'Попробовать снова' : 'Новый код'}</button>${expired && /Плюс/.test(ai.pairError) && !hasPlusNow() ? `<button class="text-link" data-action="plus">${icon('crown')} Плюс</button>` : ''}${navigator.share ? `<button class="text-link" data-action="share-command">Отправить себе</button>` : ''}</div><p class="fine">Команду запускают на компьютере. Агент запомнит привязку — дальше хватит <code>node ~/prostim-agent.mjs</code>. Ещё одну папку: <code>--dir путь</code>.</p></li>
 <li><h3>Готово</h3>${status}</li></ol>`;
@@ -3791,7 +3791,8 @@ const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Вы
 const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
 const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена' };
 const shortModel = name => String(name || '').replace(/^Claude /, '');
-const cloudEngineLabel = label => String(label || '').replace(/^Облако про\.стим · /, '');
+// Agents name the cloud «Облако dotop · Claude»; older ones still say «Облако про.стим · Claude».
+const cloudEngineLabel = label => String(label || '').replace(/^Облако (dotop|про\.стим) · /, '');
 
 function moneyText(usd) {
   const value = Number(usd) || 0;
@@ -3874,9 +3875,9 @@ function tunePopHtml(detail, engine) {
   const gpt = gptModelInfo();
   const models = engine === 'cloud'
     ? (choice.models.length ? `<div class="tune-models" role="radiogroup" aria-label="Модель Claude">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em>${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small>` : '<small class="tune-note">Модель выбирает Claude Code — по твоему ключу</small>')
-    : `<div class="tune-models one"><span class="tune-model on static"><b>${escapeHtml(gpt.name)}</b><small>модель облака про.стим</small>${gpt.input !== undefined ? `<em>$${gpt.input} / $${gpt.output}</em>` : ''}</span></div>`;
+    : `<div class="tune-models one"><span class="tune-model on static"><b>${escapeHtml(gpt.name)}</b><small>модель облака dotop</small>${gpt.input !== undefined ? `<em>$${gpt.input} / $${gpt.output}</em>` : ''}</span></div>`;
   const fill = levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100;
-  return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'cloud' ? 'sparkle' : 'code')}<b>${engine === 'cloud' ? 'Claude' : 'GPT'}</b><small>облако про.стим</small><button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button></div>${models}<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[choice.effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[choice.effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(choice.effort))}</small></div></div>`;
+  return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'cloud' ? 'sparkle' : 'code')}<b>${engine === 'cloud' ? 'Claude' : 'GPT'}</b><small>облако dotop</small><button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button></div>${models}<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[choice.effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[choice.effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(choice.effort))}</small></div></div>`;
 }
 
 const effortHintLine = effort => `${effortHints[effort].replace(/^./, letter => letter.toUpperCase())}. Выше — дольше думает и дороже задача.`;
@@ -3933,7 +3934,7 @@ function openEnginePicker(workspaceId) {
   const engine = ready.some(item => item.id === ai.engine[detail.id]) ? ai.engine[detail.id] : ready[0]?.id || 'demo';
   const choice = cloudChoiceOf(detail, 'cloud');
   const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
-  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(item.id === 'claude' ? 'sparkle' : item.id === 'codex' ? 'code' : item.id === 'demo' ? 'play' : 'cloud')}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? (item.id === 'demo' ? 'показывает шаги без модели' : isCloudEngine(item.id) ? 'через облако про.стим' : 'на этом компьютере') : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
+  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(item.id === 'claude' ? 'sparkle' : item.id === 'codex' ? 'code' : item.id === 'demo' ? 'play' : 'cloud')}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? (item.id === 'demo' ? 'показывает шаги без модели' : isCloudEngine(item.id) ? 'через облако dotop' : 'на этом компьютере') : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
   const local = all.filter(item => !isCloudEngine(item.id));
   const claude = all.find(item => item.id === 'cloud');
   const gpt = all.find(item => item.id === 'cloud-gpt');
@@ -3942,7 +3943,7 @@ function openEnginePicker(workspaceId) {
   if (gpt) cloudPart += row(gpt);
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако про.стим</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
@@ -3999,8 +4000,8 @@ function turnExtrasHtml(task, detail) {
 
 function taskCostHtml(task) {
   const issue = task.cloudIssue === 'credit'
-    ? `<p class="run-issue">${icon('coins')}<span><b>У облака про.стим закончились деньги у Anthropic.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери Codex или добавь свой ключ API, задача не списала ничего.</span></p>`
-    : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе Anthropic закончились деньги.</b> Пополни баланс на console.anthropic.com или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако про.стим.</span></p>` : '';
+    ? `<p class="run-issue">${icon('coins')}<span><b>У облака dotop закончились деньги у Anthropic.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери Codex или добавь свой ключ API, задача не списала ничего.</span></p>`
+    : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе Anthropic закончились деньги.</b> Пополни баланс на console.anthropic.com или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако dotop.</span></p>` : '';
   const spent = task.cloud;
   if (!spent) return issue;
   const parts = [shortModel(spent.model ? (remote?.cloud?.models || []).find(item => item.id === spent.model)?.name || spent.model : ''), effortNames[task.effort] ? `рассуждения: ${effortNames[task.effort].toLowerCase()}` : '', `${tokensText(spent.input + spent.output)} токенов`].filter(Boolean);
@@ -4017,7 +4018,7 @@ function runsHtml(detail) {
 }
 
 function renderWorkspace(id, tab = '') {
-  if (!online) return `<div class="page">${aiNav('')}<div class="note">${icon('lock')}<p>Проекты с компьютера открываются на сервере про.стим.</p></div></div>`;
+  if (!online) return `<div class="page">${aiNav('')}<div class="note">${icon('lock')}<p>Проекты с компьютера открываются на сервере dotop.</p></div></div>`;
   if (!me) return `<div class="page">${aiNav('')}<div class="narrow-block">${loginCard('Войди, чтобы открыть проект')}</div></div>`;
   const detail = ai.details.get(id);
   if (!detail) {
@@ -4136,7 +4137,7 @@ function fileSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
 }
 
-// The cloud mode: Claude Code on the computer runs through про.стим's key, so no Anthropic account or
+// The cloud mode: Claude Code on the computer runs through dotop's key, so no Anthropic account or
 // subscription is needed. Where the providers do not work, it is off, and own accounts are at own risk.
 // Whether the cloud runs this provider for me right now: on my own key, or on ours (with Plus or a free budget).
 function cloudFor(provider) {
@@ -4152,7 +4153,7 @@ const ownKeyProviders = [
   ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com']
 ];
 
-// Own API keys: tasks go through про.стим on the person's key. The key is never shown again, only its end.
+// Own API keys: tasks go through dotop on the person's key. The key is never shown again, only its end.
 function ownKeysHtml() {
   const cloud = online && me ? remote?.cloud : null;
   if (!cloud || cloud.region === 'blocked') return '';
@@ -4160,7 +4161,7 @@ function ownKeysHtml() {
     const saved = cloud.own?.[provider];
     let state;
     if (ai.ownKeyOpen === provider) {
-      const other = `<details class="own-key-other"><summary>Ключ другого сервиса (AgentRouter и похожие)</summary><input name="base-${provider}" type="url" inputmode="url" placeholder="${provider === 'gpt' ? 'Адрес API, например https://сервис/v1' : 'Адрес API, например https://сервис'}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API сервиса для ${name}"><input name="model-${provider}" placeholder="Модель — если сервис называет их по-своему" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><small>Сервис должен понимать API ${provider === 'gpt' ? 'OpenAI Responses — его использует Codex' : 'Anthropic Messages — его использует Claude Code'}. Запросы к нему идут с сервера про.стим: если ключ привязан к IP, добавь в белый список исходящие IP сервера.</small></details>`;
+      const other = `<details class="own-key-other"><summary>Ключ другого сервиса (AgentRouter и похожие)</summary><input name="base-${provider}" type="url" inputmode="url" placeholder="${provider === 'gpt' ? 'Адрес API, например https://сервис/v1' : 'Адрес API, например https://сервис'}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API сервиса для ${name}"><input name="model-${provider}" placeholder="Модель — если сервис называет их по-своему" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><small>Сервис должен понимать API ${provider === 'gpt' ? 'OpenAI Responses — его использует Codex' : 'Anthropic Messages — его использует Claude Code'}. Запросы к нему идут с сервера dotop: если ключ привязан к IP, добавь в белый список исходящие IP сервера.</small></details>`;
       state = `<form id="own-key-${provider}" class="own-key-form" data-provider="${provider}"><input name="key-${provider}" type="password" placeholder="${placeholder}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API ${name}" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button>${other}<small>Ключ создаётся на <a class="text-link inline" href="${link}" target="_blank" rel="noopener noreferrer">${host}</a> или в сервисе, который его выдал. Перед сохранением проверим, что ключ работает.</small></form>`;
     } else if (saved && saved.readable) {
       state = `<span class="own-key-act"><span class="own-key-state">${icon('check')} ключ …${escapeHtml(saved.hint || '')}</span><button class="btn btn-ghost btn-xs" data-action="own-key-remove" data-provider="${provider}">Убрать</button></span>`;
@@ -4174,26 +4175,26 @@ function ownKeysHtml() {
     return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${via}</small></span>${state}</div>`;
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
-  return `<section class="own-keys" aria-labelledby="own-keys-title"><div class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b id="own-keys-title">Свой ключ API</b><p>Задачи идут через про.стим, но на твоём ключе Anthropic или OpenAI: платишь провайдеру сам, по его ценам, — Плюс и лимит облака не нужны. Ключ хранится зашифрованным; целиком его больше не покажем никому, даже тебе.</p></div></div>${rows}${used}</section>`;
+  return `<section class="own-keys" aria-labelledby="own-keys-title"><div class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b id="own-keys-title">Свой ключ API</b><p>Задачи идут через dotop, но на твоём ключе Anthropic или OpenAI: платишь провайдеру сам, по его ценам, — Плюс и лимит облака не нужны. Ключ хранится зашифрованным; целиком его больше не покажем никому, даже тебе.</p></div></div>${rows}${used}</section>`;
 }
 
 function cloudCardHtml() {
   const cloud = online ? remote?.cloud : null;
   if (!cloud?.available) return '';
   if (cloud.region === 'blocked') {
-    return `<section class="cloud-card off"><span class="cloud-mark">${icon('lock')}</span><div><b>Облако про.стим недоступно в твоём регионе</b><p>Можно подключить свой Claude Code или Codex — на свой страх и риск: их сервисы официально не работают в твоём регионе и могут заблокировать аккаунт. Мы за это не отвечаем.</p></div></section>`;
+    return `<section class="cloud-card off"><span class="cloud-mark">${icon('lock')}</span><div><b>Облако dotop недоступно в твоём регионе</b><p>Можно подключить свой Claude Code или Codex — на свой страх и риск: их сервисы официально не работают в твоём регионе и могут заблокировать аккаунт. Мы за это не отвечаем.</p></div></section>`;
   }
   const engines = cloud.claude && cloud.gpt ? 'Claude или GPT' : cloud.gpt ? 'GPT' : 'Claude';
   const tools = cloud.claude && cloud.gpt ? 'Claude Code или Codex' : cloud.gpt ? 'Codex' : 'Claude Code';
   const balance = `<div class="cloud-balance"><span>Баланс <b>${dollars(cloud.balanceUsd)}</b></span><button class="btn btn-ghost btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить</button></div>`;
   if (cloud.needsPay) {
-    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${dollars(cloud.includedUsd)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
+    return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако dotop — по балансу или в Плюсе</b><p>Задачи выполняет ${engines} через dotop: свой аккаунт и подписка у Anthropic или OpenAI не нужны, только ${tools} на компьютере. Платишь за токены с баланса по нашим ценам — или берёшь Плюс, в нём облако на ${dollars(cloud.includedUsd)} каждый месяц. Ещё можно подключить свой ключ API ниже.</p><div class="cloud-actions"><button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('plus')} Пополнить баланс</button>${cloud.plus ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Плюс</button>`}</div></div></section>`;
   }
   const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
   const meter = cloud.limitUsd > 0 ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div><small>${cloud.plus ? (cloud.plusPaid ? 'Из Плюса' : 'Из пробного Плюса') : 'Из бесплатного'} в этом месяце использовано ${share}%${share >= 100 ? ' — дальше списывается с баланса' : ''}${cloud.requests ? ` · ${cloud.requests} обращений к модели` : ''}</small>` : '';
   const paid = cloud.paidUsd ? `<small>С баланса в этом месяце: ${dollars(cloud.paidUsd)}</small>` : '';
   const more = cloud.plusPaid ? '' : cloud.plus ? `<small>В пробном Плюсе облако на ${dollars(cloud.trialUsd)}, в <button class="text-link inline" data-action="plus">оплаченном</button> — на ${dollars(cloud.includedUsd)} в месяц.</small>` : `<small>С <button class="text-link inline" data-action="plus">Плюсом</button> облако на ${dollars(cloud.includedUsd)} в месяц включено.</small>`;
-  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако про.стим</b><p>Задачи выполняет ${engines} через про.стим: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
+  return `<section class="cloud-card"><span class="cloud-mark">${icon('sparkle')}</span><div><b>Облако dotop</b><p>Задачи выполняет ${engines} через dotop: свой аккаунт и подписка не нужны, только ${tools} на компьютере. Файлы читает и правит твой компьютер — на сервер копируются только задача и шаги.</p>${meter}${balance}${paid}${more}</div></section>`;
 }
 
 // The cloud's money: cents always shown below $100, so a balance of $0.60 does not read as nothing.
@@ -4498,9 +4499,9 @@ function openBoost(projectId) {
 function plusRowHtml() {
   if (hasPlusNow()) {
     const ending = remote.account.plusUntil - Date.now() < 3 * 864e5;
-    return `<button class="plus-row on ${ending ? 'ending' : ''}" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>${ending ? 'Заканчивается' : 'Активен до'} ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
+    return `<button class="plus-row on ${ending ? 'ending' : ''}" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>dotop Плюс</b><small>${ending ? 'Заканчивается' : 'Активен до'} ${plusEndText(remote.account.plusUntil)}</small></span><em>Продлить</em></button>`;
   }
-  return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>про.стим Плюс</b><small>Без рекламы · ${usd(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
+  return `<button class="plus-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>dotop Плюс</b><small>Без рекламы · ${usd(plusPlan.price)} в месяц</small></span>${icon('chevronRight')}</button>`;
 }
 
 const paywallReasons = {
@@ -5245,7 +5246,7 @@ function showWizardStep(step) {
 function themeSwatches(key, colors) {
   const current = postDraft.theme[key];
   const custom = current && !colors.includes(current);
-  return `<div class="swatches"><button type="button" class="swatch none ${current ? '' : 'on'}" data-action="pe-theme" data-key="${key}" data-value="" aria-label="Как в про.стим" title="Как в про.стим"></button>${colors.map(color => `<button type="button" class="swatch ${current === color ? 'on' : ''}" style="--sw:${color}" data-action="pe-theme" data-key="${key}" data-value="${color}" aria-label="Цвет ${color}"></button>`).join('')}<label class="swatch custom ${custom ? 'on' : ''}" ${custom ? `style="--sw:${current}"` : ''} title="Свой цвет"><input type="color" data-pe-theme="${key}" value="${current || '#888888'}" aria-label="Свой цвет"></label></div>`;
+  return `<div class="swatches"><button type="button" class="swatch none ${current ? '' : 'on'}" data-action="pe-theme" data-key="${key}" data-value="" aria-label="Как в dotop" title="Как в dotop"></button>${colors.map(color => `<button type="button" class="swatch ${current === color ? 'on' : ''}" style="--sw:${color}" data-action="pe-theme" data-key="${key}" data-value="${color}" aria-label="Цвет ${color}"></button>`).join('')}<label class="swatch custom ${custom ? 'on' : ''}" ${custom ? `style="--sw:${current}"` : ''} title="Свой цвет"><input type="color" data-pe-theme="${key}" value="${current || '#888888'}" aria-label="Свой цвет"></label></div>`;
 }
 
 function fontChips(current, action, index = '') {
@@ -6030,7 +6031,7 @@ document.addEventListener('click', async event => {
     renderPicker();
   } else if (action === 'copy') copyText(target.dataset.copy || '');
   else if (action === 'new-code') ensurePairCode(true);
-  else if (action === 'share-command') navigator.share?.({ title: 'Команда для агента про.стим', text: agentCommand() }).catch(() => {});
+  else if (action === 'share-command') navigator.share?.({ title: 'Команда для агента dotop', text: agentCommand() }).catch(() => {});
   else if (action === 'prompt-chip') {
     ai.draft = target.dataset.text || '';
     const field = document.querySelector('[name="task-prompt"]');
@@ -7144,7 +7145,7 @@ function hubSteamHtml(project) {
   const date = steam.status === 'coming' ? `<label class="steam-date">${icon('clock')}<span>Дата выхода</span><input type="date" data-steam-date="${pid}" value="${steam.releaseAt ? new Date(steam.releaseAt).toISOString().slice(0, 10) : ''}"></label>` : '';
   const noticed = project.publisherNoticed ? `<div class="hub-notice">${icon('sparkle')}<span><b>Издатель заметил проект</b><small>Интерес в ленте высокий — подай заявку, её посмотрят первой</small></span></div>` : '';
   const apply = project.applicationId
-    ? `<div class="hub-notice done">${icon('check')}<span><b>Заявка у издателя</b><small>Ответ придёт в чат от про.стим${hasPlusNow() ? ' · с Плюсом смотрят первой' : ''}</small></span></div>`
+    ? `<div class="hub-notice done">${icon('check')}<span><b>Заявка у издателя</b><small>Ответ придёт в чат от dotop${hasPlusNow() ? ' · с Плюсом смотрят первой' : ''}</small></span></div>`
     : `<button class="btn btn-grad btn-block" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '<p class="hub-hint">С Плюсом заявку смотрят первой и бесплатно проверяют документы.</p>' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> заявку смотрят первой и бесплатно проверяют документы.</p>`}`;
   const head = `<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total} · чек-лист, лента${project.repo ? ', репозиторий' : ''}</small></span></div>`;
   const tools = `<div class="ready-group"><div class="hub-actions">${repoButton}<button class="btn btn-ghost btn-sm" data-action="hub-steam-texts" data-id="${pid}">${icon('wand')} ${texts ? 'Тексты заново' : 'Тексты для Steam'}</button></div>${repoNote}${project.workspaceId ? '' : '<p class="hub-hint small">Свяжи пост с папкой во вкладке «Код и ИИ» — и репозиторий проверится сам.</p>'}${textBlock}</div>`;
@@ -7526,7 +7527,7 @@ function openPlaytestsList() {
 }
 
 /* Supporting a post: gifts in sparks that everyone sees, the author's goal, who supported, the author's
-   own page for money and a door for investors. Sparks stay inside про.стим; money goes to the author's
+   own page for money and a door for investors. Sparks stay inside dotop; money goes to the author's
    page directly and never passes through the site. */
 
 const giftById = id => postGifts.find(gift => gift.id === id) || null;
@@ -7570,7 +7571,7 @@ function supportSectionHtml(project, open = supportOpenByDefault()) {
   const money = funding.link ? `${externalLink(funding.link, 'btn btn-ghost btn-sm support-money', `${icon('coins')} Деньгами${host ? `<small>${escapeHtml(host)}</small>` : ''}`)}` : '';
   const investors = funding.investors && !mine ? `<button class="btn btn-ghost btn-sm support-invest" data-action="invest-contact" data-id="${pid}">${icon('briefcase')} Инвестиции</button>` : funding.investors ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Инвестиции», письмо придёт в чат.</p>` : '';
   const foot = mine
-    ? `<button class="btn btn-ghost btn-sm btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — про.стим их не видит.</p>`
+    ? `<button class="btn btn-ghost btn-sm btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — dotop их не видит.</p>`
     : `<p class="support-note">${me ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}. ` : ''}Искры дают за помощь авторам — <button class="text-link inline" data-action="sparks-sheet">как заработать</button>.${funding.link ? ' Деньги по ссылке идут автору напрямую.' : ''}</p>`;
   const body = `<div class="support">${goalText}${gifts}${faces}${recent ? `<div class="gift-recent">${recent}</div>` : ''}${money || investors ? `<div class="support-actions">${money}${investors}</div>` : ''}${foot}</div>`;
   return `<section class="post-section support-section"><details class="support-fold" data-support="${pid}" ${open ? 'open' : ''}>${summary}${body}</details></section>`;
@@ -7633,7 +7634,7 @@ function openFunding(projectId) {
   const project = projectById(projectId);
   if (!project || !isMine(project.handle)) return;
   const funding = project.funding || {};
-  const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо про.стим. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах работают всегда: их видно на посте, и они приходят тебе на баланс.</p></form></div>`, 'funding');
+  const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо dotop. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах работают всегда: их видно на посте, и они приходят тебе на баланс.</p></form></div>`, 'funding');
   dialog.querySelectorAll('[data-goal]').forEach(button => button.addEventListener('click', () => { dialog.querySelector('[name="goal"]').value = button.dataset.goal; haptic('select'); }));
   dialog.querySelector('.fund-form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -8594,7 +8595,7 @@ function renderActivity() {
 function pushBannerHtml() {
   if (!online || !me) return '';
   if (!pushSupported()) {
-    return isIos() && !isStandalone() ? `<div class="push-banner">${icon('phone')}<span><b>Уведомления на iPhone</b><small>Добавь про.стим на экран «Домой» — и ответы будут приходить, даже когда сайт закрыт</small></span><button class="btn btn-ghost btn-sm" data-action="install-app">Как</button></div>` : '';
+    return isIos() && !isStandalone() ? `<div class="push-banner">${icon('phone')}<span><b>Уведомления на iPhone</b><small>Добавь dotop на экран «Домой» — и ответы будут приходить, даже когда сайт закрыт</small></span><button class="btn btn-ghost btn-sm" data-action="install-app">Как</button></div>` : '';
   }
   if (Notification.permission === 'denied') return `<div class="push-banner muted">${icon('bell')}<span><b>Уведомления запрещены в браузере</b><small>Их можно разрешить в настройках сайта</small></span></div>`;
   if (pushState.subscribed || !pushState.checked) return '';
@@ -8733,9 +8734,9 @@ function maybeAskPush(text) {
 }
 
 function installHtml() {
-  if (isStandalone()) return `<div class="account-row">${icon('phone')}<span><b>Приложение установлено</b><small>про.стим открывается с иконки, как обычное приложение</small></span>${icon('check')}</div>`;
+  if (isStandalone()) return `<div class="account-row">${icon('phone')}<span><b>Приложение установлено</b><small>dotop открывается с иконки, как обычное приложение</small></span>${icon('check')}</div>`;
   if (installPrompt) return `<button class="plus-row" data-action="install-app"><span class="row-mark">${icon('download')}</span><span><b>Установить приложение</b><small>Иконка на экране, отдельное окно и уведомления</small></span>${icon('chevronRight')}</button>`;
-  if (isIos()) return `<div class="install-steps"><b>Как установить на iPhone и iPad</b><ol><li>Открой про.стим в Safari</li><li>Нажми ${icon('upload')} «Поделиться» внизу экрана</li><li>Выбери «На экран „Домой“»</li><li>Открой про.стим с новой иконки и включи уведомления</li></ol></div>`;
+  if (isIos()) return `<div class="install-steps"><b>Как установить на iPhone и iPad</b><ol><li>Открой dotop в Safari</li><li>Нажми ${icon('upload')} «Поделиться» внизу экрана</li><li>Выбери «На экран „Домой“»</li><li>Открой dotop с новой иконки и включи уведомления</li></ol></div>`;
   return `<p class="fine">В Chrome, Edge и Яндекс Браузере: значок установки в адресной строке или меню ⋮ → «Установить приложение». На Android — меню ⋮ → «Добавить на главный экран».</p>`;
 }
 
@@ -8744,12 +8745,12 @@ async function installApp() {
   installPrompt.prompt?.();
   const choice = await installPrompt.userChoice?.catch?.(() => null);
   installPrompt = null;
-  if (choice?.outcome === 'accepted') toast('про.стим установлен');
+  if (choice?.outcome === 'accepted') toast('dotop установлен');
   refreshPushViews();
 }
 
 function openInstall() {
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Установить про.стим</h2>${installHtml()}</div>`, { kind: 'install' });
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Установить dotop</h2>${installHtml()}</div>`, { kind: 'install' });
 }
 
 function openNotifySettings() {
@@ -8957,7 +8958,7 @@ async function submitFork(form) {
 function openForkCode(id) {
   const project = projectById(id);
   if (!project) return;
-  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('download')}</span><h2 id="modal-title">Скачать код</h2><p class="hub-hint">Агент про.стим скачает открытый код в новую папку <code>~/prostim-projects</code> и свяжет её с «${escapeHtml(project.title)}». Ничего не запускается.</p><form id="fork-code-form" class="form" data-id="${escapeHtml(id)}"><span class="field-label">На какой компьютер</span>${computerPickHtml()}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('download')} Скачать</button></form></div>`, { kind: 'fork', id });
+  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('download')}</span><h2 id="modal-title">Скачать код</h2><p class="hub-hint">Агент dotop скачает открытый код в новую папку <code>~/prostim-projects</code> и свяжет её с «${escapeHtml(project.title)}». Ничего не запускается.</p><form id="fork-code-form" class="form" data-id="${escapeHtml(id)}"><span class="field-label">На какой компьютер</span>${computerPickHtml()}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('download')} Скачать</button></form></div>`, { kind: 'fork', id });
 }
 
 async function submitForkCode(form) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// про.стим device agent: connects this computer to про.стим, runs Claude Code or Codex
+// dotop device agent: connects this computer to dotop, runs Claude Code or Codex
 // in the chosen project folders and streams every step back to the site.
 // Files never leave the computer except what a task shows (steps, diffs, file you open).
 
@@ -42,7 +42,7 @@ function parseArgs(argv) {
   return options;
 }
 
-const help = `про.стим агент ${VERSION}
+const help = `dotop агент ${VERSION}
 
 Первое подключение (код берётся на сайте: ИИ-мир → Подключить):
   node prostim-agent.mjs --server https://сайт --code ABCD-EFGH --dir ./мой-проект
@@ -191,9 +191,9 @@ async function detectEngines() {
     let loggedIn = null;
     try { loggedIn = JSON.parse(auth.stdout).loggedIn; } catch {}
     engines.push({ id: 'claude', label: 'Claude Code', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok && loggedIn !== false, note: loggedIn === false ? 'Не выполнен вход: запусти «claude auth login» на этом компьютере' : '' });
-    engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
+    engines.push({ id: 'cloud', label: 'Облако dotop · Claude', bin: claude, version: version.stdout.trim().split(' ')[0], ok: version.ok, note: '' });
   } else {
-    engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
+    engines.push({ id: 'cloud', label: 'Облако dotop · Claude', bin: '', version: '', ok: false, note: 'Установи Claude Code — входить в аккаунт Anthropic не нужно' });
   }
   const codex = [process.env.PROSTIM_CODEX, which('codex')].find(file => file && existsSync(file));
   if (codex) {
@@ -201,9 +201,9 @@ async function detectEngines() {
     const status = await run(codex, ['login', 'status'], { timeout: 15000 });
     const loggedIn = /logged in/i.test(status.stdout + status.stderr) && !/not logged in/i.test(status.stdout + status.stderr);
     engines.push({ id: 'codex', label: 'Codex', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok && loggedIn, note: loggedIn ? '' : 'Не выполнен вход: запусти «codex login» на этом компьютере' });
-    engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok, note: '' });
+    engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', bin: codex, version: version.stdout.trim().split(' ').pop(), ok: version.ok, note: '' });
   } else {
-    engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', bin: '', version: '', ok: false, note: 'Установи Codex — входить в аккаунт OpenAI не нужно' });
+    engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', bin: '', version: '', ok: false, note: 'Установи Codex — входить в аккаунт OpenAI не нужно' });
   }
   engines.push({ id: 'demo', label: 'Демо-движок', bin: '', version: VERSION, ok: true, note: 'Показывает шаги без модели, файлы не меняет' });
   return engines;
@@ -329,7 +329,7 @@ async function hello(first = false) {
   return answer;
 }
 
-// The cloud mode: Claude Code talks to про.стим, which calls the model with its own key. The computer's
+// The cloud mode: Claude Code talks to dotop, which calls the model with its own key. The computer's
 // token is good only for that; the user's own Anthropic key or login are kept out of the way.
 let cloudAccess = null;
 
@@ -464,7 +464,7 @@ async function createProject(command) {
   await fs.mkdir(dir);
   const title = String(command.title || slug).replace(/\s+/g, ' ').trim().slice(0, 80) || slug;
   const idea = clip(String(command.idea || '').trim(), 1200);
-  await fs.writeFile(path.join(dir, 'README.md'), `# ${title}\n\n${idea ? `${idea}\n\n` : ''}Проект создан в про.стим: ИИ-мир → Новый проект.\n`);
+  await fs.writeFile(path.join(dir, 'README.md'), `# ${title}\n\n${idea ? `${idea}\n\n` : ''}Проект создан в dotop: ИИ-мир → Новый проект.\n`);
   const init = await run('git', ['init', '-b', 'main'], { cwd: dir });
   if (!init.ok) await run('git', ['init'], { cwd: dir });
   const real = await fs.realpath(dir);
@@ -724,7 +724,7 @@ function unwrapShell(commandLine) {
   return inner.replace(/'"'"'/g, "'").replace(/"'"'"'/g, "'").replace(/\\"/g, '"');
 }
 
-// GPT through про.стим: Codex gets our server as its model provider, the computer's token as its key.
+// GPT through dotop: Codex gets our server as its model provider, the computer's token as its key.
 function codexCloudArgs(access) {
   const base = new URL(access.openai.base, config.server).href.replace(/\/$/, '');
   return [

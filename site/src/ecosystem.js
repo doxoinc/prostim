@@ -1,4 +1,4 @@
-// One project across the three parts of про.стим: its post in the feed, its code and AI tasks in
+// One project across the three parts of dotop: its post in the feed, its code and AI tasks in
 // ИИ-мир, and its way to Steam. Shared by the browser and the server.
 
 export const steamStatuses = [
@@ -239,7 +239,7 @@ export function promptFromComment(project, comment, { thread = [], files = [], r
 }
 
 /* Supporting a post: gifts in sparks that everyone sees, a goal, the author's own page for money and a
-   door for investors. Sparks stay inside про.стим; money for a project goes to the author's own page
+   door for investors. Sparks stay inside dotop; money for a project goes to the author's own page
    (Boosty, Patreon, PayPal…) and never passes through the site. */
 
 export const postGifts = [

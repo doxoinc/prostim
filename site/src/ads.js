@@ -1,5 +1,5 @@
 // Paid reach, shared by the server (prices, what it sells) and the browser (where ads go in the feed):
-// promotion packages for a post, the «про.стим Плюс» subscription, and the ad rotation in the feed.
+// promotion packages for a post, the «dotop Плюс» subscription, and the ad rotation in the feed.
 
 // One ad after every five posts, like in short-video feeds.
 export const AD_EVERY = 5;
@@ -16,8 +16,8 @@ export const PLUS_DISCOUNT = 0.2;
 export const cloudPacks = [3, 10, 30];
 
 export const plusPlan = {
-  id: 'plus', title: 'про.стим Плюс', price: 2.99, firstPrice: 0.99, trialHours: 24, days: 30,
-  perks: ['Лента без рекламы', `Скидка ${PLUS_DISCOUNT * 100}% на продвижение и день продвижения бесплатно каждый месяц`, 'ИИ-мир: облако про.стим каждый месяц включено (сверх — по балансу), до 6 компьютеров, файлы до 100 МБ', 'Тест-задания: до 50 тестеров и место выше в списке заданий', 'Steam: заявку смотрят первой, проверка документов бесплатно', 'Оформление профиля: 18 живых тем, украшения аватарки, эффекты имени и статус', 'Значок Плюс и новые функции первым']
+  id: 'plus', title: 'dotop Плюс', price: 2.99, firstPrice: 0.99, trialHours: 24, days: 30,
+  perks: ['Лента без рекламы', `Скидка ${PLUS_DISCOUNT * 100}% на продвижение и день продвижения бесплатно каждый месяц`, 'ИИ-мир: облако dotop каждый месяц включено (сверх — по балансу), до 6 компьютеров, файлы до 100 МБ', 'Тест-задания: до 50 тестеров и место выше в списке заданий', 'Steam: заявку смотрят первой, проверка документов бесплатно', 'Оформление профиля: 18 живых тем, украшения аватарки, эффекты имени и статус', 'Значок Плюс и новые функции первым']
 };
 
 // Without Plus and with it, side by side: everything that works for free stays free.
@@ -27,7 +27,7 @@ export const plusCompare = [
   ['Тест-задания: тестеров', '10', '50, выше в списке'],
   ['Искры за помощь авторам', 'есть', 'есть'],
   ['Продвижение поста', 'полная цена', '−20% и день в подарок'],
-  ['ИИ-мир: облако про.стим (Claude и GPT без своего аккаунта)', 'по балансу', 'включено каждый месяц'],
+  ['ИИ-мир: облако dotop (Claude и GPT без своего аккаунта)', 'по балансу', 'включено каждый месяц'],
   ['ИИ-мир: компьютеров', '2', '6'],
   ['ИИ-мир: файлы к задаче', 'до 25 МБ', 'до 100 МБ'],
   ['Голосовые комментарии', '—', 'есть'],
@@ -50,7 +50,7 @@ export function boostPrice(plan, plus = false) {
 // never next to the same post. `state` carries the count and rotation into the next run, so ads keep
 // their rhythm when the feed grows.
 //
-// `house` are про.стим's own cards (Plus, ИИ-мир, publishing in Steam). They take the second slot and
+// `house` are dotop's own cards (Plus, ИИ-мир, publishing in Steam). They take the second slot and
 // then every HOUSE_EVERY-th, whatever the number of paid ads. Before, Plus was simply last in the paid
 // rotation: with four campaigns running it came up only on the fifth slot, some 30 posts down, and
 // nobody saw it.

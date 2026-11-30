@@ -1,9 +1,9 @@
-// The cloud mode of ИИ-мир: Claude Code on the user's computer talks to про.стим instead of Anthropic,
-// and про.стим calls the Claude API with its own key. The user needs neither an Anthropic account nor a
+// The cloud mode of ИИ-мир: Claude Code on the user's computer talks to dotop instead of Anthropic,
+// and dotop calls the Claude API with its own key. The user needs neither an Anthropic account nor a
 // subscription; their computer still reads and edits the files, the model runs behind our key.
 //
 //   Claude Code ──(ANTHROPIC_BASE_URL = <site>/llm/anthropic, token of the computer)──► /llm/anthropic/v1/messages
-//   про.стим: checks the token, the country of the address, the month's budget → Claude API → streams back
+//   dotop: checks the token, the country of the address, the month's budget → Claude API → streams back
 //
 // The providers do not serve some countries, and serving people there through our key would get the key
 // blocked for everyone: requests from those addresses are refused (CLOUD_BLOCKED, by IP, see geo.mjs).
@@ -11,7 +11,7 @@
 // month; past it, or without Plus, calls are paid from a prepaid balance in dollars at our prices: the
 // list price × CLOUD_MARKUP per million tokens.
 //
-// Own keys: a person may give про.стим their own Anthropic or OpenAI API key. Their tasks then go through
+// Own keys: a person may give dotop their own Anthropic or OpenAI API key. Their tasks then go through
 // the same proxy and the same region rules, but on their key: they pay the provider, and neither Plus nor
 // our budget is needed. The key is kept encrypted (AES-256-GCM, CLOUD_VAULT_KEY or a secret of the
 // database) and never shown again, only its last four characters.
@@ -346,13 +346,13 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   // Why a cloud task cannot start for this person right now, or '' when it can.
   function refusal(user, address, provider = 'claude') {
     const own = Boolean(user && ownKey(user.id, provider));
-    if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако про.стим пока не включено — можно добавить свой ключ API в ИИ-мире';
+    if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако dotop пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
     if (own) return '';
-    if (outOfCredit(provider)) return `Облако про.стим · ${provider === 'gpt' ? 'GPT' : 'Claude'} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
+    if (outOfCredit(provider)) return `Облако dotop · ${provider === 'gpt' ? 'GPT' : 'Claude'} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
     // The month's included amount first, then the balance; refused only when both are spent.
     if (user && usageOf(user.id).usd >= limitFor(user) && balanceOf(user) <= 0) {
-      if (!hasPlus(user) && limits.free() <= 0) return 'Облако про.стим — по балансу или в Плюсе: пополни баланс или подключи Плюс';
+      if (!hasPlus(user) && limits.free() <= 0) return 'Облако dotop — по балансу или в Плюсе: пополни баланс или подключи Плюс';
       return hasPlus(user) ? 'Облако из Плюса на этот месяц израсходовано — пополни баланс, чтобы продолжить' : 'Бесплатный лимит облака на этот месяц исчерпан — пополни баланс или подключи Плюс';
     }
     return '';
@@ -400,7 +400,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       throw Object.assign(new Error('refused'), { status: answer.status });
     } catch (error) {
       // A service that binds keys to addresses answers 401 or 403 to a server that is not on its list.
-      const list = base ? ' и что IP сервера про.стим есть в белом списке ключа' : '';
+      const list = base ? ' и что IP сервера dotop есть в белом списке ключа' : '';
       if (error?.status === 401) return `${who} не принял ключ — проверь, что он скопирован целиком и не отозван${list}`;
       if (error?.status === 403) return `${who} не даёт этому ключу работать с моделями — проверь права ключа и баланс${list}`;
       return '';
@@ -490,7 +490,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const fail = provider === 'gpt' ? (status, type, message) => openaiError(response, status, type, message) : (status, type, message) => anthropicError(response, status, type, message);
     const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.authorization || '')?.[1];
     const device = deviceOf(request.headers['x-api-key'] || bearer);
-    if (!device) { fail(401, 'authentication_error', 'Компьютер не подключён к про.стим'); return null; }
+    if (!device) { fail(401, 'authentication_error', 'Компьютер не подключён к dotop'); return null; }
     // Every attempt counts, refused ones too: a loop retrying a refusal is still a runaway loop.
     if (!rate(device.id)) { fail(429, 'rate_limit_error', 'Слишком много запросов к модели — подожди минуту'); return null; }
     const user = D.users[device.ownerId];
@@ -511,7 +511,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (own?.model) body.model = own.model;
     else if (env.CLOUD_OPENAI_MODEL && !own) body.model = env.CLOUD_OPENAI_MODEL;
     // Another service names its models its own way; to OpenAI only GPT models go.
-    if (!own?.base && !/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако про.стим работает только с моделями GPT');
+    if (!own?.base && !/^(gpt|o\d|codex)/i.test(String(body.model || ''))) return openaiError(response, 400, 'invalid_request_error', 'Облако dotop работает только с моделями GPT');
     if (!own?.base) body.safety_identifier = userTag(who.user.id);
     if (who.task?.effort && !own?.base) body.reasoning = { ...(body.reasoning || {}), effort: GPT_EFFORT[who.task.effort] || 'medium' };
     if (own?.base && !(await publicHost(own.base))) return openaiError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');

@@ -42,11 +42,11 @@ export function createMailer(env = process.env, dataDir = '.') {
   const kind = env.MAIL_TRANSPORT
     || (gmail ? 'gmail' : env.RESEND_API_KEY ? 'resend' : env.BREVO_API_KEY ? 'brevo' : env.SENDGRID_API_KEY ? 'sendgrid' : smtp ? 'smtp' : hosted ? '' : 'console');
   const sender = env.MAIL_FROM || env.EMAIL_FROM || env.SMTP_FROM;
-  let from = parseAddress(sender || (smtp?.user ? `про.стим <${smtp.user}>` : 'про.стим <noreply@localhost>'));
+  let from = parseAddress(sender || (smtp?.user ? `dotop <${smtp.user}>` : 'dotop <noreply@localhost>'));
   // Gmail sends only from its own address: MAIL_FROM may give the name, the address is the account's.
   if (kind === 'gmail') {
     const account = parseAddress(gmail.sender);
-    from = { name: (sender ? from.name : '') || account.name || 'про.стим', email: account.email };
+    from = { name: (sender ? from.name : '') || account.name || 'dotop', email: account.email };
   }
   // A real mailbox means accounts must confirm their address; the outbox and console are for development.
   const real = ['gmail', 'resend', 'brevo', 'sendgrid', 'smtp'].includes(kind);
@@ -208,14 +208,14 @@ function connect({ host, port, secure }) {
 
 // The letter itself: one big code, nothing to click.
 export function codeLetter(code, purpose) {
-  const action = purpose === 'login' ? 'войти в про.стим' : purpose === 'link' ? 'привязать почту к аккаунту про.стим' : 'подтвердить почту и создать аккаунт про.стим';
-  const subject = `${code} — код про.стим`;
+  const action = purpose === 'login' ? 'войти в dotop' : purpose === 'link' ? 'привязать почту к аккаунту dotop' : 'подтвердить почту и создать аккаунт dotop';
+  const subject = `${code} — код dotop`;
   const text = `Твой код: ${code}\n\nВведи его, чтобы ${action}. Код действует 10 минут.\nЕсли это был не ты, просто не отвечай на письмо.`;
   const html = `<!doctype html><html lang="ru"><body style="margin:0;padding:32px 12px;background:#0b0b0c;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#f2f1ee">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
 <table role="presentation" width="440" cellspacing="0" cellpadding="0" style="max-width:440px;background:#151517;border-radius:24px;overflow:hidden">
 <tr><td style="height:6px;background:linear-gradient(120deg,#ff2e63,#ff5f3d 55%,#ffb03b)"></td></tr>
-<tr><td style="padding:32px 32px 8px;font-size:15px;color:#a7a6a2">про.стим</td></tr>
+<tr><td style="padding:32px 32px 8px;font-size:15px;color:#a7a6a2">dotop</td></tr>
 <tr><td style="padding:0 32px;font-size:22px;font-weight:700;line-height:1.3">Код, чтобы ${action}</td></tr>
 <tr><td style="padding:24px 32px"><div style="padding:18px 0;border-radius:16px;background:#0b0b0c;text-align:center;font-size:38px;font-weight:800;letter-spacing:10px;font-family:ui-monospace,Menlo,Consolas,monospace">${code}</div></td></tr>
 <tr><td style="padding:0 32px 32px;font-size:14px;line-height:1.5;color:#a7a6a2">Код действует 10 минут. Если это был не ты, просто не отвечай на письмо.</td></tr>

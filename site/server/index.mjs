@@ -40,7 +40,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 const deployedCommit = () => String(process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || '').slice(0, 7);
 
-// про.стим moved from Render to AWS. A copy still deployed on Render only sends everyone to the new address
+// dotop moved from Render to AWS. A copy still deployed on Render only sends everyone to the new address
 // and never opens the old database, so nobody signs up or posts on the old site by mistake.
 const MOVED_TO = String(process.env.MOVED_TO ?? (process.env.RENDER ? 'https://d2pkpkgmgzhbfy.cloudfront.net' : '')).replace(/\/$/, '');
 if (MOVED_TO) {
@@ -51,7 +51,7 @@ if (MOVED_TO) {
     }
     response.writeHead(308, { Location: `${MOVED_TO}${request.url}`, 'Cache-Control': 'no-store' });
     response.end();
-  }).listen(PORT, HOST, () => console.log(`про.стим переехал: все запросы уходят на ${MOVED_TO}`));
+  }).listen(PORT, HOST, () => console.log(`dotop переехал: все запросы уходят на ${MOVED_TO}`));
   // Everything below is the real site; on the old address the module stops here for good.
   await new Promise(() => {});
 }
@@ -117,8 +117,13 @@ function visibleTo(project, meId) {
 
 function seed() {
   if (!D.users.prostim) {
-    D.users.prostim = { id: 'prostim', handle: 'prostim', name: 'про.стим', initials: 'ПС', color: '#9fcaff', bio: 'Официальный аккаунт сервиса', official: true, createdAt: Date.now() };
+    D.users.prostim = { id: 'prostim', handle: 'dotop', name: 'dotop', initials: 'D', color: '#9fcaff', bio: 'Официальный аккаунт сервиса', official: true, createdAt: Date.now() };
   }
+  // The service was dotop before it became dotop: the official account keeps its id and takes the new
+  // name and handle (the handle only if nobody holds it yet).
+  const official = D.users.prostim;
+  if (official.name === 'про' + '.стим') { official.name = 'dotop'; official.initials = 'D'; }
+  if (official.handle === 'prostim' && !Object.values(D.users).some(user => user.handle === 'dotop')) official.handle = 'dotop';
   if (D.projects.length || Object.keys(D.users).length > 1) { addDemoPages(); seedDemoAds(); db.save(); return; }
   const now = Date.now();
   for (const project of demoProjects) {
@@ -133,7 +138,7 @@ function seed() {
       ...cleanPostFields(project)
     });
   });
-  const authors = { 'про.стим': 'prostim', 'Алина': 'alinar', 'Дан': 'danm' };
+  const authors = { 'dotop': 'prostim', 'Алина': 'alinar', 'Дан': 'danm' };
   initialTopics.forEach((topic, index) => {
     D.topics.push({
       id: topic.id, userId: authors[topic.author] || 'prostim', title: topic.title, category: topic.category, pinned: Boolean(topic.pinned), createdAt: now - index * 864e5,
@@ -325,8 +330,8 @@ function deviceEngines(device) {
   const engines = [...(device.engines || [])];
   if (!engines.length) return engines;
   const update = `Обнови агент на компьютере${AGENT_LATEST ? ` до ${AGENT_LATEST}` : ''} — команда в «ИИ-мир → Подключить»`;
-  if (!engines.some(engine => engine.id === 'cloud')) engines.push({ id: 'cloud', label: 'Облако про.стим · Claude', version: '', ok: false, note: update, outdated: true });
-  if (!engines.some(engine => engine.id === 'cloud-gpt')) engines.push({ id: 'cloud-gpt', label: 'Облако про.стим · GPT', version: '', ok: false, note: update, outdated: true });
+  if (!engines.some(engine => engine.id === 'cloud')) engines.push({ id: 'cloud', label: 'Облако dotop · Claude', version: '', ok: false, note: update, outdated: true });
+  if (!engines.some(engine => engine.id === 'cloud-gpt')) engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', version: '', ok: false, note: update, outdated: true });
   return engines;
 }
 
@@ -387,7 +392,7 @@ function notifyDevice(device) {
 
 function callAgent(device, type, args = {}, timeout = 20000) {
   const stream = device && agentStreams.get(device.id);
-  if (!stream) return Promise.reject(new HttpError(409, 'Компьютер не в сети. Запусти агент про.стим.'));
+  if (!stream) return Promise.reject(new HttpError(409, 'Компьютер не в сети. Запусти агент dotop.'));
   const id = randomUUID();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(id); reject(new HttpError(504, 'Компьютер не ответил вовремя')); }, timeout);
@@ -548,7 +553,7 @@ async function startSession(request, user, via = 'password') {
   return { 'Set-Cookie': sessionCookie(request, raw, SESSION_DAYS * 86400) };
 }
 
-const reservedHandles = ['me', 'admin', 'api', 'root', 'support', 'prostim'];
+const reservedHandles = ['me', 'admin', 'api', 'root', 'support', 'prostim', 'dotop'];
 
 function newAccountFields(body) {
   const handle = String(body.handle || '').trim().toLowerCase().replace(/^@/, '');
@@ -567,7 +572,7 @@ function createUser({ handle, name, passwordHash = '', email = '', oauth = null 
   if (email) { user.email = email; user.emailVerified = true; }
   if (oauth) user.oauth = oauth;
   D.users[id] = user;
-  D.messages.push({ id: randomUUID(), from: 'prostim', to: id, text: 'Привет! Это про.стим. Покажи проект в ленте, подай игру в Steam или подключи свой компьютер в ИИ-мире — задачи для Claude Code и Codex можно ставить прямо с телефона.', createdAt: Date.now() });
+  D.messages.push({ id: randomUUID(), from: 'prostim', to: id, text: 'Привет! Это dotop. Покажи проект в ленте, подай игру в Steam или подключи свой компьютер в ИИ-мире — задачи для Claude Code и Codex можно ставить прямо с телефона.', createdAt: Date.now() });
   return user;
 }
 
@@ -825,7 +830,7 @@ function activatePayment(payment) {
 }
 
 // Prices are in US dollars. With real providers the buyer's method picks where they pay (see payments.mjs).
-async function startPayment(request, user, { kind, amount, description, title = 'про.стим', ref, back = '#/me', method = '' }) {
+async function startPayment(request, user, { kind, amount, description, title = 'dotop', ref, back = '#/me', method = '' }) {
   const mode = paymentsMode();
   if (!mode) fail(503, 'Оплата пока не подключена');
   const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, currency: 'USD', description, title, ref, mode, status: 'pending', createdAt: Date.now() };
@@ -973,7 +978,7 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   if (!cloudPacks.includes(amount)) fail(400, 'Нет такой суммы пополнения');
   // A test payment would hand out real model calls for nothing.
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат оплату через ЮKassa');
-  if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако про.стим недоступно в твоём регионе — пополнять баланс не нужно');
+  if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
   const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${amount}`, title: `Облако ИИ-мира · $${amount}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
   return { payment: paymentView(payment) };
 });
@@ -3048,7 +3053,7 @@ server.listen(PORT, HOST, () => {
   storageReport('при старте');
   setTimeout(() => cleanStorage('после чистки'), 60 * 1000).unref?.();
   setInterval(() => cleanStorage('по расписанию'), 6 * 3600 * 1000).unref?.();
-  console.log(`про.стим: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(`dotop: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   // What the sign-in screen will offer: visible in the Render logs right after a deploy.
   console.log(`Почта: ${mailer.kind || 'не настроена'}${mailer.real ? ` (от ${mailer.from.email})` : ''} · вход через: ${oauthProviders().join(', ') || 'только ник и почта'}`);
   if (mailer.kind === 'smtp' && process.env.RENDER) console.log('Письма идут по SMTP: на бесплатном плане Render порты 25, 465 и 587 закрыты — нужен платный план или RESEND_API_KEY / BREVO_API_KEY.');

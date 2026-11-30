@@ -114,7 +114,7 @@ export function createNotifier(options) {
     const text = noticeText(item, nameOf, projectTitle);
     const message = item.type === 'message'
       ? { title: nameOf(item.actors?.[0]), body: clipText(item.snippet || 'Новое сообщение', 140), url: item.url, tag: `dm-${item.actors?.[0] || ''}` }
-      : { title: 'про.стим', body: clipText(text, 160), url: item.url, tag: item.id };
+      : { title: 'dotop', body: clipText(text, 160), url: item.url, tag: item.id };
     message.badge = unread(user.id) + (item.type === 'message' ? 1 : 0);
     let changed = false;
     await Promise.all(subs.map(async sub => {
@@ -166,7 +166,7 @@ export function createNotifier(options) {
     const endpoint = String(body?.endpoint || '');
     const p256dh = String(body?.keys?.p256dh || '');
     const auth = String(body?.keys?.auth || '');
-    if (!pushEndpointAllowed(endpoint, env)) return { error: 'Этот браузер не поддерживает уведомления про.стим' };
+    if (!pushEndpointAllowed(endpoint, env)) return { error: 'Этот браузер не поддерживает уведомления dotop' };
     if (!/^[\w-]{80,100}$/.test(p256dh) || !/^[\w-]{16,30}$/.test(auth)) return { error: 'Браузер прислал неверные ключи' };
     // One browser belongs to one account: signing in as someone else moves the subscription.
     for (const [id, subs] of Object.entries(D.pushSubs)) D.pushSubs[id] = subs.filter(sub => sub.endpoint !== endpoint);
@@ -188,7 +188,7 @@ export function createNotifier(options) {
     let delivered = 0;
     for (const sub of subs) {
       try {
-        const status = await sendPush(sub, { title: 'про.стим', body: 'Уведомления работают. Так будут приходить ответы, подписчики и обновления', url: '/#/activity', tag: 'test' }, keys(), { subject: subject() });
+        const status = await sendPush(sub, { title: 'dotop', body: 'Уведомления работают. Так будут приходить ответы, подписчики и обновления', url: '/#/activity', tag: 'test' }, keys(), { subject: subject() });
         if (status >= 200 && status < 300) delivered += 1;
         if (status === 404 || status === 410) sub.gone = true;
       } catch {}

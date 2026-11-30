@@ -111,7 +111,7 @@ export async function createProviderPayment(method, payment, { returnUrl, origin
   if (method === 'stars') {
     await ensureTelegramHook(env, origin);
     const stars = starsFor(payment.amount, env);
-    const title = String(payment.title || 'про.стим').slice(0, 32);
+    const title = String(payment.title || 'dotop').slice(0, 32);
     const link = await telegram(env, 'createInvoiceLink', { title, description: payment.description.slice(0, 255), payload: payment.id, currency: 'XTR', prices: [{ label: title, amount: stars }] });
     return { providerId: payment.id, confirmationUrl: link, stars };
   }
@@ -132,7 +132,7 @@ export async function createProviderPayment(method, payment, { returnUrl, origin
       body: JSON.stringify({
         intent: 'CAPTURE',
         purchase_units: [{ reference_id: payment.id, custom_id: payment.id, description: payment.description.slice(0, 127), amount: { currency_code: 'USD', value: cents(payment.amount) } }],
-        payment_source: { paypal: { experience_context: { brand_name: 'про.стим', user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: returnUrl, cancel_url: returnUrl } } }
+        payment_source: { paypal: { experience_context: { brand_name: 'dotop', user_action: 'PAY_NOW', shipping_preference: 'NO_SHIPPING', return_url: returnUrl, cancel_url: returnUrl } } }
       })
     }, 'PayPal');
     const link = (data.links || []).find(item => item.rel === 'payer-action' || item.rel === 'approve');

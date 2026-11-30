@@ -63,14 +63,14 @@ export const demoProjects = [
 ];
 
 export const demoFiles = [
-  { path: 'README.md', content: '# Мой проект\n\nНебольшое приложение, созданное с про.стим.\n\n## Запуск\n\nОткройте index.html в браузере.\n' },
+  { path: 'README.md', content: '# Мой проект\n\nНебольшое приложение, созданное с dotop.\n\n## Запуск\n\nОткройте index.html в браузере.\n' },
   { path: 'index.html', content: '<!doctype html>\n<html lang="ru">\n  <head>\n    <meta charset="utf-8">\n    <title>Мой проект</title>\n    <link rel="stylesheet" href="styles.css">\n  </head>\n  <body>\n    <main>\n      <h1>Начнём с идеи</h1>\n      <p>Здесь будет ваш проект.</p>\n    </main>\n    <script src="app.js"></script>\n  </body>\n</html>\n' },
   { path: 'styles.css', content: 'body {\n  margin: 0;\n  font-family: system-ui, sans-serif;\n  background: #f3f4ed;\n  color: #202921;\n}\n\nmain {\n  max-width: 720px;\n  margin: 80px auto;\n  padding: 24px;\n}\n' },
   { path: 'app.js', content: 'const project = {\n  name: "Мой проект",\n  status: "В разработке"\n};\n\nconsole.log(project.name);\n' }
 ];
 
 export const initialTopics = [
-  { id: 'store-page', title: 'Что подготовить для страницы игры в Steam?', author: 'про.стим', category: 'Инструкции', replies: ['Начните с описания, графики, трейлера и системных требований. Все материалы должны соответствовать содержимому игры.'], pinned: true },
+  { id: 'store-page', title: 'Что подготовить для страницы игры в Steam?', author: 'dotop', category: 'Инструкции', replies: ['Начните с описания, графики, трейлера и системных требований. Все материалы должны соответствовать содержимому игры.'], pinned: true },
   { id: 'demo-release', title: 'Когда лучше показывать первую демоверсию?', author: 'Алина', category: 'Релизы', replies: ['Покажите короткий законченный фрагмент, когда основной игровой цикл уже понятен.'] },
   { id: 'steam-build', title: 'Обсуждаем подготовку первой сборки', author: 'Дан', category: 'Разработка', replies: [] }
 ];
@@ -99,7 +99,7 @@ export const readinessItems = [
 ];
 
 export const demoThreads = [
-  { id: 'publisher', name: 'про.стим · Steam', initials: 'ПС', color: '#9fcaff', unread: 1, messages: [{ from: 'them', text: 'Привет! Готовы посмотреть твою игру. Пришли ссылку на билд или трейлер.', time: 'сегодня' }] },
+  { id: 'publisher', name: 'dotop · Steam', initials: 'D', color: '#9fcaff', unread: 1, messages: [{ from: 'them', text: 'Привет! Готовы посмотреть твою игру. Пришли ссылку на билд или трейлер.', time: 'сегодня' }] },
   { id: 'markv', handle: 'markv', name: 'Марк Ветров', initials: 'МВ', color: '#c2dbad', unread: 1, messages: [{ from: 'them', text: 'Спасибо за интерес к «Лесному свету» 🌲', time: '12:40' }, { from: 'them', text: 'Демо-глава уже почти готова.', time: '12:41' }] },
   { id: 'alinar', handle: 'alinar', name: 'Алина Русу', initials: 'АР', color: '#e7c7ab', unread: 0, messages: [{ from: 'them', text: 'Попробуй мини-демо «Контура» — интересно твоё мнение.', time: 'пн' }] }
 ];
@@ -131,7 +131,7 @@ export const studio = {
     ['Куратор в Steam', 'https://store.steampowered.com/curator/45969311-Warkuda-Games/'],
     ['Разработчик на SteamDB', 'https://steamdb.info/developer/Warkuda/']
   ],
-  contact: 'Чат «про.стим · Steam» во «Входящих»',
+  contact: 'Чат «dotop · Steam» во «Входящих»',
   team: [
     { name: 'Eduard Ivanov', role: 'Основатель, владелец студии', initials: 'EI', color: '#9fcaff', link: 'https://store.steampowered.com/curator/45969311-Warkuda-Games/' }
   ]
@@ -162,7 +162,7 @@ export const payoutFacts = [
 ];
 
 export const roadmap = [
-  { when: 'Ноябрь 2026', done: true, title: 'Запуск про.стим', items: ['Лента проектов и обсуждения', 'Аккаунты и рейтинг доверия', 'ИИ-мир: агент на компьютере'] },
+  { when: 'Ноябрь 2026', done: true, title: 'Запуск dotop', items: ['Лента проектов и обсуждения', 'Аккаунты и рейтинг доверия', 'ИИ-мир: агент на компьютере'] },
   { when: 'Зима 2026–2027', title: 'Кабинет заявки', items: ['Подтверждение почты', 'Статусы заявки и чат с издателем', 'Шаблон договора и подпись онлайн'] },
   { when: 'Весна 2027', title: 'Первые релизы', items: ['Игры авторов на странице студии в Steam', 'Отчёты о продажах в кабинете', 'Участие в Steam Next Fest'] },
   { when: 'Лето 2027', title: 'Выплаты и рост', items: ['Регулярные выплаты авторам', 'Маркетинговые пакеты', 'Локализация и тестирование'] }

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-// Draws the app icons as PNG files: the arch mark of про.стим on the brand gradient.
+// Draws the app icons as PNG files: the arch mark of dotop on the brand gradient.
 // Run `node scripts/icons.mjs` after changing the mark; the files live in src/ and are committed.
 
 const root = fileURLToPath(new URL('../', import.meta.url));

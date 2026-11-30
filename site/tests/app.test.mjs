@@ -365,7 +365,7 @@ test('feed taps: one opens the post, two support it, three switch the sound with
 });
 
 
-test('про.стим’s own ads: Plus comes up on the second ad slot and every third after it, whatever the paid ads', () => {
+test('dotop’s own ads: Plus comes up on the second ad slot and every third after it, whatever the paid ads', () => {
   const app = createApp();
   const result = JSON.parse(runInContext(`(() => {
     const entries = Array.from({ length: 40 }, (_, index) => ({ id: 'p' + index }));
@@ -544,7 +544,7 @@ test('a computer that just left says so in words, and an old agent is noticed', 
 test('the engine button: a cloud task carries its model and level, an old agent is told, money reads short', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'm' }; remote = { config: { agent: '0.7.0' }, cloud: { models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5', input: 4.8, output: 24 }, { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', input: 0.12, output: 0.6 }], usage: [{ usd: 0.4, ownUsd: 0.02 }] } }; ai.model = { w1: 'claude-haiku-5-5' }; ai.effort = { w1: 'xhigh' };`, app.context);
-  const engines = JSON.stringify([{ id: 'codex', label: 'Codex', ok: true }, { id: 'cloud', label: 'Облако про.стим · Claude', ok: true }]);
+  const engines = JSON.stringify([{ id: 'codex', label: 'Codex', ok: true }, { id: 'cloud', label: 'Облако dotop · Claude', ok: true }]);
   const fresh = runInContext(`enginePickerHtml({ id: 'w1', device: { version: '0.7.0' } }, ${engines}, 'cloud')`, app.context);
   assert.match(fresh, /name="task-model" value="claude-haiku-5-5"/);
   assert.match(fresh, /name="task-effort" value="xhigh"/);
@@ -909,6 +909,12 @@ test('the author\'s Steam tab is compact: stage icons, tiles with short words, t
   assert.match(hub, /aria-selected="true" class="on"[^>]*data-tab="steam" aria-label="Steam"/, 'tabs keep their names for screen readers while they show only icons');
 });
 
+test('the service is dotop: page title, the dock, and cloud labels from older agents still read short', () => {
+  const app = createApp();
+  assert.match(app.elements.get('#dock')?.innerHTML || runInContext('dock.innerHTML', app.context), /<span class="label">dotop<\/span>/);
+  assert.equal(runInContext(`cloudEngineLabel('Облако ' + 'про' + '.стим · Claude') + '|' + cloudEngineLabel('Облако dotop · GPT')`, app.context), 'Claude|GPT', 'agents from before the rename still send the old name');
+});
+
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };
@@ -943,9 +949,9 @@ test('on a computer two buttons: vertical reels, and a grid button that steps 2 
 test('a project card shows engines as short one-line tags and a short status beside the computer name', () => {
   const app = createApp();
   const workspace = `({ id: 'w1', name: 'demo', role: 'owner', present: true, device: { id: 'd1', name: 'MacBook Pro', online: false, lastSeen: Date.now() - 3 * 3600 * 1000,
-    engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }, { id: 'demo', label: 'Демо-движок', ok: true }] } })`;
+    engines: [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: true }, { id: 'demo', label: 'Демо-движок', ok: true }] } })`;
   const card = runInContext(`workspaceCard(${workspace})`, app.context);
-  assert.match(card, /<span class="mini-chip cloud" title="Облако про.стим · Claude">.*?<span>Claude<\/span><\/span>/, 'the cloud is an icon, the name is short');
+  assert.match(card, /<span class="mini-chip cloud" title="Облако dotop · Claude">.*?<span>Claude<\/span><\/span>/, 'the cloud is an icon, the name is short');
   assert.match(card, /<span class="mini-chip " title="Codex на этом компьютере">.*?<span>Codex<\/span><\/span>/);
   assert.match(card, /<span>GPT<\/span>/);
   assert.doesNotMatch(card, /Демо-движок/, 'the demo engine is not listed');

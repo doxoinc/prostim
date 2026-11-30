@@ -1,4 +1,4 @@
-// про.стим service worker: shows push notifications, opens the right page when one is tapped, and keeps
+// dotop service worker: shows push notifications, opens the right page when one is tapped, and keeps
 // the app shell and pictures in a cache, so the site opens fast and survives a bad connection.
 // Pages and code always come from the network first, so a deploy is picked up on the next visit.
 
@@ -65,7 +65,7 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
   event.waitUntil((async () => {
     if (Number.isFinite(data.badge) && self.navigator.setAppBadge) await self.navigator.setAppBadge(data.badge).catch(() => {});
-    await self.registration.showNotification(data.title || 'про.стим', {
+    await self.registration.showNotification(data.title || 'dotop', {
       body: data.body || '',
       icon: '/icon-192.png',
       badge: '/badge-96.png',

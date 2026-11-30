@@ -149,7 +149,7 @@ test('accounts, ratings and follows build a trust profile', async () => {
   assert.equal(reviews.body.reviews[0].handle, 'bob');
   const boot = await alice('GET', '/api/bootstrap');
   assert.equal(boot.body.me.handle, 'alice');
-  assert.equal(boot.body.threads[0].handle, 'prostim', 'a welcome message is waiting');
+  assert.equal(boot.body.threads[0].handle, 'dotop', 'a welcome message is waiting from the official account');
 });
 
 test('writes need a session and JSON, and user text is stored as plain text', async () => {
@@ -670,12 +670,12 @@ test('versions: an open project is continued as its own post, and its code goes 
   assert.equal((await fan('GET', '/api/bootstrap')).body.projects.find(item => item.id === version.id).forkPending, false);
 });
 
-test('cloud mode: Claude Code on a paired computer goes through про.стим, within a budget and outside blocked regions', async () => {
+test('cloud mode: Claude Code on a paired computer goes through dotop, within a budget and outside blocked regions', async () => {
   const owner = client();
   await owner('POST', '/api/auth/register', { handle: 'cloudowner', name: 'Облако', password: 'secret12' }, { 'X-Forwarded-For': '10.9.2.1' });
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.2.2' }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
-  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим', ok: true }], workspaces: [{ key: 'cl', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако dotop', ok: true }], workspaces: [{ key: 'cl', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
   assert.equal(hello.cloud.base, '/llm/anthropic');
   assert.match(hello.cloud.token, /^pc_/);
   assert.notEqual(hello.cloud.token, claim.token, 'the cloud token is not the agent token');
@@ -720,12 +720,12 @@ test('cloud mode: Claude Code on a paired computer goes through про.стим,
   assert.equal(task.status, 403, 'no cloud task past the budget');
 });
 
-test('cloud mode: Codex reaches GPT through про.стим with our key, an opaque user id and a rate limit', async () => {
+test('cloud mode: Codex reaches GPT through dotop with our key, an opaque user id and a rate limit', async () => {
   const owner = client();
   await owner('POST', '/api/auth/register', { handle: 'gptowner', name: 'GPT', password: 'secret12' }, { 'X-Forwarded-For': '10.9.3.1' });
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.3.2' }, body: JSON.stringify({ code, name: 'PC', allow: 'edit' }) }).then(response => response.json());
-  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }], workspaces: [{ key: 'g', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: true }], workspaces: [{ key: 'g', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
   assert.equal(hello.cloud.openai.base, '/llm/openai/v1');
   const call = (body, headers = {}) => fetch(`${base}/llm/openai/v1/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}`, 'X-Forwarded-For': '178.168.1.1', ...headers }, body: JSON.stringify(body) });
 
@@ -774,7 +774,7 @@ test('own API keys: checked with the provider, kept encrypted, used for the owne
   await owner('POST', '/api/auth/register', { handle: 'ownkey', name: 'Свой ключ', password: 'secret12' }, ip);
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
-  const hello = () => fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }], workspaces: [{ key: 'own', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = () => fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: true }], workspaces: [{ key: 'own', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
   const first = await hello();
   assert.equal(first.cloud.model, 'claude-opus-5-5', 'on our key the agent runs our model');
 
@@ -798,7 +798,7 @@ test('own API keys: checked with the provider, kept encrypted, used for the owne
   // The agent now leaves the model to Claude Code, and the owner sees the engine named after the key.
   assert.equal((await hello()).cloud.model, '');
   const workspace = (await owner('GET', `/api/workspaces/${first.workspaces.own}`)).body.workspace;
-  assert.deepEqual(workspace.device.engines.map(engine => engine.label), ['Claude · свой ключ', 'Облако про.стим · GPT']);
+  assert.deepEqual(workspace.device.engines.map(engine => engine.label), ['Claude · свой ключ', 'Облако dotop · GPT']);
 
   const call = (body, headers = {}) => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${first.cloud.token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1', ...headers }, body: JSON.stringify(body) });
   const answer = await call({ model: 'claude-sonnet-5-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'Привет' }] });
@@ -837,7 +837,7 @@ test('a key of another compatible service goes to its address, with its model an
   await owner('POST', '/api/auth/register', { handle: 'relayuser', name: 'Сервис', password: 'secret12' }, ip);
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
-  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако про.стим · GPT', ok: true }], workspaces: [{ key: 'r', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: true }], workspaces: [{ key: 'r', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
   const relay = `${oauthMockUrl}/relay/v1`;
   const save = (provider, fields) => owner('POST', `/api/cloud/keys/${provider}`, fields, ip);
 
@@ -894,7 +894,7 @@ test('cloud balance: a top-up through the payment, then calls past the included 
 
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...ip }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
-  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако про.стим · Claude', ok: true }], workspaces: [{ key: 'b', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
+  const hello = await fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ version: '0.5.0', engines: [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }], workspaces: [{ key: 'b', name: 'app' }], allow: 'edit' }) }).then(response => response.json());
   const call = () => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'claude-opus-5-5', max_tokens: 64, messages: [{ role: 'user', content: 'x' }] }) }).then(response => response.json());
   // Each answer of the stand-in costs $0.014 at list price; the free amount here is $0.02.
   await call();

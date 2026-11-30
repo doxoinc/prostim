@@ -33,9 +33,9 @@ const paths = {
   users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 5.5"/>',
   box: '<path d="M20 7.5 12 3.5l-8 4v9l8 4 8-4z"/><path d="m4 7.5 8 4 8-4M12 11.5v9"/>',
   film: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/>',
-  // The Steam logo (Simple Icons, CC0), for про.стим's own ad of publishing in Steam.
+  // The Steam logo (Simple Icons, CC0), for dotop's own ad of publishing in Steam.
   steam: `<path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z" ${filled}/>`,
-  // Flat game glyphs for the background of про.стим's Steam ad: filled shapes and thick outlines.
+  // Flat game glyphs for the background of dotop's Steam ad: filled shapes and thick outlines.
   gPad: `<path d="M7.2 6.5h9.6a5.2 5.2 0 0 1 5.1 6.2l-.7 3.6a2.5 2.5 0 0 1-4.3 1.2L14.6 15H9.4l-2.3 2.5a2.5 2.5 0 0 1-4.3-1.2l-.7-3.6a5.2 5.2 0 0 1 5.1-6.2z" ${filled}/>`,
   gStick: `<rect x="3.5" y="16.5" width="17" height="5" rx="1.6" ${filled}/><rect x="11" y="8.5" width="2" height="8.5" ${filled}/><circle cx="12" cy="6.5" r="3.6" ${filled}/>`,
   gDpad: `<path d="M9 2.5h6V9h6.5v6H15v6.5H9V15H2.5V9H9z" ${filled}/>`,
@@ -118,5 +118,5 @@ export function icon(name, className = '') {
   return `<svg class="i${className ? ` ${className}` : ''}" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ''}</svg>`;
 }
 
-// The mark: an arch — the letter П and a gate a project goes through — with the dot of про.стим inside.
+// The mark: an arch with a dot inside — a gate a project goes through; with its dot it also reads as the «d» of dotop.
 export const logoMark = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M19 47V29a13 13 0 0 1 26 0v18" fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round"/><circle cx="32" cy="43" r="5" fill="currentColor"/></svg>';
