@@ -1,5 +1,7 @@
-// The dotop trailer's music and sound effects, synthesized here (no samples, no outside tracks): 120 BPM in A minor,
-// Am–F–C–G a bar each, cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
+// The dotop trailer's music and sound effects, synthesized here (no samples, no outside tracks): 120 BPM in A minor.
+// The intro is booms and a riser; from the logo on the groove is dark and heavy — Am–F–Dm–E (E major, for the
+// pull back to A), a punchy kick over an 808 sub, a detuned «reese» bass, chord stabs, a low pluck. Cut to the
+// same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { herePath } from './chrome.mjs';
 import { T, cues, DURATION, BPM } from './timeline.js';
@@ -28,7 +30,7 @@ function put(index, value, pan = 0, send = 0, delay = 0) {
 }
 
 /* Drums */
-function kick(time, { gain = 0.78, from = 150, to = 46, decay = 0.36, length = 0.5 } = {}) {
+function kick(time, { gain = 0.86, from = 170, to = 44, decay = 0.4, length = 0.55 } = {}) {
   const start = at(time);
   let phase = 0;
   for (let index = 0; index < length * SR; index += 1) {
@@ -37,7 +39,7 @@ function kick(time, { gain = 0.78, from = 150, to = 46, decay = 0.36, length = 0
     phase += 2 * Math.PI * freq / SR;
     const body = Math.sin(phase) * Math.exp(-t / decay);
     const click = t < 0.004 ? noise() * (1 - t / 0.004) * 0.5 : 0;
-    put(start + index, Math.tanh((body + click) * 1.6) * gain, 0, 0.04);
+    put(start + index, Math.tanh((body + click) * 2.1) * gain, 0, 0.03);
   }
   for (let index = 0; index < 0.3 * SR; index += 1) { const i = start + index; if (i < N) duck[i] = Math.min(duck[i], 1 - 0.65 * Math.exp(-index / SR / 0.11)); }
 }
@@ -50,6 +52,7 @@ function clap(time, gain = 0.32) {
     const raw = noise();
     low += 0.35 * (raw - low); band = raw - low; // a rough band: noise minus its low end
     put(start + index, band * bursts * gain, -0.1, 0.35);
+    put(start + index, Math.sin(2 * Math.PI * 185 * t) * Math.exp(-t / 0.06) * gain * 0.9, 0, 0.1);
   }
 }
 function hat(time, { gain = 0.11, decay = 0.035, pan = 0.25 } = {}) {
@@ -66,23 +69,50 @@ function snareRoll(from, to) {
 }
 
 /* Bass, pad and plucks */
-const chords = { Am: { root: 45, notes: [57, 60, 64, 69] }, F: { root: 41, notes: [53, 57, 60, 65] }, C: { root: 48, notes: [55, 60, 64, 67] }, G: { root: 43, notes: [55, 59, 62, 67] } };
-const progression = ['Am', 'F', 'C', 'G'];
+const chords = { Am: { root: 45, notes: [57, 60, 64, 69] }, F: { root: 41, notes: [53, 57, 60, 65] }, Dm: { root: 38, notes: [50, 53, 57, 62] }, E: { root: 40, notes: [52, 56, 59, 64] } };
+const progression = ['Am', 'F', 'Dm', 'E'];
 const chordAt = time => chords[progression[Math.floor((time - T.logo) / bar + 1e-6) % 4 < 0 ? 0 : Math.floor((time - T.logo) / bar + 1e-6) % 4]];
 
 function saw(phase) { return 2 * (phase - Math.floor(phase + 0.5)); }
 
-function bassNote(time, length, note, gain = 0.32) {
-  const start = at(time), freq = midi(note);
-  let phase = 0, low = 0;
+function bassNote(time, length, note, gain = 0.3) {
+  const start = at(time);
+  const voices = [-0.13, 0.13].map(detune => ({ freq: midi(note + detune), phase: (noise() + 1) / 2 }));
+  let low = 0, phase = 0;
   for (let index = 0; index < length * SR; index += 1) {
     const t = index / SR;
-    phase += freq / SR;
-    const raw = saw(phase) * 0.7 + Math.sin(phase * 2 * Math.PI) * 0.6;
-    const cutoff = 0.05 + 0.25 * Math.exp(-t / 0.08);
+    let raw = 0;
+    for (const voice of voices) { voice.phase += voice.freq / SR; raw += saw(voice.phase) * 0.55; }
+    phase += midi(note) / SR;
+    const cutoff = 0.035 + 0.12 * Math.exp(-t / 0.07);
     low += cutoff * (raw - low);
-    const env = Math.min(1, t / 0.004) * Math.min(1, (length - t) / 0.03);
-    put(start + index, low * env * gain * duck[start + index], 0, 0);
+    const sub = Math.sin(phase * 2 * Math.PI) * 0.7;
+    const env = Math.min(1, t / 0.004) * Math.min(1, (length - t) / 0.02);
+    put(start + index, Math.tanh((low * 1.6 + sub) * 1.4) * env * gain * duck[start + index], 0, 0);
+  }
+}
+// The 808 under the kick: a long sine that slides down a little into the root.
+function sub808(time, length, note, gain = 0.42) {
+  const start = at(time), freq = midi(note);
+  let phase = 0;
+  for (let index = 0; index < length * SR; index += 1) {
+    const t = index / SR;
+    phase += freq * (1 + 0.35 * Math.exp(-t / 0.03)) / SR;
+    const env = Math.min(1, t / 0.003) * Math.exp(-t / (length * 0.7));
+    put(start + index, Math.tanh(Math.sin(phase * 2 * Math.PI) * 1.8) * env * gain, 0, 0);
+  }
+}
+// A short chord stab: detuned saws, a filter that snaps shut.
+function stab(time, notes, gain = 0.05) {
+  const start = at(time);
+  const voices = notes.flatMap(note => [-0.08, 0.08].map(detune => ({ freq: midi(note + detune), phase: (noise() + 1) / 2 })));
+  let low = 0;
+  for (let index = 0; index < 0.3 * SR; index += 1) {
+    const t = index / SR;
+    let raw = 0;
+    for (const voice of voices) { voice.phase += voice.freq / SR; raw += saw(voice.phase); }
+    low += (0.04 + 0.4 * Math.exp(-t / 0.05)) * (raw / voices.length - low);
+    put(start + index, low * Math.exp(-t / 0.12) * gain * 4, (index % 2 ? 0.2 : -0.2), 0.35, 0.2);
   }
 }
 function pad(from, to, notes, { gain = 0.07, bright = 0.06, send = 0.5 } = {}) {
@@ -109,8 +139,9 @@ function pluck(time, note, gain = 0.1, pan = 0) {
   for (let index = 0; index < 0.4 * SR; index += 1) {
     const t = index / SR;
     phase += freq / SR;
+    const square = phase - Math.floor(phase) < 0.5 ? 1 : -1;
     const tri = 1 - 4 * Math.abs(phase - Math.floor(phase) - 0.5);
-    const value = (tri * 0.7 + Math.sin(phase * 4 * Math.PI) * 0.3) * Math.exp(-t / 0.12) * Math.min(1, t / 0.002);
+    const value = (tri * 0.6 + square * 0.25) * Math.exp(-t / 0.16) * Math.min(1, t / 0.002);
     put(start + index, value * gain, pan, 0.25, 0.35);
   }
 }
@@ -185,6 +216,7 @@ for (const cue of cues) {
   else if (cue.kind === 'zip') tone(cue.t, cue.length, 380, 1500, { gain: 0.06, decay: 0.5, pan: -0.2, send: 0.3, shape: 'tri' });
   else if (cue.kind === 'tap') tone(cue.t, 0.05, 2200, 1500, { gain: 0.14, decay: 0.012, pan: 0.15, send: 0.05 });
   else if (cue.kind === 'pop') tone(cue.t, 0.18, 950, 420, { gain: 0.16, decay: 0.07, pan: 0.1, send: 0.2 });
+  else if (cue.kind === 'flip') { sweepNoise(cue.t, 0.45, { from: 400, peak: 3800, gain: 0.2, pan: [-0.5, 0.5] }); tone(cue.t, 0.45, 260, 900, { gain: 0.05, decay: 0.3, send: 0.4, shape: 'tri' }); }
   else if (cue.kind === 'notice') [0, 0.11, 0.22].forEach((offset, index) => tone(cue.t + offset, 0.6, midi([84, 88, 91][index]), midi([84, 88, 91][index]), { gain: 0.06, decay: 0.22, send: 0.45, pan: 0.2 }));
   else if (cue.kind === 'ding') { tone(cue.t, 0.9, midi(88), midi(88), { gain: 0.07, decay: 0.35, send: 0.5 }); tone(cue.t + 0.06, 0.9, midi(93), midi(93), { gain: 0.06, decay: 0.35, send: 0.5 }); }
 }
@@ -194,14 +226,17 @@ const grooveFrom = T.feed, grooveTo = T.outro;
 for (let barStart = T.logo; barStart < T.logo2; barStart += bar) {
   const chord = chordAt(barStart + 0.01);
   const dreamy = barStart >= T.ai - 0.5 && barStart < T.update; // ИИ-мир: a softer, wider pad
-  pad(barStart, barStart + bar + 0.05, chord.notes, { gain: dreamy ? 0.12 : 0.095, bright: dreamy ? 0.03 : 0.06 });
+  pad(barStart, barStart + bar + 0.05, chord.notes, { gain: dreamy ? 0.1 : 0.07, bright: dreamy ? 0.025 : 0.035 });
   if (barStart < grooveFrom - 0.01) continue;
+  // Bass: the root an octave down in a driving eighth pattern, the 808 on the one and the «and» of two.
+  const pattern = [1, 0, 1, 1, 0, 1, 1, 1];
   for (let step = 0; step < 8; step += 1) {
     const time = barStart + step * beat / 2;
     if (time >= grooveTo - 0.05) break;
-    const note = chord.root + (step % 4 === 3 ? 12 : 0) - 12 + 12;
-    bassNote(time, beat / 2 - 0.02, note);
+    if (pattern[step]) bassNote(time, beat / 2 - 0.03, chord.root - 12 + (step === 7 ? 12 : 0));
   }
+  if (barStart < grooveTo - 0.05) { sub808(barStart, beat * 1.4, chord.root - 12); sub808(barStart + beat * 1.5, beat * 1.2, chord.root - 12); }
+  if (!dreamy) { stab(barStart, chord.notes.slice(0, 3)); stab(barStart + beat * 2.5, chord.notes.slice(0, 3), 0.04); }
 }
 for (let time = grooveFrom; time < grooveTo - 0.01; time += beat) {
   const inBar = Math.round((time - T.logo) / beat) % 4;
@@ -210,21 +245,23 @@ for (let time = grooveFrom; time < grooveTo - 0.01; time += beat) {
   if (inBar === 1 || inBar === 3) clap(time);
   hat(time + beat / 2, { gain: 0.1 });
   hat(time, { gain: 0.06 });
-  if (time >= T.grid) { hat(time + beat / 4, { gain: 0.04, pan: -0.3 }); hat(time + beat * 3 / 4, { gain: 0.045, pan: -0.3 }); }
+  if (time >= T.grid) { hat(time + beat / 4, { gain: 0.045, pan: -0.3 }); hat(time + beat * 3 / 4, { gain: 0.05, pan: -0.3 }); }
   if (time >= T.steam) hat(time + beat / 2, { gain: 0.07, decay: 0.14, pan: 0.4 });
 }
+// Hat rolls into the big cuts
+for (const cut of [T.grid, T.feedback, T.update, T.steam]) for (let index = 0; index < 6; index += 1) hat(cut - beat / 2 + index * beat / 12, { gain: 0.04 + index * 0.012, pan: 0.3 - index * 0.1 });
 snareRoll(T.ai - beat * 2, T.ai - 0.04);
-// Plucks from the grid on: chord tones up an octave, sixteenths, an echo after each.
-for (let time = T.grid; time < grooveTo - 0.01; time += beat / 4) {
-  const step = Math.round((time - T.grid) / (beat / 4));
+// A low pluck from the grid on: chord tones in eighths, an echo after each.
+for (let time = T.grid; time < grooveTo - 0.01; time += beat / 2) {
+  const step = Math.round((time - T.grid) / (beat / 2));
   const chord = chordAt(time + 0.001);
-  const pattern = [0, 2, 1, 3, 2, 1, 0, 2];
-  if (step % 8 === 7) continue;
-  pluck(time, chord.notes[pattern[step % 8]] + 12, 0.075 + (step % 4 === 0 ? 0.025 : 0), step % 2 ? 0.35 : -0.35);
+  const pattern = [0, 2, 1, 3, 2, 1, 3, 2];
+  pluck(time, chord.notes[pattern[step % 8]], 0.07 + (step % 4 === 0 ? 0.02 : 0), step % 2 ? 0.35 : -0.35);
 }
 // The end: the last chord rings under the logo, a soft pluck answers the call.
-pad(T.logo2, DURATION, [45, 57, 64, 71, 72], { gain: 0.09, bright: 0.05, send: 0.7 });
-[0, 0.25, 0.5, 0.75].forEach((offset, index) => pluck(T.cta + offset, [76, 79, 81, 84][index], 0.07, index % 2 ? 0.3 : -0.3));
+pad(T.logo2, DURATION, [45, 57, 60, 64, 69], { gain: 0.09, bright: 0.035, send: 0.7 });
+sub808(T.logo2, 2.4, 33, 0.5);
+[0, 0.25, 0.5, 0.75].forEach((offset, index) => pluck(T.cta + offset, [64, 67, 69, 72][index], 0.08, index % 2 ? 0.3 : -0.3));
 
 /* Mixing: reverb, echo, a little glue, the fade */
 function reverb(input) {
@@ -260,8 +297,8 @@ for (let index = 0; index < N; index += 1) {
   const t = index / SR;
   const fade = t > T.fade + 0.2 ? Math.max(0, 1 - (t - T.fade - 0.2) / (DURATION - T.fade - 0.2)) : 1;
   const fadeIn = Math.min(1, t / 0.01);
-  L[index] = Math.tanh((L[index] + verbL[index] + echoL[index] * 0.5) * 1.1) * fade * fadeIn;
-  R[index] = Math.tanh((R[index] + verbR[index] + echoR[index] * 0.5) * 1.1) * fade * fadeIn;
+  L[index] = Math.tanh((L[index] + verbL[index] + echoL[index] * 0.5) * 1.25) * fade * fadeIn;
+  R[index] = Math.tanh((R[index] + verbR[index] + echoR[index] * 0.5) * 1.25) * fade * fadeIn;
   peak = Math.max(peak, Math.abs(L[index]), Math.abs(R[index]));
 }
 const gain = 0.89 / peak; // about −1 dBFS

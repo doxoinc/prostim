@@ -1,42 +1,43 @@
-// One clock for the picture (trailer.html) and the sound (music.mjs): 120 BPM, a bar every 2 s, 35 s.
+// One clock for the picture (trailer.html) and the sound (music.mjs): 120 BPM, a bar every 2 s, 36 s.
 export const FPS = 30;
-export const DURATION = 35;
+export const DURATION = 36;
 export const BPM = 120;
 
 // When each part of the cut happens, in seconds.
 export const T = {
   words: [0, 0.75, 1.5, 2.25, 2.9], // «Делаешь игру?» «Приложение?» «Инструмент?» «Покажи это» «миру.»
-  logo: 4.0,                        // the mark and «dotop» land
-  appSuffix: 4.7,                   // «.app» and «do · top · app»
-  phoneIn: 5.55,                    // the logo flies through the camera, the phone rises
-  feed: 6.0,
-  swipes: [7.2, 8.4, 10.0, 11.0],   // Северное сияние → Termy → Ритм → Пиксельная кузня → Flowboard
-  tap: 9.15,                        // a double tap supports «Ритм»
-  feedCaption2: 9.0,
-  grid: 12.0,
-  pinch1: 12.15,                    // Flowboard shrinks into its tile: two columns
-  pinch2: 13.35,                    // three columns
-  hold: 14.25,                      // a finger holds «Северное сияние»…
-  hero: 14.65,                      // …and its cover opens into the post
-  feedback: 15.5,
-  scroll: 16.5,                     // down to the comments
-  chips: [17.05, 17.35, 17.65],     // «Идея», «Баг», «Отзыв»
-  more: 18.2,                       // «··· Ещё» under the bug report
-  toTask: 18.95,                    // «В задачу ИИ как есть»
-  ai: 19.5,                         // whip into ИИ-мир, the bug flies along
-  aiMid: 20.9,                      // the agent edits the file
-  aiEnd: 22.4,                      // done, «Опубликовать как обновление»
-  publish: 23.2,
-  update: 23.7,                     // whip back to the feed, the update flies into the card
-  notice: 24.8,                     // the player is told: +15 искр
-  steam: 26.8,                      // a wipe into Steam navy
-  tick: 28.2,
-  steamPage: 29.3,
-  outro: 30.8,
-  logo2: 31.0,
-  cta: 31.9,
-  fade: 34.0,
-  end: 35.0
+  logo: 4.0,                        // the mark lands on its side, a «D»; «otop» slides out of it
+  flip: 4.85,                       // the mark, lying as a «D» with «otop» slid out of it, turns upright and rises
+  appSuffix: 5.3,                   // «.app» and «do · top · app»
+  phoneIn: 6.55,                    // the logo flies through the camera, the phone rises
+  feed: 7,
+  swipes: [8.2, 9.4, 11, 12],   // Северное сияние → Termy → Ритм → Пиксельная кузня → Flowboard
+  tap: 10.15,                        // a double tap supports «Ритм»
+  feedCaption2: 10,
+  grid: 13,
+  pinch1: 13.15,                    // Flowboard shrinks into its tile: two columns
+  pinch2: 14.35,                    // three columns
+  hold: 15.25,                      // a finger holds «Северное сияние»…
+  hero: 15.65,                      // …and its cover opens into the post
+  feedback: 16.5,
+  scroll: 17.5,                     // down to the comments
+  chips: [18.05, 18.35, 18.65],     // «Идея», «Баг», «Отзыв»
+  more: 19.2,                       // «··· Ещё» under the bug report
+  toTask: 19.95,                    // «В задачу ИИ как есть»
+  ai: 20.5,                         // whip into ИИ-мир, the bug flies along
+  aiMid: 21.9,                      // the agent edits the file
+  aiEnd: 23.4,                      // done, «Опубликовать как обновление»
+  publish: 24.2,
+  update: 24.7,                     // whip back to the feed, the update flies into the card
+  notice: 25.8,                     // the player is told: +15 искр
+  steam: 27.8,                      // a wipe into Steam navy
+  tick: 29.2,
+  steamPage: 30.3,
+  outro: 31.8,
+  logo2: 32,
+  cta: 33.7,                        // after the end logo has turned upright
+  fade: 35,
+  end: 36
 };
 
 // The stages of the loop shown above the phone in ИИ-мир: when each one lights up.
@@ -47,6 +48,7 @@ export const cues = [
   ...T.words.map((t, index) => ({ t, kind: index === 4 ? 'hit2' : 'hit' })),
   { t: T.words[4] + 0.1, kind: 'riser', length: T.logo - T.words[4] - 0.1 },
   { t: T.logo, kind: 'impact' },
+  { t: T.flip, kind: 'flip' },
   { t: T.appSuffix, kind: 'pop' },
   { t: T.phoneIn, kind: 'whoosh', length: 0.6 },
   ...T.swipes.map(t => ({ t: t - 0.05, kind: 'swipe' })),

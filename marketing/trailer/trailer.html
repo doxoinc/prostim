@@ -11,7 +11,7 @@
 <style>
   :root { --hot: #ff2e63; --orange: #ff5f3d; --amber: #ffb03b; --grad: linear-gradient(100deg, #ff2e63 0%, #ff5f3d 50%, #ffb03b 100%); }
   html, body { margin: 0; background: #000; }
-  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #050506; font-family: Inter, system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; perspective: 2600px; perspective-origin: 50% 55%; background: #050506; font-family: Inter, system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
   .layer { position: absolute; inset: 0; }
   .i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
 
@@ -35,17 +35,18 @@
   .word .c { color: #34e7ff; }
   .grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
-  /* Logo */
-  .logo-box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; }
-  .mark { width: 210px; height: 210px; border-radius: 60px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; box-shadow: 0 30px 90px rgba(255, 70, 80, .35); }
-  .mark svg { width: 148px; height: 148px; }
-  .wordmark { display: flex; align-items: baseline; font-size: 196px; font-weight: 900; letter-spacing: -.06em; line-height: .95; white-space: nowrap; }
-  .wordmark span { display: inline-block; }
-  .wordmark .app { margin-left: .04em; font-size: .46em; font-weight: 800; letter-spacing: -.03em; }
-  .reading { display: flex; gap: 26px; font-size: 40px; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.62); }
+  /* Logo: the mark, «d» + «otop» in the brand gradient, «.app» in white — every piece placed by renderAt */
+  .lockup { position: absolute; inset: 0; }
+  .lockup .mark { position: absolute; left: 0; top: 0; width: 210px; height: 210px; border-radius: 60px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; box-shadow: 0 30px 90px rgba(255, 70, 80, .35); transform-origin: 50% 50%; z-index: 2; }
+  .lockup .mark svg { width: 148px; height: 148px; }
+  .lockup .part { position: absolute; left: 0; top: 0; font-size: 196px; font-weight: 900; letter-spacing: -.06em; line-height: 1; white-space: nowrap; z-index: 1; }
+  .lockup .d { background: linear-gradient(100deg, #ff2e63, #ff3f59); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lockup .otop { background: linear-gradient(100deg, #ff4555 0%, #ff6a3f 45%, #ffb03b 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lockup .app { font-size: 92px; font-weight: 800; letter-spacing: -.03em; color: rgba(255, 255, 255, .9); }
+  .lockup .under { position: absolute; left: 0; right: 0; display: flex; justify-content: center; }
+  .reading { gap: 26px; font-size: 40px; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.62); }
   .reading i { font-style: normal; color: rgba(255,255,255,.3); }
-  .sweep { background: linear-gradient(100deg, #fff 0%, #fff 40%, #ffd9a8 48%, #fff 56%, #fff 100%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .trio { display: flex; gap: 22px; align-items: center; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.82); }
+  .trio { gap: 22px; align-items: center; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.82); }
   .trio i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.35); }
   .cta { display: inline-flex; align-items: center; gap: 18px; height: 116px; padding: 0 56px; border-radius: 99px; background: var(--grad); color: #fff; font-size: 48px; font-weight: 800; letter-spacing: -.01em; box-shadow: 0 20px 60px rgba(255, 70, 80, .45); }
   .cta .i { font-size: 46px; stroke-width: 2.6; }
@@ -172,6 +173,11 @@ const ease = {
 const set = (node, style) => { for (const [key, value] of Object.entries(style)) node.style[key] = value; };
 const phoneScreen = { left: 202 + 18, top: 472 + 18 + 77 };            // where app point (0,0) is on the stage
 const appToStage = (x, y) => ({ x: phoneScreen.left + x * K, y: phoneScreen.top + y * K });
+// While the phone is on screen it floats: a slow sway sideways and a tilt in depth, never still.
+function float(t) {
+  const live = seg(t, T.phoneIn + 0.6, T.phoneIn + 1.4) * (1 - seg(t, T.outro - 0.3, T.outro));
+  return { live, x: Math.sin(t * 0.52) * 18 * live, y: Math.sin(t * 0.71 + 1) * 14 * live, ry: Math.sin(t * 0.6) * 7 * live, rx: Math.cos(t * 0.47) * 3.5 * live };
+}
 
 /* Background art */
 function ribbonsSvg(colors) {
@@ -220,16 +226,18 @@ for (const word of introWords) {
   $('#words').append(node);
 }
 
-/* Logo, twice: after the intro and at the end */
+/* Logo, twice: after the intro and at the end. The mark first lies on its side — the arch reads as a «D» — and
+   «otop» slides out of it; then the mark turns upright and rises above the name, and a «d» takes its place. */
 function logoHtml(withCta) {
-  const letters = [...'dotop'].map(letter => `<span class="l">${letter}</span>`).join('');
-  return `<div class="logo-box"><div class="mark">${logoMark}</div><div class="wordmark">${letters}<span class="app grad">.app</span></div>${withCta ? '<div class="trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></div>' : '<div class="reading"><span>do</span><i>·</i><span>top</span><i>·</i><span>app</span></div>'}${withCta ? `<div class="cta">${icon('plus')}<span>Выложи свой проект</span></div>` : ''}</div>`;
+  const under = withCta
+    ? `<div class="under trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></div><div class="under cta-row"><div class="cta">${icon('plus')}<span>Выложи свой проект</span></div></div>`
+    : '<div class="under reading"><span>do</span><i>·</i><span>top</span><i>·</i><span>app</span></div>';
+  return `<div class="lockup"><div class="mark">${logoMark}</div><span class="part d">d</span><span class="part otop">otop</span><span class="part app">.app</span>${under}</div>`;
 }
 const logo1 = el('div', 'layer', logoHtml(false));
 const logo2 = el('div', 'layer', logoHtml(true));
 $('#logo').append(logo1);
 $('#outro').append(logo2);
-set(logo2.querySelector('.logo-box'), { gap: '40px', marginTop: '-60px' });
 
 /* Captions */
 const captions = [
@@ -287,7 +295,36 @@ await document.fonts.load('900 80px Inter');
 await document.fonts.load('700 40px Inter');
 await document.fonts.ready;
 
+const widthOf = node => node.getBoundingClientRect().width;
+const glyphs = { d: widthOf(logo1.querySelector('.d')), otop: widthOf(logo1.querySelector('.otop')), app: widthOf(logo1.querySelector('.app')) };
 const show = (node, on, extra = {}) => set(node, { visibility: on ? 'visible' : 'hidden', ...extra });
+
+// One lockup at time t: lands as «D» at t0, «otop» slides out, turns upright at flip, «.app» and the line under it at app.
+function lockupAt(node, t, { t0, flip, app, wordY }) {
+  const S = 146, gap = 8, BIG = 210, CX = 540;
+  const baseline = wordY + 157;                             // Inter 900 at 196px, line-height 1
+  const aWidth = S + gap + glyphs.otop;
+  const iconA = { x: CX - aWidth / 2 + S / 2, y: baseline - S / 2 };
+  const otopA = CX - aWidth / 2 + S + gap;
+  const bWidth = glyphs.d + glyphs.otop + 10 + glyphs.app;
+  const dB = CX - bWidth / 2, otopB = dB + glyphs.d, appB = otopB + glyphs.otop + 10;
+  const iconB = { x: CX, y: wordY - 160 };
+  const land = ease.outExpo(seg(t, t0, t0 + 0.45));
+  const slide = ease.out5(seg(t, t0 + 0.2, t0 + 0.75));
+  const turn = ease.inOut3(seg(t, flip, flip + 0.6));
+  const arc = Math.sin(turn * Math.PI) * 70;
+  const iconX = lerp(iconA.x, iconB.x, turn), iconY = lerp(iconA.y, iconB.y, turn) - arc;
+  const size = lerp(S, BIG, turn);
+  set(node.querySelector('.mark'), { opacity: clamp(land * 2).toFixed(3), transform: `translate(${(iconX - BIG / 2).toFixed(1)}px, ${(iconY - BIG / 2).toFixed(1)}px) scale(${(size / BIG * lerp(1.35, 1, land)).toFixed(4)}) rotate(${lerp(90, 0, turn).toFixed(2)}deg)`, filter: land < 1 ? `blur(${((1 - land) * 14).toFixed(1)}px)` : 'none', boxShadow: `0 30px 90px rgba(255, 70, 80, ${(0.2 + turn * 0.15).toFixed(2)})` });
+  const otopX = lerp(lerp(iconA.x - S * 0.2, otopA, slide), otopB, turn);
+  set(node.querySelector('.otop'), { opacity: clamp(slide * 3).toFixed(3), transform: `translate(${otopX.toFixed(1)}px, ${wordY}px)` });
+  const dIn = ease.out3(seg(t, flip + 0.2, flip + 0.6));
+  set(node.querySelector('.d'), { opacity: dIn.toFixed(3), transform: `translate(${dB.toFixed(1)}px, ${(wordY + (1 - dIn) * 40).toFixed(1)}px)`, filter: dIn < 1 ? `blur(${((1 - dIn) * 10).toFixed(1)}px)` : 'none' });
+  const appIn = ease.out5(seg(t, app, app + 0.45));
+  set(node.querySelector('.app'), { opacity: appIn.toFixed(3), transform: `translate(${(appB - (1 - appIn) * 30).toFixed(1)}px, ${(baseline - 92 * 0.8).toFixed(1)}px)` });
+  return { appIn, under: wordY + 240 };
+}
+
 const centerOf = rect => ({ x: (rect.x + rect.w / 2) * K, y: (rect.y + rect.h / 2) * K });
 function fingerAt(node, point, at, press = 0.1, hold = 0.25) {
   const p = Math.min(seg(at.t, at.from - 0.15, at.from), 1 - seg(at.t, at.from + hold, at.from + hold + 0.2));
@@ -329,9 +366,11 @@ function renderAt(t) {
   const introGlow = t < T.logo ? 0.25 + 0.5 * seg(t, T.words[3], T.logo) : 1;
   document.querySelectorAll('#ribWarm .rib, #ribViolet .rib').forEach(group => {
     const index = Number(group.dataset.i);
-    const dx = Math.sin(t * 0.35 + index * 1.7) * 60 + (t - 16) * (index % 2 ? -6 : 6);
-    const dy = Math.cos(t * 0.27 + index) * 40;
-    group.setAttribute('transform', `translate(${dx.toFixed(1)} ${dy.toFixed(1)}) rotate(${(Math.sin(t * 0.21 + index) * 3).toFixed(2)} 780 1200)`);
+    const sway = float(t);
+    const dx = Math.sin(t * 0.42 + index * 1.7) * 150 + (t - 16) * (index % 2 ? -8 : 8) - sway.x * 2.2;
+    const dy = Math.cos(t * 0.33 + index) * 70 - sway.y * 1.6;
+    const depth = 1 + Math.sin(t * 0.55 + index * 2.1) * 0.08;
+    group.setAttribute('transform', `translate(${dx.toFixed(1)} ${dy.toFixed(1)}) rotate(${(Math.sin(t * 0.21 + index) * 4).toFixed(2)} 780 1200) translate(780 1200) scale(${depth.toFixed(4)}) translate(-780 -1200)`);
     group.setAttribute('opacity', (group.closest('#ribWarm') ? introGlow : 1).toFixed(3));
   });
   document.querySelectorAll('#sparkles .s').forEach((node, index) => {
@@ -360,24 +399,19 @@ function renderAt(t) {
     set(word.node.querySelector('.c'), { transform: `translate(${split}px, ${-split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
   }
 
-  /* The logo after the intro: the mark lands, «dotop» rises letter by letter, then «.app» and how it reads */
+  /* The logo after the intro: «D» + «otop», the mark turns upright, «.app» and how the name reads */
   {
     const out = ease.in3(seg(t, T.phoneIn, T.phoneIn + 0.5));
     const visible = t >= T.logo && t < T.phoneIn + 0.5;
-    set(logo1, { opacity: visible ? (1 - out).toFixed(3) : 0, transform: `scale(${(1 + out * 2.6).toFixed(4)})`, filter: `blur(${(out * 22).toFixed(2)}px)` });
-    const mp = ease.outExpo(seg(t, T.logo, T.logo + 0.6));
-    set(logo1.querySelector('.mark'), { transform: `scale(${lerp(1.25, 1, mp).toFixed(4)})`, opacity: clamp(mp * 2).toFixed(3) });
-    logo1.querySelectorAll('.wordmark .l').forEach((span, index) => {
-      const lp = ease.outExpo(seg(t, T.logo + 0.1 + index * 0.04, T.logo + 0.6 + index * 0.04));
-      set(span, { transform: `translateY(${((1 - lp) * 90).toFixed(1)}px)`, opacity: lp.toFixed(3), filter: `blur(${((1 - lp) * 12).toFixed(2)}px)` });
-    });
-    const ap = ease.out5(seg(t, T.appSuffix, T.appSuffix + 0.45));
-    set(logo1.querySelector('.app'), { opacity: ap.toFixed(3), transform: `translateX(${((1 - ap) * -30).toFixed(1)}px)` });
-    logo1.querySelectorAll('.reading > *').forEach((part, index) => {
-      const rp = ease.out3(seg(t, T.appSuffix + 0.15 + index * 0.06, T.appSuffix + 0.55 + index * 0.06));
-      set(part, { opacity: rp.toFixed(3), transform: `translateY(${((1 - rp) * 20).toFixed(1)}px)` });
-    });
-    set(logo1.querySelector('.logo-box'), { transform: `scale(${(1 + Math.max(0, t - T.logo) * 0.02).toFixed(4)})` });
+    set(logo1, { opacity: visible ? (1 - out).toFixed(3) : 0, transform: `scale(${(1 + out * 2.6 + Math.max(0, t - T.logo) * 0.02).toFixed(4)})`, filter: out > 0 ? `blur(${(out * 22).toFixed(2)}px)` : 'none' });
+    if (visible) {
+      const { under } = lockupAt(logo1, t, { t0: T.logo, flip: T.flip, app: T.appSuffix, wordY: 900 });
+      logo1.querySelectorAll('.reading > *').forEach((part, index) => {
+        const rp = ease.out3(seg(t, T.appSuffix + 0.15 + index * 0.06, T.appSuffix + 0.55 + index * 0.06));
+        set(part, { opacity: rp.toFixed(3), transform: `translateY(${((1 - rp) * 20).toFixed(1)}px)` });
+      });
+      set(logo1.querySelector('.reading'), { top: `${under}px` });
+    }
   }
 
   /* Phone: glides up after the logo, whips away twice, drops at the end */
@@ -392,13 +426,13 @@ function renderAt(t) {
     };
     const w1 = whip(T.ai, 1), w2 = whip(T.update, -1);
     const whipX = w1.x + w2.x, whipBlur = Math.max(w1.blur, w2.blur);
-    const drift = Math.sin(t * 0.6) * 6;
-    const scenePush = 1 + 0.015 * Math.sin((t - T.feed) * 0.35);
+    const sway = float(t);
+    const scenePush = 1 + 0.02 * Math.sin((t - T.feed) * 0.35);
     const tilt = Math.sin(t * 0.45) * 1.2;
-    const y = (1 - rise) * 1400 + drop * 900 + drift;
+    const y = (1 - rise) * 1400 + drop * 900 + sway.y;
     const visible = t >= T.phoneIn && t < T.outro + 0.5;
     $('#blurXs').setAttribute('stdDeviation', `${whipBlur.toFixed(2)} 0`);
-    set($('#phone'), { opacity: visible ? (clamp(rise * 1.6) * (1 - drop)).toFixed(3) : 0, transform: `translate(${whipX.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(scenePush * lerp(0.94, 1, rise) * (1 - drop * 0.3)).toFixed(4)}) rotate(${(tilt + drop * 9).toFixed(2)}deg)`, filter: whipBlur > 0.3 ? 'url(#blurX)' : drop > 0 ? `blur(${(drop * 18).toFixed(1)}px)` : rise < 1 ? `blur(${((1 - rise) * 10).toFixed(1)}px)` : 'none' });
+    set($('#phone'), { opacity: visible ? (clamp(rise * 1.6) * (1 - drop)).toFixed(3) : 0, transform: `translate(${(whipX + sway.x).toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${sway.ry.toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${(scenePush * lerp(0.94, 1, rise) * (1 - drop * 0.3)).toFixed(4)}) rotate(${(tilt + drop * 9).toFixed(2)}deg)`, filter: whipBlur > 0.3 ? 'url(#blurX)' : drop > 0 ? `blur(${(drop * 18).toFixed(1)}px)` : rise < 1 ? `blur(${((1 - rise) * 10).toFixed(1)}px)` : 'none' });
   }
 
   /* Inside the phone */
@@ -586,29 +620,23 @@ function renderAt(t) {
     set(chip, { left: `${left}px`, top: `${point.y - 42 + float}px`, opacity: (clamp(p * 1.3) * (1 - q)).toFixed(3), transform: `scale(${lerp(0.6, 1, p).toFixed(3)}) translateX(${((index === 1 ? 1 : -1) * q * 120).toFixed(1)}px)` });
   });
 
-  /* The end: the mark, «dotop.app», the three parts and the call */
+  /* The end: the same «D», the mark turns upright, «dotop.app», the three parts and the call */
   {
     const visible = t >= T.logo2 - 0.05;
-    set(logo2, { opacity: visible ? (1 - seg(t, T.fade, T.end - 0.1)).toFixed(3) : 0 });
-    const mp = ease.outExpo(seg(t, T.logo2, T.logo2 + 0.6));
-    set(logo2.querySelector('.mark'), { transform: `scale(${lerp(0.6, 1, mp).toFixed(4)})`, opacity: clamp(mp * 2).toFixed(3) });
-    logo2.querySelectorAll('.wordmark .l').forEach((span, index) => {
-      const lp = ease.outExpo(seg(t, T.logo2 + 0.1 + index * 0.035, T.logo2 + 0.55 + index * 0.035));
-      set(span, { transform: `translateY(${((1 - lp) * 90).toFixed(1)}px)`, opacity: lp.toFixed(3), filter: `blur(${((1 - lp) * 12).toFixed(2)}px)` });
-      span.classList.add('sweep');
-      span.style.backgroundPosition = `${lerp(100, -100, seg(t, T.cta + 0.6, T.cta + 1.6))}% 0`;
-    });
-    const ap = ease.out5(seg(t, T.logo2 + 0.35, T.logo2 + 0.75));
-    set(logo2.querySelector('.app'), { opacity: ap.toFixed(3), transform: `translateX(${((1 - ap) * -30).toFixed(1)}px)` });
-    logo2.querySelectorAll('.trio > *').forEach((part, index) => {
-      const p = ease.out3(seg(t, T.logo2 + 0.45 + index * 0.07, T.logo2 + 0.85 + index * 0.07));
-      set(part, { opacity: p.toFixed(3), transform: `translateY(${((1 - p) * 26).toFixed(1)}px)` });
-    });
-    // The call to action glides in and settles: no bounce.
-    const cp = ease.out5(seg(t, T.cta, T.cta + 0.6));
-    const breathe = t > T.cta + 0.8 ? 1 + (Math.sin((t - T.cta - 0.8) * 2.6) * 0.5 + 0.5) * 0.018 : 1;
-    set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.4).toFixed(3), transform: `translateY(${((1 - cp) * 40).toFixed(1)}px) scale(${(lerp(0.92, 1, cp) * breathe).toFixed(4)})` });
-    set(logo2.querySelector('.logo-box'), { transform: `scale(${(1 + Math.max(0, t - T.logo2) * 0.012).toFixed(4)})` });
+    set(logo2, { opacity: visible ? (1 - seg(t, T.fade, T.end - 0.1)).toFixed(3) : 0, transform: `scale(${(1 + Math.max(0, t - T.logo2) * 0.012).toFixed(4)})` });
+    if (visible) {
+      const { under } = lockupAt(logo2, t, { t0: T.logo2, flip: T.logo2 + 0.85, app: T.logo2 + 1.3, wordY: 800 });
+      set(logo2.querySelector('.trio'), { top: `${under}px` });
+      logo2.querySelectorAll('.trio > *').forEach((part, index) => {
+        const p = ease.out3(seg(t, T.logo2 + 1.45 + index * 0.07, T.logo2 + 1.85 + index * 0.07));
+        set(part, { opacity: p.toFixed(3), transform: `translateY(${((1 - p) * 26).toFixed(1)}px)` });
+      });
+      // The call to action glides in and settles: no bounce.
+      const cp = ease.out5(seg(t, T.cta, T.cta + 0.6));
+      const breathe = t > T.cta + 0.8 ? 1 + (Math.sin((t - T.cta - 0.8) * 2.6) * 0.5 + 0.5) * 0.018 : 1;
+      set(logo2.querySelector('.cta-row'), { top: `${under + 110}px` });
+      set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.4).toFixed(3), transform: `translateY(${((1 - cp) * 40).toFixed(1)}px) scale(${(lerp(0.92, 1, cp) * breathe).toFixed(4)})` });
+    }
   }
 
   // A short camera shake on the two slams, and a fade to black at the very end
