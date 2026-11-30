@@ -503,7 +503,12 @@ test('support on a post: gifts and the goal for visitors, a quiet start for the 
   assert.equal((visitor.match(/data-action="gift"/g) || []).length, 5, 'five gifts');
   assert.match(visitor, /class="gift short" data-action="gift" data-id="p1" data-gift="build"/, 'a gift above the balance looks out of reach');
   assert.match(visitor, /boosty\.to/);
-  assert.match(visitor, /data-action="invest-contact"/);
+  assert.doesNotMatch(visitor, /invest|Инвестиции/, 'financing has a card of its own, not a button among the gifts');
+  const card = runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding })})`, app.context);
+  assert.match(card, /<section class="post-section deal-card">/);
+  assert.match(card, /data-action="funding-request" data-id="p1"[^>]*>.*Связаться по финансированию/);
+  assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'fan', funding })})`, app.context), '', 'not on your own post');
+  assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding: { ...funding, investors: false } })})`, app.context), '', 'only when the author looks for money');
   assert.match(visitor, /«Жду!»/);
   const author = html('fan', funding);
   assert.doesNotMatch(author, /data-action="gift"/, 'no gifts to yourself');
@@ -913,6 +918,23 @@ test('the service is dotop: page title, the dock, and cloud labels from older ag
   const app = createApp();
   assert.match(app.elements.get('#dock')?.innerHTML || runInContext('dock.innerHTML', app.context), /<span class="label">dotop<\/span>/);
   assert.equal(runInContext(`cloudEngineLabel('Облако ' + 'про' + '.стим · Claude') + '|' + cloudEngineLabel('Облако dotop · GPT')`, app.context), 'Claude|GPT', 'agents from before the rename still send the old name');
+});
+
+test('the inbox has folders: personal chats, financing requests with their card, and dotop', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: {}, me: { handle: 'fan' }, projects: [{ id: 'p1', title: 'Ровер', handle: 'author', summary: 'x', category: 'games' }], threads: [
+    { id: 'author', handle: 'author', name: 'Автор', folder: 'funding', unread: 1, lastAt: 3, messages: [{ id: 'm1', from: 'me', text: 'Готов вложиться', project: 'p1', topic: 'funding', funding: { kind: 'investment', amount: 'medium' }, createdAt: 3 }] },
+    { id: 'friend', handle: 'friend', name: 'Друг', folder: 'personal', unread: 0, lastAt: 2, messages: [{ id: 'm2', from: 'them', text: 'Привет', createdAt: 2 }] },
+    { id: 'dotop', handle: 'dotop', name: 'dotop', official: true, folder: 'service', unread: 0, lastAt: 1, messages: [{ id: 'm3', from: 'them', text: 'Добро пожаловать', createdAt: 1 }] }] };`, app.context);
+  const all = runInContext(`inboxFolder = 'all'; renderInbox('')`, app.context);
+  assert.match(all, /class="seg inbox-folders"/);
+  for (const label of ['Все', 'Личные', 'Финансирование', 'dotop']) assert.match(all, new RegExp(`<span>${label}</span>`));
+  assert.match(all, /data-folder="funding"[^>]*>.*?<i class="tab-count">1<\/i>/, 'unread requests are counted on their folder');
+  const funding = runInContext(`inboxFolder = 'funding'; renderInbox('')`, app.context);
+  assert.match(funding, /Автор/);
+  assert.doesNotMatch(funding, /Друг|Добро пожаловать/);
+  const chat = runInContext(`renderInbox('author')`, app.context);
+  assert.match(chat, /<button class="bubble-deal" data-action="open-project" data-id="p1">.*Заявка на финансирование.*Инвестиции · \$1–10 тыс\. · «Ровер»/);
 });
 
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {

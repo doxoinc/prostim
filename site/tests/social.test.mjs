@@ -47,7 +47,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-social-'));
   mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -652,4 +652,27 @@ test('Plus profile look: a banner, a colour and a live avatar, shown only while 
   assert.equal((await styled('POST', '/api/me/look', { motion: foreign.url })).status, 400, 'only your own uploads');
   assert.equal(seen.plus, true);
   assert.equal((await viewer('GET', '/api/bootstrap')).body.users.find(item => item.handle === 'lookviewer').look, null, 'no Plus, no look');
+});
+
+test('a financing request goes to the author, in a folder of its own, only when the author looks for money', async () => {
+  const author = await person('dealauthor');
+  const investor = await person('dealinvestor');
+  const friend = await person('dealfriend');
+  const post = await project(author, 'Рогалик', { links: ['https://store.steampowered.com/app/123/'], steam: { status: 'released', releaseAt: Date.UTC(2025, 2, 3) } });
+  assert.equal(post.steam.status, 'released', 'a game imported from Steam as out stays out: no «В желаемое»');
+  const closed = await investor('POST', `/api/projects/${post.id}/funding-request`, { kind: 'investment', text: 'Хочу вложиться' });
+  assert.equal(closed.status, 403, 'not while the author does not look for money');
+  assert.equal((await author('POST', `/api/projects/${post.id}/funding`, { goal: 0, investors: true })).status, 200);
+  assert.equal((await author('POST', `/api/projects/${post.id}/funding-request`, { text: 'себе' })).status, 400, 'not to your own post');
+  assert.equal((await investor('POST', `/api/projects/${post.id}/funding-request`, { kind: 'publisher', amount: 'large', text: '' })).status, 400, 'a few words are needed');
+  const sent = await investor('POST', `/api/projects/${post.id}/funding-request`, { kind: 'publisher', amount: 'large', text: 'Издадим на консолях' });
+  assert.equal(sent.status, 200);
+  assert.equal(sent.body.threads.find(thread => thread.handle === 'dealauthor').folder, 'funding');
+  await friend('POST', '/api/messages/dealauthor', { text: 'Привет!' });
+  const threads = (await author('GET', '/api/bootstrap')).body.threads;
+  const deal = threads.find(thread => thread.handle === 'dealinvestor');
+  assert.equal(deal.folder, 'funding');
+  assert.deepEqual(deal.messages.at(-1), { ...deal.messages.at(-1), text: 'Издадим на консолях', project: post.id, topic: 'funding', funding: { kind: 'publisher', amount: 'large' } });
+  assert.equal(threads.find(thread => thread.handle === 'dealfriend').folder, 'personal');
+  assert.equal(threads.find(thread => thread.official)?.folder, 'service');
 });

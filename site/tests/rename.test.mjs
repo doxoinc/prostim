@@ -15,7 +15,7 @@ const base = `http://127.0.0.1:${port}`;
 let dataDir;
 
 async function start() {
-  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', MOVED_TO: '' }, stdio: 'ignore' });
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', MOVED_TO: '' }, stdio: 'ignore' });
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return server; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));

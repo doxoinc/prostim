@@ -6,7 +6,7 @@ import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
-import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks } from './ecosystem.js';
+import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
@@ -2594,6 +2594,11 @@ function creatorsHtml() {
 
 /* Inbox */
 
+// Folders of the inbox: everything, personal chats, financing requests, and dotop's own chat.
+let inboxFolder = 'all';
+const inboxFolders = [['all', 'Все'], ['personal', 'Личные'], ['funding', 'Финансирование'], ['service', 'dotop']];
+const threadFolder = thread => thread.folder || (thread.official ? 'service' : 'personal');
+
 function renderInbox(id) {
   if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы переписываться с авторами и получать ответы издателя')}</div>`;
   if (id) {
@@ -2606,7 +2611,12 @@ function renderInbox(id) {
       : thread.blockedMe ? '<p class="chat-hint">Этот человек ограничил сообщения</p>' : chatComposerHtml(thread);
     return `<div class="page chat-page"><h1 class="sr-only">Чат: ${escapeHtml(thread.name)}</h1><div class="chat-head">${avatar({ ...thread, look: userByHandle(thread.handle)?.look }, 'xl')}<b>${escapeHtml(thread.name)}${plusBadge(userByHandle(thread.handle))}</b>${profile}</div><div class="chat-log">${log || '<p class="chat-hint">Напиши первое сообщение 👋</p>'}</div>${composer}</div>`;
   }
-  const list = threads();
+  const all = threads();
+  const present = new Set(all.map(threadFolder));
+  if (inboxFolder !== 'all' && !present.has(inboxFolder)) inboxFolder = 'all';
+  const shownFolders = inboxFolders.filter(([key]) => key === 'all' || present.has(key));
+  const folderBar = shownFolders.length > 2 ? `<div class="seg inbox-folders" role="tablist" aria-label="Папки">${shownFolders.map(([key, label]) => { const unread = all.filter(thread => (key === 'all' || threadFolder(thread) === key) && threadUnread(thread)).length; return `<button role="tab" aria-selected="${inboxFolder === key}" class="${inboxFolder === key ? 'on' : ''}" data-action="inbox-folder" data-folder="${key}">${key === 'funding' ? icon('briefcase') : ''}<span>${label}</span>${unread ? `<i class="tab-count">${unread}</i>` : ''}</button>`; }).join('')}</div>` : '';
+  const list = all.filter(thread => inboxFolder === 'all' || threadFolder(thread) === inboxFolder);
   const rows = list.map(thread => {
     const last = thread.all[thread.all.length - 1];
     const unread = threadUnread(thread);
@@ -2614,7 +2624,8 @@ function renderInbox(id) {
   }).join('');
   const unreadNotices = activityUnread();
   const noticeRow = online && me ? `<a class="thread-row activity-row ${unreadNotices ? 'unread' : ''}" href="#/activity"><span class="activity-mark">${icon('bell')}</span><span class="thread-text"><b>Уведомления</b><small>Подписчики, ответы, поддержка и обновления</small></span><span class="thread-meta">${unreadNotices ? `<i class="count-badge">${unreadNotices > 99 ? '99+' : unreadNotices}</i>` : icon('chevronRight')}</span></a>` : '';
-  return `<div class="page narrow"><h1 class="sr-only">Входящие</h1><div class="thread-list">${noticeRow}${rows || emptyState('inbox', 'Пока нет переписок', '<a class="btn btn-ghost" href="#/search">Найти авторов</a>', 'Напиши автору из его профиля')}</div></div>`;
+  const empty = inboxFolder === 'all' ? emptyState('inbox', 'Пока нет переписок', '<a class="btn btn-ghost" href="#/search">Найти авторов</a>', 'Напиши автору из его профиля') : '<p class="fine inbox-empty">В этой папке пока пусто</p>';
+  return `<div class="page narrow"><h1 class="sr-only">Входящие</h1>${folderBar}<div class="thread-list">${inboxFolder === 'all' ? noticeRow : ''}${rows || empty}</div></div>`;
 }
 
 /* Chat: bubbles with pictures, stickers and reactions; a composer with emoji, stickers, screenshots and voice */
@@ -2625,6 +2636,14 @@ function stickerHtml(sticker) {
   return `<span class="sticker" style="--s1:${sticker.colors[0]};--s2:${sticker.colors[1]}"><span class="sticker-emoji">${sticker.emoji}</span><b>${escapeHtml(sticker.label)}</b></span>`;
 }
 
+// A financing request in a chat: what is offered, how much, for which post (a tap opens it).
+function fundingCardHtml(message, project) {
+  const kind = labelOf(fundingKinds, message.funding?.kind) || 'Финансирование';
+  const amount = labelOf(fundingAmounts, message.funding?.amount);
+  const inner = `<span class="deal-mark small">${icon('briefcase')}</span><span><b>Заявка на финансирование</b><small>${escapeHtml(kind)}${amount ? ` · ${escapeHtml(amount)}` : ''}${project ? ` · «${escapeHtml(project.title)}»` : ''}</small></span>`;
+  return project ? `<button class="bubble-deal" data-action="open-project" data-id="${escapeHtml(project.id)}">${inner}</button>` : `<span class="bubble-deal">${inner}</span>`;
+}
+
 function bubbleHtml(message, thread) {
   const mine = message.from === 'me';
   const sticker = stickerById(message.sticker);
@@ -2632,7 +2651,8 @@ function bubbleHtml(message, thread) {
   const counts = Object.entries(message.reactions?.counts || {});
   const shared = message.project ? projectById(message.project) : null;
   const kind = sticker ? 'is-sticker' : message.voice && !message.text ? 'is-voice' : message.project && !message.text ? 'is-post' : image && !message.text ? 'is-image' : onlyEmoji(message.text) ? 'is-emoji' : '';
-  const post = message.project ? (shared ? `<button class="bubble-post" data-action="open-project" data-id="${escapeHtml(shared.id)}"><span class="bubble-post-art">${scene(shared, 0, 'still')}</span><span><b>${escapeHtml(shared.title)}</b><small>@${escapeHtml(shared.handle)} · ${escapeHtml(shared.summary)}</small></span></button>` : '<span class="bubble-text muted">Пост удалён</span>') : '';
+  const deal = message.topic === 'funding' ? fundingCardHtml(message, shared) : '';
+  const post = deal || message.project ? deal || (shared ? `<button class="bubble-post" data-action="open-project" data-id="${escapeHtml(shared.id)}"><span class="bubble-post-art">${scene(shared, 0, 'still')}</span><span><b>${escapeHtml(shared.title)}</b><small>@${escapeHtml(shared.handle)} · ${escapeHtml(shared.summary)}</small></span></button>` : '<span class="bubble-text muted">Пост удалён</span>') : '';
   const voice = message.voice ? voiceHtml(message.voice, message.duration) : '';
   const body = sticker ? stickerHtml(sticker) : `${post}${voice}${image ? `<button class="bubble-image" data-action="view-chat-image" data-src="${image}" aria-label="Открыть картинку"><img src="${image}" alt="Скриншот" loading="lazy"></button>` : ''}${message.text ? `<span class="bubble-text">${escapeHtml(message.text)}</span>` : ''}`;
   const reactions = counts.length ? `<div class="reactions">${counts.map(([emoji, count]) => `<button class="reaction ${message.reactions.mine === emoji ? 'on' : ''}" data-action="react" data-id="${escapeHtml(message.id)}" data-emoji="${emoji}" aria-label="Реакция ${emoji}">${emoji}${count > 1 ? `<b>${count}</b>` : ''}</button>`).join('')}</div>` : '';
@@ -4451,7 +4471,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
 }
@@ -5644,7 +5664,8 @@ document.addEventListener('click', async event => {
   else if (action === 'gift') openGift(id, target.dataset.gift);
   else if (action === 'supporters') openSupporters(id);
   else if (action === 'funding-edit') openFunding(id);
-  else if (action === 'invest-contact') contactInvestor(id);
+  else if (action === 'funding-request') openFundingRequest(id);
+  else if (action === 'inbox-folder') { inboxFolder = target.dataset.folder || 'all'; render(); }
   else if (action === 'guide') openGuide();
   else if (action === 'folder-publish') publishFromFolder(id);
   else if (action === 'engines-info') openEngines(id);
@@ -6227,7 +6248,7 @@ document.addEventListener('submit', async event => {
           media.push({ url: item.url, ...(poster ? { poster } : {}), ...(thumb ? { thumb } : {}), ...(item.focus ? { focus: item.focus } : {}) });
         }
         if (submit) submit.textContent = editing ? 'Сохраняем…' : 'Публикуем…';
-        const { project } = await apiCall(editing ? 'PATCH' : 'POST', editing ? `/api/projects/${encodeURIComponent(editing)}` : '/api/projects', { ...fields, media, video: value('video') });
+        const { project } = await apiCall(editing ? 'PATCH' : 'POST', editing ? `/api/projects/${encodeURIComponent(editing)}` : '/api/projects', { ...fields, media, video: value('video'), ...(!editing && postDraft?.steam ? { steam: postDraft.steam } : {}) });
         replaceProject(project);
         savedId = project.id;
       } catch (error) {
@@ -7569,7 +7590,7 @@ function supportSectionHtml(project, open = supportOpenByDefault()) {
   }).join('');
   const host = funding.link ? linkHost(funding.link) : '';
   const money = funding.link ? `${externalLink(funding.link, 'btn btn-ghost btn-sm support-money', `${icon('coins')} Деньгами${host ? `<small>${escapeHtml(host)}</small>` : ''}`)}` : '';
-  const investors = funding.investors && !mine ? `<button class="btn btn-ghost btn-sm support-invest" data-action="invest-contact" data-id="${pid}">${icon('briefcase')} Инвестиции</button>` : funding.investors ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Инвестиции», письмо придёт в чат.</p>` : '';
+  const investors = funding.investors && mine ? `<p class="support-note">${icon('briefcase')} Ты ищешь инвестиции — у гостей есть кнопка «Инвестиции», письмо придёт в чат.</p>` : '';
   const foot = mine
     ? `<button class="btn btn-ghost btn-sm btn-block" data-action="funding-edit" data-id="${pid}">${icon('pen')} Настроить сбор</button><p class="support-note">Искры от подарков приходят тебе на баланс. Деньги по ссылке идут тебе напрямую — dotop их не видит.</p>`
     : `<p class="support-note">${me ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}. ` : ''}Искры дают за помощь авторам — <button class="text-link inline" data-action="sparks-sheet">как заработать</button>.${funding.link ? ' Деньги по ссылке идут автору напрямую.' : ''}</p>`;
@@ -7658,17 +7679,38 @@ function openFunding(projectId) {
   });
 }
 
-// «Связаться по инвестициям»: a chat with the author and a first line ready to send.
-function contactInvestor(projectId) {
-  if (needLogin('Чтобы написать автору, войди в аккаунт')) return;
+// An author looking for money gets a card of its own under the support block: «Связаться по финансированию»
+// opens a short request (what is offered, roughly how much, a few words). It arrives in the author's inbox in
+// the «Финансирование» folder, apart from personal chats.
+function fundingContactHtml(project) {
+  if (!online || !project.funding?.investors || isMine(project.handle)) return '';
+  const pid = escapeHtml(project.id);
+  return `<section class="post-section deal-card"><div class="deal-head"><span class="deal-mark">${icon('briefcase')}</span><span><b>Автор ищет финансирование</b><small>Инвестиции, спонсорство или издательство — заявка придёт автору в отдельную папку «Финансирование»</small></span></div><button class="btn btn-primary btn-block deal-button" data-action="funding-request" data-id="${pid}">${icon('send')} Связаться по финансированию</button></section>`;
+}
+
+function openFundingRequest(projectId) {
+  if (needLogin('Чтобы связаться с автором, войди в аккаунт')) return;
   const project = projectById(projectId);
   if (!project) return;
-  closeDialog();
-  go(`#/inbox/${encodeURIComponent(project.handle)}`);
-  setTimeout(() => {
-    const field = document.querySelector?.('#dm-form input[name="text"]');
-    if (field && !field.value) { field.value = `Здравствуйте! Интересует инвестиция в «${project.title}». Расскажете, сколько нужно и на что?`; field.focus?.(); }
-  }, 120);
+  const chips = (name, list, chosen) => `<div class="deal-chips" role="radiogroup">${list.map(([key, label]) => `<label class="deal-chip"><input type="radio" name="${name}" value="${key}" ${key === chosen ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
+  const dialog = openLayer(`<div class="crop funding-editor deal-form-wrap"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Финансирование</b><span></span></div><form class="form deal-form"><p class="deal-for">${icon('briefcase')}<span>«${escapeHtml(project.title)}» · @${escapeHtml(project.handle)}</span></p><span class="pt-label">Что предлагаешь</span>${chips('kind', fundingKinds, 'investment')}<span class="pt-label">Примерная сумма · можно не указывать</span>${chips('amount', fundingAmounts, '')}<label class="pt-label">Пара слов о предложении<textarea class="field" name="text" rows="4" maxlength="2000" required placeholder="Кто вы, что предлагаете и что хотите взамен"></textarea></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} Отправить заявку</button><p class="fine">Заявка придёт автору личным сообщением в папку «Финансирование». Ответ — в твоих «Входящих».</p></form></div>`, 'funding-request');
+  dialog.querySelector('.deal-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding-request`, { kind: data.get('kind') || 'investment', amount: data.get('amount') || '', text: data.get('text') });
+      if (result.threads) remote.threads = result.threads;
+      closeLayer();
+      haptic('success');
+      toast('Заявка отправлена — она во «Входящих», в папке «Финансирование»');
+    } catch (error) {
+      button.disabled = false;
+      form.querySelector('.form-error').textContent = error.message;
+    }
+  });
 }
 
 /* «Новый проект» in ИИ-мир: a short guide makes an empty folder on the computer and gives the AI the first
@@ -9505,7 +9547,16 @@ async function importLink(button) {
         renderPicker();
       } catch {}
     }
-    say(`${done}${publishMedia.length ? ` · картинок: ${publishMedia.length}` : ''}${draft.page?.length ? ' · страница поста' : ''}. Проверь и поправь`);
+    // Pictures and GIFs from the page itself (Steam's description): copied over like the cover, in their places.
+    const remoteBlocks = (postDraft?.blocks || []).filter(block => block.type === 'image' && /^https?:\/\//.test(block.url || ''));
+    for (const [index, block] of remoteBlocks.entries()) {
+      say(`${done} · картинки страницы: ${index + 1} из ${remoteBlocks.length}…`);
+      try { block.url = (await apiCall('POST', '/api/uploads/remote', { url: block.url })).url; } catch { block.drop = true; }
+    }
+    if (postDraft) postDraft.blocks = postDraft.blocks.filter(block => !block.drop && !(block.type === 'image' && /^https?:\/\//.test(block.url || '')));
+    if (postDraft && draft.steam) postDraft.steam = draft.steam;
+    const pagePictures = (postDraft?.blocks || []).filter(block => block.type === 'image').length;
+    say(`${done}${publishMedia.length ? ` · картинок: ${publishMedia.length}` : ''}${draft.page?.length ? ` · страница поста${pagePictures ? `, в ней картинок: ${pagePictures}` : ''}` : ''}${draft.steam?.status === 'released' ? ' · игра уже вышла в Steam' : draft.steam?.status === 'coming' ? ' · скоро в Steam' : ''}. Проверь и поправь`);
   } catch (error) {
     say(error.message);
   }

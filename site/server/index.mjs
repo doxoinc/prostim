@@ -17,13 +17,13 @@ import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } fro
 import { answerPreCheckout, createProviderPayment, cryptoPayWebhookOk, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, telegramWebhookOk } from './payments.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
-import { embeddable, linkDraft, safeFetch } from './linkpreview.mjs';
+import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -290,10 +290,12 @@ function threadsFor(meId) {
     const user = D.users[other];
     return {
       id: user.handle, handle: user.handle, name: user.name, initials: user.initials, color: user.color, avatar: user.avatar || '', official: Boolean(user.official),
+      // Folders of the inbox: dotop's own chat, talks about money for a project, and everything else.
+      folder: user.official ? 'service' : list.some(message => message.topic === 'funding') ? 'funding' : 'personal',
       unread: list.filter(message => message.to === meId && message.createdAt > (reads[other] || 0)).length,
       lastAt: list[list.length - 1].createdAt,
       blocked: blockedBy(meId, other), blockedMe: blockedBy(other, meId),
-      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
+      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
     };
   }).sort((left, right) => right.lastAt - left.lastAt);
 }
@@ -1442,11 +1444,13 @@ on('POST', '/api/projects', async ({ user, request }) => {
     category: ['games', 'apps', 'tools'].includes(body.category) ? body.category : 'apps',
     url: fields.links[0] || safeHttpUrl(cleanText(body.url, 500)), scene: legacyScenes.includes(body.scene) ? body.scene : '',
     slides: 1, images: media.filter(item => item.type === 'image').map(item => item.url), media, video: videoLink(body.video), tags: postTags(body.tags),
-    createdAt: Date.now(), seedVotes: 0, votes: [], saves: [], comments: [], updates: [], watchers: [], reposts: [], ...fields
+    createdAt: Date.now(), seedVotes: 0, votes: [], saves: [], comments: [], updates: [], watchers: [], reposts: [], ...fields,
+    ...(['coming', 'released'].includes(body.steam?.status) ? { steam: cleanSteam({ status: body.steam.status, releaseAt: Number(body.steam.releaseAt) || 0 }) } : {})
   };
   D.projects.push(project);
   db.save();
   checkDemo(project, request);
+  syncSteam(project);
   for (const [followerId, list] of Object.entries(D.follows)) {
     if (list.includes(user.id)) notifier.notify(followerId, { type: 'post', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
   }
@@ -1499,8 +1503,35 @@ on('PATCH', '/api/projects/:id', async ({ user, params, request }) => {
   });
   if (fields.demo !== previousDemo) { delete project.demoBlocked; checkDemo(project, request); }
   db.save();
+  syncSteam(project, true);
   return { project: projectView(project, user.id) };
 });
+
+// A post that links to its game on Steam follows the store: «Скоро» with the date while the page says coming
+// soon, «Вышла» once it is out — so the button is «В Steam», not «В желаемое», for a game people can buy.
+// Checked when the post is made or edited, and every 12 hours for all such posts (STEAM_SYNC=0 turns it off).
+const STEAM_EVERY = 12 * 3600 * 1000;
+async function syncSteam(project, force = false) {
+  if (process.env.STEAM_SYNC === '0') return;
+  const appid = (project.links || []).map(steamAppId).find(Boolean);
+  if (!appid || (!force && Date.now() - (project.steamCheckedAt || 0) < STEAM_EVERY)) return;
+  project.steamCheckedAt = Date.now();
+  let state = null;
+  try { state = await steamState(appid, process.env); } catch {}
+  if (!state) return;
+  const current = project.steam || {};
+  const releaseAt = state.releaseAt || (state.status === 'coming' ? current.releaseAt || 0 : 0);
+  if (current.status === state.status && (current.releaseAt || 0) === releaseAt) return;
+  project.steam = cleanSteam({ status: state.status, releaseAt }, current);
+  db.save();
+}
+async function syncAllSteam() {
+  for (const project of D.projects) {
+    if (!(project.links || []).some(steamAppId)) continue;
+    await syncSteam(project);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+}
 
 // A demo is shown inside the post; if its site forbids being framed, the post opens it in a new tab.
 function checkDemo(project, request) {
@@ -2433,7 +2464,8 @@ on('POST', '/api/link-preview', async ({ user, body }) => {
   try { draft = await linkDraft(url, process.env); } catch (error) { fail(422, `Не получилось прочитать страницу: ${error.message}`); }
   const polished = await aiPostDraft(process.env, draft);
   const { text, ...result } = draft;
-  if (polished) Object.assign(result, { summary: polished.summary || result.summary, page: polished.page.length ? polished.page : result.page, tags: polished.tags.length ? polished.tags : result.tags, ai: true });
+  const hasPictures = (result.page || []).some(block => block.type === 'image');
+  if (polished) Object.assign(result, { summary: polished.summary || result.summary, page: polished.page.length && !hasPictures ? polished.page : result.page, tags: polished.tags.length ? polished.tags : result.tags, ai: true });
   return { draft: result };
 });
 
@@ -2633,6 +2665,28 @@ on('POST', '/api/messages/:handle', async ({ user, params, body }) => {
 });
 
 // One reaction per person per message; the same emoji again takes it back.
+// «Связаться по финансированию» on a post whose author looks for money: a request with what is offered and
+// roughly how much. It is a message like any other, marked so both sides find it in «Финансирование».
+const fundingLimit = limiter(10, 60 * 60 * 1000);
+on('POST', '/api/projects/:id/funding-request', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  if (project.ownerId === user.id) fail(400, 'Это твой проект');
+  if (!project.funding?.investors) fail(403, 'Автор сейчас не ищет финансирование');
+  if (blockedBy(project.ownerId, user.id)) fail(403, 'Автор ограничил сообщения');
+  if (!fundingLimit(user.id)) fail(429, 'Слишком много заявок, подожди немного');
+  const kind = fundingKinds.some(([key]) => key === body.kind) ? body.kind : 'investment';
+  const amount = fundingAmounts.some(([key]) => key === body.amount) ? body.amount : '';
+  const text = cleanText(body.text, 2000) || fail(400, 'Напиши пару слов о предложении');
+  D.messages.push({ id: randomUUID(), from: user.id, to: project.ownerId, text, project: project.id, topic: 'funding', funding: { kind, ...(amount ? { amount } : {}) }, createdAt: Date.now() });
+  D.reads[user.id] = { ...(D.reads[user.id] || {}), [project.ownerId]: Date.now() };
+  db.save();
+  pushTo([project.ownerId], 'dm', { from: user.handle });
+  notifier.notify(project.ownerId, { type: 'message', actorId: user.id, snippet: `Заявка на финансирование «${project.title}»`, url: `/#/inbox/${user.handle}` });
+  return { threads: threadsFor(user.id) };
+});
+
 on('POST', '/api/messages/:handle/react', async ({ user, params, body }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
@@ -3053,6 +3107,8 @@ server.listen(PORT, HOST, () => {
   storageReport('при старте');
   setTimeout(() => cleanStorage('после чистки'), 60 * 1000).unref?.();
   setInterval(() => cleanStorage('по расписанию'), 6 * 3600 * 1000).unref?.();
+  setTimeout(() => syncAllSteam().catch(() => {}), 20 * 1000).unref?.();
+  setInterval(() => syncAllSteam().catch(() => {}), STEAM_EVERY).unref?.();
   console.log(`dotop: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   // What the sign-in screen will offer: visible in the Render logs right after a deploy.
   console.log(`Почта: ${mailer.kind || 'не настроена'}${mailer.real ? ` (от ${mailer.from.email})` : ''} · вход через: ${oauthProviders().join(', ') || 'только ник и почта'}`);

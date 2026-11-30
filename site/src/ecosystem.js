@@ -9,6 +9,10 @@ export const steamStatuses = [
   ['released', 'Вышла в Steam']
 ];
 
+// A request to finance a project, sent from its post to the author's «Финансирование» folder.
+export const fundingKinds = [['investment', 'Инвестиции'], ['sponsor', 'Спонсорство'], ['publisher', 'Издательство']];
+export const fundingAmounts = [['small', 'до $1 000'], ['medium', '$1–10 тыс.'], ['large', '$10–50 тыс.'], ['huge', 'от $50 тыс.'], ['talk', 'обсудим']];
+
 export function cleanSteam(value, current = {}) {
   const source = value && typeof value === 'object' ? value : {};
   const status = steamStatuses.some(([key]) => key === source.status) ? source.status : current.status || 'none';

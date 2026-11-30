@@ -4,7 +4,7 @@ import { cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortCommen
 import { commentHelp, emptyHelp, addHelp, helpSummary } from '../src/trust.js';
 import { rankFeed, hiddenByPrefs, emptyTaste } from '../src/recommend.js';
 import { normalizeUrl, cleanDemoUrl, cleanPage, linkKind, cleanFocus, pageHtml } from '../src/page.js';
-import { parseMeta, htmlToText, steamDraft, githubDraft, pageFromText, metaDraft } from '../server/linkpreview.mjs';
+import { parseMeta, htmlToText, steamDraft, steamPage, steamDate, steamRelease, githubDraft, pageFromText, metaDraft } from '../server/linkpreview.mjs';
 
 test('links without https:// are accepted, other schemes are not', () => {
   assert.equal(normalizeUrl('t.me/game_channel'), 'https://t.me/game_channel');
@@ -105,6 +105,25 @@ test('store pages become drafts: Open Graph, Steam and GitHub', () => {
   assert.deepEqual(repo.links, ['https://github.com/kit/tiny-engine', 'https://tiny.dev']);
   assert.deepEqual(repo.images, ['https://raw.githubusercontent.com/kit/tiny-engine/HEAD/docs/shot.png', 'https://opengraph.githubassets.com/1/kit/tiny-engine']);
   assert.deepEqual(pageFromText('', 'О проекте'), []);
+});
+
+test('a Steam page comes over whole: headings, text, lists and its GIFs in order; out or coming, and when', () => {
+  const html = '<h2 class="bb_tag">О ИГРЕ</h2><p class="bb_paragraph">Динамичный паркурный шутер, где движение — это выживание.</p><img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/extras/run.gif?t=1" /><h2 class="bb_tag">ОСОБЕННОСТИ</h2><ul class="bb_ul"><li>Бег по стенам</li><li>Слайды и рывки</li></ul><video class="bb_video" poster="https://cdn.steam/poster.jpg"><source src="https://cdn.steam/clip.webm"></video><p>Финальная битва ждёт.</p>';
+  const page = steamPage(html);
+  assert.deepEqual(page.map(block => block.type), ['heading', 'text', 'image', 'heading', 'list', 'image', 'text']);
+  assert.equal(page[0].text, 'О ИГРЕ');
+  assert.equal(page[2].url, 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/extras/run.gif?t=1');
+  assert.deepEqual(page[4].items, ['Бег по стенам', 'Слайды и рывки']);
+  assert.equal(page[5].url, 'https://cdn.steam/poster.jpg', 'a video in the description gives its poster');
+  assert.equal(steamDate('14 ноя. 2024'), Date.UTC(2024, 10, 14, 12));
+  assert.equal(steamDate('Nov 14, 2024'), Date.UTC(2024, 10, 14, 12));
+  assert.equal(steamDate('Coming soon'), 0);
+  assert.deepEqual(steamRelease({ release_date: { coming_soon: false, date: '3 мар. 2025' } }), { status: 'released', releaseAt: Date.UTC(2025, 2, 3, 12) });
+  assert.equal(steamRelease({ release_date: { coming_soon: true, date: 'Q2 2026' } }).status, 'coming');
+  const draft = steamDraft({ name: 'The Last of RAM', short_description: 'Паркурный FPS', detailed_description: html, release_date: { coming_soon: false, date: '3 мар. 2025' }, platforms: { windows: true } }, 'https://store.steampowered.com/app/1/');
+  assert.equal(draft.steam.status, 'released', 'a game that is out is not «В желаемое»');
+  assert.equal(draft.stage, 'release');
+  assert.ok(draft.page.some(block => block.type === 'image'), 'the post page keeps the GIFs');
 });
 
 test('comments: pinned first, then best mixes fresh and liked, replies stay in order under their thread', () => {

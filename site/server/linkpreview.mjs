@@ -153,6 +153,77 @@ const appHosts = ['apps.apple.com', 'play.google.com', 'rustore.ru'];
 const hostOf = url => new URL(url).hostname.replace(/^www\./, '');
 const onHost = (host, list) => list.some(item => host === item || host.endsWith(`.${item}`));
 
+// The game's own page on Steam as post blocks, in its order: headings, paragraphs, lists, and the pictures and
+// GIFs the developer put between them (a video gives its poster). Pictures stay links here; the browser has the
+// server copy each one before the post is published.
+export function steamPage(html, heading = 'Об игре') {
+  const source = String(html || '');
+  const blocks = [{ type: 'heading', text: heading }];
+  let images = 0;
+  const pushText = chunk => {
+    const text = htmlToText(chunk);
+    const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+    const bullets = [];
+    let paragraph = [];
+    const flush = () => { const joined = paragraph.join(' ').trim(); if (joined.length > 1) blocks.push({ type: 'text', text: clip(joined, 900) }); paragraph = []; };
+    for (const line of lines) {
+      if (/^•\s*/.test(line)) { flush(); bullets.push(line.replace(/^•\s*/, '')); continue; }
+      if (bullets.length) { blocks.push({ type: 'list', items: bullets.splice(0).slice(0, 12) }); }
+      paragraph.push(line);
+      if (line.length > 60 || /[.!?…]$/.test(line)) flush();
+    }
+    flush();
+    if (bullets.length) blocks.push({ type: 'list', items: bullets.slice(0, 12) });
+  };
+  const pattern = /<(h[1-6])[^>]*>([\s\S]*?)<\/\1>|<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>|<video\b[^>]*\bposter\s*=\s*["']([^"']+)["'][^>]*>[\s\S]*?<\/video>|<ul\b[^>]*>([\s\S]*?)<\/ul>/gi;
+  let last = 0;
+  for (const match of source.matchAll(pattern)) {
+    pushText(source.slice(last, match.index));
+    last = match.index + match[0].length;
+    if (match[1]) { const text = clip(htmlToText(match[2]), 200); if (text) blocks.push({ type: 'heading', text }); }
+    else if (match[3] || match[4]) {
+      const src = decodeEntities(match[3] || match[4]).trim();
+      if (/^https:\/\//.test(src) && images < 12) { blocks.push({ type: 'image', url: src }); images += 1; }
+    } else if (match[5] !== undefined) {
+      const items = [...match[5].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map(item => clip(htmlToText(item[1]), 300)).filter(Boolean).slice(0, 12);
+      if (items.length) blocks.push({ type: 'list', items });
+    }
+  }
+  pushText(source.slice(last));
+  // Two headings in a row: the first one had nothing under it.
+  const page = blocks.filter((block, index) => !(block.type === 'heading' && (blocks[index + 1]?.type === 'heading' || index === blocks.length - 1)));
+  return page.length > 1 ? page.slice(0, 30) : [];
+}
+
+const monthNumbers = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11, янв: 0, фев: 1, мар: 2, апр: 3, мая: 4, май: 4, июн: 5, июл: 6, авг: 7, сен: 8, окт: 9, ноя: 10, дек: 11 };
+// «14 ноя. 2024», «Nov 14, 2024», «2026»: the moment, or 0 when Steam names no year (Coming soon, Q1…).
+export function steamDate(text) {
+  const value = String(text || '').toLowerCase();
+  const year = /(\d{4})/.exec(value)?.[1];
+  if (!year) return 0;
+  const rest = value.replace(year, ' ');
+  const month = Object.keys(monthNumbers).find(key => rest.includes(key));
+  const day = /(?:^|\D)(\d{1,2})(?=\D|$)/.exec(rest)?.[1];
+  return Date.UTC(Number(year), month === undefined ? 0 : monthNumbers[month], month !== undefined && day ? Number(day) : 1, 12);
+}
+
+// Out on Steam or still coming, and when.
+export function steamRelease(data) {
+  const release = data?.release_date || {};
+  return { status: release.coming_soon ? 'coming' : 'released', releaseAt: steamDate(release.date) };
+}
+
+export function steamAppId(url) {
+  return /^https:\/\/store\.steampowered\.com\/app\/(\d+)/.exec(String(url || ''))?.[1] || '';
+}
+
+// Just the release of a game, for posts that already link to it.
+export async function steamState(appid, env = {}) {
+  const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us&filters=release_date`, { env, accept: 'application/json', timeout: 8000 });
+  const data = JSON.parse(api.bytes.toString('utf8'))?.[appid];
+  return data?.success && data.data ? steamRelease(data.data) : null;
+}
+
 export function steamDraft(data, url) {
   const description = htmlToText(data.about_the_game || data.detailed_description || '');
   const platforms = Object.entries(data.platforms || {}).filter(([, on]) => on).map(([name]) => name).filter(name => ['windows', 'mac', 'linux'].includes(name));
@@ -167,9 +238,10 @@ export function steamDraft(data, url) {
     platforms,
     pricing: data.is_free ? 'free' : 'paid',
     stage: data.release_date?.coming_soon ? (data.demos?.length ? 'demo' : 'beta') : 'release',
+    steam: steamRelease(data),
     links: [url],
     images,
-    page: pageFromText(description, 'Об игре'),
+    page: steamPage(data.detailed_description || data.about_the_game, 'Об игре').length ? steamPage(data.detailed_description || data.about_the_game, 'Об игре') : pageFromText(description, 'Об игре'),
     text: description
   };
 }
