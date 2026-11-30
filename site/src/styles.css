@@ -4572,3 +4572,16 @@ details.own-keys > .fine:last-child { margin-bottom: 14px; }
 .invite-stats { display: flex; gap: 10px; margin: 14px 0 8px; }
 .invite-stats span { flex: 1; display: grid; gap: 2px; padding: 12px; border-radius: 15px; background: var(--surface-2); color: var(--dim); font-size: 12.5px; text-align: center; }
 .invite-stats b { color: var(--text); font-size: 22px; font-weight: 800; }
+.adm-lead { margin: -2px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.adm-steps { display: grid; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; counter-reset: step; }
+.adm-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; counter-increment: step; font-size: 14px; line-height: 1.45; }
+.adm-steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); color: var(--text); font-size: 12px; font-weight: 800; }
+.adm-steps li > span { flex: 1; min-width: 180px; }
+.adm-steps .link-pill { min-height: 32px; padding: 0 11px; font-size: 13px; }
+.adm-key > small { color: var(--dim); font-size: 12px; }
+.adm-how { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.adm-how > div { position: relative; display: grid; gap: 2px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.adm-how > div > span { position: absolute; top: 10px; right: 12px; color: var(--dim); font-size: 12px; font-weight: 800; }
+.adm-how .i { color: var(--brand); font-size: 18px; margin-bottom: 2px; }
+.adm-how b { font-size: 14px; }
+.adm-how small { color: var(--muted); font-size: 12.5px; }

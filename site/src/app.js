@@ -8630,26 +8630,33 @@ const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
 const adminTabs = [['', 'Обзор', 'grid'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
+// How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
 const adminGuides = {
   stars: {
-    links: [['https://t.me/BotFather', '@BotFather']],
-    steps: ['Открой @BotFather в Telegram', '/newbot — новый бот для dotop; или /mybots → бот → API Token', 'Скопируй токен вида 123456789:AA… и вставь сюда'],
-    note: 'Бот — только для dotop: при первой оплате сервер сам направит его сообщения сюда, а другой сайт этого бота перестанет слышать.'
+    intro: 'Оплата звёздами прямо в Telegram. Нужен один ключ — токен бота.',
+    steps: [['Открой @BotFather в Telegram', 'https://t.me/BotFather', '@BotFather'], ['Отправь /mybots и выбери бота — или /newbot, чтобы сделать нового для dotop'], ['Нажми «API Token» и скопируй строку вида 123456789:AAH…'], ['Вставь её в поле ниже и нажми «Сохранить»']],
+    keys: { TELEGRAM_BOT_TOKEN: '@BotFather → /mybots → бот → API Token' },
+    after: 'Больше ничего не нужно: при первой оплате сервер сам направит бота на dotop. Бот должен быть только для dotop — другой сайт перестанет его слышать.'
   },
   cryptobot: {
-    links: [['https://t.me/CryptoBot', '@CryptoBot']],
-    steps: ['@CryptoBot → Crypto Pay → Create App, или My Apps → приложение', 'API Token → скопируй и вставь сюда', 'Webhooks → Enable Webhooks → адрес ниже'],
+    intro: 'Криптовалюта через @CryptoBot в Telegram: USDT, TON, BTC и другие монеты, деньги — на баланс приложения в CryptoBot.',
+    steps: [['Открой @CryptoBot и отправь /pay', 'https://t.me/CryptoBot', '@CryptoBot'], ['«Мои приложения» → своё приложение (нет его — «Создать приложение»)'], ['«API-токен» → «Подтвердить» → свой код-пароль → скопируй токен'], ['«Вебхуки» → «Включить вебхуки» → отправь боту адрес ниже'], ['Вставь токен в поле ниже и нажми «Сохранить»']],
+    keys: { CRYPTOPAY_TOKEN: '@CryptoBot → /pay → Мои приложения → приложение → API-токен' },
     hook: 'cryptobot',
-    note: 'Без webhook оплата тоже засчитается: сервер сам спрашивает CryptoBot раз в пару минут.'
+    after: 'Даже без вебхука оплата засчитается: сервер сам спрашивает CryptoBot раз в пару минут.'
   },
   nowpayments: {
-    links: [['https://account.nowpayments.io/store-settings', 'Настройки магазина']],
-    steps: ['account.nowpayments.io → Settings → Payments → API keys → Add new key', 'Там же: Instant payment notifications → IPN secret key → Generate', 'В Payment settings должен быть кошелёк для выплат']
+    intro: 'Сотни монет через NOWPayments: покупатель платит на странице счёта, деньги уходят на твой кошелёк. Нужны два ключа.',
+    steps: [['Зайди в account.nowpayments.io', 'https://account.nowpayments.io/store-settings', 'NOWPayments'], ['Settings → Payments → Payout wallets → добавь кошелёк, куда придут деньги (например, USDT) — без него счета не создаются'], ['API keys → значок копирования у ключа (или Add new key) → вставь в первое поле'], ['Instant payment notifications → Regenerate → скопируй IPN secret (он виден один раз) → вставь во второе поле'], ['Там же Webhook URL — адрес ниже → Save'], ['Нажми «Сохранить» здесь']],
+    keys: { NOWPAYMENTS_API_KEY: 'Settings → Payments → API keys', NOWPAYMENTS_IPN_SECRET: 'Settings → Payments → Instant payment notifications → Regenerate' },
+    hook: 'nowpayments',
+    after: 'Засчитывается только полная оплата (статус finished).'
   },
   paypal: {
-    links: [['https://developer.paypal.com/dashboard/applications/live', 'PayPal Developer']],
-    steps: ['developer.paypal.com → Apps & Credentials → переключатель Live', 'Create App (Merchant) или открой своё приложение', 'Скопируй Client ID и Secret'],
-    note: 'Ключи вкладки Sandbox — только для проверки, деньги с ними не приходят.'
+    intro: 'Карта или аккаунт PayPal. Деньги приходят на твой PayPal. Нужны два ключа.',
+    steps: [['Зайди в developer.paypal.com своим PayPal', 'https://developer.paypal.com/dashboard/applications/live', 'PayPal Developer'], ['Apps & Credentials → переключатель сверху на Live'], ['Открой своё приложение (нет его — Create App, тип Merchant)'], ['Скопируй Client ID → первое поле; у Secret значок копирования → второе поле'], ['Нажми «Сохранить» здесь']],
+    keys: { PAYPAL_CLIENT_ID: 'Apps & Credentials → Live → приложение → Client ID', PAYPAL_CLIENT_SECRET: 'Там же → Secret' },
+    after: 'Webhook не нужен. Ключи вкладки Sandbox — только для проверки, деньги с ними не приходят.'
   }
 };
 
@@ -8727,18 +8734,21 @@ function adminPayHtml(data) {
   const pay = data.payments;
   const live = pay.providers.filter(item => item.live).map(item => item.label);
   const head = pay.mode === 'live' ? adminChip('ok', `Настоящая оплата: ${live.join(', ')}`) : pay.mode === 'test' ? adminChip('wait', 'Тестовый режим — нет ключей') : adminChip('off', 'Оплата выключена');
+  const how = [['key', 'Возьми ключи', 'по шагам в карточке способа'], ['check', 'Вставь и «Сохранить»', 'сервер сразу проверит их у сервиса'], ['coins', 'Готово', 'при «Работает» способ сразу появится у покупателей']];
   const cards = pay.providers.map(provider => {
-    const guide = adminGuides[provider.id] || { steps: [], links: [] };
+    const guide = adminGuides[provider.id] || { steps: [], keys: {} };
     const check = adminState.checks[provider.id];
     const status = provider.live ? adminChip('ok', provider.sandbox ? 'Работает · песочница' : 'Работает') : provider.ready ? adminChip('off', 'Выключен') : adminChip('wait', 'Нет ключей');
     const fromPage = provider.keys.some(key => key.from === 'page');
-    const fields = provider.keys.map(key => `<label class="adm-key"><span>${icon('key')}${escapeHtml(key.label)}</span><input class="field" type="password" name="${key.name}" placeholder="${key.set ? `•••• ${escapeHtml(key.tail)} · ${key.from === 'page' ? 'с этой страницы' : 'из AWS'}` : 'не задан'}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>`).join('');
-    const hook = guide.hook ? `<div class="adm-hook"><small>Адрес для webhook</small>${codeBlock(pay.hooks[guide.hook])}</div>` : '';
-    const howTo = `<details class="adm-guide"><summary>${icon('question')} Где взять ключи</summary><ol>${guide.steps.map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol>${hook}${guide.note ? `<p class="fine">${escapeHtml(guide.note)}</p>` : ''}<div class="cstep-links">${guide.links.map(([url, label]) => externalLink(url, 'link-pill', `${icon('external')}${escapeHtml(label)}`)).join('')}</div></details>`;
+    const fields = provider.keys.map(key => `<label class="adm-key"><span>${icon('key')}${escapeHtml(key.label)}</span><input class="field" type="password" name="${key.name}" placeholder="${key.set ? `•••• ${escapeHtml(key.tail)} · ${key.from === 'page' ? 'с этой страницы' : 'из AWS'}` : 'вставь сюда'}" autocomplete="off" spellcheck="false" autocapitalize="off">${guide.keys?.[key.name] ? `<small>${escapeHtml(guide.keys[key.name])}</small>` : ''}</label>`).join('');
+    const hook = guide.hook ? `<div class="adm-hook"><small>Адрес для webhook — скопируй</small>${codeBlock(pay.hooks[guide.hook])}</div>` : '';
+    const steps = `<ol class="adm-steps">${guide.steps.map(([text, url, label]) => `<li><span>${escapeHtml(text)}</span>${url ? externalLink(url, 'link-pill', `${icon('external')}${escapeHtml(label)}`) : ''}</li>`).join('')}</ol>`;
+    // While a method is not working its steps stay open; once it works they fold away.
+    const howTo = `<details class="adm-guide" ${provider.live ? '' : 'open'}><summary>${icon('question')} Как подключить</summary>${steps}${hook}${guide.after ? `<p class="fine">${escapeHtml(guide.after)}</p>` : ''}</details>`;
     const checkLine = check ? `<p class="adm-check ${check.ok ? 'ok' : 'bad'}">${icon(check.ok ? 'check' : 'close')}<span>${escapeHtml(check.text)}${check.hook && !location.host.endsWith(check.hook) ? ` · webhook бота сейчас ведёт на ${escapeHtml(check.hook)}` : ''}</span></p>` : '';
-    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${escapeHtml(provider.label)}</h2>${status}</div>${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
+    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
   }).join('');
-  return `<div class="adm-intro">${head}<p class="fine">Вставь ключ и нажми «Сохранить» — сервер сразу проверит его у сервиса. Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа.</p></div>${cards}<section class="adm-card">${adminToggle('data-admin-toggle="test-payments"', 'Тестовые платежи, пока нет ключей', 'Кнопка «Оплатить (тест)» без денег. Как только есть хоть один ключ, оплата настоящая', pay.testPayments, 'lock')}</section>`;
+  return `<div class="adm-intro">${head}<div class="adm-how">${how.map(([name, title, text], index) => `<div><span>${index + 1}</span>${icon(name)}<b>${title}</b><small>${text}</small></div>`).join('')}</div><p class="fine">Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа. Покупатель выбирает, чем платить, из всех способов, что «Работает».</p></div>${cards}<section class="adm-card">${adminToggle('data-admin-toggle="test-payments"', 'Тестовые платежи, пока нет ключей', 'Кнопка «Оплатить (тест)» без денег. Как только есть хоть один ключ, оплата настоящая', pay.testPayments, 'lock')}</section>`;
 }
 
 function adminFeaturesHtml(data) {
