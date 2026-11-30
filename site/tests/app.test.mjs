@@ -735,6 +735,109 @@ test('pinching past the last layout gives like a rubber band: smooth, bounded, n
   assert.equal(at(1, 3), 1);
 });
 
+test('pinching follows the fingers: a step lands, goes on, goes back, and lets go on a spring', () => {
+  const app = createApp();
+  const ease = runInContext('springEase(0.84)', app.context);
+  const values = ease.slice('linear('.length, -1).split(', ').map(Number);
+  assert.equal(values[0], 0);
+  assert.equal(values.at(-1), 1);
+  assert.ok(Math.max(...values) > 1 && Math.max(...values) < 1.03, 'a spring: a touch past the end and back');
+
+  const jelly = JSON.parse(runInContext('JSON.stringify(jellyFrames(1.06))', app.context)).map(frame => frame.transform);
+  assert.equal(jelly[0], 'scale(1.0600, 1.0600)');
+  assert.equal(jelly.at(-1), 'scale(1, 1)');
+  const widths = jelly.map(transform => Number(/scale\(([\d.]+)/.exec(transform)[1]));
+  assert.ok(Math.min(...widths) < 0.99, 'like jelly: past full size, and back');
+  assert.ok(jelly.some(transform => { const [x, y] = transform.match(/[\d.]+/g).map(Number); return Math.abs(x - y) > 0.005; }), 'the height a moment behind the width');
+
+  // The layouts are stand-ins here: each step records how far it was drawn and how it ended.
+  runInContext(`globalThis.innerWidth = 1400; feedLayout = 2; globalThis.morphs = []; globalThis.clock = 1000; Date.now = () => clock;
+    startMorph = (from, to) => { const morph = { from, to, dir: to > from ? 1 : -1, p: 0, switches: to === 1, apply(p) { this.p = p; }, commit() { this.done = 'commit'; feedLayout = to; }, cancel() { this.done = 'cancel'; } }; morphs.push(morph); return morph; };
+    globalThis.pinchTo = (gesture, from, to) => { const step = from < to ? 0.01 : -0.01; for (let ratio = from; step > 0 ? ratio <= to + 1e-9 : ratio >= to - 1e-9; ratio += step) { clock += 16; zoomMove(gesture, ratio, null); } };`, app.context);
+  const state = () => JSON.parse(runInContext('JSON.stringify({ layout: feedLayout, morphs: morphs.map(({ from, to, p, done }) => ({ from, to, p: Math.round(p * 100) / 100, done: done || "" })) })', app.context));
+
+  runInContext('globalThis.g = zoomStart(null); zoomMove(g, 0.99, null);', app.context);
+  assert.equal(state().morphs.length, 0, 'a tremble of the fingers starts nothing');
+  runInContext('pinchTo(g, 0.98, 0.8)', app.context);
+  assert.deepEqual(state().morphs, [{ from: 2, to: 3, p: 0.47, done: '' }], 'fingers closer: 2 → 3 is drawn as far as they went');
+  runInContext('pinchTo(g, 0.79, 0.55)', app.context);
+  let now = state();
+  assert.equal(now.morphs[0].done, 'commit', 'a whole step lands under the fingers');
+  assert.equal(now.layout, 3);
+  assert.deepEqual(now.morphs[1], { from: 3, to: 4, p: 0.25, done: '' }, 'and the same pinch goes on to the next one');
+  runInContext('zoomEnd(g); finishMorphNow();', app.context);
+  assert.equal(state().morphs[1].done, 'commit', 'let go while moving fast: the step is carried through');
+
+  runInContext('g = zoomStart(null); pinchTo(g, 1.01, 1.12); clock += 400; zoomMove(g, 1.12, null); zoomEnd(g); finishMorphNow();', app.context);
+  now = state();
+  assert.equal(now.morphs[2].done, 'cancel', 'a short, slow pinch springs back');
+  assert.equal(now.layout, 4);
+
+  runInContext('feedLayout = 2; g = zoomStart(null); pinchTo(g, 0.99, 0.9); pinchTo(g, 0.91, 1.1);', app.context);
+  now = state();
+  assert.equal(now.morphs[3].done, 'cancel', 'fingers back past the start: that step is off…');
+  assert.deepEqual([now.morphs[4].from, now.morphs[4].to], [2, 1], '…and the other way begins');
+
+  runInContext('pinchTo(g, 1.11, 2.4);', app.context);
+  now = state();
+  assert.equal(now.morphs[4].done, '', 'to the feed the page changes only when the fingers let go');
+  assert.ok(now.morphs[4].p > 1 && now.morphs[4].p < 1.08, 'until then it gives a little past the end');
+  runInContext('zoomEnd(g); finishMorphNow();', app.context);
+  assert.equal(state().morphs[4].done, 'commit');
+  assert.equal(state().layout, 1);
+});
+
+test('feed videos start like TikTok: the next one waits on its first frame, the far ones let go of their data', () => {
+  const app = createApp();
+  runInContext('online = true; dataSaver = false;', app.context);
+  assert.match(runInContext(`rawMediaHtml({ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/c.jpg' }, 'V', 'feed')`, app.context), /preload="none" data-feed-video/, 'with a cover nothing loads until the post comes near');
+  assert.match(runInContext(`rawMediaHtml({ type: 'video', url: '/uploads/v.mp4' }, 'V', 'feed')`, app.context), /preload="metadata" data-feed-video/, 'without one its first frame loads');
+  runInContext(`
+    const makeVideo = name => ({ preload: 'none', readyState: 0, dataset: {}, attrs: { src: '/uploads/' + name + '.mp4' }, plays: 0, loads: 0, paused: true, muted: false, currentTime: 0, listeners: {},
+      getAttribute(key) { return this.attrs[key] ?? null; }, setAttribute(key, value) { this.attrs[key] = value; }, removeAttribute(key) { delete this.attrs[key]; },
+      load() { this.loads += 1; }, pause() { this.paused = true; }, play() { this.plays += 1; this.paused = false; return Promise.resolve(); },
+      addEventListener(type, listener) { this.listeners[type] = listener; }, removeEventListener(type) { delete this.listeners[type]; }, closest() { return this.item; } });
+    globalThis.items = Array.from({ length: 10 }, (_, index) => {
+      const video = index === 4 ? null : makeVideo('v' + index);
+      const item = { inView: false, classList: { contains: name => name === 'in-view' && item.inView }, querySelector: selector => (selector === 'video[data-feed-video]' ? video : null) };
+      if (video) video.item = item;
+      return item;
+    });
+    const list = { children: items };
+    items.forEach(item => { item.parentElement = list; });
+    const watched = items[0].querySelector('video[data-feed-video]');
+    watched.readyState = 4; watched.preload = 'auto'; watched.currentTime = 7;
+    items[5].inView = true;
+    warmFeedVideos(items[5]);`, app.context);
+  const video = index => JSON.parse(runInContext(`JSON.stringify((({ preload, plays, loads, muted, paused, attrs, dataset }) => ({ preload, plays, loads, muted, paused, src: attrs.src || '', kept: dataset.src || '', primed: dataset.primed || '' }))(items[${index}].querySelector('video[data-feed-video]')))`, app.context));
+  assert.deepEqual(video(6), { preload: 'auto', plays: 1, loads: 0, muted: true, paused: false, src: '/uploads/v6.mp4', kept: '', primed: '1' }, 'the next video starts loading, muted');
+  runInContext(`items[6].querySelector('video[data-feed-video]').listeners.playing()`, app.context);
+  assert.equal(video(6).paused, true, 'and stops on its first frame, ready');
+  assert.deepEqual([video(7).preload, video(7).plays, video(8).preload, video(3).preload, video(2).preload], ['auto', 0, 'auto', 'auto', 'auto'], 'the ones around load ahead without playing');
+  assert.deepEqual([video(5).preload, video(5).plays], ['none', 0], 'the one on screen is left to the observer that plays it');
+  assert.deepEqual(video(0), { preload: 'none', plays: 0, loads: 1, muted: false, paused: true, src: '', kept: '/uploads/v0.mp4', primed: '' }, 'a video far behind lets go of what it loaded');
+  assert.deepEqual([video(1).loads, video(1).src, video(9).loads], [0, '/uploads/v1.mp4', 0], 'one that never loaded has nothing to let go of');
+  runInContext('items[5].inView = false; items[0].inView = true; warmFeedVideos(items[0]);', app.context);
+  assert.equal(video(0).src, '/uploads/v0.mp4', 'coming back, it gets its source again');
+  assert.equal(video(6).kept, '/uploads/v6.mp4', 'and the one that was next lets go in turn');
+  runInContext('dataSaver = true; const next = items[1].querySelector("video[data-feed-video]"); next.preload = "none"; next.plays = 0; delete next.dataset.primed; warmFeedVideos(items[0]);', app.context);
+  assert.deepEqual([video(1).preload, video(1).plays], ['none', 0], 'nothing loads ahead with «Экономия трафика»');
+});
+
+test('ad cards stay light on a phone: no blur filters or SVG animation, colours turn in steps, ads off screen wait', async () => {
+  const app = createApp();
+  runInContext('online = true;', app.context);
+  const cards = [runInContext(`houseFeedItem('house-steam')`, app.context), runInContext(`houseFeedItem('house-ai')`, app.context), runInContext('plusFeedItem()', app.context)];
+  for (const html of cards) assert.doesNotMatch(html, /<animate/, 'ribbons drift on the compositor; nothing redraws them every frame');
+  assert.doesNotMatch(runInContext('adFrameHtml() + adGlowHtml()', app.context), /frame-soft|glow-soft/, 'the halo is part of the line, not a blurred copy of it');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const rules = css.split('}').map(rule => rule.split('{')).filter(parts => /boost-frame|boost-glow|frame-line|glow-line|frame-comet|\.ribbon|pearl-sheen|promo-pattern/.test(parts.at(-2) || ''));
+  assert.ok(rules.length > 8);
+  for (const parts of rules) assert.doesNotMatch(parts.at(-1), /(^|[^-])filter:\s*(blur|drop-shadow)/, `${parts.at(-2).trim()} must not blur: Safari on an iPhone reloaded the page a few seconds into an ad`);
+  assert.doesNotMatch(css, /siri-spin 5s linear/, 'the colour sweep turns in steps, not on every frame');
+  assert.match(css, /\.feed\.io \.feed-item\.is-boosted:not\(\.near\) :is\([^)]*\.ribbon[^)]*\) \{ animation-play-state: paused; \}/, 'an ad away from the screen stands still');
+});
+
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };

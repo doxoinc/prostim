@@ -648,6 +648,7 @@ function afterRender(view, changedPage, current) {
           beginView(entry.target);
           extendFeedNear(entry.target);
           preloadAhead(entry.target);
+          warmFeedVideos(entry.target);
           warmGridStillsSoon(entry.target);
         } else if (activeView?.item === entry.target) endView();
       }
@@ -715,7 +716,62 @@ function syncFeedVideo(item) {
     });
   }
   video.muted = feedMuted || soundBlocked;
-  if (item.classList.contains('in-view') && !modal.open && !dataSaver) playFeedVideo(video); else video.pause?.();
+  if (item.classList.contains('in-view') && !modal.open && !dataSaver) { restoreVideo(video); playFeedVideo(video); } else video.pause?.();
+}
+
+// Videos start the moment their post is on screen, the way TikTok does it. While a post is on screen the
+// next video is fetched and stopped on its first frame: a phone's browser ignores preload="auto", so it is
+// started muted for a moment and paused. The videos around get preload="auto"; the ones further away let
+// go of their data, so a long feed never holds dozens of players and the posts far ahead do not take the
+// connection from the one on screen. Videos arrive with preload="none" (rawMediaHtml) for the same reason.
+const VIDEO_KEEP = 3; // posts before and after the one on screen whose videos keep their data
+
+function warmFeedVideos(item) {
+  const items = item?.parentElement?.children ? [...item.parentElement.children] : [];
+  const at = items.indexOf(item);
+  if (at < 0) return;
+  let primed = dataSaver || slowConnection() || document.visibilityState === 'hidden';
+  items.forEach((other, index) => {
+    const video = other.querySelector?.('video[data-feed-video]');
+    if (!video) return;
+    const distance = index - at;
+    if (Math.abs(distance) > VIDEO_KEEP) { releaseVideo(video); return; }
+    restoreVideo(video);
+    if (dataSaver || !distance) return;
+    if (video.preload !== 'auto') video.preload = 'auto';
+    if (distance > 0 && !primed) { primed = true; primeVideo(video); }
+  });
+}
+
+function primeVideo(video) {
+  if (video.dataset.primed || video.readyState >= 3 || typeof video.play !== 'function') return;
+  video.dataset.primed = '1';
+  video.muted = true;
+  const stop = () => {
+    video.removeEventListener('playing', stop);
+    if (video.closest?.('.feed-item')?.classList?.contains('in-view')) return;
+    video.pause();
+    video.currentTime = 0;
+  };
+  video.addEventListener('playing', stop);
+  video.play()?.catch?.(() => video.removeEventListener('playing', stop));
+}
+
+function releaseVideo(video) {
+  const src = video.getAttribute?.('src');
+  if (!src || (video.preload === 'none' && !video.readyState) || video.closest?.('.feed-item')?.classList?.contains('in-view')) return;
+  video.pause?.();
+  video.dataset.src = src;
+  video.preload = 'none';
+  video.removeAttribute('src');
+  video.load?.();
+  delete video.dataset.primed;
+}
+
+function restoreVideo(video) {
+  if (!video.dataset?.src || video.getAttribute?.('src')) return;
+  video.setAttribute('src', video.dataset.src);
+  delete video.dataset.src;
 }
 
 function playFeedVideo(video) {
@@ -768,7 +824,9 @@ function rawMediaHtml(item, title, mode) {
     if (mode === 'still') return poster ? `<div class="scene photo upload"><img src="${poster}" alt="${escapeHtml(title)}" loading="lazy" draggable="false"></div>` : `<div class="scene photo upload"><video src="${item.url}#t=0.5" muted playsinline preload="metadata"></video></div>`;
     if (mode === 'player') return `<div class="scene photo upload player"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} controls playsinline preload="metadata"></video></div>`;
     if (mode === 'preview') return `<div class="scene photo upload">${poster ? `<img src="${poster}" alt="${escapeHtml(title)}" draggable="false">` : `<video src="${item.url}#t=0.1" muted playsinline preload="metadata"></video>`}<span class="play-mark">${icon('play')}</span></div>`;
-    return `<div class="scene photo upload video"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} muted loop playsinline preload="metadata" data-feed-video></video>${soundButtonHtml()}</div>`;
+    // With a cover the video loads nothing until its post comes near (warmFeedVideos); without one it loads
+    // its first frame to have something to show.
+    return `<div class="scene photo upload video"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} muted loop playsinline preload="${poster ? 'none' : 'metadata'}" data-feed-video></video>${soundButtonHtml()}</div>`;
   }
   return `<div class="scene photo upload"><img src="${item.url}" alt="${escapeHtml(title || 'Скриншот проекта')}" loading="lazy" draggable="false"></div>`;
 }
@@ -916,12 +974,12 @@ const promoRibbons = {
   ]
 };
 
-// A ribbon is its own element, so it drifts on the compositor; light slides along it through its gradient,
-// and a wider faint copy underneath makes it glow.
+// A ribbon is its own element, so it drifts on the compositor, and a wider faint copy underneath makes it glow.
+// Its gradient stands still: light sliding along it (an SVG animation) redrew the whole ribbon every frame.
 function promoRibbonsHtml(kind) {
   return promoRibbons[kind].map(({ d, width, stops, move }, index) => {
     const id = `rb-${kind}-${index}`;
-    return `<svg class="ribbon" viewBox="0 0 400 640" preserveAspectRatio="xMidYMid slice" style="${move}"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-80" y1="0" x2="480" y2="0" spreadMethod="reflect">${stops.map(([at, color, alpha = 1]) => `<stop offset="${at}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" values="0 0;160 0;0 0" dur="${9 + index * 2}s" repeatCount="indefinite"/></linearGradient></defs><path class="ribbon-glow" d="${d}" stroke="url(#${id})" stroke-width="${width + 28}"/><path d="${d}" stroke="url(#${id})" stroke-width="${width}"/></svg>`;
+    return `<svg class="ribbon" viewBox="0 0 400 640" preserveAspectRatio="xMidYMid slice" style="${move}"><defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-80" y1="0" x2="480" y2="0" spreadMethod="reflect">${stops.map(([at, color, alpha = 1]) => `<stop offset="${at}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('')}</linearGradient></defs><path class="ribbon-glow" d="${d}" stroke="url(#${id})" stroke-width="${width + 28}"/><path d="${d}" stroke="url(#${id})" stroke-width="${width}"/></svg>`;
   }).join('');
 }
 
@@ -998,13 +1056,13 @@ function dropBoostHint(item) {
 // same colours as the hint before it. The line draws itself from the top centre as soon as the ad starts
 // to scroll in, the halo breathes, and a spark runs back and forth around the frame.
 function adFrameHtml() {
-  return '<div class="boost-frame" aria-hidden="true"><span class="frame-line"></span><span class="frame-soft"><b></b></span><span class="frame-comet"><b></b></span></div>';
+  return '<div class="boost-frame" aria-hidden="true"><span class="frame-line"></span><span class="frame-comet"></span></div>';
 }
 
 // Like the edge light of the new Siri, but only along the bottom: the screen glows from below
 // a moment before an ad, with a pill to skip it.
 function adGlowHtml() {
-  return `<div class="boost-glow" aria-hidden="true"><span class="glow-line"></span><span class="glow-soft"><b></b></span></div><button class="boost-next" data-action="boost-skip" aria-label="Дальше реклама — пропустить">${icon('megaphone')}<span>Дальше реклама</span><b>Пропустить ${icon('skip')}</b></button>`;
+  return `<div class="boost-glow" aria-hidden="true"><span class="glow-line"></span></div><button class="boost-next" data-action="boost-skip" aria-label="Дальше реклама — пропустить">${icon('megaphone')}<span>Дальше реклама</span><b>Пропустить ${icon('skip')}</b></button>`;
 }
 
 const adReported = new Set();
@@ -1191,9 +1249,21 @@ function renderFeedGrid() {
   return `<h1 class="sr-only">Лента проектов сеткой</h1><div class="feed-grid cols-${feedLayout}" id="feed-grid"><div class="grid-inner">${tiles}</div></div>${chip}`;
 }
 
+// A pinch from the feed lays the grid out behind it before the step is taken (feedToGridMorph); the grid
+// the feed then renders takes that one's tiles as they are, pictures loaded, scrolled to the same place.
+let gridAdopt = null;
+
 function setupFeedGrid() {
   const grid = document.querySelector('#feed-grid');
   if (!grid) return;
+  if (gridAdopt) {
+    const preview = gridAdopt;
+    gridAdopt = null;
+    const inner = preview.querySelector?.('.grid-inner');
+    const mine = grid.querySelector?.('.grid-inner');
+    if (inner && mine) { mine.replaceWith(inner); gridScrollTop = preview.scrollTop; }
+    preview.remove?.();
+  }
   fillGrid(grid);
   grid.scrollTop = gridScrollTop;
   if (gridFocus) {
@@ -1285,9 +1355,25 @@ function currentFeedEntry() {
 }
 
 const motionOk = () => !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-const LAYOUT_EASE = 'cubic-bezier(.2, .8, .2, 1)';
+
+// Layout changes move like the iPhone's: on a spring, not along a curve. springEase turns a damped spring
+// (damping 1 = no overshoot) into a CSS linear() easing; a browser without linear() gets a close curve.
+function springEase(damping = 0.84, points = 40) {
+  const settle = 6.2 / damping;
+  const swing = Math.sqrt(1 - damping * damping);
+  const values = [];
+  for (let index = 0; index <= points; index += 1) {
+    const time = (index / points) * settle;
+    values.push(Number((1 - Math.exp(-damping * time) * (Math.cos(swing * time) + (damping / swing) * Math.sin(swing * time))).toFixed(4)));
+  }
+  values[points] = 1;
+  return `linear(${values.join(', ')})`;
+}
+const LAYOUT_EASE = globalThis.CSS?.supports?.('transition-timing-function', 'linear(0, 1)') ? springEase(0.84) : 'cubic-bezier(.2, .8, .2, 1)';
+const LAYOUT_MS = 520;
 
 function setFeedLayout(next, point = null) {
+  finishMorphNow();
   const layout = Math.max(1, Math.min(maxLayout(), next));
   if (layout === feedLayout || route().section !== 'feed') return;
   haptic('select');
@@ -1314,7 +1400,8 @@ function setFeedLayout(next, point = null) {
 }
 
 function openFromGrid(tile) {
-  if (!tile?.dataset?.id) return;
+  finishMorphNow();
+  if (!tile?.dataset?.id || tile.isConnected === false) return;
   feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect?.() || null };
   const ghost = gridGhost(feedJump.rect);
   feedLayout = 1;
@@ -1343,8 +1430,8 @@ function dissolveGhost(entry) {
   if (!entry) return;
   document.body.classList.add('zooming');
   const done = () => { entry.ghost.remove(); document.body.classList.remove('zooming'); };
-  const animation = entry.ghost.animate([{ opacity: 1, transform: 'scale(1)', transformOrigin: entry.origin }, { opacity: 0, transform: 'scale(1.12)', transformOrigin: entry.origin }], { duration: 420, easing: LAYOUT_EASE, fill: 'forwards' });
-  animation.finished ? animation.finished.then(done, done) : setTimeout(done, 440);
+  const animation = entry.ghost.animate([{ opacity: 1, transform: 'scale(1)', transformOrigin: entry.origin }, { opacity: 0, transform: 'scale(1.12)', transformOrigin: entry.origin }], { duration: LAYOUT_MS, easing: LAYOUT_EASE, fill: 'forwards' });
+  animation.finished ? animation.finished.then(done, done) : setTimeout(done, LAYOUT_MS + 20);
 }
 
 // Feed → grid: the post's title and buttons fade out where they were while the post shrinks into its tile.
@@ -1399,9 +1486,9 @@ function relayoutGrid(layout, point) {
     const now = tile.getBoundingClientRect();
     if (now.bottom < view.top || now.top > view.bottom || typeof tile.animate !== 'function') return;
     const was = before.get(tile.dataset.key);
-    if (!was) { tile.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: LAYOUT_EASE }); return; }
+    if (!was) { tile.animate([{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], { duration: LAYOUT_MS - 60, easing: LAYOUT_EASE }); return; }
     const scale = was.width / now.width;
-    tile.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${scale})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 380, easing: LAYOUT_EASE });
+    tile.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${scale})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: LAYOUT_MS, easing: LAYOUT_EASE });
   });
 }
 
@@ -1428,7 +1515,7 @@ function growFromTile(item, rect) {
   if (!media || typeof media.animate !== 'function' || !motionOk()) return;
   const to = media.getBoundingClientRect();
   const start = coverTransform(rect, to, 12);
-  media.animate([{ ...start, transformOrigin: '50% 50%' }, { transform: 'none', clipPath: `inset(0px 0px round ${parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0}px)`, transformOrigin: '50% 50%' }], { duration: 420, easing: LAYOUT_EASE });
+  media.animate([{ ...start, transformOrigin: '50% 50%' }, { transform: 'none', clipPath: `inset(0px 0px round ${parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0}px)`, transformOrigin: '50% 50%' }], { duration: LAYOUT_MS, easing: LAYOUT_EASE });
   item.querySelectorAll?.('.card-info, .rail, .card-shade').forEach(part => part.animate?.([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], { duration: 480, easing: 'ease-out' }));
 }
 
@@ -1440,26 +1527,35 @@ function shrinkToTile(grid, tile, rect) {
   const dx = rect.left + rect.width / 2 - (to.left + to.width / 2);
   const dy = rect.top + rect.height / 2 - (to.top + to.height / 2);
   tile.style.zIndex = '3';
-  tile.animate([{ transformOrigin: '50% 50%', transform: `translate(${dx}px, ${dy}px) scale(${scale})`, borderRadius: '0px' }, { transformOrigin: '50% 50%', transform: 'none' }], { duration: 420, easing: LAYOUT_EASE }).finished?.then?.(() => { tile.style.zIndex = ''; }).catch?.(() => {});
+  tile.animate([{ transformOrigin: '50% 50%', transform: `translate(${dx}px, ${dy}px) scale(${scale})`, borderRadius: '0px' }, { transformOrigin: '50% 50%', transform: 'none' }], { duration: LAYOUT_MS, easing: LAYOUT_EASE }).finished?.then?.(() => { tile.style.zIndex = ''; }).catch?.(() => {});
   const view = grid.getBoundingClientRect();
   grid.querySelectorAll('.grid-tile').forEach(other => {
     if (other === tile) return;
     const box = other.getBoundingClientRect();
     if (box.bottom < view.top || box.top > view.bottom) return;
-    other.animate?.([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 0, transform: 'scale(.92)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 460, easing: LAYOUT_EASE });
+    other.animate?.([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 0, transform: 'scale(.92)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: LAYOUT_MS + 40, easing: LAYOUT_EASE });
   });
 }
 
 // Pinching: two fingers apart zoom in (fewer columns, back to the feed), together zoom out (more columns).
 // A trackpad pinch arrives as a wheel with Ctrl (Chrome, Firefox) or as gesture events (Safari).
+//
+// Like the iPhone's photo library, a step follows the fingers. As soon as a pinch heads for a possible
+// step, the next layout is laid out and every tile is drawn between its old place and its new one, as far
+// as the fingers have gone (a morph: gridMorph, feedToGridMorph, gridToFeedMorph). Letting go finishes the
+// step or takes it back on a spring, by how far and how fast the fingers went; a pinch that goes on takes
+// the next step in the same movement. Where there is no next step (the feed zooming in, the smallest grid
+// zooming out) it gives a little, with more and more resistance, and wobbles back like jelly.
 let pinch = null;
 const pinchArea = target => !modal.open && target?.closest?.('#feed, #feed-grid');
 const touchGap = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
-const PINCH_OUT = 0.72; // fingers this much closer: one step out (more columns)
-const PINCH_IN = 1.38; // this much farther apart: one step in
+const PINCH_OUT = 0.72; // with reduced motion: fingers this much closer make one step out at once
+const PINCH_IN = 1.38; // and this much farther apart, one step in
+const ZOOM_STEP = Math.log(1 / 0.62); // fingers this much closer (or farther apart) make one whole step
+const clamp01 = value => Math.max(0, Math.min(1, value));
+const easeInOut = value => { const x = clamp01(value); return x * x * (3 - 2 * x); };
 
-// How big the feed or grid looks under the fingers. Toward a step it follows the fingers at half speed;
-// where there is no next step (3 columns zooming out, the feed zooming in) it gives a little and then
+// How big the feed or grid looks under the fingers where there is no next step: it gives a little and then
 // resists more and more, like the iPhone's rubber band — it never stops dead.
 function pinchVisual(ratio, layout = feedLayout) {
   if (ratio < 1) return layout < maxLayout() ? 1 - (1 - ratio) * 0.55 : 1 - 0.1 * (1 - 1 / (1 + (1 - ratio) * 3.2));
@@ -1484,95 +1580,429 @@ function pinchOrigin(point) {
 function pinchFeedback(scale, origin = '') {
   const area = document.querySelector('#feed-grid, #feed');
   if (!area?.style) return;
-  if (scale === 1) {
-    // Letting go: back to full size like a spring that does not overshoot.
-    if (!area.style.transform) return;
-    area.style.transition = 'transform .46s cubic-bezier(.22, .9, .3, 1)';
-    area.style.transform = '';
-    setTimeout(() => { if (!pinch && !area.style.transform) { area.style.transition = ''; area.style.willChange = ''; } }, 480);
-    return;
-  }
+  if (scale === 1) { jellyBack(area); return; }
+  area.getAnimations?.().forEach(animation => animation.cancel());
   area.style.transition = 'none';
   area.style.willChange = 'transform';
   if (origin) area.style.transformOrigin = origin;
   area.style.transform = `scale(${scale.toFixed(4)})`;
 }
 
+// Letting go of the rubber band: back to full size like jelly — past it a little, and back, the height a
+// moment behind the width, so it wobbles instead of just bouncing.
+function jellyFrames(from, duration = 0.82, steps = 48) {
+  const damping = 0.36;
+  const omega = 2 * Math.PI * 2.7;
+  const swing = omega * Math.sqrt(1 - damping * damping);
+  const wave = time => (time <= 0 ? 1 : Math.exp(-damping * omega * time) * Math.cos(swing * time));
+  const frames = [];
+  for (let index = 0; index <= steps; index += 1) {
+    const time = (index / steps) * duration;
+    const x = 1 + (from - 1) * wave(time);
+    const y = 1 + (from - 1) * wave(time - 0.035);
+    frames.push({ transform: index === steps ? 'scale(1, 1)' : `scale(${x.toFixed(4)}, ${y.toFixed(4)})` });
+  }
+  return frames;
+}
+
+function jellyBack(area) {
+  const from = Number(/scale\(([\d.]+)\)/.exec(area.style.transform || '')?.[1]);
+  area.style.transform = '';
+  if (!from || Math.abs(from - 1) < 0.002 || !motionOk() || typeof area.animate !== 'function') { area.style.transition = area.style.willChange = ''; return; }
+  const animation = area.animate(jellyFrames(from), { duration: 820, easing: 'linear' });
+  const done = () => { if (!area.style.transform) area.style.transition = area.style.willChange = ''; };
+  animation.finished ? animation.finished.then(done, done) : done();
+}
+
 // Before the layout changes the scale goes at once: the tiles are measured where they look, and then glide
 // from there — one movement, not a shrink and a jump on top of each other.
 function dropPinchScale(area = document.querySelector('#feed-grid, #feed')) {
   if (!area?.style) return;
+  area.getAnimations?.().forEach(animation => animation.cancel());
   area.style.transition = 'none';
   area.style.transform = '';
 }
 
+/* One pinch from the first touch to the last: where the fingers are (ratio: their distance now to their
+   distance at the start), which step is under way and how fast it moves. */
+
+function zoomStart(point) {
+  finishMorphNow();
+  return { origin: pinchOrigin(point), shift: 0, morph: null, track: [], done: false };
+}
+
+function zoomMove(gesture, ratio, point) {
+  if (!gesture || gesture.done || !(ratio > 0)) return;
+  const amount = Math.log(ratio) - gesture.shift; // above 0 zooming in, below 0 zooming out
+  if (!motionOk()) {
+    if (pinchStep(Math.exp(amount), point)) gesture.shift = Math.log(ratio);
+    return;
+  }
+  if (!gesture.morph && Math.abs(amount) > 0.03 && route().section === 'feed') {
+    const to = feedLayout + (amount < 0 ? 1 : -1);
+    if (to >= 1 && to <= maxLayout()) {
+      dropPinchScale();
+      gesture.morph = startMorph(feedLayout, to, point);
+      gesture.track = [];
+    }
+  }
+  const morph = gesture.morph;
+  if (!morph) { pinchFeedback(pinchVisual(Math.exp(amount)), gesture.origin); return; }
+  const progress = (morph.dir > 0 ? -amount : amount) / ZOOM_STEP;
+  if (progress < 0) {
+    // The fingers went back past where they started: the step is off, and the other way may begin.
+    morph.cancel();
+    gesture.morph = null;
+    zoomMove(gesture, ratio, point);
+    return;
+  }
+  // A jump in one go (a mouse wheel with Ctrl) still moves to its end instead of appearing there.
+  if (progress >= 1 && progress - morph.p > 0.35) {
+    gesture.morph = null;
+    gesture.done = true;
+    settleMorph(morph, 1);
+    return;
+  }
+  if (progress >= 1 && morph.switches) {
+    // From the feed to the grid or back the page changes only when the fingers let go (the element they
+    // touched must stay); until then the step gives a little past its end.
+    morph.apply(1 + 0.08 * (1 - 1 / (1 + (progress - 1) * 2)));
+    return;
+  }
+  if (progress >= 1) {
+    // A pinch that has reached the next layout lands there and goes on from it.
+    gesture.morph = null;
+    morph.apply(1);
+    morph.commit();
+    gesture.shift += morph.dir > 0 ? -ZOOM_STEP : ZOOM_STEP;
+    gesture.origin = pinchOrigin(point);
+    return;
+  }
+  morph.apply(progress);
+  const now = Date.now();
+  gesture.track.push({ p: progress, at: now });
+  while (gesture.track.length > 2 && now - gesture.track[0].at > 120) gesture.track.shift();
+}
+
+function zoomEnd(gesture) {
+  if (!gesture) return;
+  const morph = gesture.morph;
+  gesture.morph = null;
+  if (!morph) { pinchFeedback(1); return; }
+  if (morph.p >= 1) { settleMorph(morph, 1); return; }
+  const first = gesture.track[0];
+  const last = gesture.track.at(-1);
+  const speed = first && last && last.at > first.at ? ((last.p - first.p) / (last.at - first.at)) * 1000 : 0;
+  // Where it would come to rest if it went on as fast as the fingers: past the middle, the step is taken.
+  settleMorph(morph, morph.p + speed * 0.12 >= 0.45 ? 1 : 0, speed);
+}
+
+// The rest of a step after the fingers let go: a spring from where the step is, at the fingers' speed.
+let settling = null;
+function settleMorph(morph, target, speed = 0) {
+  morph.target = target;
+  if (target === 1 && morph.growsOn) { morph.commit(); return; }
+  const frame = globalThis.requestAnimationFrame || (next => setTimeout(() => next(Date.now()), 16));
+  const stiffness = 320;
+  const friction = 2 * Math.sqrt(stiffness) * 0.86;
+  let place = morph.p;
+  let velocity = speed;
+  let last = 0;
+  settling = morph;
+  // A page in the background gets no frames: the step lands anyway, so the feed never stays half-changed.
+  setTimeout(() => { if (settling === morph) finishMorphNow(); }, 1200);
+  const step = now => {
+    if (settling !== morph) return;
+    const dt = last ? Math.min(0.034, (now - last) / 1000) : 1 / 60;
+    last = now;
+    velocity += (-stiffness * (place - target) - friction * velocity) * dt;
+    place += velocity * dt;
+    if (Math.abs(place - target) < 0.003 && Math.abs(velocity) < 0.05) { finishMorphNow(); return; }
+    morph.apply(place);
+    frame(step);
+  };
+  frame(step);
+}
+
+// A new pinch, a tap or a new layout while a step still settles: it lands at once.
+function finishMorphNow() {
+  const morph = settling;
+  if (!morph) return;
+  settling = null;
+  morph.apply(morph.target);
+  if (morph.target === 1) morph.commit(); else morph.cancel();
+}
+
+function startMorph(from, to, point) {
+  if (from > 1 && to > 1) return gridMorph(from, to, point);
+  if (from === 1) return feedToGridMorph(to);
+  return gridToFeedMorph(point);
+}
+
+function setGridClass(grid, layout) {
+  grid.classList.remove('cols-2', 'cols-3', 'cols-4');
+  grid.classList.add(`cols-${layout}`);
+}
+
+const onScreen = (rect, view, margin = 0) => rect.bottom > view.top - margin && rect.top < view.bottom + margin;
+
+// 2 ↔ 3 ↔ 4 columns: the next layout is laid out at once, scrolled so the point under the fingers stays put,
+// and each tile is drawn on the way from its old place and size to the new one. Tiles that only the new
+// layout shows fade in; titles hide while the tiles move.
+function gridMorph(from, to, point) {
+  const grid = document.querySelector('#feed-grid');
+  if (!grid?.getBoundingClientRect) return null;
+  const view = grid.getBoundingClientRect();
+  const anchor = (point && tileAtPoint(point)) || firstVisibleTile(grid);
+  const was = anchor?.getBoundingClientRect();
+  const before = new Map();
+  grid.querySelectorAll('.grid-tile').forEach(tile => {
+    const rect = tile.getBoundingClientRect();
+    if (onScreen(rect, view, view.height)) before.set(tile.dataset.key, rect);
+  });
+  const scrollBefore = grid.scrollTop;
+  grid.classList.add('morphing');
+  setGridClass(grid, to);
+  fillGrid(grid);
+  if (anchor && was) {
+    const now = anchor.getBoundingClientRect();
+    const y = point ? point.y : was.top;
+    grid.scrollTop = Math.max(0, grid.scrollTop + now.top - (y - (y - was.top) * (now.height / was.height)));
+  }
+  const tiles = [];
+  grid.querySelectorAll('.grid-tile').forEach(tile => {
+    const now = tile.getBoundingClientRect();
+    const old = before.get(tile.dataset.key);
+    if (!onScreen(now, view) && !(old && onScreen(old, view))) return;
+    tile.style.transformOrigin = old ? '0 0' : '50% 50%';
+    tiles.push(old ? { tile, dx: old.left - now.left, dy: old.top - now.top, scale: old.width / now.width } : { tile, fresh: true });
+  });
+  const clear = () => tiles.forEach(({ tile }) => { tile.style.transform = tile.style.transformOrigin = tile.style.opacity = ''; });
+  return {
+    dir: to > from ? 1 : -1, p: 0,
+    apply(p) {
+      this.p = p;
+      const rest = 1 - p;
+      for (const entry of tiles) {
+        if (entry.fresh) {
+          entry.tile.style.opacity = String(easeInOut(p * 1.3 - 0.2));
+          entry.tile.style.transform = `scale(${(0.9 + 0.1 * p).toFixed(4)})`;
+        } else entry.tile.style.transform = `translate(${(entry.dx * rest).toFixed(2)}px, ${(entry.dy * rest).toFixed(2)}px) scale(${(1 + (entry.scale - 1) * rest).toFixed(4)})`;
+      }
+    },
+    commit() {
+      clear();
+      grid.classList.remove('morphing');
+      feedLayout = to;
+      gridColumns = to;
+      gridScrollTop = grid.scrollTop;
+      document.querySelector('.layout-controls')?.replaceWith?.(htmlElement(layoutButtonHtml()));
+      haptic('select');
+    },
+    cancel() {
+      clear();
+      setGridClass(grid, from);
+      grid.scrollTop = scrollBefore;
+      grid.classList.remove('morphing');
+    }
+  };
+}
+
+// The feed → the grid: the grid is laid out behind the feed, around the post on screen. The video shrinks
+// toward its tile, cropped to the tile's shape, and fades into it near the end; the other tiles come up
+// around it, and the title and buttons go first. Taking the step keeps this grid (setupFeedGrid adopts it);
+// taking it back leaves the feed exactly as it was, video still playing.
+function feedToGridMorph(to) {
+  const feed = document.querySelector('#feed');
+  const focus = currentFeedEntry();
+  const media = focus?.item?.querySelector?.('.card-media');
+  if (!feed || !media || !focus.rect || !feedOrder || typeof document.createElement !== 'function') return null;
+  const overlay = htmlElement(`<div class="feed-grid cols-${to} grid-preview morphing" aria-hidden="true"><div class="grid-inner">${gridTilesHtml(feedOrder.entries)}</div></div>`);
+  if (!overlay) return null;
+  document.body.append(overlay);
+  fillGrid(overlay);
+  const tile = gridTileFor(overlay, focus.id, focus.nth);
+  if (!tile) { overlay.remove(); return null; }
+  overlay.scrollTop = Math.max(0, tile.offsetTop - (overlay.clientHeight - tile.offsetHeight) / 2);
+  const view = overlay.getBoundingClientRect();
+  const card = focus.rect;
+  const target = tile.getBoundingClientRect();
+  const scale = Math.min(card.width / target.width, card.height / target.height); // the card shrunk this much still covers the tile
+  const cropX = Math.max(0, (card.width - target.width * scale) / 2);
+  const cropY = Math.max(0, (card.height - target.height * scale) / 2);
+  const dx = target.left + target.width / 2 - (card.left + card.width / 2);
+  const dy = target.top + target.height / 2 - (card.top + card.height / 2);
+  const cardRadius = parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0;
+  const tileRadius = parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0;
+  const others = [...overlay.querySelectorAll('.grid-tile')].filter(other => other !== tile && onScreen(other.getBoundingClientRect(), view));
+  const parts = [...focus.item.querySelectorAll('.card-info, .rail, .card-shade, .boost-glow, .boost-next')];
+  document.body.classList.add('zooming');
+  media.style.transformOrigin = '50% 50%';
+  media.style.willChange = 'transform';
+  const reset = () => {
+    media.style.transform = media.style.clipPath = media.style.opacity = media.style.transformOrigin = media.style.willChange = '';
+    parts.forEach(part => { part.style.opacity = ''; });
+    others.forEach(other => { other.style.opacity = other.style.transform = ''; });
+    document.body.classList.remove('zooming');
+  };
+  return {
+    dir: 1, p: 0, switches: true,
+    apply(p) {
+      this.p = p;
+      const size = 1 + (1 / scale - 1) * p;
+      media.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p).toFixed(2)}px) scale(${size.toFixed(4)})`;
+      media.style.clipPath = `inset(${(cropY * clamp01(p)).toFixed(2)}px ${(cropX * clamp01(p)).toFixed(2)}px round ${(cardRadius * (1 - clamp01(p)) + tileRadius * scale * clamp01(p)).toFixed(2)}px)`;
+      media.style.opacity = String(1 - easeInOut((p - 0.55) / 0.4));
+      parts.forEach(part => { part.style.opacity = String(clamp01(1 - p * 3)); });
+      for (const other of others) {
+        other.style.opacity = String(easeInOut(p * 1.25));
+        other.style.transform = `scale(${(0.92 + 0.08 * Math.min(1, p)).toFixed(4)})`;
+      }
+    },
+    commit() {
+      reset();
+      overlay.classList.remove('morphing');
+      gridAdopt = overlay;
+      gridFocus = null;
+      endView();
+      feedLayout = to;
+      gridColumns = to;
+      haptic('select');
+      render();
+    },
+    cancel() {
+      reset();
+      overlay.remove();
+    }
+  };
+}
+
+// The grid → the feed: the tile under the fingers grows toward the screen, cropped to its shape, and the
+// others fade back. Taking the step opens the feed on that post, and the post grows on from wherever the
+// tile got to (growFromTile), so the movement never starts over.
+function gridToFeedMorph(point) {
+  const grid = document.querySelector('#feed-grid');
+  const tile = (point && tileAtPoint(point)) || firstVisibleTile(grid);
+  if (!grid || !tile) return null;
+  const from = tile.getBoundingClientRect();
+  const view = grid.getBoundingClientRect();
+  const target = feedCardBox(view);
+  const scale = Math.max(target.width / from.width, target.height / from.height);
+  const cropX = Math.max(0, (from.width - target.width / scale) / 2);
+  const cropY = Math.max(0, (from.height - target.height / scale) / 2);
+  const dx = target.left + target.width / 2 - (from.left + from.width / 2);
+  const dy = target.top + target.height / 2 - (from.top + from.height / 2);
+  const radius = parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0;
+  const others = [...grid.querySelectorAll('.grid-tile')].filter(other => other !== tile && onScreen(other.getBoundingClientRect(), view));
+  grid.classList.add('morphing');
+  tile.style.zIndex = '3';
+  tile.style.transformOrigin = '50% 50%';
+  const reset = () => {
+    tile.style.transform = tile.style.clipPath = tile.style.zIndex = tile.style.transformOrigin = '';
+    others.forEach(other => { other.style.opacity = other.style.transform = ''; });
+    grid.classList.remove('morphing');
+  };
+  return {
+    dir: -1, p: 0, switches: true, growsOn: true,
+    apply(p) {
+      this.p = p;
+      tile.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p).toFixed(2)}px) scale(${(1 + (scale - 1) * p).toFixed(4)})`;
+      tile.style.clipPath = `inset(${(cropY * clamp01(p)).toFixed(2)}px ${(cropX * clamp01(p)).toFixed(2)}px round ${(radius * (1 - clamp01(p))).toFixed(2)}px)`;
+      for (const other of others) {
+        other.style.opacity = String(1 - easeInOut(p * 1.2));
+        other.style.transform = `scale(${(1 + 0.05 * p).toFixed(4)})`;
+      }
+    },
+    // Where the tile is on screen now, cropped as it looks
+    shown() {
+      const p = clamp01(this.p);
+      const size = 1 + (scale - 1) * p;
+      const width = (from.width - 2 * cropX * p) * size;
+      const height = (from.height - 2 * cropY * p) * size;
+      const left = from.left + from.width / 2 + dx * p - width / 2;
+      const top = from.top + from.height / 2 + dy * p - height / 2;
+      return { left, top, width, height, right: left + width, bottom: top + height };
+    },
+    commit() {
+      feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: this.shown() };
+      const ghost = gridGhost(feedJump.rect);
+      reset();
+      haptic('select');
+      feedLayout = 1;
+      render();
+      dissolveGhost(ghost);
+    },
+    cancel() { reset(); }
+  };
+}
+
+// Roughly where the post will stand in the feed: the whole screen on a phone, a 10:16 card on a computer.
+// It only aims the growing tile; the post itself then grows to its real place.
+function feedCardBox(view) {
+  if ((globalThis.innerWidth || 0) <= 760) return view;
+  const height = view.height * 0.92;
+  const width = Math.min(view.width, height * 10 / 16);
+  const left = view.left + (view.width - width) / 2;
+  const top = view.top + (view.height - height) / 2;
+  return { left, top, width, height, right: left + width, bottom: top + height };
+}
+
 document.addEventListener('touchstart', event => {
+  // A pinch whose last touches never came back (the page under it changed) is over.
+  if (event.touches.length < 2 && pinch) { const { gesture: stale } = pinch; pinch = null; zoomEnd(stale); }
   if (event.touches.length !== 2 || !pinchArea(event.target)) return;
   releaseFeedHold();
   pullState = null;
   setPull(0);
   const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
-  pinch = { base: touchGap(event.touches), origin: pinchOrigin(point) };
+  pinch = { base: touchGap(event.touches), gesture: zoomStart(point) };
 }, { passive: true });
 // The feed and the grid have touch-action: pan-y, so the browser leaves pinching to the page and this
 // listener can stay passive: scrolling never waits for it.
 document.addEventListener('touchmove', event => {
   if (!pinch || event.touches.length !== 2) return;
   const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
-  const gap = touchGap(event.touches);
-  const ratio = gap / pinch.base;
-  if (pinchStep(ratio, point)) {
-    // A new layout: the rest of the gesture starts from here, around the same point.
-    pinch.base = gap;
-    pinch.origin = pinchOrigin(point);
-    return;
-  }
-  pinchFeedback(pinchVisual(ratio), pinch.origin);
+  zoomMove(pinch.gesture, touchGap(event.touches) / pinch.base, point);
 }, { passive: true });
 ['touchend', 'touchcancel'].forEach(name => document.addEventListener(name, event => {
   if (!pinch || event.touches.length >= 2) return;
+  const { gesture } = pinch;
   pinch = null;
-  pinchFeedback(1);
+  zoomEnd(gesture);
 }));
 
 // Set on the feed and the grid only, so ordinary scrolling elsewhere is never held up by it. A trackpad
-// pinch comes as a stream of small wheel steps: past a step it changes the layout; at the last layout it
-// gives like a rubber band and springs back when the fingers stop.
-const wheelPinch = { sum: 0, until: 0, timer: 0, origin: '' };
+// pinch comes as a stream of small wheel steps; when they stop for a moment the fingers are off.
+const wheelPinch = { sum: 0, timer: 0, gesture: null };
 function onPinchWheel(event) {
   if (!event.ctrlKey || modal.open) return;
   event.preventDefault();
   const point = { x: event.clientX, y: event.clientY };
-  if (!wheelPinch.sum) wheelPinch.origin = pinchOrigin(point);
+  if (!wheelPinch.gesture) { wheelPinch.gesture = zoomStart(point); wheelPinch.sum = 0; }
   wheelPinch.sum += event.deltaY;
   clearTimeout(wheelPinch.timer);
-  wheelPinch.timer = setTimeout(() => { wheelPinch.sum = 0; pinchFeedback(1); }, 160);
-  const ratio = Math.exp(-wheelPinch.sum / 160);
-  const possible = wheelPinch.sum > 0 ? feedLayout < maxLayout() : feedLayout > 1;
-  if (possible && Date.now() >= wheelPinch.until && Math.abs(wheelPinch.sum) >= 40) {
-    setFeedLayout(feedLayout + (wheelPinch.sum > 0 ? 1 : -1), point);
+  wheelPinch.timer = setTimeout(() => {
+    const { gesture } = wheelPinch;
+    wheelPinch.gesture = null;
     wheelPinch.sum = 0;
-    wheelPinch.until = Date.now() + 450;
-    return;
-  }
-  if (!possible) pinchFeedback(pinchVisual(ratio), wheelPinch.origin);
+    zoomEnd(gesture);
+  }, 160);
+  zoomMove(wheelPinch.gesture, Math.exp(-wheelPinch.sum / 160), point);
 }
 
 let gesture = null;
 document.addEventListener('gesturestart', event => {
   if (!pinchArea(event.target)) return;
   event.preventDefault();
-  gesture = { base: 1, origin: pinchOrigin({ x: event.clientX, y: event.clientY }) };
+  gesture = pinch ? null : zoomStart({ x: event.clientX, y: event.clientY });
 }, { passive: false });
 document.addEventListener('gesturechange', event => {
-  if (!gesture) return;
+  if (!gesture && !pinch) return;
   event.preventDefault();
-  if (pinch) return; // a touch screen already handles it with touches
-  const point = { x: event.clientX, y: event.clientY };
-  if (pinchStep(event.scale / gesture.base, point)) { gesture.base = event.scale; gesture.origin = pinchOrigin(point); return; }
-  pinchFeedback(pinchVisual(event.scale / gesture.base), gesture.origin);
+  if (pinch || !gesture) return; // a touch screen already handles it with touches
+  zoomMove(gesture, event.scale, { x: event.clientX, y: event.clientY });
 }, { passive: false });
-document.addEventListener('gestureend', () => { gesture = null; if (!pinch) pinchFeedback(1); });
+document.addEventListener('gestureend', () => { const ended = gesture; gesture = null; if (ended) zoomEnd(ended); });
 
 // Holding a tile opens the post itself; a tap opens the feed on it.
 let tileHold = null;
@@ -8665,7 +9095,6 @@ function preloadAhead(item) {
   let next = item?.nextElementSibling;
   for (let step = 0; step < 2 && next; step += 1, next = next.nextElementSibling) {
     next.querySelectorAll?.('img[loading="lazy"]').forEach(image => { image.loading = 'eager'; });
-    next.querySelectorAll?.('video[data-feed-video]').forEach(video => { if (video.preload !== 'auto') video.preload = 'auto'; });
     const project = projectById(next.dataset?.project);
     if (!project || typeof Image !== 'function') continue;
     for (const media of projectMedia(project).slice(1, 3)) {

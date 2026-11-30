@@ -1893,20 +1893,25 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 :root { --pearl: linear-gradient(100deg, #ffc9e6 0%, #dccbff 18%, #bfe6ff 34%, #c8ffe8 50%, #fff0c4 66%, #ffc9e6 82%, #dccbff 100%); }
 .feed-item.before-boost, .feed-item.is-boosted { position: relative; }
 /* The light before an ad: like the edge glow of the new Siri, but rising only from the bottom of the card.
-   A thin bright line and a wide soft halo, both a conic sweep of warm and cool colours that keeps turning. */
+   A thin bright line and a wide soft halo, both a conic sweep of warm and cool colours that keeps turning.
+   Light enough for a phone: one layer draws the line and the halo (the halo is a soft mask, not a blur filter
+   redrawn every frame), the colours turn in 20 steps a second, and only while the card is on screen. */
 @property --siri { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
 :root { --siri-colors: #ff2e63, #ff8a3d, #ffd36e, #5ec8ff, #7c6cff, #d46bff, #ff2e63; }
-.boost-glow { position: absolute; z-index: 3; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; -webkit-mask-image: linear-gradient(to top, #000 0%, #000 14%, rgba(0, 0, 0, .4) 34%, transparent 56%); mask-image: linear-gradient(to top, #000 0%, #000 14%, rgba(0, 0, 0, .4) 34%, transparent 56%); animation: siri-spin 5s linear infinite; }
-.feed:not(.io) .boost-glow, .feed-item.before-boost.in-view .boost-glow { animation: siri-in .45s var(--ease) both, siri-spin 5s linear infinite; }
-.boost-glow .glow-line { position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: conic-gradient(from var(--siri) at 50% 100%, var(--siri-colors)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.boost-glow .glow-soft { padding: 0; background: none; -webkit-mask: none; mask: none; filter: blur(18px); animation: siri-breathe 2.6s ease-in-out infinite; }
-.boost-glow .glow-soft b { position: absolute; inset: 0; border-radius: inherit; padding: 24px; background: conic-gradient(from var(--siri) at 50% 100%, var(--siri-colors)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.boost-glow { position: absolute; z-index: 3; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; -webkit-mask-image: linear-gradient(to top, #000 0%, #000 14%, rgba(0, 0, 0, .4) 34%, transparent 56%); mask-image: linear-gradient(to top, #000 0%, #000 14%, rgba(0, 0, 0, .4) 34%, transparent 56%); }
+.feed:not(.io) .boost-glow, .feed-item.before-boost.in-view .boost-glow { animation: siri-in .45s var(--ease) both; }
+/* The line is the 3 px ring; the halo, four soft edges added to it in the same mask */
+.boost-glow .glow-line { position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: conic-gradient(from var(--siri) at 50% 100%, var(--siri-colors));
+  -webkit-mask: linear-gradient(0deg, rgba(0, 0, 0, .55), transparent 46px), linear-gradient(90deg, rgba(0, 0, 0, .5), transparent 36px), linear-gradient(270deg, rgba(0, 0, 0, .5), transparent 36px), linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: source-over, source-over, source-over, xor;
+  mask: linear-gradient(0deg, rgba(0, 0, 0, .55), transparent 46px) add, linear-gradient(90deg, rgba(0, 0, 0, .5), transparent 36px) add, linear-gradient(270deg, rgba(0, 0, 0, .5), transparent 36px) add, linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.feed:not(.io) .boost-glow .glow-line, .feed-item.before-boost.in-view .glow-line { animation: siri-spin 5s steps(100) infinite, glow-breathe 2.6s ease-in-out infinite; }
 .boost-glow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 160px; background: radial-gradient(60% 100% at 50% 100%, rgba(255, 90, 140, .22), rgba(124, 108, 255, .1) 55%, transparent 80%); }
 @keyframes siri-spin { to { --siri: 360deg; } }
 @keyframes siri-in { from { opacity: 0; translate: 0 24px; } to { opacity: 1; translate: 0 0; } }
-@keyframes siri-breathe { 50% { opacity: .6; } }
-.boost-next { position: absolute; z-index: 5; left: 50%; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 5px 0 12px; border: 1.5px solid transparent; border-radius: 99px; background: linear-gradient(rgba(14, 14, 18, .72), rgba(14, 14, 18, .72)) padding-box, conic-gradient(from var(--siri), var(--siri-colors)) border-box; color: rgba(255, 255, 255, .82); font-size: 12.5px; font-weight: 650; white-space: nowrap; transform: translateX(-50%); opacity: 0; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: siri-spin 5s linear infinite; }
-.feed:not(.io) .boost-next, .feed-item.before-boost.in-view .boost-next { animation: siri-in .45s .1s var(--ease) both, siri-spin 5s linear infinite; }
+@keyframes glow-breathe { 50% { opacity: .78; } }
+.boost-next { position: absolute; z-index: 5; left: 50%; bottom: 16px; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 5px 0 12px; border: 1.5px solid transparent; border-radius: 99px; background: linear-gradient(rgba(14, 14, 18, .72), rgba(14, 14, 18, .72)) padding-box, conic-gradient(from var(--siri), var(--siri-colors)) border-box; color: rgba(255, 255, 255, .82); font-size: 12.5px; font-weight: 650; white-space: nowrap; transform: translateX(-50%); opacity: 0; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.feed:not(.io) .boost-next, .feed-item.before-boost.in-view .boost-next { animation: siri-in .45s .1s var(--ease) both, siri-spin 5s steps(100) infinite; }
 .boost-next > .i { font-size: 15px; color: #ffd36e; }
 .boost-next b { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 99px; background: var(--grad); color: #fff; font-weight: 800; }
 .boost-next b .i { font-size: 13px; }
@@ -1916,7 +1921,7 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 .boost-skip { position: absolute; z-index: 6; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px; border-radius: 99px; background: rgba(12, 12, 16, .55); border: 1px solid rgba(220, 203, 255, .4); color: #fff; font-size: 13px; font-weight: 700; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .boost-skip .i { font-size: 14px; }
 .feed-item.is-boosted .sound-btn { top: 58px; }
-body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo-mark) { animation-play-state: paused; }
+body.scrolling :is(.boost-glow, .boost-glow .glow-line, .boost-next, .plus-promo-mark) { animation-play-state: paused; }
 
 /* Promotion on the post, the package picker, Plus */
 .btn-grad { background: var(--grad); color: #fff; box-shadow: var(--grad-glow); }
@@ -1972,7 +1977,7 @@ body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo
   .feed-item.is-boosted .sound-btn { top: calc(var(--top-h) + var(--safe-t) + 52px); }
   .feed-item.before-boost .card-info { padding-bottom: 64px; }
   .boost-glow { border-radius: 0 0 34px 34px; }
-  .boost-frame { border-radius: 44px 44px 30px 30px; }
+  .boost-frame { --frame-r: 43px 43px 29px 29px; border-radius: 44px 44px 30px 30px; }
   .feed-item.before-boost .rail { bottom: 62px; }
   .boost-next { left: 16px; transform: none; }
   .plan-card { padding: 16px 10px 12px; }
@@ -1980,27 +1985,35 @@ body.scrolling :is(.boost-glow, .boost-glow .glow-soft, .boost-next, .plus-promo
   .plan-card strong { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .boost-glow, .boost-glow .glow-soft, .boost-next, .plus-mark, .plus-promo-mark, .boost-frame, .boost-frame .frame-soft { animation: none !important; opacity: 1; }
+  .boost-glow, .boost-glow .glow-line, .boost-next, .plus-mark, .plus-promo-mark, .boost-frame, .boost-frame .frame-line { animation: none !important; opacity: 1; }
   .boost-frame { --reveal: 180deg; }
   .boost-frame .frame-comet { display: none; }
-  .boost-frame .frame-soft { opacity: .42; }
 }
 
-/* The ad itself: the whole screen edge glows. */
+/* The ad itself: the whole screen edge glows. Drawn to stay light on a phone: the old frame was three
+   full-screen layers redrawn 60 times a second, two of them through a blur filter, and Safari on an iPhone ran
+   out of memory and reloaded the page a few seconds into an ad. Now one layer draws the line and its soft halo
+   (a soft mask, not a blur), its colours turn in 20 steps a second, and the spark runs along the edge on a
+   motion path, which moves a small layer without drawing anything again. */
 @property --reveal { syntax: "<angle>"; inherits: true; initial-value: 180deg; }
-@property --comet { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
-.boost-frame { --reveal: 0deg; position: absolute; z-index: 4; inset: 0; border-radius: inherit; pointer-events: none; -webkit-mask-image: conic-gradient(#000 0 var(--reveal), transparent var(--reveal) calc(360deg - var(--reveal)), #000 calc(360deg - var(--reveal))); mask-image: conic-gradient(#000 0 var(--reveal), transparent var(--reveal) calc(360deg - var(--reveal)), #000 calc(360deg - var(--reveal))); }
-.feed:not(.io) .boost-frame, .feed-item.is-boosted.near .boost-frame { --reveal: 180deg; animation: frame-draw .7s var(--ease) both, siri-spin 5s linear infinite, frame-comet 3.4s ease-in-out infinite alternate; }
-.boost-frame .frame-line { position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: conic-gradient(from var(--siri), var(--siri-colors)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.boost-frame { --reveal: 0deg; --frame-r: 21px; position: absolute; z-index: 4; inset: 0; border-radius: inherit; pointer-events: none; -webkit-mask-image: conic-gradient(#000 0 var(--reveal), transparent var(--reveal) calc(360deg - var(--reveal)), #000 calc(360deg - var(--reveal))); mask-image: conic-gradient(#000 0 var(--reveal), transparent var(--reveal) calc(360deg - var(--reveal)), #000 calc(360deg - var(--reveal))); }
+.feed:not(.io) .boost-frame, .feed-item.is-boosted.near .boost-frame { --reveal: 180deg; animation: frame-draw .7s var(--ease) both; }
 /* The halo of the ad itself is kept soft: the line around the card shows it is an ad, the glow only hints */
-.boost-frame .frame-soft { position: absolute; inset: 0; border-radius: inherit; filter: blur(12px); opacity: .42; animation: frame-breathe 3.2s ease-in-out infinite; }
-@keyframes frame-breathe { 50% { opacity: .26; } }
-.boost-frame .frame-soft b { position: absolute; inset: 0; border-radius: inherit; padding: 12px; background: conic-gradient(from var(--siri), var(--siri-colors)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.boost-frame .frame-comet { position: absolute; inset: 0; border-radius: inherit; opacity: .8; filter: drop-shadow(0 0 3px rgba(255, 255, 255, .8)); }
-.boost-frame .frame-comet b { position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: conic-gradient(from var(--comet), #fff 0deg, rgba(255, 255, 255, .55) 7deg, transparent 20deg 340deg, rgba(255, 255, 255, .55) 353deg); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.boost-frame .frame-line { position: absolute; inset: 0; border-radius: inherit; padding: 3px; background: conic-gradient(from var(--siri), var(--siri-colors));
+  -webkit-mask: linear-gradient(0deg, rgba(0, 0, 0, .34), transparent 24px), linear-gradient(90deg, rgba(0, 0, 0, .34), transparent 24px), linear-gradient(180deg, rgba(0, 0, 0, .34), transparent 24px), linear-gradient(270deg, rgba(0, 0, 0, .34), transparent 24px), linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: source-over, source-over, source-over, source-over, xor;
+  mask: linear-gradient(0deg, rgba(0, 0, 0, .34), transparent 24px) add, linear-gradient(90deg, rgba(0, 0, 0, .34), transparent 24px) add, linear-gradient(180deg, rgba(0, 0, 0, .34), transparent 24px) add, linear-gradient(270deg, rgba(0, 0, 0, .34), transparent 24px) add, linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.feed:not(.io) .boost-frame .frame-line, .feed-item.is-boosted.near .frame-line { animation: siri-spin 5s steps(100) infinite, frame-breathe 3.2s ease-in-out infinite; }
+@keyframes frame-breathe { 50% { opacity: .82; } }
+/* The spark: a short white streak with a glow, carried along the inner edge, round and back */
+.boost-frame .frame-comet { display: none; }
+@supports (offset-path: inset(0 round 1px)) {
+  .boost-frame .frame-comet { position: absolute; top: 0; left: 0; display: block; width: 64px; height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55) 55%, #fff); box-shadow: 0 0 6px 1px rgba(255, 255, 255, .7); opacity: 0; offset-path: inset(1.5px round var(--frame-r)); offset-anchor: 100% 50%; offset-rotate: auto; will-change: transform; }
+  .feed:not(.io) .boost-frame .frame-comet, .feed-item.is-boosted.near .frame-comet { opacity: .85; animation: frame-comet 3.4s ease-in-out infinite alternate; }
+}
 @keyframes frame-draw { from { --reveal: 0deg; } to { --reveal: 180deg; } }
-@keyframes frame-comet { from { --comet: -30deg; } to { --comet: 330deg; } }
-body.scrolling .boost-frame .frame-soft { animation-play-state: paused; }
+@keyframes frame-comet { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animation-play-state: paused; }
 
 /* про.стим advertising Plus in an ad slot of the feed */
 .plus-promo { background: radial-gradient(80% 55% at 75% 18%, rgba(124, 108, 255, .34), transparent 62%), radial-gradient(70% 50% at 15% 62%, rgba(255, 46, 99, .3), transparent 62%), radial-gradient(60% 45% at 85% 82%, rgba(255, 176, 59, .24), transparent 62%), #0c0a11; cursor: default; }
@@ -3508,11 +3521,11 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 .plus-promo[data-action="house-tap"] { cursor: pointer; }
 .hero-mark .i { width: 100%; height: 100%; }
 @keyframes mark-float { 50% { transform: translateY(-8px); } }
-.ribbon { position: absolute; z-index: 1; inset: -8%; width: 116%; height: 116%; overflow: visible; pointer-events: none; transform-origin: 50% 50%; animation: ribbon-drift var(--t, 12s) ease-in-out infinite alternate; animation-delay: var(--delay, 0s); will-change: transform; }
+.ribbon { position: absolute; z-index: 1; inset: -8%; width: 116%; height: 116%; overflow: visible; pointer-events: none; transform-origin: 50% 50%; animation: ribbon-drift var(--t, 12s) ease-in-out infinite alternate; animation-delay: var(--delay, 0s); }
 .ribbon path { fill: none; stroke-linecap: round; }
 .ribbon .ribbon-glow { opacity: .16; }
 @keyframes ribbon-drift { to { transform: translate(var(--dx, 2%), var(--dy, -1%)) rotate(var(--rot, 2deg)); } }
-.promo-pattern { position: absolute; z-index: 0; inset: -6%; animation: pattern-drift 18s ease-in-out infinite alternate; will-change: transform; }
+.promo-pattern { position: absolute; z-index: 0; inset: -6%; animation: pattern-drift 18s ease-in-out infinite alternate; }
 .promo-pattern .pg { position: absolute; display: block; }
 .promo-pattern .pg .i { display: block; width: 100%; height: 100%; }
 @keyframes pattern-drift { to { transform: translate(-22px, -30px); } }
@@ -3543,8 +3556,8 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 /* Plus: pearl in everything — a nacre sheen over a dark pearl ground, pearl ribbons, tile, title and button */
 .plus-promo.house-plus { background: radial-gradient(70% 45% at 18% 16%, rgba(255, 120, 200, .42), transparent 68%), radial-gradient(70% 45% at 85% 20%, rgba(150, 120, 255, .48), transparent 68%), radial-gradient(60% 40% at 55% 62%, rgba(110, 215, 255, .3), transparent 70%), radial-gradient(60% 40% at 90% 92%, rgba(255, 176, 59, .26), transparent 70%), linear-gradient(155deg, #3b2350 0%, #2a2756 45%, #1d2f4a 75%, #3a2140 100%); }
 .promo-plus .promo-hero { --bloom: rgba(255, 226, 246, .6); }
-.pearl-sheen { position: absolute; z-index: 0; top: -20%; bottom: -20%; left: -100%; width: 300%; background: linear-gradient(100deg, rgba(255, 201, 230, .2), rgba(220, 203, 255, .24) 18%, rgba(191, 230, 255, .2) 34%, rgba(200, 255, 232, .18) 50%, rgba(255, 240, 196, .2) 66%, rgba(255, 201, 230, .2) 82%, rgba(220, 203, 255, .24)); animation: pearl-slide 16s ease-in-out infinite alternate; will-change: transform; }
-@keyframes pearl-slide { to { transform: translateX(33%); } }
+.pearl-sheen { position: absolute; z-index: 0; top: 0; bottom: 0; left: -100%; width: 200%; background: linear-gradient(100deg, rgba(255, 201, 230, .2), rgba(220, 203, 255, .24) 18%, rgba(191, 230, 255, .2) 34%, rgba(200, 255, 232, .18) 50%, rgba(255, 240, 196, .2) 66%, rgba(255, 201, 230, .2) 82%, rgba(220, 203, 255, .24)); animation: pearl-slide 16s ease-in-out infinite alternate; }
+@keyframes pearl-slide { to { transform: translateX(50%); } }
 .house-plus .promo-pattern .pg { color: #fff4fb; opacity: .85; animation: pg-twinkle 3.2s ease-in-out infinite; animation-delay: var(--d, 0s); }
 .plus-mark-tile { width: 46%; overflow: hidden; border-radius: 30%; background: linear-gradient(120deg, #ffd9ee, #e4d6ff 28%, #cdeaff 52%, #d6fff0 74%, #fff3d2); color: #3a2a55; box-shadow: 0 0 40px rgba(255, 214, 240, .7), 0 0 90px rgba(190, 170, 255, .45), 0 22px 50px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .85); }
 /* Shine: a bright band sweeps across the pearl tile every few seconds */
@@ -3556,6 +3569,10 @@ dialog.card-host:has(.pcard-wrap.desk)::backdrop { background: transparent; -web
 
 body.scrolling :is(.ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen, .promo-hero, .plus-mark-tile) { animation-play-state: paused; }
 body.scrolling :is(.promo-hero, .plus-mark-tile)::before, body.scrolling .plus-mark-tile::after { animation-play-state: paused; }
+/* Only the ad on screen moves and keeps its layers; the ones further along the feed wait */
+.feed-item.is-boosted.near :is(.ribbon, .promo-pattern, .pearl-sheen) { will-change: transform; }
+.feed.io .feed-item.is-boosted:not(.near) :is(.ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen, .promo-hero, .plus-mark-tile, .plus-promo-mark) { animation-play-state: paused; }
+.feed.io .feed-item.is-boosted:not(.near) :is(.promo-hero, .plus-mark-tile)::before, .feed.io .feed-item.is-boosted:not(.near) .plus-mark-tile::after { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .ribbon, .promo-pattern, .promo-pattern .pg, .hero-mark, .pearl-sheen, .promo-hero::before, .plus-mark-tile::after { animation: none !important; }
 }
@@ -4162,7 +4179,12 @@ body.feed-grid-on #topbar { background: linear-gradient(var(--bg) 62%, rgba(12, 
 .feed-grid.cols-3 .grid-meta small .thumb-kind { font-size: 9.5px; }
 .grid-inner > .empty { grid-column: 1 / -1; }
 /* Grid → feed: the copy of the grid dissolves under the feed while the post grows out of its tile */
-.grid-ghost { z-index: 0; pointer-events: none; }
+.grid-ghost, .grid-preview { z-index: 0; pointer-events: none; }
+/* A pinch under way (gridMorph and the others in app.js): tiles follow the fingers without delay, each on its
+   own layer, and the titles step aside while the tiles move */
+.feed-grid.morphing .grid-tile { transition: none; will-change: transform; }
+.grid-meta { transition: opacity .22s; }
+.feed-grid.morphing .grid-meta { opacity: 0; transition: opacity .1s; }
 body.zooming #feed { z-index: 1; background: transparent; }
 .fading-part { color: #fff; }
 @media (max-width: 760px) {
