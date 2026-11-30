@@ -4167,6 +4167,11 @@ body.feed-grid-on #topbar { background: linear-gradient(var(--bg) 62%, rgba(12, 
 .grid-tile .scene.photo { background: transparent; }
 @media (prefers-reduced-motion: reduce) { .grid-tile:not(.loaded)::before { animation: none; } }
 .grid-tile.pressing { transform: scale(.96); transition: transform .45s var(--ease); }
+/* Holding a tile opens its post, so the phone keeps its own long-press away: no picture menu (save, copy,
+   look up), no picture lifted for drag and drop, no text selection. The picture lets touches through to its
+   tile, so iOS never sees an image under the finger. */
+.feed-grid { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.feed-grid img, .feed-grid video { pointer-events: none; -webkit-user-drag: none; }
 /* At the bottom of every tile, inside its padding: the title and, smaller and lighter, the kind (video or
    photos) and the category. One line each, cut with «…», so it always fits — in 3 columns too. */
 .grid-meta { position: absolute; z-index: 2; left: 10px; right: 10px; bottom: 9px; display: grid; gap: 2px; min-width: 0; color: #fff; line-height: 1.15; text-shadow: 0 1px 6px rgba(0, 0, 0, .45); }

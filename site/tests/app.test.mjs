@@ -838,6 +838,15 @@ test('ad cards stay light on a phone: no blur filters or SVG animation, colours 
   assert.match(css, /\.feed\.io \.feed-item\.is-boosted:not\(\.near\) :is\([^)]*\.ribbon[^)]*\) \{ animation-play-state: paused; \}/, 'an ad away from the screen stands still');
 });
 
+test('holding a grid tile opens the post, not the phone\'s own picture menu', async () => {
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const rule = selector => css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map(part => part.split('{')).filter(parts => parts.at(-2)?.trim() === selector).map(parts => parts.at(-1)).join(';');
+  assert.match(rule('.feed-grid'), /-webkit-touch-callout:\s*none/, 'iOS shows no save / copy / look up menu over a tile');
+  assert.match(rule('.feed-grid'), /user-select:\s*none/, 'a long press selects no text');
+  assert.match(rule('.feed-grid img, .feed-grid video'), /pointer-events:\s*none/, 'the finger lands on the tile, not on its picture');
+  assert.match(rule('.feed-grid img, .feed-grid video'), /-webkit-user-drag:\s*none/);
+});
+
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: Array.from({ length: 5 }, (_, index) => ({ id: 'r' + index, title: 'R' + index, handle: 'a', category: 'games', media: [] })) };
