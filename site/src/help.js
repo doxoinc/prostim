@@ -8,6 +8,8 @@
      ['table', header, rows]               a small table
      ['p', text] · ['tip', text] · ['code', text] · ['cta', href, label, icon] */
 
+import { translateText, uiLang } from './i18n.js';
+
 export const helpSections = [
   { id: 'start', icon: 'sparkle', title: 'Начало' },
   { id: 'feed', icon: 'home', title: 'Лента и посты' },
@@ -320,6 +322,7 @@ export const helpArticles = [
 export const helpById = id => helpArticles.find(article => article.id === id) || null;
 
 // Text of an article for the search box.
+// The words an article is found by, in Russian and (when chosen) English.
 export function helpText(article) {
   const parts = [article.title, article.lead];
   for (const block of article.blocks) {
@@ -328,5 +331,5 @@ export function helpText(article) {
       else if (Array.isArray(item)) parts.push(item.flat(2).filter(value => typeof value === 'string').join(' '));
     }
   }
-  return parts.join(' ').toLowerCase();
+  return parts.map(part => (uiLang() === 'en' ? `${part} ${translateText(part)}` : part)).join(' ').toLowerCase();
 }

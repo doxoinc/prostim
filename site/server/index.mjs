@@ -13,6 +13,8 @@ import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recor
 import { cleanDemoUrl, cleanFocus, cleanPostFields, forkSource, normalizeUrl } from '../src/page.js';
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
+import { I18N_EN } from '../src/i18n-en.js';
+import { translateFor, useDictionary } from '../src/i18n.js';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebhookOk, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
@@ -607,6 +609,14 @@ function sessionCookie(request, value, maxAge) {
   return `ps_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isSecure(request) ? '; Secure' : ''}`;
 }
 
+// The language the page runs in (X-Dotop-Lang): e-mails and push go out in it. English lines come from the
+// same dictionary the page uses (src/i18n-en.js).
+useDictionary(I18N_EN);
+function requestLang(request) {
+  const lang = String(request.headers['x-dotop-lang'] || '');
+  return lang === 'en' || lang === 'ru' ? lang : '';
+}
+
 function currentUser(request) {
   const raw = parseCookies(request.headers.cookie).ps_session;
   if (!raw) return null;
@@ -713,7 +723,7 @@ on('POST', '/api/auth/email/start', async ({ request, body, user }) => {
   for (const [entryKey, entry] of Object.entries(D.emailCodes)) if (entry.expiresAt < Date.now()) delete D.emailCodes[entryKey];
   const code = String(randomInt(0, 1e6)).padStart(6, '0');
   try {
-    await mailer.send({ to: email, ...codeLetter(code, purpose) });
+    await mailer.send({ to: email, ...codeLetter(code, purpose, requestLang(request) || user?.lang || 'ru') });
   } catch (error) {
     console.error('Письмо не отправлено:', error.message);
     fail(502, 'Не получилось отправить письмо. Попробуй ещё раз чуть позже');
@@ -2415,7 +2425,7 @@ on('POST', '/api/projects/:id/comments/:cid/prompt', async ({ user, params }) =>
   const plain = promptFromComment(project, view, { thread, files, readme });
   const material = `${plain}\n\nREADME целиком:\n${String(readme).slice(0, 8000)}\n\nОписание поста:\n${String(project.description || '').slice(0, 3000)}`;
   const allowed = hasPlus(user) || freePrompts(user.id);
-  const written = allowed ? await aiCommentPrompt(process.env, material) : null;
+  const written = allowed ? await aiCommentPrompt(process.env, material, user.lang) : null;
   return { prompt: written?.prompt || plain, title: written?.title || '', source: written ? 'ai' : 'template', limited: !allowed, context: { files: files.length, readme: Boolean(readme), thread: thread.length } };
 });
 
@@ -2552,7 +2562,7 @@ on('POST', '/api/projects/:id/steam-texts', async ({ user, params }) => {
     } catch {}
   }
   const pageText = (project.page || []).map(block => [block.text, ...(block.items || [])].filter(Boolean).join('\n')).join('\n\n');
-  const written = await aiSteamTexts(process.env, { ...project, text: `${project.description || ''}\n${pageText}` }, readme);
+  const written = await aiSteamTexts(process.env, { ...project, text: `${project.description || ''}\n${pageText}` }, readme, user.lang);
   if (written) return { ...written, source: 'ai', readme: Boolean(readme) };
   const paragraphs = [project.description, ...(project.page || []).filter(block => block.type === 'text').map(block => block.text)].filter(Boolean).slice(0, 4);
   const features = (project.page || []).filter(block => block.type === 'list').flatMap(block => block.items).slice(0, 8);
@@ -2853,7 +2863,7 @@ on('POST', '/api/link-preview', async ({ user, body }) => {
   const url = normalizeUrl(cleanText(body.url, 500)) || fail(400, 'Вставь ссылку на страницу проекта');
   let draft;
   try { draft = await linkDraft(url, process.env); } catch (error) { fail(422, `Не получилось прочитать страницу: ${error.message}`); }
-  const polished = await aiPostDraft(process.env, draft);
+  const polished = await aiPostDraft(process.env, draft, user.lang);
   const { text, ...result } = draft;
   const hasPictures = (result.page || []).some(block => block.type === 'image');
   if (polished) Object.assign(result, { summary: polished.summary || result.summary, page: polished.page.length && !hasPictures ? polished.page : result.page, tags: polished.tags.length ? polished.tags : result.tags, ai: true });
@@ -3147,7 +3157,8 @@ on('POST', '/api/workspaces/:id/tasks', async ({ user, params, body }) => {
 
 function createTask(user, workspaceId, body, extra = {}) {
   const { workspace, role, device } = requireWorkspace(workspaceId, user, 'run');
-  const prompt = cleanText(body.prompt, 8000);
+  // A task the site wrote (a guide, feedback, a web demo) reaches an English-speaking person's AI in English, line by line.
+  const prompt = user.lang === 'en' ? cleanText(body.prompt, 8000).split('\n').map(line => translateFor('en', line)).join('\n') : cleanText(body.prompt, 8000);
   if (!prompt) fail(400, 'Опиши задачу');
   const mode = MODES.includes(body.mode) ? body.mode : 'read';
   const ceiling = MODES.indexOf(device?.allow || 'edit');
@@ -3565,7 +3576,10 @@ const server = http.createServer(async (request, response) => {
       const params = route.regex.exec(pathname).groups || {};
       const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/shots$/.test(pathname);
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request) : {};
-      const result = await route.handler({ request, response, params, query: url.searchParams, body, user: isAgent ? null : currentUser(request), device: isAgent ? currentDevice(request) : null });
+      const user = isAgent ? null : currentUser(request);
+      const lang = requestLang(request);
+      if (user && lang && user.lang !== lang) { user.lang = lang; db.save(); }
+      const result = await route.handler({ request, response, params, query: url.searchParams, body, user, device: isAgent ? currentDevice(request) : null });
       if (result === null) return;
       if (result.body && result.headers) sendJson(response, 200, result.body, result.headers);
       else sendJson(response, 200, result);

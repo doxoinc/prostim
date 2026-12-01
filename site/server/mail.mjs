@@ -3,6 +3,7 @@ import tls from 'node:tls';
 import { randomUUID } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
 import path from 'node:path';
+import { translateFor } from '../src/i18n.js';
 
 // Letters from the studio mailbox: a code to confirm an e-mail or to sign in.
 // Transports, picked by environment variables:
@@ -207,18 +208,23 @@ function connect({ host, port, secure }) {
 }
 
 // The letter itself: one big code, nothing to click.
-export function codeLetter(code, purpose) {
-  const action = purpose === 'login' ? 'войти в dotop' : purpose === 'link' ? 'привязать почту к аккаунту dotop' : 'подтвердить почту и создать аккаунт dotop';
-  const subject = `${code} — код dotop`;
-  const text = `Твой код: ${code}\n\nВведи его, чтобы ${action}. Код действует 10 минут.\nЕсли это был не ты, просто не отвечай на письмо.`;
-  const html = `<!doctype html><html lang="ru"><body style="margin:0;padding:32px 12px;background:#0b0b0c;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#f2f1ee">
+// The letter in the person's language: lang 'en' takes the English lines of the site's dictionary.
+export function codeLetter(code, purpose, lang = 'ru') {
+  const say = text => translateFor(lang, text);
+  const action = say(purpose === 'login' ? 'войти в dotop' : purpose === 'link' ? 'привязать почту к аккаунту dotop' : 'подтвердить почту и создать аккаунт dotop');
+  const subject = say(`${code} — код dotop`);
+  const lines = [say(`Твой код: ${code}`), say(`Введи его, чтобы ${action}.`), say('Код действует 10 минут.'), say('Если это был не ты, просто не отвечай на письмо.')];
+  const text = `${lines[0]}\n\n${lines[1]} ${lines[2]}\n${lines[3]}`;
+  const heading = say(`Код, чтобы ${action}`);
+  const footer = say('Код действует 10 минут. Если это был не ты, просто не отвечай на письмо.');
+  const html = `<!doctype html><html lang="${lang === 'en' ? 'en' : 'ru'}"><body style="margin:0;padding:32px 12px;background:#0b0b0c;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#f2f1ee">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
 <table role="presentation" width="440" cellspacing="0" cellpadding="0" style="max-width:440px;background:#151517;border-radius:24px;overflow:hidden">
 <tr><td style="height:6px;background:linear-gradient(120deg,#ff2e63,#ff5f3d 55%,#ffb03b)"></td></tr>
 <tr><td style="padding:32px 32px 8px;font-size:15px;color:#a7a6a2">dotop</td></tr>
-<tr><td style="padding:0 32px;font-size:22px;font-weight:700;line-height:1.3">Код, чтобы ${action}</td></tr>
+<tr><td style="padding:0 32px;font-size:22px;font-weight:700;line-height:1.3">${heading}</td></tr>
 <tr><td style="padding:24px 32px"><div style="padding:18px 0;border-radius:16px;background:#0b0b0c;text-align:center;font-size:38px;font-weight:800;letter-spacing:10px;font-family:ui-monospace,Menlo,Consolas,monospace">${code}</div></td></tr>
-<tr><td style="padding:0 32px 32px;font-size:14px;line-height:1.5;color:#a7a6a2">Код действует 10 минут. Если это был не ты, просто не отвечай на письмо.</td></tr>
+<tr><td style="padding:0 32px 32px;font-size:14px;line-height:1.5;color:#a7a6a2">${footer}</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, text, html };
 }

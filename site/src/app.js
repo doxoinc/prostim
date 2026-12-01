@@ -11,6 +11,7 @@ import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordSta
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
+import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { postStages, postPlatforms, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
 
 const main = document.querySelector('main');
@@ -25,6 +26,24 @@ try {
   storage = { getItem: () => null, setItem: () => { throw new Error('Storage unavailable'); } };
 }
 let state = loadState(storage);
+
+/* The language: chosen in Settings, or by the browser the first time. With English the page is hidden for a moment
+   while the dictionary loads (from the cache after the first visit), then shown translated — no Russian flash. */
+const LANG_KEY = 'dotop-lang';
+let savedLang = null;
+try { savedLang = storage.getItem(LANG_KEY); } catch {}
+setUiLang(savedLang || guessLang(globalThis.navigator?.languages || (globalThis.navigator?.language ? [globalThis.navigator.language] : [])));
+if (document.documentElement) document.documentElement.lang = uiLang();
+if (uiLang() === 'en' && document.documentElement?.style) {
+  const page = document.documentElement;
+  page.style.visibility = 'hidden';
+  const show = () => { page.style.visibility = ''; };
+  const fallback = setTimeout(show, 3000);
+  loadEnglish().then(() => { watchTranslation(page); clearTimeout(fallback); show(); }).catch(show);
+}
+function askConfirm(message) {
+  return confirm(translateText(message));
+}
 
 // iPhone Safari zooms into small text fields and keeps the zoom, which pushes the app past the screen edges.
 // A maximum scale stops that automatic zoom; pinch-to-zoom still works on iOS.
@@ -118,7 +137,7 @@ const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
 const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
 const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры', help: 'Справка', admin: 'Админка' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
-const number = new Intl.NumberFormat('ru-RU');
+const number = new Intl.NumberFormat(uiLocale());
 const money = value => `$${number.format(Math.round(value))}`;
 const canReachServer = typeof fetch === 'function' && /^https?:$/.test(globalThis.location?.protocol || '');
 
@@ -128,7 +147,7 @@ async function apiCall(method, path, body) {
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
-    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang() } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang() },
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
   });
   let data = {};
@@ -368,15 +387,15 @@ function timeAgo(timestamp) {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} мин назад`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} ч назад`;
   if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)} дн назад`;
-  return new Date(timestamp).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  return new Date(timestamp).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
 }
 
 function clockTime(timestamp) {
   if (!timestamp) return '';
   const date = new Date(timestamp);
   return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+    ? date.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
 }
 
 function voteCount(project) {
@@ -2718,7 +2737,7 @@ async function sendChat(threadId, payload) {
     maybeAskPush('Сообщать о новых сообщениях?');
   } else {
     state.dms[threadId] ||= [];
-    state.dms[threadId].push({ text: payload.text || '', sticker: payload.sticker || '', time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) });
+    state.dms[threadId].push({ text: payload.text || '', sticker: payload.sticker || '', time: new Date().toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' }) });
     persist();
   }
   render();
@@ -2774,7 +2793,7 @@ function toggleDictation(button) {
   const field = button.closest('form')?.querySelector('input[name="text"], textarea');
   if (!field || !SpeechRecognitionApi) return;
   const recognition = new SpeechRecognitionApi();
-  recognition.lang = 'ru-RU';
+  recognition.lang = uiLocale();
   recognition.interimResults = true;
   recognition.continuous = false;
   const base = field.value ? `${field.value.replace(/\s+$/, '')} ` : '';
@@ -3536,7 +3555,7 @@ async function openCloudUsage() {
   let cloud = remote?.cloud;
   try { cloud = (await apiCall('GET', '/api/cloud')).cloud; if (remote) remote.cloud = cloud; } catch {}
   if (!modal.open || dialogContext?.kind !== 'cloud-usage') return;
-  const monthName = new Date().toLocaleDateString('ru-RU', { month: 'long' });
+  const monthName = new Date().toLocaleDateString(uiLocale(), { month: 'long' });
   const usage = cloud?.usage || [];
   const ours = usage.reduce((sum, line) => sum + line.usd, 0);
   const own = usage.reduce((sum, line) => sum + line.ownUsd, 0);
@@ -5009,9 +5028,9 @@ const usd = value => {
   const amount = Number(value) || 0;
   return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
 };
-const shortDate = time => new Date(time).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+const shortDate = time => new Date(time).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
 const hasPlusNow = () => Boolean(remote?.account?.plusUntil > Date.now());
-const plusEndText = until => (until - Date.now() < 3 * 864e5 ? `${shortDate(until)}, ${new Date(until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : shortDate(until));
+const plusEndText = until => (until - Date.now() < 3 * 864e5 ? `${shortDate(until)}, ${new Date(until).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })}` : shortDate(until));
 
 function promotionFor(projectId) {
   const list = (remote?.promotions || []).filter(item => item.projectId === projectId);
@@ -5024,7 +5043,7 @@ function promotionHtml(project) {
   const id = escapeHtml(project.id);
   if (promotion?.status === 'active') {
     const share = Math.min(100, Math.round(promotion.shown / Math.max(1, promotion.impressions) * 100));
-    return `<div class="promo-status"><div class="promo-top"><span class="promo-live"><i></i>Продвигается</span><small>до ${shortDate(promotion.endsAt)}</small></div><div class="promo-bar"><i style="width:${share}%"></i></div><div class="promo-nums"><span><b>${promotion.shown.toLocaleString('ru-RU')}</b> из ${promotion.impressions.toLocaleString('ru-RU')} показов</span><span><b>${promotion.clicks}</b> переходов</span></div></div>`;
+    return `<div class="promo-status"><div class="promo-top"><span class="promo-live"><i></i>Продвигается</span><small>до ${shortDate(promotion.endsAt)}</small></div><div class="promo-bar"><i style="width:${share}%"></i></div><div class="promo-nums"><span><b>${promotion.shown.toLocaleString(uiLocale())}</b> из ${promotion.impressions.toLocaleString(uiLocale())} показов</span><span><b>${promotion.clicks}</b> переходов</span></div></div>`;
   }
   if (promotion?.status === 'pending') return `<div class="promo-status pending"><div class="promo-top"><span class="promo-live wait"><i></i>Ждёт оплаты</span><button class="link-btn" data-action="boost" data-id="${id}">Оплатить</button></div></div>`;
   return `<button class="promo-offer" data-action="boost" data-id="${id}"><span class="promo-icon">${icon('megaphone')}</span><span><b>Продвинуть пост</b><small>Покажем его в ленте между постами — от ${usd(boostPrice(boostPlans[0], hasPlusNow()))}</small></span>${icon('chevronRight')}</button>`;
@@ -5035,7 +5054,7 @@ function openBoost(projectId) {
   const project = projectById(projectId);
   if (!project) return;
   const plus = hasPlusNow();
-  const plans = boostPlans.map(plan => `<label class="plan"><input type="radio" name="plan" value="${plan.id}" data-price="${boostPrice(plan, plus)}" ${plan.best ? 'checked' : ''}><span class="plan-card">${plan.best ? '<i class="plan-best">Выгодно</i>' : ''}<b>${plan.title}</b><em>до ${plan.impressions.toLocaleString('ru-RU')} показов</em><strong>${usd(boostPrice(plan, plus))}</strong>${plus ? `<s>${usd(plan.price)}</s>` : ''}</span></label>`).join('');
+  const plans = boostPlans.map(plan => `<label class="plan"><input type="radio" name="plan" value="${plan.id}" data-price="${boostPrice(plan, plus)}" ${plan.best ? 'checked' : ''}><span class="plan-card">${plan.best ? '<i class="plan-best">Выгодно</i>' : ''}<b>${plan.title}</b><em>до ${plan.impressions.toLocaleString(uiLocale())} показов</em><strong>${usd(boostPrice(plan, plus))}</strong>${plus ? `<s>${usd(plan.price)}</s>` : ''}</span></label>`).join('');
   const chosen = boostPlans.find(plan => plan.best) || boostPlans[0];
   const mode = remote?.config?.payments;
   showDialog(`<div class="sheet-body boost"><span class="boost-mark">${icon('megaphone')}</span><h2 id="modal-title">Продвинуть «${escapeHtml(project.title)}»</h2>${boostGiftsHtml(project)}<p class="lead">Пост будет появляться в ленте у других людей после каждых ${AD_EVERY} постов, с пометкой «Реклама». Перед ним край ленты подсвечивается и рекламу можно пропустить — смотрят те, кому интересно.</p><form id="boost-form" class="form" data-id="${escapeHtml(project.id)}"><div class="plan-grid">${plans}</div><p class="fine">Показ засчитывается один раз на человека за полчаса. Подписчики Плюс рекламу не видят.${plus ? ' Твоя скидка Плюс уже учтена.' : ''}</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${mode ? '' : 'disabled'}>${mode ? `Оплатить <span data-boost-price>${usd(boostPrice(chosen, plus))}</span>` : 'Оплата скоро появится'}</button></form></div>`, { kind: 'boost', id: projectId });
@@ -5399,9 +5418,7 @@ function imagePickerHtml() {
 }
 
 function plural(count, one, few, many) {
-  const tens = count % 100;
-  const ones = count % 10;
-  return tens > 10 && tens < 20 ? many : ones === 1 ? one : ones > 1 && ones < 5 ? few : many;
+  return pluralFor(uiLang(), count, one, few, many);
 }
 
 function mediaLook(item) {
@@ -6209,7 +6226,7 @@ document.addEventListener('click', async event => {
   else if (action === 'plus') openPlus();
   else if (action === 'code-sheet') openCodeSheet();
   else if (action === 'invite-sheet') openInviteSheet();
-  else if (action === 'invite-share') navigator.share?.({ title: 'dotop', text: 'Присоединяйся к dotop — лента проектов, Steam и ИИ в твоём проекте', url: target.dataset.link }).catch(() => {});
+  else if (action === 'invite-share') navigator.share?.({ title: 'dotop', text: translateText('Присоединяйся к dotop — лента проектов, Steam и ИИ в твоём проекте'), url: target.dataset.link }).catch(() => {});
   else if (action === 'admin-open') go('#/admin');
   else if (action.startsWith('admin-')) adminAction(action, target);
   else if (action === 'pay-test') payTest(id, target);
@@ -6236,7 +6253,7 @@ document.addEventListener('click', async event => {
     document.querySelectorAll?.(`.feed-item[data-project="${id}"]`).forEach(item => item.remove?.());
     toast('Покажем меньше похожего');
   } else if (action === 'reset-taste') {
-    if (!confirm('Сбросить то, что лента узнала о твоих интересах?')) return;
+    if (!askConfirm('Сбросить то, что лента узнала о твоих интересах?')) return;
     if (online && me) {
       try { remote.taste = cleanTaste((await apiCall('DELETE', '/api/me/taste')).taste); } catch (error) { toast(error.message); return; }
     } else {
@@ -6329,7 +6346,7 @@ document.addEventListener('click', async event => {
   else if (action === 'playtest-edit') openPlaytestEditor(id);
   else if (action === 'playtest-run') runPlaytestPrompt(id);
   else if (action === 'playtests') openPlaytestsList();
-  else if (action === 'playtest-close') { if (confirm('Закрыть набор тестеров? Отчёты останутся в «Отзывах», доступ к папке у тестеров пропадёт.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
+  else if (action === 'playtest-close') { if (askConfirm('Закрыть набор тестеров? Отчёты останутся в «Отзывах», доступ к папке у тестеров пропадёт.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
   else if (action === 'playtest-leave') { closeLayer(); playtestCall(id, 'playtest/leave', {}, 'Ты больше не тестер этого проекта'); }
   else if (action === 'playtest-invite') {
     const project = projectById(target.dataset.project);
@@ -6427,7 +6444,7 @@ document.addEventListener('click', async event => {
   else if (action === 'reply-comment') { replyTarget = { projectId: target.dataset.project, id, name: target.dataset.name || '' }; rerenderComments(target.dataset.project); modal.querySelector?.('#comment-form input[name="text"]')?.focus?.(); }
   else if (action === 'reply-cancel') { const projectId = replyTarget?.projectId; replyTarget = null; if (projectId) rerenderComments(projectId); }
   else if (action === 'pin-comment') commentAction('POST', target.dataset.project, id, 'pin');
-  else if (action === 'delete-comment') { if (confirm('Удалить комментарий? Ответы на него тоже пропадут.')) commentAction('DELETE', target.dataset.project, id, ''); }
+  else if (action === 'delete-comment') { if (askConfirm('Удалить комментарий? Ответы на него тоже пропадут.')) commentAction('DELETE', target.dataset.project, id, ''); }
   else if (action === 'digest') showDigest(id, target);
   else if (action === 'voice-rec') { if (hasPlusNow()) startVoice(id); else openPaywall('voice', () => { rerenderComments(id); startVoice(id); }); }
   else if (action === 'profile-card') { const rect = target.getBoundingClientRect?.(); openProfileCard(target.dataset.handle, rect ? { x: rect.left, y: rect.bottom + 6 } : null); }
@@ -6655,7 +6672,7 @@ document.addEventListener('click', async event => {
     const gallery = target.closest?.('.store-media')?.querySelector?.('.store-gallery');
     gallery?.scrollBy?.({ left: Number(target.dataset.direction) * gallery.clientWidth, behavior: 'smooth' });
   } else if (action === 'delete-project') {
-    if (!confirm('Удалить проект из ленты? Это нельзя отменить.')) return;
+    if (!askConfirm('Удалить проект из ленты? Это нельзя отменить.')) return;
     try {
       await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}`);
       remote.projects = remote.projects.filter(project => project.id !== id);
@@ -6688,7 +6705,7 @@ document.addEventListener('click', async event => {
     renderPicker();
   } else if (action === 'copy') copyText(target.dataset.copy || '');
   else if (action === 'new-code') ensurePairCode(true);
-  else if (action === 'share-command') navigator.share?.({ title: 'Команда для агента dotop', text: agentCommand() }).catch(() => {});
+  else if (action === 'share-command') navigator.share?.({ title: translateText('Команда для агента dotop'), text: agentCommand() }).catch(() => {});
   else if (action === 'prompt-chip') {
     ai.draft = target.dataset.text || '';
     const field = document.querySelector('[name="task-prompt"]');
@@ -6743,7 +6760,7 @@ document.addEventListener('click', async event => {
     render();
   } else if (action === 'own-key-remove') {
     const provider = target.dataset.provider;
-    if (!confirm(`Убрать ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
+    if (!askConfirm(`Убрать ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
     try {
       const { cloud } = await apiCall('DELETE', `/api/cloud/keys/${provider}`);
       remote.cloud = { ...remote.cloud, ...cloud };
@@ -6751,7 +6768,7 @@ document.addEventListener('click', async event => {
       toast('Ключ убран');
     } catch (error) { toast(error.message); }
   } else if (action === 'revoke-device') {
-    if (!confirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
+    if (!askConfirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
     try {
       const result = await apiCall('DELETE', `/api/devices/${encodeURIComponent(id)}`);
       ai.details.clear();
@@ -9136,7 +9153,7 @@ function settingsToggle(key, iconName, title, hint, on) {
 }
 
 function renderSettings() {
-  if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы настроить аккаунт, уведомления и приватность')}</div>`;
+  if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы настроить аккаунт, уведомления и приватность')}<section class="set-section">${languageFieldHtml()}</section></div>`;
   const person = me || localMe;
   const section = (title, body) => body ? `<section class="set-section"><h2>${title}</h2>${body}</section>` : '';
   const privacy = remote?.account?.privacy || { messages: 'all', comments: 'all', reposts: true };
@@ -9152,7 +9169,7 @@ function renderSettings() {
   const privacyHtml = online ? `<div class="set-field"><b>Кто может писать мне</b>${iconSeg('messages', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }], ['nobody', 'Никто', 'lock', { caption: 'Никто' }]], privacy.messages, true)}<small>Тот, кто уже написал тебе первым, сможет ответить</small></div><div class="set-field"><b>Кто комментирует мои проекты</b>${iconSeg('comments', [['all', 'Все', 'globe', { caption: 'Все' }], ['following', 'Мои подписки', 'users', { caption: 'Подписки' }]], privacy.comments, true)}</div>${settingsToggle('reposts', 'repost', 'Показывать мои репосты', 'Вкладка «Репосты» в профиле и пометка в ленте у подписчиков', privacy.reposts !== false)}${settingsRow('data-action="blocked-sheet"', 'ban', 'Заблокированные', blocked.length ? `${blocked.length} ${plural(blocked.length, 'человек', 'человека', 'человек')}` : 'Никого')}` : '';
   const notices = online ? settingsRow('data-action="notify-settings"', 'bell', 'Уведомления', pushState.subscribed ? 'Push включены на этом устройстве' : 'Push, тихие часы и что присылать') : '';
   const feed = `${settingsRow('data-action="feed-prefs"', 'sparkle', 'Твоя лента', 'Темы и авторы: больше, меньше или никогда')}${settingsToggle('sound', 'music', 'Звук видео в ленте', 'Видео в ленте начинают играть со звуком', readSetting(SOUND_KEY, '0') === '1')}${settingsToggle('saver', 'download', 'Экономия трафика', 'Видео не играют сами, следующие посты не грузятся заранее', dataSaver)}${settingsRow('data-action="reset-taste"', 'refresh', 'Начать ленту заново', 'Забыть, что лента узнала о тебе', '')}`;
-  const look = `<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
+  const look = `${languageFieldHtml()}<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
   const leave = online && me ? `<button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
   return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${section('Помощь', settingsRow('data-action="help"', 'question', 'Справка', 'Как всё работает — от А до Я'))}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
 }
@@ -9173,7 +9190,18 @@ async function savePrivacy(patch) {
   }
 }
 
+// Язык · Language: both names stay readable whichever language is on.
+function languageFieldHtml() {
+  return `<div class="set-field"><b>Язык · Language</b>${iconSeg('lang', [['ru', 'Русский', 'globe', { wide: true }], ['en', 'English', 'globe', { wide: true }]], uiLang())}</div>`;
+}
+
 function chooseSetting(name, value) {
+  if (name === 'lang') {
+    if (value === uiLang()) return;
+    try { storage.setItem(LANG_KEY, value); } catch {}
+    location.reload();
+    return;
+  }
   if (name === 'theme') {
     try { storage.setItem(THEME_KEY, value); } catch {}
     applyTheme(value);
@@ -9322,7 +9350,7 @@ async function adminCall(method, path, body, okText = 'Сохранено') {
 
 const adminChip = (kind, text) => `<span class="adm-chip ${kind}">${escapeHtml(text)}</span>`;
 const adminToggle = (attrs, title, hint, on, iconName = 'gear') => `<label class="toggle-row"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span>${icon(iconName)}<b>${escapeHtml(title)}</b><small>${escapeHtml(hint)}</small></span><i class="toggle" aria-hidden="true"></i></label>`;
-const adminDate = time => (time ? new Date(time).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const adminDate = time => (time ? new Date(time).toLocaleString(uiLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
 const rewardSelect = (name, rewards, current) => `<select class="field" name="${name}" aria-label="Награда">${[['', 'Ничего'], ...rewards.map(item => [item.id, item.label])].map(([id, label]) => `<option value="${id}" ${(current?.kind || '') === id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
 
 function renderAdmin(tab = '') {
@@ -10124,7 +10152,7 @@ async function attachUpdateImage(input) {
 }
 
 async function deleteUpdate(id, updateId) {
-  if (!confirm('Удалить это обновление?')) return;
+  if (!askConfirm('Удалить это обновление?')) return;
   try {
     replaceProject((await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}`)).project);
     openProject(id);
@@ -10273,7 +10301,7 @@ function hideReported(kind, id, projectId) {
 async function toggleBlock(handle) {
   if (!handle || needLogin('Чтобы блокировать, войди в аккаунт')) return;
   const blocked = blockedList().includes(handle);
-  if (!blocked && !confirm(`Заблокировать @${handle}? Посты и комментарии пропадут у тебя из ленты, а писать и комментировать тебе будет нельзя. Разблокировать можно в профиле или в настройках.`)) return;
+  if (!blocked && !askConfirm(`Заблокировать @${handle}? Посты и комментарии пропадут у тебя из ленты, а писать и комментировать тебе будет нельзя. Разблокировать можно в профиле или в настройках.`)) return;
   try {
     await apiCall('POST', `/api/users/${encodeURIComponent(handle)}/block`);
     if (modal.open) modal.close();

@@ -1330,7 +1330,7 @@ test('the AI shows pictures in the task: from .prostim/outbox and from a browser
     const folder = await until(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'game' && item.device.engines.some(engine => engine.id === 'claude' && engine.ok)), 'agent online');
     const made = await owner('POST', `/api/workspaces/${folder.id}/tasks`, { prompt: 'Покажи меню', mode: 'edit', engine: 'claude' });
     const task = await until(async () => {
-      const found = (await owner('GET', `/api/workspaces/${folder.id}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
+      const found = (await owner('GET', `/api/workspaces/${folder.id}?chat=${made.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
       return found?.status === 'done' ? found : null;
     }, 'task done');
     const images = task.events.filter(event => event.kind === 'image');
@@ -1472,7 +1472,7 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   await (await call('кратко', 'claude-3-5-haiku-latest')).json();
   assert.equal(anthropicCalls.at(-1).body.model, 'claude-haiku-5-5', 'background calls stay on Haiku');
   assert.equal(anthropicCalls.at(-1).body.output_config, undefined);
-  const task = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
+  const task = (await owner('GET', `/api/workspaces/${workspaceId}?chat=${made.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
   assert.equal(task.cloud.requests, 2);
   assert.ok(task.cloud.usd > 0, 'the task knows what it cost');
   const sheet = (await owner('GET', '/api/cloud')).body.cloud;
@@ -1482,7 +1482,7 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   assert.equal(sheet.tasks[0].id, made.body.task.id);
   const broke = await call('NO_CREDIT');
   assert.equal(broke.status, 400);
-  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id).cloudIssue, 'credit');
+  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}?chat=${made.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id).cloudIssue, 'credit');
   assert.equal((await owner('GET', '/api/cloud')).body.cloud.paused.claude, true);
   const refused = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud' });
   assert.equal(refused.status, 403);
@@ -1493,7 +1493,7 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   assert.equal(gptTask.status, 200, JSON.stringify(gptTask.body));
   const quota = await fetch(`${base}/llm/openai/v1/responses`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hello.cloud.token}~${gptTask.body.task.id}`, 'X-Forwarded-For': '178.168.1.1' }, body: JSON.stringify({ model: 'gpt-5-codex', stream: true, input: 'NO_QUOTA' }) });
   assert.match(await quota.text(), /insufficient_quota/);
-  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === gptTask.body.task.id).cloudIssue, 'credit');
+  assert.equal((await owner('GET', `/api/workspaces/${workspaceId}?chat=${gptTask.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === gptTask.body.task.id).cloudIssue, 'credit');
   assert.equal((await owner('GET', '/api/cloud')).body.cloud.paused.gpt, true);
   const refusedGpt = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud-gpt' });
   assert.match(refusedGpt.body.error, /GPT на паузе.*OpenAI.*не твой баланс/);

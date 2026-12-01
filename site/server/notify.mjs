@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pushEndpointAllowed, sendPush } from './push.mjs';
+import { translateFor } from '../src/i18n.js';
 
 // What happened around a person: follows, support, comments, replies, reposts, project updates and
 // messages. Every event lands in the in-app list (messages have their own inbox) and, if the person
@@ -113,9 +114,11 @@ export function createNotifier(options) {
     const subs = D.pushSubs[user.id] || [];
     if (!subs.length) return;
     const text = noticeText(item, nameOf, projectTitle);
+    // In the person's language; a message's own text stays as it was written.
+    const say = line => translateFor(user.lang, line);
     const message = item.type === 'message'
-      ? { title: nameOf(item.actors?.[0]), body: clipText(item.snippet || 'Новое сообщение', 140), url: item.url, tag: `dm-${item.actors?.[0] || ''}` }
-      : { title: 'dotop', body: clipText(text, 160), url: item.url, tag: item.id };
+      ? { title: nameOf(item.actors?.[0]), body: item.snippet ? clipText(item.snippet, 140) : say('Новое сообщение'), url: item.url, tag: `dm-${item.actors?.[0] || ''}` }
+      : { title: 'dotop', body: clipText(say(text), 160), url: item.url, tag: item.id };
     message.badge = unread(user.id) + (item.type === 'message' ? 1 : 0);
     let changed = false;
     await Promise.all(subs.map(async sub => {
@@ -189,7 +192,7 @@ export function createNotifier(options) {
     let delivered = 0;
     for (const sub of subs) {
       try {
-        const status = await sendPush(sub, { title: 'dotop', body: 'Уведомления работают. Так будут приходить ответы, подписчики и обновления', url: '/#/activity', tag: 'test' }, keys(), { subject: subject() });
+        const status = await sendPush(sub, { title: 'dotop', body: translateFor(user.lang, 'Уведомления работают. Так будут приходить ответы, подписчики и обновления'), url: '/#/activity', tag: 'test' }, keys(), { subject: subject() });
         if (status >= 200 && status < 300) delivered += 1;
         if (status === 404 || status === 410) sub.gone = true;
       } catch {}

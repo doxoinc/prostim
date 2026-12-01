@@ -1,4 +1,5 @@
 // Turns the event stream of an agent task into a readable timeline, like a coding agent's own UI.
+import { pluralFor, uiLang } from './i18n.js';
 import { icon } from './icons.js';
 import { escapeHtml } from './state.js';
 
@@ -91,7 +92,7 @@ export function unifiedDiffHtml(text, limit = 1500) {
    line that counts them; pictures sit side by side as small previews. Every block carries a key (its place in
    the event stream), so the page can redraw only what changed and keep what the person opened. */
 
-const stepPlural = (count, one, few, many) => count % 10 === 1 && count % 100 !== 11 ? one : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20) ? few : many;
+const stepPlural = (count, one, few, many) => pluralFor(uiLang(), count, one, few, many);
 const keyed = (html, key) => key ? html.replace(/^<([a-z]+)/, `<$1 data-key="${key}"`) : html;
 const outPre = (text, label = '') => text?.trim() ? `${label ? `<small class="tout-label">${label}</small>` : ''}<pre class="tout">${escapeHtml(text)}</pre>` : '';
 

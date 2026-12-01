@@ -21,6 +21,8 @@ Avoid documenting commands that have not been checked against the actual project
 
 Use descriptive names and keep each module focused on one responsibility. Match existing file conventions when extending code; establish language-specific indentation and naming rules with the first implementation.
 
+Interface text is written in Russian and the site has an English version: every new Russian string the page shows needs an English line in `site/src/i18n-en.js` (`node scripts/i18n.mjs missing`, then `node scripts/i18n.mjs write file.json`); `tests/i18n.test.mjs` fails otherwise. See «Английская версия» in [site/README.md](site/README.md).
+
 For Markdown, use hash-prefixed headings, fenced code blocks with language labels, and relative links to repository files. Configure a formatter and linter appropriate to the selected language, and record their commands here.
 
 ## Testing Guidelines
