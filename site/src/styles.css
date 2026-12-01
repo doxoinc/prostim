@@ -4720,3 +4720,61 @@ details.own-keys > .fine:last-child { margin-bottom: 14px; }
   .task-composer .mode-pick span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
   .task-composer .composer-tools .cbtn { width: 34px; }
 }
+
+/* The task field on phones: everything on one line — mode, where it runs (an icon), the model, «продолжить»
+   as an icon, files, voice and send. «?» about engines lives in the engine picker. */
+@media (max-width: 760px) {
+  .task-composer .composer-row, .task-composer .composer-row.modes-open { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
+  .task-composer .composer-row > * { grid-column: auto; grid-row: auto; }
+  .task-composer .engine-why { display: none; }
+  .task-composer .engine-pair { flex: 0 1 auto; min-width: 0; gap: 4px; }
+  .task-composer .engine-chip { min-height: 34px; padding: 0 7px; gap: 3px; }
+  .task-composer .engine-chip span { display: none; }
+  .task-composer .tune-chip { min-width: 0; min-height: 34px; padding: 0 7px 0 9px; gap: 4px; }
+  .task-composer .tune-chip b { max-width: 74px; overflow: hidden; text-overflow: ellipsis; }
+  .task-composer .tune-chip .tune-meter { display: none; }
+  .task-composer .composer-row .continue { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--dim); }
+  .task-composer .composer-row .continue input { position: absolute; opacity: 0; pointer-events: none; }
+  .task-composer .composer-row .continue span { display: none; }
+  .task-composer .composer-row .continue .i { font-size: 18px; }
+  .task-composer .composer-row .continue:has(input:checked) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .task-composer .composer-end { margin-left: auto; gap: 2px; }
+  .task-composer .composer-tools .cbtn { width: 32px; height: 34px; }
+  .task-composer .send { width: 40px; height: 40px; }
+  .task-composer .composer-row.modes-open .engine-pair, .task-composer .composer-row.modes-open .continue { display: none; }
+}
+.continue .i { display: none; }
+@media (max-width: 760px) { .task-composer .composer-row .continue .i { display: block; } }
+@media (max-width: 350px) { .task-composer .composer-tools .mic { display: none; } }
+/* Cloud PC cards, compact: name and price on top, specs under them */
+.box-kind { display: flex; align-items: center; gap: 6px; }
+.box-kind .help-q { width: 26px; height: 26px; }
+.box-sizes { gap: 6px; }
+.box-size { gap: 2px; padding: 9px 11px; border-radius: 14px; }
+.box-size em { margin-top: 2px; }
+@media (max-width: 520px) {
+  .box-size { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+  .box-size .box-size-top, .box-size small { grid-column: 1; }
+  .box-size em { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 760px) {
+  /* The line fits the field: the model's name gives way first, the send button never leaves */
+  .task-composer { grid-template-columns: minmax(0, 1fr); }
+  .task-composer .composer-row { min-width: 0; }
+  .task-composer .mode-pick { flex: none; }
+  .task-composer .mode-pick:not(.open) span { padding: 6px 8px; }
+  .task-composer .engine-pair { flex: 1 1 auto; overflow: hidden; }
+  .task-composer .engine-chip { flex: none; }
+  .task-composer .tune-chip { flex: 0 1 auto; overflow: hidden; }
+  .task-composer .tune-chip b { min-width: 0; max-width: none; white-space: nowrap; }
+  .task-composer .composer-end { flex: none; }
+}
+@media (max-width: 760px) {
+  /* Phones dictate from their own keyboard: our microphone leaves the line, and the chips drop their arrows */
+  .task-composer .composer-tools .mic { display: none; }
+  .task-composer .engine-chip > .i:last-child, .task-composer .tune-chip > .i:last-child { display: none; }
+  .task-composer .engine-chip { padding: 0 9px; }
+  .task-composer .tune-chip { padding: 0 10px; }
+}
+/* The narrowest phones: «продолжить диалог» (on by default) gives its place to the model's name */
+@media (max-width: 360px) { .task-composer .composer-row .continue { display: none; } }
