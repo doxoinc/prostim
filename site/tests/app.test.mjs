@@ -176,7 +176,10 @@ test('a post opens as a themed store page; publishing has steps and no stock cov
   const page = app.elements.get('#modal').innerHTML;
   assert.match(page, /class="store pf-serif themed is-dark"/);
   assert.match(page, /Лес, который помнит/);
-  assert.match(page, /Стадия<\/small><b>Прототип/);
+  assert.match(page, /<div class="post-facts"><span class="pf " title="Стадия">.*?Прототип<\/span>/, 'the facts are small pills');
+  assert.match(page, /class="pf pf-x tag">Приключение/, 'past five, behind «Ещё»');
+  assert.match(page, /data-action="facts-more" data-more="3" aria-expanded="false">Ещё \+3</);
+  assert.match(page, /data-post-actions="forest-light" style="--n:4">.*data-action="vote".*data-action="save".*data-action="share".*data-action="post-menu"/, 'four actions with «Ещё»');
   runInContext('openPublish()', app.context);
   const form = app.elements.get('#modal').innerHTML;
   assert.match(form, /wizard-steps/);
@@ -496,8 +499,10 @@ test('support on a post: one row with «Поддержать» that opens the gi
   };
   const funding = { goal: 1000, raised: 250, people: 3, text: 'Звук для второй главы', link: 'https://boosty.to/rover', investors: true, supporters: [{ handle: 'a', name: 'Аня', amount: 200 }], recent: [{ handle: 'a', name: 'Аня', gift: 'flame', amount: 100, text: 'Жду!', at: 1 }] };
   const visitor = html('author', funding);
-  assert.match(visitor, /<b>Сбор на проект<\/b><small>3 человека<\/small>/, 'the row says how many helped');
-  assert.doesNotMatch(visitor, /class="support-sum"|250 из|progressbar/, 'not how much was raised');
+  assert.match(visitor, /<b>Сбор на проект<\/b><small><span class="support-sum">250 из 1\s000 искр<\/span> · 3 человека<\/small>/, 'how much was raised and how many helped');
+  assert.match(visitor, /role="progressbar"[^>]*aria-valuenow="25"/, 'the bar for everyone');
+  const rewarded = html('author', { ...funding, rewards: [{ id: 'r1', title: 'Имя в титрах', sparks: 50, kind: 'digital', limit: 0, taken: 2 }] });
+  assert.match(rewarded, /3 человека · 1 награда/, 'rewards are named on the row');
   assert.match(visitor, /<button class="support-open" data-action="support-open" data-id="p1">/, 'one button, straight to the gift panel');
   assert.doesNotMatch(visitor, /<details|data-action="gift"|gift-grid/, 'no fold and no gift buttons on the post itself');
   assert.match(visitor, /data-action="supporters" data-id="p1"/, 'faces of who helped');
@@ -511,7 +516,8 @@ test('support on a post: one row with «Поддержать» that opens the gi
   const author = html('fan', funding);
   assert.doesNotMatch(author, /support-open/, 'no support for yourself');
   assert.match(author, /data-action="funding-edit"/);
-  assert.doesNotMatch(html('author', { goal: 500, raised: 0, people: 0 }), /человек|<small>/, 'nobody yet: just the title');
+  assert.match(html('author', { goal: 500, raised: 0, people: 0 }), /<small><span class="support-sum">0 из 500 искр<\/span><\/small>/, 'nobody yet: the goal');
+  assert.doesNotMatch(html('author', { link: 'https://boosty.to/x', raised: 0, people: 0 }), /<small>/, 'no goal, nobody: just the title');
   assert.match(author, /<span class="support-sum">250 из 1\s000 искр<\/span>/, 'the author still sees the sum');
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
   assert.match(empty, /Включить поддержку проекта/);

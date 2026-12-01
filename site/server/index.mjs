@@ -21,7 +21,7 @@ import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebho
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, sparkPacks, GIFT_TEXT, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
@@ -401,7 +401,7 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
   const view = {
     id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
-    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
+    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, box: Boolean(boxes.byDevice(device.id)), online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
     taskCount: tasks.length
   };
@@ -2766,6 +2766,7 @@ function fundingView(project) {
   const backers = Object.entries(project.backers || {}).sort((left, right) => right[1] - left[1]);
   return {
     ...cleanFunding(project.funding), investors: Boolean(project.seeking?.includes('investment')),
+    rewards: cleanFunding(project.funding).rewards.map(reward => ({ ...reward, taken: (project.rewardClaims || []).filter(claim => claim.rewardId === reward.id).length })),
     raised: project.raised || 0, people: backers.length, gifts: (project.gifts || []).length,
     supporters: backers.slice(0, 12).map(([id, amount]) => ({ ...personRef(id), amount })),
     recent: (project.gifts || []).slice(-8).reverse().map(gift => ({ ...personRef(gift.userId), gift: gift.gift, amount: gift.amount, text: gift.text || '', at: gift.at }))
@@ -2780,8 +2781,19 @@ on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
   if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
   if (project.ownerId === user.id) fail(400, 'Свой проект поддерживать подарками не нужно');
   if (blockedEither(project.ownerId, user.id)) fail(403, 'Автор ограничил общение с тобой');
-  const gift = postGifts.find(item => item.id === body.gift) || fail(400, 'Такого подарка нет');
+  const amount = Math.round(Number(body.amount));
+  const gift = body.gift === 'custom'
+    ? (amount >= 1 && amount <= GIFT_CUSTOM_MAX ? { id: 'custom', label: 'Подарок', price: amount } : fail(400, `Своя сумма — от 1 до ${GIFT_CUSTOM_MAX} искр`))
+    : postGifts.find(item => item.id === body.gift) || fail(400, 'Такого подарка нет');
   if ((user.sparks || 0) < gift.price) fail(403, `Нужно ${gift.price} искр, у тебя ${user.sparks || 0}`);
+  const rewards = cleanFunding(project.funding).rewards;
+  const reward = body.reward ? rewards.find(item => item.id === String(body.reward)) || fail(400, 'Такой награды нет') : null;
+  const contact = cleanText(body.contact, 400);
+  if (reward) {
+    if (gift.price < reward.sparks) fail(400, `Награда «${reward.title}» — от ${reward.sparks} искр`);
+    if (reward.limit && (project.rewardClaims || []).filter(claim => claim.rewardId === reward.id).length >= reward.limit) fail(409, `Награды «${reward.title}» больше нет`);
+    if (reward.kind === 'physical' && !contact) fail(400, 'Напиши, куда отправить награду: имя, адрес, телефон');
+  }
   if (!giftLimit(user.id)) fail(429, 'Много подарков подряд — подожди немного');
   const owner = D.users[project.ownerId] || fail(404, 'Автор не найден');
   const text = cleanText(body.text, GIFT_TEXT);
@@ -2790,9 +2802,16 @@ on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
   owner.sparkLog = [{ amount: gift.price, label: `${gift.label} от @${user.handle} · «${project.title}»`, at: Date.now() }, ...(owner.sparkLog || [])].slice(0, 30);
   project.backers = { ...(project.backers || {}), [user.id]: (project.backers?.[user.id] || 0) + gift.price };
   project.raised = (project.raised || 0) + gift.price;
-  project.gifts = [...(project.gifts || []), { userId: user.id, gift: gift.id, amount: gift.price, ...(text ? { text } : {}), at: Date.now() }].slice(-50);
+  project.gifts = [...(project.gifts || []), { userId: user.id, gift: gift.id, amount: gift.price, ...(text ? { text } : {}), ...(reward ? { reward: reward.id } : {}), at: Date.now() }].slice(-50);
+  if (reward) {
+    // The claim stays with the post; where to send it goes to the author alone, as a message from the supporter.
+    project.rewardClaims = [...(project.rewardClaims || []), { userId: user.id, rewardId: reward.id, amount: gift.price, at: Date.now() }].slice(-2000);
+    const lines = [`Поддержал «${project.title}» на ${gift.price} искр и выбрал награду «${reward.title}».`, contact ? `Куда отправить: ${contact}` : '', text];
+    D.messages.push({ id: randomUUID(), from: user.id, to: owner.id, text: lines.filter(Boolean).join('\n'), project: project.id, createdAt: Date.now() });
+    pushTo([owner.id], 'dm', {});
+  }
   db.save();
-  notifier.notify(owner.id, { type: 'gift', actorId: user.id, projectId: project.id, snippet: `${gift.label} +${gift.price} искр${text ? ` — ${text}` : ''}`, url: `/#/project/${project.id}` });
+  notifier.notify(owner.id, { type: 'gift', actorId: user.id, projectId: project.id, snippet: `${gift.label} +${gift.price} искр${reward ? ` · награда «${reward.title}»` : ''}${text ? ` — ${text}` : ''}`, url: `/#/project/${project.id}` });
   return { project: projectView(project, user.id), sparks: user.sparks, sparkLog: user.sparkLog };
 });
 
@@ -3527,6 +3546,34 @@ on('DELETE', '/api/devices/:id', async ({ user, params }) => {
   return { ok: true, stopping: Boolean(device.unlinking) };
 });
 
+/* A project out of AI World. The server drops its tasks, chats, attached files and pictures and unlinks the
+   posts tied to it; the computer forgets the folder (at once when online, else at its next hello) and does
+   not bring it back. On a cloud PC the folder's files may be deleted too — on one's own computer they stay. */
+on('POST', '/api/workspaces/:id/remove', async ({ user, params, body }) => {
+  needUser(user);
+  const { workspace, role, device } = requireWorkspace(params.id, user);
+  if (role !== 'owner') fail(403, 'Удалить проект может только владелец');
+  const tasks = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id);
+  if (tasks.some(task => ['sent', 'queued', 'running'].includes(task.status))) fail(409, 'Сначала останови задачу, которая идёт');
+  const box = device ? boxes.byDevice(device.id) : null;
+  const deleteFiles = body.files === true;
+  if (deleteFiles && !box) fail(400, 'Удалить файлы можно только на облачном ПК — на своём компьютере удали папку сам');
+  if (deleteFiles && !agentStreams.has(device.id)) fail(409, 'Облачный ПК выключен — запусти его, чтобы удалить файлы');
+  if (device && agentStreams.has(device.id)) {
+    try { await callAgent(device, 'forget', { workspaceKey: workspace.key, deleteFiles }, 30000); } catch (error) { if (deleteFiles) throw error; }
+  }
+  // Until the computer says it forgot the folder, its hello does not bring the project back.
+  if (device) device.forgotten = [...new Set([...(device.forgotten || []), workspace.key])].slice(-100);
+  const files = tasks.flatMap(task => [...(task.attachments || []).map(item => item.id), ...(task.events || []).filter(event => event.kind === 'image' && event.id).map(event => event.id)]).filter(name => D.uploads[name]);
+  if (files.length) { await db.deleteUploads(files).catch(() => {}); for (const name of files) delete D.uploads[name]; }
+  for (const task of tasks) delete D.tasks[task.id];
+  for (const project of D.projects) if (project.workspaceId === workspace.id) project.workspaceId = '';
+  delete D.workspaces[workspace.id];
+  db.save();
+  if (device) notifyDevice(device);
+  return { ok: true, tasks: tasks.length, files: files.length, deletedFiles: deleteFiles };
+});
+
 /* Device agent protocol */
 
 /* Cloud computers: start, stop, what it costs; and the files of a box between its sessions */
@@ -3669,9 +3716,10 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   const reported = Array.isArray(body.workspaces) ? body.workspaces.slice(0, 30) : [];
   const mapping = {};
   const changed = [];
+  const forgotten = new Set(device.forgotten || []);
   for (const item of reported) {
     const key = cleanText(item.key, 64);
-    if (!key) continue;
+    if (!key || forgotten.has(key)) continue;
     let workspace = Object.values(D.workspaces).find(entry => entry.deviceId === device.id && entry.key === key);
     if (!workspace) {
       workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now() };
@@ -3698,7 +3746,9 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   if (changed.length || body.first || enginesChanged) notifyDevice(device);
   if (screenBefore !== device.screen) { const box = boxes.byDevice(device.id); if (box) pushTo([box.ownerId], 'box', { status: box.status }); }
   // The newest agent the site hands out: an older one updates itself between tasks.
-  return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device), agent: AGENT_LATEST };
+  const stillThere = new Set(reported.map(item => cleanText(item.key, 64)));
+  if (device.forgotten?.length && !boxes.byDevice(device.id)) device.forgotten = device.forgotten.filter(key => stillThere.has(key));
+  return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device), agent: AGENT_LATEST, forget: device.forgotten || [] };
 });
 
 on('POST', '/api/agent/reply', async ({ device, request }) => {

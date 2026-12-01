@@ -286,8 +286,30 @@ export function cleanFunding(value) {
     const url = new URL(String(source.link || '').trim());
     if (url.protocol === 'https:' && url.hostname.includes('.') && url.href.length <= 300) link = url.href;
   } catch {}
-  return { goal, text: clipText(source.text, 200), link, investors: source.investors === true };
+  return { goal, text: clipText(source.text, 200), link, investors: source.investors === true, rewards: cleanRewards(source.rewards) };
 }
+
+/* Rewards for support, like on Kickstarter: from so many sparks a supporter gets a digital or a physical thing
+   (a name in the credits, a Steam key, a poster). A limited one runs out; for a physical one the supporter
+   writes where to send it, and only the author sees that. */
+export const REWARD_MAX = 8;
+export function cleanRewards(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).slice(0, REWARD_MAX).map((item, index) => {
+    const title = clipText(item?.title, 60);
+    if (!title) return null;
+    let id = String(item?.id || '').replace(/[^\w-]/g, '').slice(0, 16);
+    if (!id || seen.has(id)) id = `r${index}${title.length}${Math.round(Number(item?.sparks) || 0)}`.slice(0, 16);
+    seen.add(id);
+    return {
+      id, title, text: clipText(item?.text, 200),
+      sparks: Math.max(5, Math.min(100000, Math.round(Number(item?.sparks) || 0) || 100)),
+      kind: item?.kind === 'physical' ? 'physical' : 'digital',
+      limit: Math.max(0, Math.min(100000, Math.round(Number(item?.limit) || 0)))
+    };
+  }).filter(Boolean);
+}
+export const GIFT_CUSTOM_MAX = 100000;
 
 /* «Новый проект» in ИИ-мир: a short guide becomes the first task in an empty folder on the computer. */
 

@@ -236,6 +236,14 @@ export async function steamState(appid, env = {}) {
   return data?.success && data.data ? { ...steamRelease(data.data), price: steamPrice(data.data) } : null;
 }
 
+// Steam categories → how the game is played (ids: 2 single-player, 1 multi-player, 49 PvP, 9 co-op, 24/37/39
+// shared screen, 38 online co-op, 36 online PvP).
+export function steamPlayers(categories = []) {
+  const ids = new Set((Array.isArray(categories) ? categories : []).map(item => Number(item?.id)));
+  const has = list => list.some(id => ids.has(id));
+  return [has([2]) ? 'single' : '', has([9, 24, 37, 38, 39]) ? 'coop' : '', has([1, 27, 49]) ? 'multi' : '', has([36, 38]) ? 'online' : ''].filter(Boolean);
+}
+
 export function steamDraft(data, url) {
   const description = htmlToText(data.about_the_game || data.detailed_description || '');
   const platforms = Object.entries(data.platforms || {}).filter(([, on]) => on).map(([name]) => name).filter(name => ['windows', 'mac', 'linux'].includes(name));
@@ -248,6 +256,7 @@ export function steamDraft(data, url) {
     category: 'games',
     tags: (data.genres || []).map(item => item.description).filter(Boolean).slice(0, 5),
     platforms,
+    players: steamPlayers(data.categories),
     pricing: data.is_free ? 'free' : 'paid',
     stage: data.release_date?.coming_soon ? (data.demos?.length ? 'demo' : 'beta') : 'release',
     steam: { ...steamRelease(data), price: steamPrice(data) },

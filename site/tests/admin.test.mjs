@@ -292,3 +292,55 @@ test('the publisher’s desk: an application moves, the author gets changes to m
   assert.equal((await author('POST', '/api/orders', { offer: 'trailer', note: 'x' })).status, 400);
   assert.equal((await boss('POST', '/api/admin/offers/review', { price: -3 })).status, 400);
 });
+
+test('support with a sum of one’s own and the author’s rewards; a project removed from AI World does not come back', async () => {
+  const maker = await person('maker1');
+  const fan = await person('fan1');
+  const post = (await maker('POST', '/api/projects', { title: 'Ровер', summary: 'Игра про ровер', category: 'games', players: ['single', 'coop', 'nope'] })).body.project;
+  assert.deepEqual(post.players, ['single', 'coop'], 'the way a game is played, only known ones');
+  const set = await maker('POST', `/api/projects/${post.id}/funding`, { goal: 500, rewards: [{ title: 'Имя в титрах', sparks: 50, kind: 'digital' }, { title: 'Футболка', sparks: 100, kind: 'physical', limit: 1 }, { title: '' }] });
+  const rewards = set.body.project.funding.rewards;
+  assert.deepEqual(rewards.map(item => [item.title, item.sparks, item.kind, item.limit, item.taken]), [['Имя в титрах', 50, 'digital', 0, 0], ['Футболка', 100, 'physical', 1, 0]]);
+  await boss('POST', '/api/admin/codes', { code: 'FAN500', kind: 'sparks', amount: 500, maxUses: 5, days: 0 });
+  await fan('POST', '/api/codes/redeem', { code: 'FAN500' });
+
+  const own = await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'custom', amount: 37, text: 'Держи' });
+  assert.equal(own.status, 200, own.text);
+  assert.equal(own.body.sparks, 463);
+  assert.equal(own.body.project.funding.raised, 37);
+  assert.equal((await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'custom', amount: 0 })).status, 400);
+  assert.equal((await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'custom', amount: 30, reward: rewards[0].id })).status, 400, 'a reward needs its sum');
+  const [shirt] = rewards.slice(1);
+  assert.equal((await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'flame', reward: shirt.id })).status, 400, 'a physical reward needs where to send it');
+  const sent = await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'flame', reward: shirt.id, contact: 'Кишинёв, ул. Тестовая 1' });
+  assert.equal(sent.status, 200, sent.text);
+  assert.equal(sent.body.project.funding.rewards[1].taken, 1);
+  assert.equal((await fan('POST', `/api/projects/${post.id}/gift`, { gift: 'flame', reward: shirt.id, contact: 'x' })).status, 409, 'the last one is taken');
+  const inbox = (await maker('GET', '/api/bootstrap')).body.threads.find(thread => thread.handle === 'fan1');
+  assert.match(JSON.stringify(inbox), /Футболка[\s\S]*Кишинёв, ул\. Тестовая 1/, 'where to send it goes to the author alone');
+  assert.doesNotMatch(JSON.stringify((await other('GET', '/api/bootstrap')).body), /Кишинёв/, 'nobody else sees it');
+
+  // A computer with a folder; the project leaves AI World, and the next hello does not bring it back.
+  const { code } = (await maker('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Мак' }) }).then(response => response.json());
+  const agent = body => fetch(`${base}/api/agent/hello`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ engines: [{ id: 'demo', label: 'Демо', ok: true }], allow: 'edit', ...body }) }).then(response => response.json());
+  const hello = await agent({ workspaces: [{ key: 'k1', name: 'rover' }, { key: 'k2', name: 'notes' }] });
+  const workspaceId = hello.workspaces.k1;
+  const task = (await maker('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Привет', mode: 'edit' })).body.task;
+  assert.ok(task.id);
+  assert.equal((await maker('POST', `/api/projects/${post.id}/link`, { workspaceId })).status, 200);
+  assert.equal((await maker('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.id).workspaceId, workspaceId);
+  assert.equal((await other('POST', `/api/workspaces/${workspaceId}/remove`, {})).status, 404, 'not someone else’s');
+  assert.equal((await maker('POST', `/api/workspaces/${workspaceId}/remove`, { files: true })).status, 400, 'files are deleted only on a cloud PC');
+  const removed = await maker('POST', `/api/workspaces/${workspaceId}/remove`, {});
+  assert.equal(removed.status, 200, removed.text);
+  assert.equal(removed.body.tasks, 1);
+  assert.equal((await maker('GET', `/api/workspaces/${workspaceId}`)).status, 404);
+  assert.equal((await maker('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.id).workspaceId, '', 'the post loses the folder');
+  const again = await agent({ workspaces: [{ key: 'k1', name: 'rover' }, { key: 'k2', name: 'notes' }] });
+  assert.equal(again.workspaces.k1, undefined, 'the computer does not bring it back');
+  assert.ok(again.workspaces.k2);
+  assert.deepEqual(again.forget, ['k1'], 'and is told to forget it');
+  const forgot = await agent({ workspaces: [{ key: 'k2', name: 'notes' }] });
+  assert.deepEqual(forgot.forget, [], 'once it forgot, the mark goes');
+});

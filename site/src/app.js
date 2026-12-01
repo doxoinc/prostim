@@ -6,14 +6,14 @@ import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
-import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
+import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
-import { postStages, postPlatforms, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
+import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
 
 const main = document.querySelector('main');
 const topbar = document.querySelector('#topbar');
@@ -4516,7 +4516,7 @@ function renderWorkspace(id, tab = '') {
 
 function workspaceHeadInner(detail) {
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
-  const more = detail.role === 'owner' && detail.device?.id ? `<button class="icon-btn ws-more" data-action="device-menu" data-id="${escapeHtml(detail.id)}" aria-label="Компьютер «${escapeHtml(detail.device.name || '')}»: отвязать" title="Компьютер">${icon('more')}</button>` : '';
+  const more = detail.role === 'owner' && detail.device?.id ? `<button class="icon-btn ws-more" data-action="device-menu" data-id="${escapeHtml(detail.id)}" aria-label="Действия с проектом и компьютером" title="Действия">${icon('more')}</button>` : '';
   const toFeed = !linked && detail.role === 'owner' ? `<button class="ws-project to-feed" data-action="folder-publish" data-id="${escapeHtml(detail.id)}" title="Выставить в ленту" aria-label="Выставить в ленту">${icon('send')}<span>В ленту</span></button>` : '';
   return rawWorkspaceHeadInner(detail) + (linked ? `<button class="ws-project" data-action="hub-open" data-id="${escapeHtml(linked.id)}" data-tab="code" title="Пост «${escapeHtml(linked.title)}»" aria-label="Пост «${escapeHtml(linked.title)}»">${icon('grid')}<span>${escapeHtml(linked.title)}</span></button>` : toFeed) + more;
 }
@@ -5166,14 +5166,15 @@ function storeLinksHtml(project) {
 function storeFactsHtml(project) {
   const list = (options, keys) => (keys || []).map(key => labelOf(options, key)).filter(Boolean).join(', ');
   const made = [...(project.ai ? ['ИИ'] : []), ...(project.madeWith || [])].join(', ');
-  const facts = [
-    ['flag', 'Стадия', labelOf(postStages, project.stage)],
-    ['monitor', 'Платформы', list(postPlatforms, project.platforms)],
-    ['coins', 'Цена', steamPriceText(project) ? `${steamPriceText(project)} в Steam` : labelOf(postPricing, project.pricing)],
-    ['users', 'Автор ищет', list(postSeeking, project.seeking)],
-    [project.ai ? 'sparkle' : 'code', 'Сделано с', made]
+  const seeking = list(postSeeking, project.seeking);
+  return [
+    ['flag', 'Стадия', labelOf(postStages, project.stage), ''],
+    ['coins', 'Цена', steamPriceText(project) ? `${steamPriceText(project)} в Steam` : labelOf(postPricing, project.pricing), 'accent'],
+    ['monitor', 'Платформы', list(postPlatforms, project.platforms), ''],
+    ['gamepad', 'Режим игры', list(postPlayers, project.players), ''],
+    ['users', 'Автор ищет', seeking ? `Ищет: ${seeking}` : '', ''],
+    [project.ai ? 'sparkle' : 'code', 'Сделано с', made ? `Сделано с ${made}` : '', '']
   ].filter(([, , value]) => value);
-  return facts.length ? `<div class="store-facts">${facts.map(([iconName, label, value]) => `<div class="fact">${icon(iconName)}<span><small>${label}</small><b>${escapeHtml(value)}</b></span></div>`).join('')}</div>` : '';
 }
 
 function openProject(id) {
@@ -5929,7 +5930,7 @@ function openPublish(projectId = '', preset = null) {
   const field = (name, attrs) => `<input name="${name}" ${attrs} value="${escapeHtml(project?.[name] ?? '')}">`;
   const label = (iconName, text) => `<p class="field-label">${icon(iconName)}${text}</p>`;
   const steps = ['Основное', 'Детали', 'Страница'];
-  showDialog(`<div class="sheet-body publish"><h2 id="modal-title">${project ? 'Редактировать' : 'Новый проект'}</h2><div class="wizard-steps">${steps.map((name, index) => `<button type="button" class="wstep ${index ? '' : 'on'}" data-action="wizard-step" data-step="${index + 1}"><i>${index + 1}</i><span>${name}</span></button>`).join('')}</div><form id="publish-form" class="form wizard" data-step="1" novalidate><fieldset class="wpane" data-pane="1">${!project && online ? `<div class="import-box"><p>${icon('wand')}<span><b>Заполнить по ссылке</b><small>Steam, itch.io, GitHub, RuStore, App Store, Google Play или сайт — подтянем название, текст, теги и картинки</small></span></p><div class="import-row"><input name="importUrl" inputmode="url" placeholder="Ссылка на проект" aria-label="Ссылка для автозаполнения" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-grad btn-sm" data-action="import-link">Заполнить</button></div><small class="import-state" aria-live="polite"></small></div>` : ''}<div class="image-pick-wrap">${imagePickerHtml()}</div>${field('title', 'maxlength="80" placeholder="Название" aria-label="Название" required autocomplete="off"')}${field('summary', 'maxlength="160" placeholder="Коротко: что это и для кого" aria-label="Короткое описание" required autocomplete="off"')}${label('grid', 'Раздел')}${chipRadio('category', Object.entries(categoryNames).map(([id, name]) => [id, name, categoryIcons[id]]), project?.category || 'apps')}</fieldset><fieldset class="wpane" data-pane="2">${label('flag', 'Стадия')}${chipChoice('stage', postStages, project?.stage, true)}${label('monitor', 'Платформы')}${chipChoice('platforms', postPlatforms, project?.platforms)}${label('coins', 'Цена')}${chipChoice('pricing', postPricing, project?.pricing, true)}${label('users', 'Кого ищешь')}${chipChoice('seeking', postSeeking, project?.seeking)}<label class="toggle-row"><input type="checkbox" name="ai" ${project?.ai ? 'checked' : ''}><span>${icon('sparkle')}<b>Сделано с помощью ИИ</b><small>Вайбкодинг, генерация кода или графики</small></span><i class="toggle" aria-hidden="true"></i></label><input name="madeWith" maxlength="160" placeholder="Чем сделано: Godot, Unity, React, Claude Code" aria-label="Чем сделано" value="${escapeHtml((project?.madeWith || []).join(', '))}" autocomplete="off">${label('globe', 'Ссылки')}<div class="link-rows">${linkRowsHtml()}</div>${online ? field('video', 'type="url" placeholder="Трейлер на YouTube, VK или Steam" aria-label="Ссылка на трейлер"') : ''}${online ? `${label('play', 'Демо в браузере')}<input name="demo" maxlength="2000" inputmode="url" placeholder="Веб-версия: itch.io, GitHub Pages, свой сайт" aria-label="Ссылка на демо в браузере" value="${escapeHtml(project?.demo || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" data-demo-input><small class="demo-state">Кнопка «Играть» появится на карточке, игра запустится прямо в посте. Можно вставить и код iframe — например «Embed game» с itch.io</small>` : ''}<input name="tags" maxlength="120" placeholder="Теги через запятую: Пиксель-арт, Кооператив" aria-label="Теги" value="${escapeHtml((project?.tags || []).filter(tag => tag !== 'Новый проект').join(', '))}" autocomplete="off"></fieldset><fieldset class="wpane" data-pane="3"><div class="pe-host">${pageEditorHtml()}</div></fieldset><p class="form-error" role="alert"></p><div class="wizard-bar"><button type="button" class="btn btn-ghost wizard-back" data-action="wizard-step" data-step="back">${icon('chevronLeft')}</button><button class="btn btn-primary" type="submit">Далее ${icon('chevronRight')}</button></div></form></div>`, { kind: 'publish', id: project?.id || '' });
+  showDialog(`<div class="sheet-body publish"><h2 id="modal-title">${project ? 'Редактировать' : 'Новый проект'}</h2><div class="wizard-steps">${steps.map((name, index) => `<button type="button" class="wstep ${index ? '' : 'on'}" data-action="wizard-step" data-step="${index + 1}"><i>${index + 1}</i><span>${name}</span></button>`).join('')}</div><form id="publish-form" class="form wizard" data-step="1" novalidate><fieldset class="wpane" data-pane="1">${!project && online ? `<div class="import-box"><p>${icon('wand')}<span><b>Заполнить по ссылке</b><small>Steam, itch.io, GitHub, RuStore, App Store, Google Play или сайт — подтянем название, текст, теги и картинки</small></span></p><div class="import-row"><input name="importUrl" inputmode="url" placeholder="Ссылка на проект" aria-label="Ссылка для автозаполнения" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn btn-grad btn-sm" data-action="import-link">Заполнить</button></div><small class="import-state" aria-live="polite"></small></div>` : ''}<div class="image-pick-wrap">${imagePickerHtml()}</div>${field('title', 'maxlength="80" placeholder="Название" aria-label="Название" required autocomplete="off"')}${field('summary', 'maxlength="160" placeholder="Коротко: что это и для кого" aria-label="Короткое описание" required autocomplete="off"')}${label('grid', 'Раздел')}${chipRadio('category', Object.entries(categoryNames).map(([id, name]) => [id, name, categoryIcons[id]]), project?.category || 'apps')}</fieldset><fieldset class="wpane" data-pane="2">${label('flag', 'Стадия')}${chipChoice('stage', postStages, project?.stage, true)}${label('monitor', 'Платформы')}${chipChoice('platforms', postPlatforms, project?.platforms)}${label('gamepad', 'Режим игры')}${chipChoice('players', postPlayers, project?.players)}${label('coins', 'Цена')}${chipChoice('pricing', postPricing, project?.pricing, true)}${label('users', 'Кого ищешь')}${chipChoice('seeking', postSeeking, project?.seeking)}<label class="toggle-row"><input type="checkbox" name="ai" ${project?.ai ? 'checked' : ''}><span>${icon('sparkle')}<b>Сделано с помощью ИИ</b><small>Вайбкодинг, генерация кода или графики</small></span><i class="toggle" aria-hidden="true"></i></label><input name="madeWith" maxlength="160" placeholder="Чем сделано: Godot, Unity, React, Claude Code" aria-label="Чем сделано" value="${escapeHtml((project?.madeWith || []).join(', '))}" autocomplete="off">${label('globe', 'Ссылки')}<div class="link-rows">${linkRowsHtml()}</div>${online ? field('video', 'type="url" placeholder="Трейлер на YouTube, VK или Steam" aria-label="Ссылка на трейлер"') : ''}${online ? `${label('play', 'Демо в браузере')}<input name="demo" maxlength="2000" inputmode="url" placeholder="Веб-версия: itch.io, GitHub Pages, свой сайт" aria-label="Ссылка на демо в браузере" value="${escapeHtml(project?.demo || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" data-demo-input><small class="demo-state">Кнопка «Играть» появится на карточке, игра запустится прямо в посте. Можно вставить и код iframe — например «Embed game» с itch.io</small>` : ''}<input name="tags" maxlength="120" placeholder="Теги через запятую: Пиксель-арт, Кооператив" aria-label="Теги" value="${escapeHtml((project?.tags || []).filter(tag => tag !== 'Новый проект').join(', '))}" autocomplete="off"></fieldset><fieldset class="wpane" data-pane="3"><div class="pe-host">${pageEditorHtml()}</div></fieldset><p class="form-error" role="alert"></p><div class="wizard-bar"><button type="button" class="btn btn-ghost wizard-back" data-action="wizard-step" data-step="back">${icon('chevronLeft')}</button><button class="btn btn-primary" type="submit">Далее ${icon('chevronRight')}</button></div></form></div>`, { kind: 'publish', id: project?.id || '' });
   autosizeFields(modal);
   if (preset?.workspaceId && !project) {
     postDraft.workspaceId = preset.workspaceId;
@@ -6817,6 +6818,14 @@ document.addEventListener('click', async event => {
     if (game) openViewer([game.header, ...game.shots].map(url => `<img src="${escapeHtml(url)}" alt="${escapeHtml(game.title)}" referrerpolicy="no-referrer" draggable="false">`), Number(target.dataset.index) || 0);
   } else if (action === 'viewer-close') closeViewer();
   else if (action === 'shot-open') openTaskShots(target.dataset.task, target.dataset.shot);
+  else if (action === 'facts-more') {
+    const box = target.closest('.post-facts');
+    const open = !box.classList.contains('open');
+    box.classList.toggle('open', open);
+    target.setAttribute('aria-expanded', String(open));
+    target.textContent = open ? 'Скрыть' : `Ещё +${target.dataset.more}`;
+  }
+  else if (action === 'remove-workspace') openRemoveWorkspace(id);
   else if (action === 'application-open') openApplicationSheet(Number(target.dataset.index));
   else if (action === 'request-done') applicationCall(`/api/applications/${encodeURIComponent(target.dataset.app)}/requests/${encodeURIComponent(id)}`, { done: target.dataset.done === '1' });
   else if (action === 'request-task') requestToAi(target.dataset.app, id, target);
@@ -7077,7 +7086,7 @@ document.addEventListener('submit', async event => {
     const tags = value('tags').split(',').map(tag => tag.trim()).filter(Boolean).slice(0, 5);
     const fields = {
       title: value('title'), summary: value('summary'), category: data.get('category') || 'apps', tags,
-      stage: data.get('stage') || '', platforms: data.getAll('platforms'), pricing: data.get('pricing') || '', seeking: data.getAll('seeking'),
+      stage: data.get('stage') || '', platforms: data.getAll('platforms'), players: data.getAll('players'), pricing: data.get('pricing') || '', seeking: data.getAll('seeking'),
       ai: data.get('ai') === 'on', madeWith: value('madeWith'), links: data.getAll('link').map(String), demo: value('demo'), theme: { ...postDraft.theme }, page: draftPage(),
       ...(postDraft.workspaceId && !postDraft.id ? { workspaceId: postDraft.workspaceId } : {})
     };
@@ -8506,19 +8515,21 @@ function supportSectionHtml(project) {
   const funding = project.funding || {};
   const mine = isMine(project.handle);
   const pid = escapeHtml(project.id);
-  const anything = Number(funding.raised) || Number(funding.goal) || funding.link || funding.investors || funding.text;
+  const anything = Number(funding.raised) || Number(funding.goal) || funding.link || funding.investors || funding.text || (funding.rewards || []).length;
   // The author sees the block only once there is something in it, or a quiet way to start.
   if (mine && !anything) {
     return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, ссылка для денег, инвесторы</small></span>${icon('chevronRight')}</button>`);
   }
   const { sum, people, bar } = supportProgress(funding);
-  const shown = mine ? `<span class="support-sum">${sum}</span>${people}` : people.replace(/^ · /, '');
+  const rewards = (funding.rewards || []).length;
+  const collected = Number(funding.raised) || Number(funding.goal) ? `<span class="support-sum">${sum}</span>` : '';
+  const shown = `${collected}${collected ? people : people.replace(/^ · /, '')}${rewards ? `${collected || people ? ' · ' : ''}${rewards} ${plural(rewards, 'награда', 'награды', 'наград')}` : ''}`;
   const supporters = (funding.supporters || []).slice(0, 4);
   const faces = supporters.length ? `<button class="support-faces mini" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}</button>` : '';
   const action = mine
     ? `<button class="icon-btn support-edit" data-action="funding-edit" data-id="${pid}" aria-label="Настроить сбор">${icon('pen')}</button>`
     : `<button class="support-open" data-action="support-open" data-id="${pid}">${icon('sparkle')} Поддержать</button>`;
-  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b>${shown ? `<small>${shown}</small>` : ''}</span>${faces}${action}${mine ? bar : ''}</div></section>`;
+  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b>${shown ? `<small>${shown}</small>` : ''}</span>${faces}${action}${bar}</div></section>`;
 }
 
 // The gift the panel opens with: the biggest one the balance covers, or the smallest.
@@ -8533,39 +8544,76 @@ function rerenderSupport(projectId) {
   if (project && block) block.outerHTML = supportSectionHtml(project) || '<span hidden></span>';
 }
 
-// A gift: what it says, an optional note for the author, and the price from the balance.
-function openGift(projectId, giftId) {
+// A gift: what it says, an optional note for the author, and the price from the balance. Besides the presets there
+// is a sum of one's own, and the author's rewards: choosing one raises the sum to what it needs; a physical one
+// asks where to send it (only the author sees that).
+function openGift(projectId, giftId, options = {}) {
   if (needLogin('Чтобы дарить искры, войди в аккаунт')) return;
   const project = projectById(projectId);
-  const gift = giftById(giftId);
+  const funding = project?.funding || {};
+  const rewards = funding.rewards || [];
+  const reward = rewards.find(item => item.id === options.reward) || null;
+  const custom = giftId === 'custom';
+  const gift = custom ? { id: 'custom', icon: 'pen', label: 'Своя сумма', hint: 'Сколько хочешь — от 1 искры', price: Math.max(1, Math.min(GIFT_CUSTOM_MAX, Math.round(Number(options.amount) || 0) || Math.max(10, reward?.sparks || 0))) } : giftById(giftId);
   if (!project || !gift) return;
+  if (reward && gift.price < reward.sparks) { openGift(projectId, 'custom', { ...options, amount: reward.sparks }); return; }
   const balance = sparksBalance();
   const enough = balance >= gift.price;
-  const funding = project.funding || {};
   const goal = funding.text ? `<div class="gift-goal"><b>${icon('flag')}${escapeHtml(funding.text)}</b></div>` : '';
   const host = funding.link ? linkHost(funding.link) : '';
   const extras = funding.link || (funding.supporters || []).length ? `<div class="gift-extras">${funding.link ? externalLink(funding.link, 'link-pill', `${icon('coins')}Деньгами${host ? ` · ${escapeHtml(host)}` : ''}`) : ''}${(funding.supporters || []).length ? `<button class="link-pill" data-action="supporters" data-id="${escapeHtml(project.id)}">${icon('users')}Кто поддержал</button>` : ''}</div>` : '';
-  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}<div class="gift-hero"><i class="gift-ico big g-${gift.id}">${icon(gift.icon)}</i><h3>${escapeHtml(gift.label)}</h3><p>${escapeHtml(gift.hint)}</p><span class="gift-price">${icon('sparkle')}${gift.price}</span></div><div class="gift-pick">${postGifts.map(item => `<button type="button" class="${item.id === gift.id ? 'on' : ''}" data-pick="${item.id}" aria-pressed="${item.id === gift.id}"><i class="gift-ico small g-${item.id}">${icon(item.icon)}</i><small>${item.price}</small></button>`).join('')}</div><textarea class="field" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${icon('send')} Подарить за ${gift.price} ${plural(gift.price, 'искру', 'искры', 'искр')}</button><p class="support-note">${enough ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - gift.price}.` : `Нужно ${gift.price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`}</p>${extras}</div>`, 'gift');
+  const hero = custom
+    ? `<div class="gift-hero"><i class="gift-ico big g-custom">${icon('pen')}</i><h3>Своя сумма</h3><label class="gift-amount">${icon('sparkle')}<input type="number" min="1" max="${GIFT_CUSTOM_MAX}" step="1" inputmode="numeric" value="${gift.price}" aria-label="Сколько искр"></label></div>`
+    : `<div class="gift-hero"><i class="gift-ico big g-${gift.id}">${icon(gift.icon)}</i><h3>${escapeHtml(gift.label)}</h3><p>${escapeHtml(gift.hint)}</p><span class="gift-price">${icon('sparkle')}${gift.price}</span></div>`;
+  const picks = `<div class="gift-pick">${postGifts.map(item => `<button type="button" class="${item.id === gift.id ? 'on' : ''}" data-pick="${item.id}" aria-pressed="${item.id === gift.id}"><i class="gift-ico small g-${item.id}">${icon(item.icon)}</i><small>${item.price}</small></button>`).join('')}<button type="button" class="${custom ? 'on' : ''}" data-pick="custom" aria-pressed="${custom}"><i class="gift-ico small g-custom">${icon('pen')}</i><small>Своя</small></button></div>`;
+  const rewardRows = rewards.length ? `<div class="gift-rewards"><p class="gift-rewards-h">${icon('gift')} Награды от автора</p>${rewards.map(item => {
+    const left = item.limit ? Math.max(0, item.limit - (item.taken || 0)) : null;
+    const out = left === 0;
+    return `<button type="button" class="gift-reward ${item.id === reward?.id ? 'on' : ''}" data-reward="${escapeHtml(item.id)}" aria-pressed="${item.id === reward?.id}" ${out ? 'disabled' : ''}><span class="gr-top"><b>${escapeHtml(item.title)}</b><em>${icon('sparkle')}от ${number.format(item.sparks)}</em></span>${item.text ? `<small>${escapeHtml(item.text)}</small>` : ''}<span class="gr-meta">${icon(item.kind === 'physical' ? 'box' : 'download')}${item.kind === 'physical' ? 'Физическая' : 'Цифровая'}${left === null ? '' : out ? ' · разобрали' : ` · осталось ${left}`}</span></button>`;
+  }).join('')}</div>` : '';
+  const contact = reward?.kind === 'physical' ? '<textarea class="field gift-contact" rows="2" maxlength="400" placeholder="Куда отправить: имя, адрес, телефон — увидит только автор" aria-label="Куда отправить награду"></textarea>' : '';
+  const sendText = price => `${icon('send')} Подарить за ${number.format(price)} ${plural(price, 'искру', 'искры', 'искр')}`;
+  const noteText = price => (balance >= price ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - price}.` : `Нужно ${price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`);
+  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}${hero}${picks}${rewardRows}${contact}<textarea class="field gift-note" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${sendText(gift.price)}</button><p class="support-note">${noteText(gift.price)}</p>${extras}</div>`, 'gift');
+  const note = () => dialog.querySelector('.gift-note').value;
+  const keepNote = value => { const field = layer?.querySelector?.('.gift-sheet .gift-note'); if (field) field.value = value; };
+  const amountField = dialog.querySelector('.gift-amount input');
+  const currentPrice = () => (amountField ? Math.round(Number(amountField.value) || 0) : gift.price);
+  amountField?.addEventListener('input', () => {
+    const price = currentPrice();
+    const button = dialog.querySelector('.gift-send');
+    const tooLow = reward && price < reward.sparks;
+    button.innerHTML = sendText(Math.max(0, price));
+    button.disabled = price < 1 || price > GIFT_CUSTOM_MAX || price > balance || tooLow;
+    dialog.querySelector('.support-note').textContent = tooLow ? `Для награды «${reward.title}» — от ${reward.sparks} искр` : noteText(Math.max(0, price));
+  });
   dialog.querySelectorAll('[data-pick]').forEach(button => button.addEventListener('click', () => {
-    const note = dialog.querySelector('textarea').value;
-    openGift(projectId, button.dataset.pick);
-    const field = layer?.querySelector?.('.gift-sheet textarea');
-    if (field) field.value = note;
+    const value = note();
+    openGift(projectId, button.dataset.pick, { reward: reward?.id, amount: button.dataset.pick === 'custom' ? currentPrice() : 0 });
+    keepNote(value);
+  }));
+  dialog.querySelectorAll('[data-reward]').forEach(button => button.addEventListener('click', () => {
+    const value = note();
+    const id = button.dataset.reward === reward?.id ? '' : button.dataset.reward;
+    openGift(projectId, gift.id, { reward: id, amount: currentPrice() });
+    keepNote(value);
   }));
   dialog.querySelector('.gift-send').addEventListener('click', async event => {
     const button = event.currentTarget;
     button.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/gift`, { gift: gift.id, text: dialog.querySelector('textarea').value });
+      const price = currentPrice();
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/gift`, { gift: gift.id, ...(custom ? { amount: price } : {}), text: note(), ...(reward ? { reward: reward.id, contact: dialog.querySelector('.gift-contact')?.value || '' } : {}) });
       replaceProject(result.project);
       if (remote?.account) Object.assign(remote.account, { sparks: result.sparks, sparkLog: result.sparkLog });
       closeLayer();
       rerenderSupport(projectId);
       haptic('success');
-      toast(`${gift.label} у автора — спасибо за поддержку`);
+      toast(reward ? `Спасибо! Награда «${reward.title}» за тобой — автор напишет в чат` : `${custom ? `${price} ${plural(price, 'искра', 'искры', 'искр')}` : gift.label} у автора — спасибо за поддержку`);
     } catch (error) {
       button.disabled = false;
       dialog.querySelector('.form-error').textContent = error.message;
+      if (/куда отправить/i.test(error.message)) showFix(dialog.querySelector('.gift-contact'), 'Куда отправить награду');
     }
   });
 }
@@ -8574,12 +8622,13 @@ function openSupporters(projectId) {
   const project = projectById(projectId);
   const funding = project?.funding;
   if (!funding) return;
+  const rewardList = (funding.rewards || []).length ? `<h3 class="sheet-sub">Награды</h3><div class="reward-list">${funding.rewards.map(item => `<div class="reward-line">${icon(item.kind === 'physical' ? 'box' : 'gift')}<span><b>${escapeHtml(item.title)}</b><small>от ${number.format(item.sparks)} ${plural(item.sparks, 'искры', 'искр', 'искр')} · взяли ${item.taken || 0}${item.limit ? ` из ${item.limit}` : ''}</small></span></div>`).join('')}</div>` : '';
   const rows = (funding.supporters || []).map((person, index) => `<button class="person-row support-person" data-action="profile" data-handle="${escapeHtml(person.handle)}"><i class="rank">${index + 1}</i>${avatar(person)}<span class="person-text"><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle)}</small></span><em>${icon('sparkle')}${number.format(person.amount)}</em></button>`).join('');
   const recent = (funding.recent || []).map(item => {
     const gift = giftById(item.gift);
     return `<div class="gift-row-line"><i class="gift-ico small g-${escapeHtml(item.gift)}">${icon(gift?.icon || 'sparkle')}</i><span><b>${escapeHtml(item.name)}</b> · ${escapeHtml(gift?.label || 'Подарок')}${item.text ? `<em>«${escapeHtml(item.text)}»</em>` : ''}</span><small>${escapeHtml(timeAgo(item.at) || '')}</small></div>`;
   }).join('');
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Поддержали «${escapeHtml(project.title)}»</h2><p class="hub-hint">${number.format(funding.raised || 0)} ${plural(funding.raised || 0, 'искра', 'искры', 'искр')} от ${funding.people} ${plural(funding.people, 'человека', 'человек', 'человек')}${funding.goal ? ` · цель ${number.format(funding.goal)}` : ''}</p>${rows ? `<div class="support-list">${rows}</div>` : ''}${recent ? `<h3 class="set-title">Последние подарки</h3><div class="gift-recent">${recent}</div>` : ''}<button class="btn btn-ghost btn-block" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('chevronLeft')} К посту</button></div>`, { kind: 'supporters', id: projectId });
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Поддержали «${escapeHtml(project.title)}»</h2><p class="hub-hint">${number.format(funding.raised || 0)} ${plural(funding.raised || 0, 'искра', 'искры', 'искр')} от ${funding.people} ${plural(funding.people, 'человека', 'человек', 'человек')}${funding.goal ? ` · цель ${number.format(funding.goal)}` : ''}</p>${rows ? `<div class="support-list">${rows}</div>` : ''}${rewardList}${recent ? `<h3 class="set-title">Последние подарки</h3><div class="gift-recent">${recent}</div>` : ''}<button class="btn btn-ghost btn-block" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('chevronLeft')} К посту</button></div>`, { kind: 'supporters', id: projectId });
 }
 
 // The author's settings for the block: a goal, what it is for, a page for money, investors.
@@ -8589,6 +8638,18 @@ function openFunding(projectId) {
   const funding = project.funding || {};
   const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо dotop. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах работают всегда: их видно на посте, и они приходят тебе на баланс.</p></form></div>`, 'funding');
   dialog.querySelectorAll('[data-goal]').forEach(button => button.addEventListener('click', () => { dialog.querySelector('[name="goal"]').value = button.dataset.goal; haptic('select'); }));
+  const rewardsBox = document.createElement('div');
+  rewardsBox.className = 'fund-rewards';
+  rewardsBox.innerHTML = `<span class="pt-label">Награды за поддержку · как на Kickstarter</span><p class="fine">Что получит тот, кто подарит от стольких-то искр: имя в титрах, ключ Steam, артбук, футболка. Для физической награды человек напишет, куда отправить, — это увидишь только ты.</p><div class="fr-list">${(funding.rewards || []).map(rewardFieldsHtml).join('')}</div><button type="button" class="btn btn-ghost btn-sm fr-add">${icon('plus')} Добавить награду</button>`;
+  dialog.querySelector('.fund-form .form-error')?.before?.(rewardsBox);
+  const addReward = () => {
+    const list = rewardsBox.querySelector('.fr-list');
+    if (list.children.length >= 8) { toast('Не больше 8 наград'); return; }
+    list.insertAdjacentHTML('beforeend', rewardFieldsHtml({}));
+    list.lastElementChild?.querySelector('input')?.focus?.();
+  };
+  rewardsBox.querySelector('.fr-add').addEventListener('click', addReward);
+  rewardsBox.addEventListener('click', event => { const remove = event.target.closest?.('[data-remove-reward]'); if (remove) remove.closest('.fund-reward').remove(); });
   dialog.querySelector('.fund-form').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -8598,7 +8659,8 @@ function openFunding(projectId) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding`, { goal: Number(data.get('goal')) || 0, text: data.get('text'), link, investors: data.get('investors') === 'on' });
+      const rewards = [...form.querySelectorAll('.fund-reward')].map(row => ({ id: row.dataset.rewardId || '', title: row.querySelector('[name="r-title"]').value, text: row.querySelector('[name="r-text"]').value, sparks: Number(row.querySelector('[name="r-sparks"]').value) || 0, limit: Number(row.querySelector('[name="r-limit"]').value) || 0, kind: row.querySelector('[name="r-kind"]').value })).filter(item => item.title.trim());
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding`, { goal: Number(data.get('goal')) || 0, text: data.get('text'), link, investors: data.get('investors') === 'on', rewards });
       replaceProject(result.project);
       closeLayer();
       rerenderSupport(projectId);
@@ -8609,6 +8671,11 @@ function openFunding(projectId) {
       form.querySelector('.form-error').textContent = error.message;
     }
   });
+}
+
+function rewardFieldsHtml(reward = {}) {
+  const kind = reward.kind === 'physical' ? 'physical' : 'digital';
+  return `<fieldset class="fund-reward" data-reward-id="${escapeHtml(reward.id || '')}"><div class="fr-row"><input class="field" name="r-title" maxlength="60" placeholder="Что получит: имя в титрах, ключ Steam, футболка" aria-label="Награда" value="${escapeHtml(reward.title || '')}"><button type="button" class="icon-btn" data-remove-reward aria-label="Убрать награду">${icon('trash')}</button></div><input class="field" name="r-text" maxlength="200" placeholder="Подробнее · необязательно" aria-label="Подробнее о награде" value="${escapeHtml(reward.text || '')}"><div class="fr-row fr-nums"><label>${icon('sparkle')}<span>от</span><input class="field" name="r-sparks" type="number" min="5" max="100000" step="5" inputmode="numeric" value="${reward.sparks || 100}" aria-label="От скольких искр"></label><label><span>штук</span><input class="field" name="r-limit" type="number" min="0" max="100000" inputmode="numeric" value="${reward.limit || 0}" aria-label="Сколько штук, 0 — без ограничения"></label><select class="field" name="r-kind" aria-label="Какая награда"><option value="digital" ${kind === 'digital' ? 'selected' : ''}>Цифровая</option><option value="physical" ${kind === 'physical' ? 'selected' : ''}>Физическая</option></select></div></fieldset>`;
 }
 
 // An author looking for money gets a card of its own under the support block: «Связаться по финансированию»
@@ -10150,6 +10217,7 @@ function postActionsHtml(project) {
     const voted = state.votes.includes(project.id);
     items = [
       `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать «Нравится»' : 'Нравится'}">${ring('up')}<span>Нравится</span></button>`,
+      act(`data-action="save" data-id="${id}" aria-pressed="${state.saved.includes(project.id)}"`, 'bookmark', state.saved.includes(project.id) ? 'Сохранено' : 'Сохранить', `save ${state.saved.includes(project.id) ? 'on' : ''}`),
       act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
       act(`data-action="post-menu" data-id="${id}"`, 'more', 'Ещё')
     ];
@@ -10179,9 +10247,15 @@ function versionsSectionHtml(project) {
   return postSectionHtml('Версии проекта', strip, hint);
 }
 
+// Stage, price, platforms and the way it is played first; the rest of the facts and the tags behind «Ещё».
+const FACTS_SHOWN = 5;
 function aboutSectionHtml(project) {
-  const tags = visibleTags(project);
-  const body = `${storeFactsHtml(project)}${tags.length ? `<div class="chips">${tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>` : ''}`;
+  const facts = storeFactsHtml(project).map(([iconName, label, value, extra]) => `<span class="pf ${extra}" title="${escapeHtml(label)}">${icon(iconName)}${escapeHtml(value)}</span>`);
+  const tags = visibleTags(project).map(tag => `<span class="pf tag">${escapeHtml(tag)}</span>`);
+  const pills = [...facts, ...tags];
+  if (!pills.length) return '';
+  const more = pills.length - FACTS_SHOWN;
+  const body = `<div class="post-facts">${pills.map((pill, index) => (index < FACTS_SHOWN ? pill : pill.replace('class="pf', 'class="pf pf-x'))).join('')}${more > 0 ? `<button class="pf pf-more" data-action="facts-more" data-more="${more}" aria-expanded="false">Ещё +${more}</button>` : ''}</div>`;
   return postSectionHtml('О проекте', body);
 }
 
@@ -10793,6 +10867,7 @@ function fillDraft(form, draft) {
     for (const box of boxes) box.checked = values.includes(box.value);
   };
   choose('platforms', draft.platforms || []);
+  choose('players', draft.players || []);
   choose('stage', draft.stage ? [draft.stage] : []);
   choose('pricing', draft.pricing ? [draft.pricing] : []);
   if (postDraft) {
@@ -11021,7 +11096,7 @@ function openDeviceMenu(workspaceId, point = null) {
   const device = workspace?.device;
   if (!online || !workspace || workspace.role !== 'owner' || !device?.id) return;
   const projects = ai.workspaces.filter(item => item.role === 'owner' && item.present && item.device?.id === device.id).map(item => item.name);
-  const main = `<div class="cmenu-preview"><b>${escapeHtml(device.name || 'Компьютер')}</b><p>${escapeHtml(lastSeenText(device))}${projects.length ? ` · проекты: ${escapeHtml(projects.join(', '))}` : ''}</p></div><div class="cmenu-group"><button role="menuitem" class="danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">${icon('close')}<span>Отвязать «${escapeHtml(device.name || 'компьютер')}»<small>Задачи на нём остановятся. Привязать снова — во вкладке «Подключить»</small></span></button></div>`;
+  const main = `<div class="cmenu-preview"><b>${escapeHtml(device.name || 'Компьютер')}</b><p>${escapeHtml(lastSeenText(device))}${projects.length ? ` · проекты: ${escapeHtml(projects.join(', '))}` : ''}</p></div><div class="cmenu-group"><button role="menuitem" class="danger" data-action="remove-workspace" data-id="${escapeHtml(workspace.id)}">${icon('trash')}<span>Удалить проект «${escapeHtml(workspace.name || '')}»<small>${device.box ? 'Задачи, чаты и файлы на облачном ПК' : 'Задачи и чаты на сайте; файлы на компьютере останутся'}</small></span></button><button role="menuitem" class="danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">${icon('close')}<span>Отвязать «${escapeHtml(device.name || 'компьютер')}»<small>Задачи на нём остановятся. Привязать снова — во вкладке «Подключить»</small></span></button></div>`;
   const host = menuHost(`Компьютер «${device.name || ''}»`);
   host.panels = { main };
   host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
@@ -11030,6 +11105,33 @@ function openDeviceMenu(workspaceId, point = null) {
   host.point = point;
   placeCommentMenu();
   haptic('heavy');
+}
+
+// Removing a project from AI World: its tasks, chats and the files the server keeps for them go; on a cloud PC the
+// folder's files can go too. On a person's own computer the folder stays where it is.
+function openRemoveWorkspace(workspaceId) {
+  if (commentMenuHost?.open) commentMenuHost.close();
+  const workspace = ai.details.get(workspaceId) || ai.workspaces.find(item => item.id === workspaceId);
+  if (!workspace) return;
+  const cloudPc = Boolean(workspace.device?.box);
+  showDialog(`<div class="sheet-body remove-ws"><span class="hero-icon danger">${icon('trash')}</span><h2 id="modal-title">Удалить «${escapeHtml(workspace.name)}»?</h2><p class="lead">С сайта уйдут все задачи и чаты этого проекта, файлы и картинки к ним. Посты, связанные с ним, останутся, но без папки.</p>${cloudPc ? `<label class="toggle-row"><input type="checkbox" name="remove-files" checked><span>${icon('cloud')}<b>Удалить и файлы на облачном ПК</b><small>Папка ~/projects/${escapeHtml(workspace.name)} со всем, что в ней. Вернуть нельзя — если нужен код, сначала сделай git push.</small></span><i class="toggle" aria-hidden="true"></i></label>` : `<p class="fine">${icon('monitor')} Папка на компьютере «${escapeHtml(workspace.device?.name || '')}» останется — агент просто перестанет её показывать.</p>`}<p class="form-error" role="alert"></p><div class="sheet-actions"><button class="btn btn-danger" data-remove-ws>${icon('trash')} Удалить</button><button class="btn btn-ghost" data-action="close-modal">Отмена</button></div></div>`, { kind: 'remove-workspace', id: workspaceId });
+  modal.querySelector('[data-remove-ws]')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const files = Boolean(modal.querySelector('[name="remove-files"]')?.checked);
+      const result = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/remove`, { files });
+      ai.details.delete(workspaceId);
+      ai.workspaces = ai.workspaces.filter(item => item.id !== workspaceId);
+      closeAnimated();
+      toast(result.deletedFiles ? 'Проект и его файлы удалены' : 'Проект удалён из ИИ-мира');
+      go('#/ai');
+      refreshWorkspaces();
+    } catch (error) {
+      button.disabled = false;
+      modal.querySelector('.remove-ws .form-error').textContent = error.message;
+    }
+  });
 }
 
 function openCommentMenu(projectId, commentId, point = null) {

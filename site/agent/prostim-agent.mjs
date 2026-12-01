@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -426,6 +426,12 @@ async function hello(first = false) {
   }
   const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()], screen: hasScreen() });
   cloudAccess = answer?.cloud?.token ? answer.cloud : null;
+  // Projects removed on the site while this computer was off: it forgets them too (the files stay).
+  if (Array.isArray(answer?.forget) && answer.forget.length) {
+    const before = config.workspaces.length;
+    config.workspaces = config.workspaces.filter(item => !answer.forget.includes(item.key));
+    if (config.workspaces.length !== before) await saveConfig(config);
+  }
   if (answer?.agent) selfUpdate(answer.agent).catch(error => console.log(`Обновить агент не получилось: ${error.message}`));
   if (cloudAccess && !cloudAccess.base) cloudAccess = { ...cloudAccess, claude: false };
   return answer;
@@ -610,6 +616,26 @@ async function createProject(command) {
   return { key: entry.key, name: entry.name };
 }
 
+/* A project removed on the site: the folder leaves this computer's list. Its files are deleted only on a cloud
+   PC and only inside its ~/projects — on a person's own computer the site never deletes files. */
+async function forgetWorkspace(command) {
+  const workspace = config.workspaces.find(item => item.key === command.workspaceKey);
+  if (!workspace) return { ok: true, missing: true };
+  let deleted = false;
+  if (command.deleteFiles) {
+    if (!IS_BOX) throw new Error('Удалять файлы с сайта можно только на облачном ПК');
+    const base = await fs.realpath(path.join(os.homedir(), 'projects')).catch(() => '');
+    const real = await fs.realpath(workspace.dir).catch(() => '');
+    if (!base || !real || !real.startsWith(base + path.sep)) throw new Error('Эта папка не в проектах облачного ПК');
+    await fs.rm(real, { recursive: true, force: true });
+    deleted = true;
+  }
+  config.workspaces = config.workspaces.filter(item => item.key !== workspace.key);
+  await saveConfig(config);
+  console.log(`− Проект «${workspace.name}» убран из dotop${deleted ? ' вместе с файлами' : ''}`);
+  return { ok: true, deleted };
+}
+
 /* Sign-in to a person's own account, on a cloud computer.
    The programs' own sign-in runs here as it would in a terminal: Claude Code prints a link to claude.ai and
    waits for the code that page shows, Codex prints a link and a one-time code to enter there. The site only
@@ -747,6 +773,7 @@ async function handleCommand(command) {
     if (command.type === 'sign-out') return reply(true, await signOut(command));
     if (command.type === 'clone') return reply(true, await cloneProject(command));
     if (command.type === 'create') return reply(true, await createProject(command));
+    if (command.type === 'forget') { const done = await forgetWorkspace(command); await reply(true, done); return hello().catch(() => {}); }
     if (command.type === 'cancel') {
       const task = tasks.get(command.taskId);
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });

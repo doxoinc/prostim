@@ -7,6 +7,7 @@ import { escapeHtml, safeUrl } from './state.js';
 
 export const postStages = [['idea', 'Идея'], ['prototype', 'Прототип'], ['demo', 'Демо'], ['beta', 'Бета'], ['release', 'Релиз']];
 export const postPlatforms = [['windows', 'Windows'], ['mac', 'macOS'], ['linux', 'Linux'], ['web', 'Web'], ['ios', 'iOS'], ['android', 'Android'], ['steamdeck', 'Steam Deck']];
+export const postPlayers = [['single', 'Одиночная'], ['coop', 'Кооператив'], ['multi', 'Мультиплеер'], ['online', 'Онлайн']];
 export const postPricing = [['free', 'Бесплатно'], ['paid', 'Платно'], ['open', 'Открытый код'], ['subscription', 'Подписка']];
 export const postSeeking = [['testers', 'Тестеров'], ['feedback', 'Отзывы'], ['team', 'Команду'], ['artist', 'Художника'], ['publisher', 'Издателя'], ['investment', 'Инвестиции']];
 
@@ -208,6 +209,7 @@ export function cleanPostFields(source, checkMedia) {
   return {
     stage: pickOne(postStages, body.stage),
     platforms: pickMany(postPlatforms, body.platforms),
+    players: pickMany(postPlayers, body.players),
     pricing: pickOne(postPricing, body.pricing),
     seeking: pickMany(postSeeking, body.seeking),
     ai: body.ai === true,
