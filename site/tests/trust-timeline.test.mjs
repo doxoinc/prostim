@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { trustSummary } from '../src/trust.js';
-import { buildSteps, renderRun, inlineMarkdown, summarizeTask } from '../src/timeline.js';
+import { buildSteps, renderRun, runBlocks, inlineMarkdown, summarizeTask } from '../src/timeline.js';
 
 test('trust needs several ratings before it says reliable or caution', () => {
   assert.equal(trustSummary({ scores: [] }).trust, 'new');
@@ -30,6 +30,35 @@ test('tool results attach to their call and the final answer is not repeated', (
   assert.equal(html.match(/Исправил score\.js/g).length, 1);
   assert.match(html, /class="dl del"/);
   assert.match(html, /2 шага/);
+});
+
+test('steps read like Claude Code: one line per tool, calls in a row folded and counted, pictures side by side', () => {
+  const events = [
+    { kind: 'start', engine: 'claude', mode: 'edit' },
+    { kind: 'tool', id: 'r1', tool: 'read', path: 'a.js' }, { kind: 'tool_result', id: 'r1', ok: true, output: 'код' },
+    { kind: 'tool', id: 'r2', tool: 'read', path: 'b.js' }, { kind: 'tool_result', id: 'r2', ok: true, output: 'код' },
+    { kind: 'tool', id: 'e1', tool: 'edit', path: 'a.js', diff: [{ type: '-', text: 'x' }, { type: '+', text: 'y' }, { type: '+', text: 'z' }] },
+    { kind: 'tool_result', id: 'e1', ok: true, output: '' },
+    { kind: 'text', text: 'Теперь проверю' },
+    { kind: 'tool', id: 'b1', tool: 'bash', command: 'npm test', text: 'Запускает тесты' },
+    { kind: 'image', id: 's-one.png', name: 'one.png' }, { kind: 'image', id: 's-two.png', name: 'two.png' }
+  ];
+  const finished = runBlocks({ id: 'k1', status: 'done', events });
+  assert.deepEqual(finished.map(block => block.key), ['s0', 'g1', 's4', 's5', 'i6']);
+  const group = finished[1].html;
+  assert.match(group, /^<details class="tstep tgroup" data-key="g1"><summary>/, 'closed once the task moved on');
+  assert.match(group, /<b>3 шага<\/b> · чтение 2 · правки 1/);
+  assert.match(group, /<em class="tcount"><b class="add">\+2<\/b><b class="del">−1<\/b><\/em>/, 'the edit says how many lines');
+  assert.match(group, /<details class="tstep tool" data-key="s1"><summary>.*Читает <code>a\.js<\/code>/, 'a read is one line, its text under a tap');
+  assert.match(finished[3].html, /<span class="tl">Запускает тесты<\/span>/, 'a command reads as what it is for');
+  assert.equal((finished[4].html.match(/class="shot"/g) || []).length, 2, 'two pictures in one row');
+  assert.match(finished[4].html, /data-task="k1" data-shot="s-one\.png"/);
+  const live = runBlocks({ id: 'k2', status: 'running', events: events.slice(0, 7) });
+  assert.match(live.find(block => block.key === 'g1').html, /data-key="g1" open>/, 'open while it is the live end of the task');
+  assert.equal(live.at(-1).key, 'live');
+  const closedByHand = runBlocks({ id: 'k2', status: 'running', events: events.slice(0, 7) }, { g1: false, s1: true });
+  assert.match(closedByHand.find(block => block.key === 'g1').html, /data-key="g1">/, 'what the person closed stays closed');
+  assert.match(closedByHand.find(block => block.key === 'g1').html, /data-key="s1" open>/, 'and what they opened stays open');
 });
 
 test('agent text is escaped before light formatting', () => {

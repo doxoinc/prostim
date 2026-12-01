@@ -5,7 +5,7 @@ import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, 
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
-import { renderRun, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
+import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
 import { steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
@@ -105,6 +105,8 @@ try {
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
 const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+// The task chat of a project: whether it follows its end, where the page was, whether the bars are folded.
+const chatView = { stick: true, lastY: 0, reading: false };
 
 const photos = {
   forest: 'https://images.squarespace-cdn.com/content/v1/616632df4479e534656ecf49/294a683d-1d98-44ae-8cf9-1ad265169dea/marita-kavelashvili-ugnrXk1129g-unsplash.jpg',
@@ -468,6 +470,11 @@ function render(force = true) {
   document.body.dataset.section = view;
   document.body.dataset.view = view === 'feed' ? 'feed' : 'page';
   document.body.classList?.toggle?.('feed-grid-on', view === 'feed' && feedLayout > 1);
+  // The folded bars of a project's task chat belong to that page only.
+  if (!(current.section === 'ai' && current.page === 'w' && !current.more)) {
+    document.body.classList?.remove?.('ws-reading', 'ws-away', 'ws-news');
+    chatView.reading = false;
+  }
   document.title = `${sectionTitles[view]} · dotop`;
   renderChrome(view, current);
   const key = view === 'feed' ? `feed:${feedCategory}` : `${view}/${current.page}/${current.extra}/${current.more}`;
@@ -4240,7 +4247,7 @@ function runsHtml(detail) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', 'Что изменилось в последних коммитах?'];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  return tasks.map(task => `<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return tasks.map(task => `<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -4259,7 +4266,7 @@ function renderWorkspace(id, tab = '') {
   if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
-  else content = `${guideBannerHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock">${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
+  else content = `${guideBannerHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
   return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
 }
 
@@ -4295,20 +4302,139 @@ function afterAiRender(current, changedPage) {
   }
 }
 
-function scrollRunsToEnd() {
-  (globalThis.requestAnimationFrame || setTimeout)(() => window.scrollTo?.(0, document.body.scrollHeight || 0));
+/* The task chat follows its end while you are there, like the chats of Claude Code and Codex. Scrolling up to
+   read lets go of the end: new steps then wait below and a button brings you back. Reading also folds the tabs,
+   the bottom bar and the task field away, so the history has the screen; at the end, or with a tap on the field,
+   they come back. A running task redraws only the blocks that changed (runBlocks keys each one), so pictures do
+   not reload and what you opened stays open; while you read above, the first block in view stays where it was. */
+
+const runCache = new Map();
+const cssId = value => globalThis.CSS?.escape ? CSS.escape(value) : value;
+const openedFor = taskId => ai.opened?.[taskId] || {};
+const pageEnd = () => Math.max(0, (document.documentElement?.scrollHeight || document.body?.scrollHeight || 0) - (window.innerHeight || 0));
+const distanceToEnd = () => pageEnd() - (window.scrollY || 0);
+
+function rememberRun(task, blocks) {
+  for (const block of blocks) runCache.set(`${task.id}|${block.key}`, block.html);
+  runCache.set(`${task.id}|tail`, runTailHtml(task));
+}
+
+function setChatReading(reading) {
+  if (chatView.reading === reading) return;
+  chatView.reading = reading;
+  document.body?.classList?.toggle('ws-reading', reading);
+}
+
+function scrollRunsToEnd(smooth = false) {
+  chatView.stick = true;
+  setChatReading(false);
+  document.body?.classList?.remove('ws-news', 'ws-away');
+  (globalThis.requestAnimationFrame || setTimeout)(() => window.scrollTo?.(smooth ? { top: pageEnd(), behavior: 'smooth' } : { top: pageEnd() }));
+}
+
+function onChatScroll() {
+  const page = document.querySelector?.('.ws-page.tasks');
+  if (!page) {
+    setChatReading(false);
+    document.body?.classList?.remove('ws-away', 'ws-news');
+    return;
+  }
+  const y = window.scrollY || 0;
+  const delta = y - chatView.lastY;
+  chatView.lastY = y;
+  const distance = distanceToEnd();
+  if (distance < 40) chatView.stick = true;
+  else if (delta < -2) chatView.stick = false;
+  const busy = ai.tuneOpen || page.querySelector?.('.task-composer')?.contains?.(document.activeElement);
+  if (distance < 60 || busy) setChatReading(false);
+  else if (delta < -4 && distance > 160) setChatReading(true);
+  document.body?.classList?.toggle('ws-away', distance > 160);
+  if (distance < 40) document.body?.classList?.remove('ws-news');
+}
+if (typeof window.addEventListener === 'function') window.addEventListener('scroll', onChatScroll, { passive: true });
+
+// The first block in view and where it sits, so a redraw above or inside it does not move what you read.
+function chatAnchor() {
+  const limit = (document.querySelector?.('.ws-nav')?.getBoundingClientRect?.().bottom || 0) + 8;
+  for (const element of document.querySelectorAll?.('.runs .turn-prompt, .runs .run-head, .runs .run-steps > [data-key], .runs .run-tail') || []) {
+    const rect = element.getBoundingClientRect?.();
+    if (rect && rect.bottom > limit) return { element, run: element.closest?.('[data-run]')?.dataset.run, key: element.dataset?.key, top: rect.top };
+  }
+  return null;
+}
+
+function keepAnchor(anchor) {
+  if (!anchor) return;
+  const element = anchor.element.isConnected ? anchor.element : anchor.run && anchor.key ? document.querySelector(`[data-run="${cssId(anchor.run)}"] .run-steps > [data-key="${cssId(anchor.key)}"]`) : null;
+  const top = element?.getBoundingClientRect?.().top;
+  if (typeof top === 'number' && Math.abs(top - anchor.top) > 0.5) window.scrollBy?.(0, top - anchor.top);
 }
 
 function patchRun(task, detail) {
-  const card = document.querySelector(`[data-run="${globalThis.CSS?.escape ? CSS.escape(task.id) : task.id}"]`);
-  if (!card?.querySelectorAll) return false;
-  const open = [...card.querySelectorAll('details')].map(element => element.open);
-  const nearBottom = window.innerHeight + window.scrollY >= (document.body.scrollHeight || 0) - 240;
-  card.outerHTML = renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle) });
-  const next = document.querySelector(`[data-run="${globalThis.CSS?.escape ? CSS.escape(task.id) : task.id}"]`);
-  next?.querySelectorAll('details').forEach((element, index) => { if (open[index] !== undefined) element.open = open[index]; });
-  if (nearBottom) window.scrollTo?.(0, document.body.scrollHeight || 0);
+  const card = document.querySelector(`[data-run="${cssId(task.id)}"]`);
+  const steps = card?.querySelector?.('.run-steps');
+  if (!steps?.children || !steps.insertAdjacentHTML) return false;
+  const anchor = chatView.stick ? null : chatAnchor();
+  const blocks = runBlocks(task, openedFor(task.id));
+  card.className = `run ${task.status}`;
+  card.querySelector('.run-head')?.replaceWith?.(htmlElement(runHeadHtml(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })));
+  const existing = new Map([...steps.children].map(element => [element.dataset?.key, element]));
+  let previous = null;
+  for (const block of blocks) {
+    const cacheKey = `${task.id}|${block.key}`;
+    let element = existing.get(block.key);
+    existing.delete(block.key);
+    if (element && runCache.get(cacheKey) !== block.html) {
+      const fresh = htmlElement(block.html);
+      element.replaceWith(fresh);
+      element = fresh;
+    }
+    if (!element) {
+      element = htmlElement(block.html);
+      element.classList?.add('fresh');
+      if (previous) previous.after(element); else steps.prepend(element);
+    } else if ((previous ? previous.nextElementSibling : steps.firstElementChild) !== element) {
+      if (previous) previous.after(element); else steps.prepend(element);
+    }
+    runCache.set(cacheKey, block.html);
+    previous = element;
+  }
+  for (const element of existing.values()) element.remove();
+  const tail = runTailHtml(task);
+  if (runCache.get(`${task.id}|tail`) !== tail) {
+    card.querySelector('[data-run-tail]')?.replaceWith?.(htmlElement(tail));
+    runCache.set(`${task.id}|tail`, tail);
+  }
+  if (chatView.stick) window.scrollTo?.({ top: pageEnd() });
+  else {
+    keepAnchor(anchor);
+    document.body?.classList?.add('ws-news');
+  }
   return true;
+}
+
+// What the person opens or closes in a run (a step, a group, the thinking) stays so across redraws.
+if (typeof document.addEventListener === 'function') document.addEventListener('click', event => {
+  const summary = event.target?.closest?.('[data-run] details[data-key] > summary');
+  const details = summary?.parentElement;
+  const run = details?.closest?.('[data-run]')?.dataset.run;
+  if (run) ai.opened = { ...(ai.opened || {}), [run]: { ...(ai.opened?.[run] || {}), [details.dataset.key]: !details.open } };
+}, true);
+if (typeof document.addEventListener === 'function') document.addEventListener('focusin', event => {
+  if (event.target?.closest?.('.task-composer')) setChatReading(false);
+});
+
+// A picture of a task opens in the full-screen viewer with the other pictures of that task.
+function openTaskShots(taskId, shotId) {
+  let task = null;
+  for (const detail of ai.details.values()) {
+    task = (detail.tasks || []).find(item => item.id === taskId);
+    if (task) break;
+  }
+  const shots = (task?.events || []).filter(event => event.kind === 'image' && !event.removed && /^s-[\w.-]+$/.test(String(event.id || '')));
+  if (!shots.length) return;
+  const index = Math.max(0, shots.findIndex(event => event.id === shotId));
+  openViewer(shots.map(event => `<img src="/api/shots/${encodeURIComponent(event.id)}" alt="${escapeHtml(event.name || 'Картинка')}" draggable="false">`), index, { back: 'к задаче' });
 }
 
 function onTaskEvent({ workspaceId, task, events = [] }) {
@@ -4892,7 +5018,7 @@ function viewerItemsFor(project) {
   return slideKinds(project).map((_, index) => `<div class="viewer-scene">${scene(project, index, 'player')}</div>`);
 }
 
-function openViewer(items, index = 0) {
+function openViewer(items, index = 0, { back = 'к посту' } = {}) {
   if (!items.length || typeof document.createElement !== 'function') return;
   let viewer = document.querySelector('#viewer');
   if (!viewer || !viewer.showModal) {
@@ -4904,10 +5030,12 @@ function openViewer(items, index = 0) {
     bindViewer(viewer);
   }
   const arrows = items.length > 1 ? `<button class="viewer-arrow prev" data-action="viewer-step" data-direction="-1" aria-label="Предыдущее">${icon('chevronLeft')}</button><button class="viewer-arrow next" data-action="viewer-step" data-direction="1" aria-label="Следующее">${icon('chevronRight')}</button>` : '';
-  viewer.innerHTML = `<div class="viewer-top"><span class="viewer-count">${index + 1} / ${items.length}</span><button class="viewer-close" data-action="viewer-close" aria-label="Закрыть">${icon('close')}</button></div><div class="viewer-track">${items.map((item, position) => `<div class="viewer-slide" data-index="${position}">${item}</div>`).join('')}</div>${arrows}<p class="viewer-hint">${window.matchMedia?.('(hover: none)').matches ? 'Свайп вверх или вниз — назад к посту' : 'Esc или клик мимо фото — назад к посту'}</p>`;
+  viewer.innerHTML = `<div class="viewer-top"><span class="viewer-count">${index + 1} / ${items.length}</span><button class="viewer-close" data-action="viewer-close" aria-label="Закрыть">${icon('close')}</button></div><div class="viewer-track">${items.map((item, position) => `<div class="viewer-slide" data-index="${position}">${item}</div>`).join('')}</div>${arrows}<p class="viewer-hint">${window.matchMedia?.('(hover: none)').matches ? `Свайп вверх или вниз — назад ${back}` : `Esc или клик мимо — назад ${back}`}</p>`;
   modal.querySelectorAll?.('video').forEach(video => video.pause?.());
   viewer.style.removeProperty('--fade');
   viewer.showModal();
+  // The phone's Back (Android) or the back swipe closes the viewer instead of leaving the page.
+  if (!history.state?.viewer) history.pushState?.({ ...(history.state || {}), viewer: true }, '');
   const track = viewer.querySelector('.viewer-track');
   track.scrollLeft = index * track.clientWidth;
   if (items.length > 1) loopTrack(track, index, () => syncViewer(viewer));
@@ -4932,9 +5060,10 @@ function stepViewer(direction) {
   track?.scrollBy({ left: direction * track.clientWidth, behavior: 'smooth' });
 }
 
-function closeViewer(direction = 0) {
+function closeViewer(direction = 0, fromHistory = false) {
   const viewer = document.querySelector('#viewer');
-  if (!viewer?.open) return;
+  if (!viewer?.open || viewer.classList.contains('closing')) return;
+  if (!fromHistory && history.state?.viewer) history.back();
   const slide = viewer.querySelector('.viewer-drag');
   viewer.classList.add('closing');
   if (slide) slide.style.transform = `translateY(${direction * innerHeight}px)`;
@@ -4944,6 +5073,8 @@ function closeViewer(direction = 0) {
     viewer.classList.remove('closing');
   }, direction ? 200 : 0);
 }
+
+if (typeof window.addEventListener === 'function') window.addEventListener('popstate', () => { if (document.querySelector?.('#viewer')?.open && !history.state?.viewer) closeViewer(0, true); });
 
 function bindViewer(viewer) {
   let drag = null;
@@ -6250,6 +6381,8 @@ document.addEventListener('click', async event => {
     const game = studioGames.find(item => item.id === id);
     if (game) openViewer([game.header, ...game.shots].map(url => `<img src="${escapeHtml(url)}" alt="${escapeHtml(game.title)}" referrerpolicy="no-referrer" draggable="false">`), Number(target.dataset.index) || 0);
   } else if (action === 'viewer-close') closeViewer();
+  else if (action === 'shot-open') openTaskShots(target.dataset.task, target.dataset.shot);
+  else if (action === 'runs-end') scrollRunsToEnd(true);
   else if (action === 'viewer-step') stepViewer(Number(target.dataset.direction));
   else if (action === 'wizard-step') setWizardStep(target.dataset.step);
   else if (action === 'pe-add') addBlock(target.dataset.type);

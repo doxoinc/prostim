@@ -86,47 +86,91 @@ export function unifiedDiffHtml(text, limit = 1500) {
   return blocks.map(block => `<details class="diff-file" open><summary>${icon('file')}<span>${escapeHtml(block.file)}</span><small>+${block.lines.filter(line => line.type === '+').length} −${block.lines.filter(line => line.type === '-').length}</small></summary>${diffHtml(block.lines, 400)}</details>`).join('');
 }
 
-function output(text, label = 'Вывод') {
-  if (!text?.trim()) return '';
-  return `<details class="tool-out"><summary>${label}</summary><pre>${escapeHtml(text)}</pre></details>`;
+/* Steps the way Claude Code and Codex show them: a tool call is one line — what it did, with what, how it
+   went — and its output, diff or failure opens under it with a tap. Three calls or more in a row fold into one
+   line that counts them; pictures sit side by side as small previews. Every block carries a key (its place in
+   the event stream), so the page can redraw only what changed and keep what the person opened. */
+
+const stepPlural = (count, one, few, many) => count % 10 === 1 && count % 100 !== 11 ? one : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20) ? few : many;
+const keyed = (html, key) => key ? html.replace(/^<([a-z]+)/, `<$1 data-key="${key}"`) : html;
+const outPre = (text, label = '') => text?.trim() ? `${label ? `<small class="tout-label">${label}</small>` : ''}<pre class="tout">${escapeHtml(text)}</pre>` : '';
+
+function diffCounts(lines = []) {
+  const added = lines.filter(line => line.type === '+').length;
+  const removed = lines.filter(line => line.type === '-').length;
+  return added || removed ? `<em class="tcount">${added ? `<b class="add">+${added}</b>` : ''}${removed ? `<b class="del">−${removed}</b>` : ''}</em>` : '';
 }
 
-function toolStep(step) {
+// An MCP tool reads as its server and action: mcp__playwright__browser_take_screenshot → playwright · browser take screenshot.
+const toolName = name => String(name || 'Инструмент').replace(/^mcp__/, '').replace(/__/g, ' · ').replace(/_/g, ' ');
+
+function toolRow(step, key, open = false) {
   const state = step.finished ? (step.ok ? 'ok' : 'fail') : 'pending';
   const mark = `<span class="tool-state ${state}">${state === 'fail' ? icon('close') : state === 'ok' ? icon('check') : ''}</span>`;
   const path = step.path ? `<code>${escapeHtml(step.path)}</code>` : '';
+  const failed = step.finished && !step.ok;
+  const why = failed ? outPre(step.result, 'Почему не вышло') : '';
+  let iconName = 'sparkle';
+  let label = '';
+  let counts = '';
+  let body = '';
+  let change = false;
   switch (step.tool) {
-    case 'read': return `<div class="tstep tool">${icon('doc')}<div class="tstep-main"><p>Читает ${path}</p>${output(step.result, 'Содержимое')}</div>${mark}</div>`;
-    case 'edit': return `<div class="tstep tool change">${icon('pen')}<div class="tstep-main"><p>Изменяет ${path}</p>${diffHtml(step.diff)}${step.finished && !step.ok ? output(step.result, 'Почему не вышло') : ''}</div>${mark}</div>`;
-    case 'write': return `<div class="tstep tool change">${icon('file')}<div class="tstep-main"><p>Создаёт ${path}</p>${diffHtml(step.diff, 24)}</div>${mark}</div>`;
-    case 'delete': return `<div class="tstep tool change">${icon('close')}<div class="tstep-main"><p>Удаляет ${path}</p></div>${mark}</div>`;
-    case 'bash': return `<div class="tstep tool">${icon('code')}<div class="tstep-main">${step.text ? `<p>${escapeHtml(step.text)}</p>` : ''}<pre class="cmd">$ ${escapeHtml(step.command || '')}</pre>${output(step.result)}</div>${mark}</div>`;
-    case 'search': return `<div class="tstep tool">${icon('search')}<div class="tstep-main"><p>Ищет <code>${escapeHtml(step.text || '')}</code>${step.path && step.path !== '.' ? ` в ${path}` : ''}</p>${output(step.result, 'Найдено')}</div>${mark}</div>`;
-    case 'plan': {
-      const todos = (step.todos || []).map(todo => `<li class="${escapeHtml(todo.status)}"><i>${todo.status === 'completed' ? icon('check') : ''}</i>${escapeHtml(todo.text)}</li>`).join('');
-      return `<div class="tstep tool plan">${icon('check')}<div class="tstep-main"><p>План</p>${todos ? `<ul class="todos">${todos}</ul>` : ''}${step.text ? `<div class="say">${inlineMarkdown(step.text)}</div>` : ''}</div></div>`;
-    }
-    case 'web': return `<div class="tstep tool">${icon('external')}<div class="tstep-main"><p>Интернет: ${escapeHtml(step.text || '')}</p></div>${mark}</div>`;
-    case 'agent': return `<div class="tstep tool">${icon('users')}<div class="tstep-main"><p>Подзадача: ${escapeHtml(step.text || '')}</p>${output(step.result, 'Результат')}</div>${mark}</div>`;
-    default: return `<div class="tstep tool">${icon('sparkle')}<div class="tstep-main"><p>${escapeHtml(step.name || 'Инструмент')}</p>${step.text ? `<pre class="cmd">${escapeHtml(step.text)}</pre>` : ''}${output(step.result)}</div>${mark}</div>`;
+    case 'read': iconName = 'doc'; label = `Читает ${path}`; body = outPre(step.result); break;
+    case 'edit': iconName = 'pen'; label = `Изменяет ${path}`; counts = diffCounts(step.diff); body = diffHtml(step.diff) + why; change = true; break;
+    case 'write': iconName = 'file'; label = `Создаёт ${path}`; counts = diffCounts(step.diff); body = diffHtml(step.diff, 24) + why; change = true; break;
+    case 'delete': iconName = 'close'; label = `Удаляет ${path}`; body = why; change = true; break;
+    case 'bash': iconName = 'code'; label = step.text ? escapeHtml(step.text) : `<code>${escapeHtml(step.command || '')}</code>`; body = `<pre class="cmd">$ ${escapeHtml(step.command || '')}</pre>${outPre(step.result)}`; break;
+    case 'search': iconName = 'search'; label = `Ищет <code>${escapeHtml(step.text || '')}</code>${step.path && step.path !== '.' ? ` в ${path}` : ''}`; body = outPre(step.result); break;
+    case 'web': iconName = 'external'; label = `Интернет: ${escapeHtml(step.text || '')}`; body = outPre(step.result); break;
+    case 'agent': iconName = 'users'; label = `Подзадача: ${escapeHtml(step.text || '')}`; body = outPre(step.result); break;
+    default: label = escapeHtml(toolName(step.name)); body = `${step.text ? `<pre class="cmd">${escapeHtml(step.text)}</pre>` : ''}${outPre(step.result)}`;
   }
+  const kind = `tstep tool${change ? ' change' : ''}${failed ? ' fail' : ''}`;
+  const head = `${icon(iconName)}<span class="tl">${label}</span>${counts}${mark}`;
+  return body
+    ? `<details class="${kind}" data-key="${key}"${open ? ' open' : ''}><summary>${head}${icon('chevronDown')}</summary><div class="tbody">${body}</div></details>`
+    : `<div class="${kind}" data-key="${key}">${head}</div>`;
 }
 
-function stepHtml(step) {
-  if (step.kind === 'start') return `<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`;
-  if (step.kind === 'thinking') return `<details class="tstep thinking"><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`;
-  if (step.kind === 'text') return `<div class="tstep say">${inlineMarkdown(step.text)}</div>`;
-  if (step.kind === 'tool') return toolStep(step);
-  if (step.kind === 'notice') return `<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`;
-  // A picture the AI showed: a screenshot or an image it saved in .prostim/outbox. Seen only by people who see
-  // the task; after a month the server lets it go and the step says so.
-  if (step.kind === 'image') {
-    if (step.removed || !/^s-[\w.-]+$/.test(String(step.id || ''))) return `<div class="tstep meta">${icon('image')}<span>Картинка «${escapeHtml(step.name || '')}» больше не хранится</span></div>`;
+function planStep(step) {
+  const todos = (step.todos || []).map(todo => `<li class="${escapeHtml(todo.status)}"><i>${todo.status === 'completed' ? icon('check') : ''}</i>${escapeHtml(todo.text)}</li>`).join('');
+  return `<div class="tstep tool plan">${icon('check')}<div class="tstep-main"><p>План</p>${todos ? `<ul class="todos">${todos}</ul>` : ''}${step.text ? `<div class="say">${inlineMarkdown(step.text)}</div>` : ''}</div></div>`;
+}
+
+const groupKinds = [['read', 'чтение'], ['search', 'поиск'], ['edit', 'правки'], ['write', 'новые файлы'], ['delete', 'удаление'], ['bash', 'команды'], ['web', 'интернет'], ['agent', 'подзадачи']];
+
+// Tool calls in a row as one line: how many and of what kind. Open while it is the live end of a running task.
+function groupHtml(items, key, open, opened = {}, live = false) {
+  const steps = items.map(item => item.step);
+  const parts = groupKinds.map(([tool, label]) => [label, steps.filter(step => step.tool === tool).length]).filter(([, count]) => count);
+  const other = steps.filter(step => !groupKinds.some(([tool]) => tool === step.tool)).length;
+  if (other) parts.push(['другое', other]);
+  const failed = steps.filter(step => step.finished && !step.ok).length;
+  const state = live && steps.some(step => !step.finished) ? '<span class="tool-state pending"></span>' : failed ? `<span class="tgroup-fail">ошибок: ${failed}</span>` : '';
+  const rows = items.map(item => toolRow(item.step, `s${item.index}`, opened[`s${item.index}`])).join('');
+  return `<details class="tstep tgroup" data-key="${key}"${open ? ' open' : ''}><summary>${icon('rows')}<span class="tl"><b>${steps.length} ${stepPlural(steps.length, 'шаг', 'шага', 'шагов')}</b>${parts.length ? ` · ${parts.map(([label, count]) => `${label} ${count}`).join(' · ')}` : ''}</span>${state}${icon('chevronDown')}</summary><div class="tgroup-steps">${rows}</div></details>`;
+}
+
+// Pictures the AI showed, side by side as small previews; a tap opens them full screen.
+function shotsHtml(steps, taskId = '', key = '') {
+  const items = steps.map(step => {
+    if (step.removed || !/^s-[\w.-]+$/.test(String(step.id || ''))) return `<span class="shot gone">${icon('image')}<small>Картинка «${escapeHtml(step.name || '')}» больше не хранится</small></span>`;
     const url = `/api/shots/${encodeURIComponent(step.id)}`;
-    return `<figure class="tstep shot"><a href="${url}" target="_blank" rel="noopener" aria-label="Открыть картинку ${escapeHtml(step.name || '')}"><img src="${url}" alt="${escapeHtml(step.name || 'Картинка')}" loading="lazy" decoding="async"></a><figcaption>${icon('image')}<span>${escapeHtml(step.name || 'Картинка')}</span></figcaption></figure>`;
-  }
-  if (step.kind === 'changes') return `<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`;
-  if (step.kind === 'error') return `<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}</div></div>`;
+    return `<button type="button" class="shot" data-action="shot-open" data-task="${escapeHtml(taskId)}" data-shot="${escapeHtml(step.id)}" aria-label="Открыть картинку ${escapeHtml(step.name || '')}"><img src="${url}" alt="${escapeHtml(step.name || 'Картинка')}" loading="lazy" decoding="async" draggable="false"><small>${escapeHtml(step.name || 'Картинка')}</small></button>`;
+  }).join('');
+  return `<div class="tstep shots"${key ? ` data-key="${key}"` : ''}>${items}</div>`;
+}
+
+function stepHtml(step, key = '', open = false) {
+  if (step.kind === 'start') return keyed(`<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`, key);
+  if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
+  if (step.kind === 'text') return keyed(`<div class="tstep say">${inlineMarkdown(step.text)}</div>`, key);
+  if (step.kind === 'tool') return step.tool === 'plan' ? keyed(planStep(step), key) : toolRow(step, key, open);
+  if (step.kind === 'notice') return keyed(`<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`, key);
+  if (step.kind === 'image') return shotsHtml([step], '', key);
+  if (step.kind === 'changes') return keyed(`<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`, key);
+  if (step.kind === 'error') return keyed(`<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}</div></div>`, key);
   return '';
 }
 
@@ -135,19 +179,60 @@ export function runMeta(task, now = Date.now()) {
   const elapsed = (task.finishedAt || now) - task.createdAt;
   const meta = [statusNames[task.status] || task.status];
   if (task.status !== 'waiting') meta.push(formatDuration(done?.durationMs || elapsed));
-  if (tools) meta.push(`${tools} шаг${tools % 10 === 1 && tools % 100 !== 11 ? '' : tools % 10 >= 2 && tools % 10 <= 4 && (tools % 100 < 10 || tools % 100 >= 20) ? 'а' : 'ов'}`);
+  if (tools) meta.push(`${tools} ${stepPlural(tools, 'шаг', 'шага', 'шагов')}`);
   if (files.length) meta.push(`файлов: ${files.length}`);
   if (typeof task.costUsd === 'number' && task.costUsd > 0) meta.push(`$${task.costUsd.toFixed(task.costUsd < 0.1 ? 3 : 2)}`);
   return meta.join(' · ');
 }
 
-export function renderRun(task, { canCancel = false, now = Date.now() } = {}) {
+const isRow = step => step.kind === 'tool' && step.tool !== 'plan';
+
+// The run as keyed blocks: `opened` holds what the person opened or closed by hand (key → true/false).
+export function runBlocks(task, opened = {}) {
   const { steps, done } = summarizeTask(task.events);
   const active = isActive(task.status);
-  const meta = [runMeta(task, now)];
-  const body = steps.filter(step => step.kind !== 'done' && !(step.kind === 'text' && done?.text && step.text.trim() === done.text.trim())).map(stepHtml).join('');
+  const visible = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind !== 'done' && !(step.kind === 'text' && done?.text && step.text.trim() === done.text.trim()));
+  const blocks = [];
+  for (let at = 0; at < visible.length;) {
+    const { step, index } = visible[at];
+    const same = test => { let end = at; while (end < visible.length && test(visible[end].step)) end += 1; return end; };
+    if (isRow(step)) {
+      const end = same(isRow);
+      const items = visible.slice(at, end);
+      if (items.length >= 3) {
+        const key = `g${index}`;
+        const live = active && end === visible.length;
+        blocks.push({ key, html: groupHtml(items, key, opened[key] ?? live, opened, live) });
+      } else for (const item of items) blocks.push({ key: `s${item.index}`, html: toolRow(item.step, `s${item.index}`, opened[`s${item.index}`]) });
+      at = end;
+    } else if (step.kind === 'image') {
+      const end = same(item => item.kind === 'image');
+      blocks.push({ key: `i${index}`, html: shotsHtml(visible.slice(at, end).map(item => item.step), task.id, `i${index}`) });
+      at = end;
+    } else {
+      const html = stepHtml(step, `s${index}`, opened[`s${index}`]);
+      if (html) blocks.push({ key: `s${index}`, html });
+      at += 1;
+    }
+  }
+  if (active) blocks.push({ key: 'live', html: `<div class="run-live" data-key="live"><span class="dots"><i></i><i></i><i></i></span>${task.status === 'waiting' ? 'Компьютер не в сети — задача начнётся, когда агент подключится' : task.status === 'running' ? 'Работает…' : 'Передаём задачу…'}</div>` });
+  return blocks;
+}
+
+export function runHeadHtml(task, { canCancel = false, now = Date.now() } = {}) {
+  const active = isActive(task.status);
+  return `<header class="run-head"><span class="run-status">${active ? '<i class="spin"></i>' : task.status === 'done' ? icon('check') : icon('close')}</span><span class="run-meta" data-run-meta>${escapeHtml(runMeta(task, now))}</span>${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header>`;
+}
+
+export function runTailHtml(task) {
+  const { done } = summarizeTask(task.events);
   const answer = done?.text ? `<div class="run-answer">${inlineMarkdown(done.text)}</div>` : '';
   const denied = done?.denied?.length ? `<p class="run-denied">${icon('lock')} Не разрешено в этом режиме: ${escapeHtml([...new Set(done.denied)].join(', '))}. Выбери режим выше, если нужно.</p>` : '';
-  const live = active ? `<div class="run-live"><span class="dots"><i></i><i></i><i></i></span>${task.status === 'waiting' ? 'Компьютер не в сети — задача начнётся, когда агент подключится' : task.status === 'running' ? 'Работает…' : 'Передаём задачу…'}</div>` : '';
-  return `<article class="run ${escapeHtml(task.status)}" data-run="${escapeHtml(task.id)}"><header class="run-head"><span class="run-status">${active ? '<i class="spin"></i>' : task.status === 'done' ? icon('check') : icon('close')}</span><span class="run-meta" data-run-meta>${meta.map(escapeHtml).join(' · ')}</span>${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header><div class="run-steps">${body}${live}</div>${answer}${denied}</article>`;
+  return `<div class="run-tail" data-run-tail>${answer}${denied}</div>`;
+}
+
+export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null } = {}) {
+  const blocks = runBlocks(task, opened);
+  remember?.(blocks);
+  return `<article class="run ${escapeHtml(task.status)}" data-run="${escapeHtml(task.id)}">${runHeadHtml(task, { canCancel, now })}<div class="run-steps">${blocks.map(block => block.html).join('')}</div>${runTailHtml(task)}</article>`;
 }
