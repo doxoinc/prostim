@@ -58,7 +58,8 @@ echo "  подсети $subnets, группа $group"
 
 say "Образ NVIDIA от AWS (Ubuntu 22.04, драйвер видеокарты уже стоит)"
 ami=$(aws ssm get-parameter --name "$IMAGE_PARAM" --query Parameter.Value --output text)
-read -r name root size < <(aws ec2 describe-images --image-ids "$ami" --query 'Images[0].[Name,RootDeviceName,BlockDeviceMappings[0].Ebs.VolumeSize]' --output text)
+# The name has spaces: it comes last and takes the rest of the line.
+read -r root size name < <(aws ec2 describe-images --image-ids "$ami" --query 'Images[0].[RootDeviceName,BlockDeviceMappings[0].Ebs.VolumeSize,Name]' --output text)
 echo "  $ami · $name · корневой диск $root, $size ГБ"
 if [ "${size:-0}" -gt 100 ]; then echo "  Диск образа больше 100 ГБ — поправь disk у gpu и gpuPro в site/server/boxes.mjs"; exit 1; fi
 
