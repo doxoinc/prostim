@@ -204,6 +204,71 @@ test('a paired device receives tasks and streams events back to the owner', asyn
   assert.equal((await guest('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'read' })).status, 200);
 });
 
+test('chats of a folder: a task goes on in its chat, resumes that chat\'s session of the same program, a new chat starts afresh', async () => {
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'chatowner', name: 'Чаты', password: 'secret12' }, { 'X-Forwarded-For': '10.6.7.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.8.201.9' }, body: JSON.stringify({ code, name: 'Чат-Мак', allow: 'edit' }) }).then(response => response.json());
+  const agent = (url, body) => fetch(`${base}${url}`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(response => response.json());
+  const hello = await agent('/api/agent/hello', { engines: [{ id: 'claude', label: 'Claude Code', ok: true }, { id: 'codex', label: 'Codex', ok: true }], workspaces: [{ key: 'c1', name: 'chats' }], allow: 'edit' });
+  const workspaceId = hello.workspaces.c1;
+  const stream = await fetch(`${base}/api/agent/stream`, { headers: { Authorization: `Bearer ${claim.token}` } });
+  const reader = stream.body.getReader();
+  const commands = new Map();
+  const reading = (async () => {
+    let text = '';
+    for (;;) {
+      const { value, done } = await reader.read().catch(() => ({ done: true }));
+      if (done) return;
+      text += new TextDecoder().decode(value);
+      for (const match of text.matchAll(/event: cmd\ndata: (.+)\n/g)) { const command = JSON.parse(match[1]); if (command.type === 'task') commands.set(command.taskId, command); }
+    }
+  })();
+  const sent = async taskId => { for (let attempt = 0; attempt < 80 && !commands.has(taskId); attempt += 1) await new Promise(resolve => setTimeout(resolve, 25)); return commands.get(taskId); };
+  const send = async body => (await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { mode: 'edit', ...body })).body.task;
+  const finish = (taskId, sessionId) => agent('/api/agent/events', { taskId, status: 'done', events: [{ kind: 'done', ok: true, text: 'Готово', sessionId }] });
+  try {
+    const first = await send({ prompt: 'Сделай меню', engine: 'claude', newChat: true });
+    assert.equal(first.chatId, first.id, 'a new chat is named after its first task');
+    assert.equal((await sent(first.id)).sessionId, null);
+    await finish(first.id, 's-a');
+    const second = await send({ prompt: 'Добавь звук', engine: 'claude', chatId: first.chatId });
+    assert.equal(second.chatId, first.chatId);
+    assert.equal((await sent(second.id)).sessionId, 's-a', 'the chat goes on in its session');
+    await finish(second.id, 's-a2');
+    const switched = await send({ prompt: 'Проверь код', engine: 'codex', chatId: first.chatId });
+    assert.equal(switched.chatId, first.chatId, 'another program goes on in the same chat');
+    assert.equal((await sent(switched.id)).sessionId, null, 'it starts its own session');
+    await finish(switched.id, 'c-1');
+    const other = await send({ prompt: 'Другая игра', engine: 'claude', newChat: true });
+    assert.equal(other.chatId, other.id);
+    assert.equal((await sent(other.id)).sessionId, null, 'a new chat starts afresh');
+    await finish(other.id, 's-b');
+    const older = await send({ prompt: 'Ещё (старая страница)', engine: 'claude', continue: true });
+    assert.equal(older.chatId, other.chatId, 'an older page with «продолжить диалог» goes on in the last chat of that program');
+    assert.equal((await sent(older.id)).sessionId, 's-b');
+    const back = await send({ prompt: 'Вернёмся к меню', engine: 'claude', chatId: first.chatId });
+    assert.equal((await sent(back.id)).sessionId, 's-a2', 'back in the first chat, its newest session of that program goes on');
+    const stranger = await send({ prompt: 'Чужой чат', engine: 'claude', chatId: 'k-nope' });
+    assert.equal(stranger.chatId, stranger.id, 'an unknown chat becomes a new one');
+
+    const view = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace;
+    assert.equal(view.chats.length, 3);
+    assert.equal(view.chat, stranger.chatId, 'the newest chat opens first');
+    const firstChat = view.chats.find(chat => chat.id === first.chatId);
+    assert.equal(firstChat.count, 4);
+    assert.deepEqual(firstChat.engines, ['claude', 'codex']);
+    assert.equal(firstChat.title, 'Сделай меню');
+    const opened = (await owner('GET', `/api/workspaces/${workspaceId}?chat=${first.chatId}`)).body.workspace;
+    assert.equal(opened.chat, first.chatId);
+    assert.deepEqual(opened.tasks.map(task => task.id), [first.id, second.id, switched.id, back.id]);
+    assert.ok(opened.tasks.every(task => task.chatId === first.chatId));
+  } finally {
+    await reader.cancel().catch(() => {});
+    await reading;
+  }
+});
+
 test('media uploads: owner-only reuse, type sniffing and byte ranges for video', async () => {
   const dave = client();
   const eve = client();
@@ -1187,8 +1252,9 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
 
     // Tasks: the chosen model and level go to the program; one it did not list is not passed on.
     const workspaceId = first.id;
+    // Each of these tasks starts a chat of its own, named after it.
     const taskDone = async taskId => until(async () => {
-      const view = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace;
+      const view = (await owner('GET', `/api/workspaces/${workspaceId}?chat=${taskId}`)).body.workspace;
       const task = view.tasks.find(item => item.id === taskId);
       return ['done', 'error'].includes(task?.status) ? task : null;
     }, `task ${taskId}`);
@@ -1329,6 +1395,43 @@ test('the screen of a computer with a desktop: the page and the agent meet on th
   } finally {
     agent.kill('SIGTERM');
     vnc.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('an older agent updates itself from the site between tasks and comes back as the new one', async t => {
+  if (process.platform === 'win32') { t.skip('stand-in programs are scripts with a shebang'); return; }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-update-'));
+  const project = path.join(home, 'game');
+  await mkdir(project);
+  const latest = /const VERSION = '([\d.]+)'/.exec(await readFile(path.join(root, 'agent/prostim-agent.mjs'), 'utf8'))[1];
+  const old = path.join(home, 'prostim-agent.mjs');
+  await writeFile(old, (await readFile(path.join(root, 'agent/prostim-agent.mjs'), 'utf8')).replace(`const VERSION = '${latest}'`, "const VERSION = '0.0.1'"));
+  await writeFile(path.join(home, 'claude'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; elif [ "$1" = "auth" ]; then echo "{\\"loggedIn\\":false}"; fi\n', { mode: 0o755 });
+  await writeFile(path.join(home, 'codex'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.0.0"; else echo "Not logged in"; fi\n', { mode: 0o755 });
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'updateowner', name: 'Обновление', password: 'secret12' }, { 'X-Forwarded-For': '10.6.4.1' });
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.8.200.9' }, body: JSON.stringify({ code, name: 'Старый' }) }).then(response => response.json());
+  const configFile = path.join(home, '.prostim', 'agent.json');
+  await mkdir(path.dirname(configFile), { recursive: true });
+  await writeFile(configFile, JSON.stringify({ server: base, token: claim.token, deviceId: claim.deviceId, workspaces: [] }));
+  const agent = spawn(process.execPath, [old, '--dir', project, '--allow', 'edit'], { env: { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: configFile, PROSTIM_CLAUDE: path.join(home, 'claude'), PROSTIM_CODEX: path.join(home, 'codex'), PROSTIM_NO_UPDATE: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let said = '';
+  agent.stdout.on('data', chunk => { said += chunk; });
+  agent.stderr.on('data', chunk => { said += chunk; });
+  try {
+    for (let attempt = 0; attempt < 160; attempt += 1) {
+      const device = (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.name === 'game')?.device;
+      if (device?.online && device.version === latest) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    const device = (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.name === 'game')?.device;
+    assert.equal(device?.version, latest, `the agent came back as the newest one; it said:\n${said}`);
+    assert.equal(device.online, true);
+    assert.match(await readFile(old, 'utf8'), new RegExp(`const VERSION = '${latest.replace(/\./g, '\\.')}'`), 'its file was replaced in place');
+  } finally {
+    agent.kill('SIGTERM');
     await rm(home, { recursive: true, force: true });
   }
 });

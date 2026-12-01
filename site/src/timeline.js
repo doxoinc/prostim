@@ -162,6 +162,13 @@ function shotsHtml(steps, taskId = '', key = '') {
   return `<div class="tstep shots"${key ? ` data-key="${key}"` : ''}>${items}</div>`;
 }
 
+// An error that names its fix gets a button that leads there: a sign-in on the cloud computer, the cloud balance.
+function fixButton(hint = '') {
+  if (/Свои аккаунты/.test(hint)) return '<button type="button" class="fix-link" data-action="guide-fix" data-href="#/ai/connect/box" data-target=".box-accounts" data-say="Войди здесь">Войти</button>';
+  if (/баланс|пополни/i.test(hint)) return '<button type="button" class="fix-link" data-action="cloud-topup">Пополнить</button>';
+  return '';
+}
+
 function stepHtml(step, key = '', open = false) {
   if (step.kind === 'start') return keyed(`<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`, key);
   if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
@@ -170,7 +177,7 @@ function stepHtml(step, key = '', open = false) {
   if (step.kind === 'notice') return keyed(`<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`, key);
   if (step.kind === 'image') return shotsHtml([step], '', key);
   if (step.kind === 'changes') return keyed(`<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`, key);
-  if (step.kind === 'error') return keyed(`<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}</div></div>`, key);
+  if (step.kind === 'error') return keyed(`<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}${fixButton(step.hint)}</div></div>`, key);
   return '';
 }
 

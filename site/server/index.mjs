@@ -327,7 +327,7 @@ function workspaceAudience(workspace) {
 
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { id: task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
+  return { id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
     model: task.model || '', effort: task.effort || '', cloud: task.cloud ? { usd: task.cloud.usd, input: task.cloud.input, output: task.cloud.output, cacheRead: task.cloud.cacheRead || 0, requests: task.cloud.requests, model: task.cloud.model || '', own: Boolean(task.cloud.own) } : null, cloudIssue: task.cloudIssue || '' };
 }
 
@@ -364,10 +364,35 @@ function deviceEngines(device) {
   return engines;
 }
 
-function workspaceView(workspace, userId, detailed = false) {
+/* Chats of a folder, like the sessions of Claude Code and Codex: a task goes on in the chat it was sent to, and
+   resumes that chat's session of the same program. Tasks from before chats join the chat of the session they
+   resumed, or open one of their own. */
+function folderTasks(workspaceId) {
+  const tasks = Object.values(D.tasks).filter(task => task.workspaceId === workspaceId).sort((left, right) => left.createdAt - right.createdAt);
+  const bySession = new Map();
+  for (const task of tasks) {
+    if (!task.chatId) task.chatId = (task.resumeSessionId && bySession.get(task.resumeSessionId)) || task.id;
+    if (task.sessionId) bySession.set(task.sessionId, task.chatId);
+  }
+  return tasks;
+}
+
+function chatList(tasks) {
+  const chats = new Map();
+  for (const task of tasks) {
+    const chat = chats.get(task.chatId) || { id: task.chatId, title: clip(task.prompt, 80), createdAt: task.createdAt, updatedAt: task.createdAt, count: 0, engines: [] };
+    chat.updatedAt = task.createdAt;
+    chat.count += 1;
+    if (!chat.engines.includes(task.engine)) chat.engines.push(task.engine);
+    chats.set(task.chatId, chat);
+  }
+  return [...chats.values()].sort((left, right) => right.updatedAt - left.updatedAt);
+}
+
+function workspaceView(workspace, userId, detailed = false, chatId = '') {
   const device = D.devices[workspace.deviceId];
   const owner = D.users[workspace.ownerId];
-  const tasks = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id).sort((left, right) => left.createdAt - right.createdAt);
+  const tasks = folderTasks(workspace.id);
   const view = {
     id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
@@ -376,7 +401,10 @@ function workspaceView(workspace, userId, detailed = false) {
     taskCount: tasks.length
   };
   if (detailed) {
-    view.tasks = tasks.slice(-30).map(task => ({ ...taskSummary(task), events: task.events }));
+    const chats = chatList(tasks);
+    view.chats = chats.slice(0, 60);
+    view.chat = chats.some(chat => chat.id === chatId) ? chatId : chats[0]?.id || '';
+    view.tasks = tasks.filter(task => task.chatId === view.chat).slice(-60).map(task => ({ ...taskSummary(task), events: task.events }));
     if (view.role === 'owner') view.shares = (workspace.shares || []).map(share => ({ ...personRef(share.userId), role: share.role }));
     if (view.role === 'owner' && workspace.guide) view.guide = workspace.guide;
   }
@@ -3105,10 +3133,10 @@ on('GET', '/api/workspaces', async ({ user }) => {
   return { workspaces: Object.values(D.workspaces).filter(workspace => roleFor(workspace, user.id)).map(workspace => workspaceView(workspace, user.id)) };
 });
 
-on('GET', '/api/workspaces/:id', async ({ user, params }) => {
+on('GET', '/api/workspaces/:id', async ({ user, params, query }) => {
   needUser(user);
   const { workspace } = requireWorkspace(params.id, user);
-  return { workspace: workspaceView(workspace, user.id, true) };
+  return { workspace: workspaceView(workspace, user.id, true, String(query?.get('chat') || '')) };
 });
 
 on('POST', '/api/workspaces/:id/tasks', async ({ user, params, body }) => {
@@ -3145,11 +3173,14 @@ function createTask(user, workspaceId, body, extra = {}) {
     ...(ownModel ? { model: ownModel.id } : {}),
     ...(ownLevels.includes(body.effort) ? { effort: body.effort } : {})
   } : {};
-  let resumeSessionId = null;
-  if (body.continue) {
-    const previous = Object.values(D.tasks).filter(task => task.workspaceId === workspace.id && task.engine === engine && task.sessionId).sort((left, right) => right.createdAt - left.createdAt)[0];
-    resumeSessionId = previous?.sessionId || null;
-  }
+  // The chat: the one it was sent to, a new one, or (an older page with «продолжить диалог») the last one of
+  // this program. The session of the same program in that chat goes on; another program starts its own.
+  const here = folderTasks(workspace.id);
+  const taskId = `k-${randomUUID().slice(0, 12)}`;
+  let chatId = body.newChat ? '' : here.some(task => task.chatId === String(body.chatId || '')) ? String(body.chatId) : '';
+  if (!chatId && body.continue && !body.newChat) chatId = here.filter(task => task.engine === engine && task.sessionId).at(-1)?.chatId || '';
+  const previous = chatId ? here.filter(task => task.chatId === chatId && task.engine === engine && task.sessionId).at(-1) : null;
+  const resumeSessionId = previous?.sessionId || null;
   const attachments = (Array.isArray(body.attachments) ? body.attachments.slice(0, 8) : []).map(id => {
     const meta = D.uploads[String(id)];
     if (!meta || meta.type !== 'file' || meta.userId !== user.id) fail(400, 'Вложение не найдено, загрузи его ещё раз');
@@ -3158,7 +3189,7 @@ function createTask(user, workspaceId, body, extra = {}) {
   // «В обновления поста»: when the task is done, its result becomes an update of the post linked to the folder.
   const post = body.publish === true && mode !== 'read' ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === user.id) : null;
   const auto = post ? { projectId: post.id, autoPublish: true } : {};
-  const task = { id: `k-${randomUUID().slice(0, 12)}`, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
+  const task = { id: taskId, chatId: chatId || taskId, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
   D.tasks[task.id] = task;
   const delivered = deliverTask(task);
   updateTask(task, { status: delivered ? 'sent' : 'waiting' });
@@ -3434,7 +3465,8 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   // A sign-in finished on the computer, or an engine went missing: the pages showing it learn at once.
   if (changed.length || body.first || enginesChanged) notifyDevice(device);
   if (screenBefore !== device.screen) { const box = boxes.byDevice(device.id); if (box) pushTo([box.ownerId], 'box', { status: box.status }); }
-  return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device) };
+  // The newest agent the site hands out: an older one updates itself between tasks.
+  return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device), agent: AGENT_LATEST };
 });
 
 on('POST', '/api/agent/reply', async ({ device, request }) => {

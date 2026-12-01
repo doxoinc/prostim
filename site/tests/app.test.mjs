@@ -385,10 +385,10 @@ test('dotop’s own ads: Plus comes up on the second ad slot and every third aft
 test('the open post signs its actions and colours the ones taken: support on, then off again', () => {
   const app = createApp();
   const html = () => runInContext(`postActionsHtml(demoProjects.find(project => project.handle !== 'me'))`, app.context);
-  assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"[^>]*>.*<span>Поддержать<\/span>/);
-  for (const label of ['Поддержать', 'Поделиться', 'Ещё']) assert.match(html(), new RegExp(`<span>${label}</span>`));
+  assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"[^>]*>.*<span>Нравится<\/span>/);
+  for (const label of ['Нравится', 'Поделиться', 'Ещё']) assert.match(html(), new RegExp(`<span>${label}</span>`));
   runInContext(`state.votes = [demoProjects.find(project => project.handle !== 'me').id]`, app.context);
-  assert.match(html(), /class="pact vote on"[^>]*aria-pressed="true"[^>]*>.*<span>Поддержано<\/span>/);
+  assert.match(html(), /class="pact vote on"[^>]*aria-pressed="true"[^>]*>.*<span>Нравится<\/span>/);
   runInContext('state.votes = []', app.context);
   assert.match(html(), /class="pact vote "[^>]*aria-pressed="false"/);
 });
@@ -496,9 +496,9 @@ test('support on a post: one row with «Поддержать» that opens the gi
   };
   const funding = { goal: 1000, raised: 250, people: 3, text: 'Звук для второй главы', link: 'https://boosty.to/rover', investors: true, supporters: [{ handle: 'a', name: 'Аня', amount: 200 }], recent: [{ handle: 'a', name: 'Аня', gift: 'flame', amount: 100, text: 'Жду!', at: 1 }] };
   const visitor = html('author', funding);
-  assert.match(visitor, /<span class="support-sum">250 из 1\s000 искр<\/span> · 3 человека<\/small>/, 'the row says what is raised and by how many');
+  assert.match(visitor, /<b>Сбор на проект<\/b><small>3 человека<\/small>/, 'the row says how many helped');
+  assert.doesNotMatch(visitor, /class="support-sum"|250 из|progressbar/, 'not how much was raised');
   assert.match(visitor, /<button class="support-open" data-action="support-open" data-id="p1">/, 'one button, straight to the gift panel');
-  assert.match(visitor, /aria-valuenow="25"/, '250 of 1000 is a quarter');
   assert.doesNotMatch(visitor, /<details|data-action="gift"|gift-grid/, 'no fold and no gift buttons on the post itself');
   assert.match(visitor, /data-action="supporters" data-id="p1"/, 'faces of who helped');
   assert.doesNotMatch(visitor, /invest|Инвестиции/, 'financing has a card of its own, not a button among the gifts');
@@ -511,7 +511,8 @@ test('support on a post: one row with «Поддержать» that opens the gi
   const author = html('fan', funding);
   assert.doesNotMatch(author, /support-open/, 'no support for yourself');
   assert.match(author, /data-action="funding-edit"/);
-  assert.doesNotMatch(html('author', { goal: 500, raised: 0, people: 0 }), /человек/, 'nobody yet: just the sum');
+  assert.doesNotMatch(html('author', { goal: 500, raised: 0, people: 0 }), /человек|<small>/, 'nobody yet: just the title');
+  assert.match(author, /<span class="support-sum">250 из 1\s000 искр<\/span>/, 'the author still sees the sum');
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
   assert.match(empty, /Включить поддержку проекта/);
   runInContext('online = false;', app.context);
@@ -613,6 +614,34 @@ test('Claude Code and Codex on the computer: the second button picks their model
   assert.doesNotMatch(runInContext(`enginePickerHtml(${old}, [{ id: 'claude', label: 'Claude Code', ok: true }], 'claude')`, app.context), /tune-chip|task-effort/);
 });
 
+test('chats of a folder: a bar names the open chat, «+» starts a new one, a line marks a change of program or model', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [], config: {} };`, app.context);
+  const turn = (id, engine, model) => ({ id, chatId: 'k-1', prompt: id, engine, model, mode: 'edit', status: 'done', createdAt: 2, events: [] });
+  const detail = { id: 'w1', device: { name: 'Мак' }, chat: 'k-1', chats: [{ id: 'k-1', title: 'Сделай меню', createdAt: 1, updatedAt: 3, count: 3, engines: ['claude', 'codex'] }, { id: 'k-9', title: 'Другое', createdAt: 0, updatedAt: 0, count: 1, engines: ['claude'] }], tasks: [turn('t1', 'claude', 'opus'), turn('t2', 'claude', 'opus'), turn('t3', 'codex', ''), turn('t4', 'claude', 'sonnet')] };
+  runInContext(`ai.details.set('w1', ${JSON.stringify(detail)})`, app.context);
+  const bar = runInContext(`chatBarHtml(ai.details.get('w1'))`, app.context);
+  assert.match(bar, /data-action="chat-pick"[^>]*>.*<span>Сделай меню<\/span><small>2<\/small>/, 'the open chat and how many there are');
+  assert.match(bar, /class="icon-btn chat-new" data-action="chat-new" data-id="w1" aria-label="Новый чат" >/);
+  const runs = runInContext(`runsHtml(ai.details.get('w1'))`, app.context);
+  assert.equal((runs.match(/class="turn-switch"/g) || []).length, 2, 'Codex after Claude Code, then Claude Code on another model');
+  assert.match(runs, /turn-switch">.*?<span>Codex<\/span>/);
+  assert.match(runs, /turn-switch">.*?<span>Claude Code · sonnet<\/span>/);
+  assert.equal(runInContext(`chatSwitchHtml({ engine: 'claude', model: 'opus' }, { engine: 'claude', model: '' })`, app.context), '', 'an unknown model is no change');
+  // A new chat: an empty page with its name, «+» spent; the first task opens it, the turns of the old chat go.
+  runInContext(`ai.chat = { w1: 'new' }`, app.context);
+  assert.match(runInContext(`chatBarHtml(ai.details.get('w1'))`, app.context), /<span>Новый чат<\/span>.*aria-label="Новый чат" disabled/);
+  assert.match(runInContext(`runsHtml(ai.details.get('w1'))`, app.context), /runs-empty/);
+  runInContext(`joinChat(ai.details.get('w1'), { id: 'k-5', chatId: 'k-5', prompt: 'Новая игра', engine: 'codex', createdAt: 9 })`, app.context);
+  runInContext(`noteChat(ai.details.get('w1'), { id: 'k-5', chatId: 'k-5', prompt: 'Новая игра', engine: 'codex', createdAt: 9 })`, app.context);
+  const joined = JSON.parse(runInContext(`JSON.stringify({ chat: ai.chat.w1, open: ai.details.get('w1').chat, tasks: ai.details.get('w1').tasks.length, first: ai.details.get('w1').chats[0] })`, app.context));
+  assert.equal(joined.chat, 'k-5');
+  assert.equal(joined.open, 'k-5');
+  assert.equal(joined.tasks, 0, 'the turns of the other chat are not shown in this one');
+  assert.equal(joined.first.title, 'Новая игра');
+  assert.equal(joined.first.count, 1, 'a task is counted once, however often it is heard of');
+});
+
 test('a picture the AI showed sits in the task as a small preview that opens the viewer, and a line once it is gone', () => {
   const app = createApp();
   const shown = runInContext(`stepHtml({ kind: 'image', id: 's-abc123.png', name: 'menu.png' })`, app.context);
@@ -632,7 +661,7 @@ test('the cloud computer page: own Claude and ChatGPT accounts, the sign-in step
   assert.match(page, /Свои аккаунты/);
   assert.match(page, /data-action="box-sign-in" data-id="d-1" data-engine="claude"/);
   assert.match(page, /data-action="box-sign-out" data-id="d-1" data-engine="codex"/);
-  assert.match(page, /dotop его не хранит/);
+  assert.doesNotMatch(page, /не хранит/, 'the sign-in stays between starts');
   runInContext(`ai.signIn = { engine: 'claude', url: 'https://claude.ai/oauth/authorize?x=1', needsCode: true }`, app.context);
   const claude = runInContext(`boxAccountsHtml(${view()})`, app.context);
   assert.match(claude, /href="https:\/\/claude\.ai\/oauth\/authorize\?x=1" target="_blank"/);

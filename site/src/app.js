@@ -104,7 +104,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, continueChat: true, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, chat: {}, expanded: new Set(), treeFilter: '', sending: false };
 // The task chat of a project: whether it follows its end, where the page was, whether the bars are folded.
 const chatView = { stick: true, lastY: 0, reading: false };
 
@@ -2096,7 +2096,7 @@ function peekQuickHtml(project) {
   const id = escapeHtml(project.id);
   const voted = state.votes.includes(project.id);
   const saved = state.saved.includes(project.id);
-  return `<button role="menuitem" class="${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}">${icon('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span></button><button role="menuitem" class="${saved ? 'on' : ''}" data-action="save" data-id="${id}" aria-pressed="${saved}">${icon('bookmark')}<span>${saved ? 'Сохранено' : 'Сохранить'}</span></button><button role="menuitem" data-action="share" data-id="${id}">${icon('share')}<span>Поделиться</span></button>`;
+  return `<button role="menuitem" class="${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}">${icon('up')}<span>Нравится</span></button><button role="menuitem" class="${saved ? 'on' : ''}" data-action="save" data-id="${id}" aria-pressed="${saved}">${icon('bookmark')}<span>${saved ? 'Сохранено' : 'Сохранить'}</span></button><button role="menuitem" data-action="share" data-id="${id}">${icon('share')}<span>Поделиться</span></button>`;
 }
 
 function peekHtml(project, thumb = '') {
@@ -2453,7 +2453,7 @@ function railInner(project, pop = '') {
   const saved = state.saved.includes(project.id);
   const followed = state.follows.includes(project.handle);
   const follow = isMine(project.handle) ? '' : `<button class="rail-follow ${followed ? 'on' : ''}" data-action="follow" data-handle="${handle}" aria-pressed="${followed}" aria-label="${followed ? 'Отписаться' : 'Подписаться'}">${icon(followed ? 'check' : 'plus')}</button>`;
-  return `<div class="rail-author"><button class="rail-avatar" data-action="profile" data-handle="${handle}" aria-label="Автор: ${escapeHtml(project.author)}">${ringAvatar(project, '', userByHandle(project.handle), true)}</button>${follow}</div>${railButton('vote', id, 'up', voteCount(project), voted, 'Поддержать', pop === 'vote')}${railButton('comments', id, 'comment', commentCount(project), false, 'Комментарии')}${railButton('save', id, 'bookmark', '', saved, saved ? 'Убрать из сохранённого' : 'Сохранить', pop === 'save')}${railButton('share', id, 'share', '', false, 'Поделиться')}${railButton('post-menu', id, 'more', '', false, 'Ещё')}`;
+  return `<div class="rail-author"><button class="rail-avatar" data-action="profile" data-handle="${handle}" aria-label="Автор: ${escapeHtml(project.author)}">${ringAvatar(project, '', userByHandle(project.handle), true)}</button>${follow}</div>${railButton('vote', id, 'up', voteCount(project), voted, voted ? 'Убрать «Нравится»' : 'Нравится', pop === 'vote')}${railButton('comments', id, 'comment', commentCount(project), false, 'Комментарии')}${railButton('save', id, 'bookmark', '', saved, saved ? 'Убрать из сохранённого' : 'Сохранить', pop === 'save')}${railButton('share', id, 'share', '', false, 'Поделиться')}${railButton('post-menu', id, 'more', '', false, 'Ещё')}`;
 }
 
 function syncRails(pop = {}) {
@@ -2947,10 +2947,10 @@ function renderProfile(handle, tab) {
   if (!person) return `<div class="page">${emptyState('user', 'Автор не найден', '<a class="btn btn-ghost" href="#/feed">В ленту</a>')}</div>`;
   const myRating = remote?.myRatings?.[handle];
   const stats = online
-    ? [[person.projects ?? owned.length, 'проектов'], [person.followers ?? 0, 'подписчиков', 'people', 'followers'], [person.following ?? 0, 'подписок', 'people', 'following'], ...(person.help ? [[person.help.points, person.help.title.toLowerCase(), 'help-info']] : [])]
+    ? [[person.projects ?? owned.length, 'проектов'], [person.followers ?? 0, 'подписчиков', 'people', 'followers'], [person.following ?? 0, 'подписок', 'people', 'following'], ...(person.help ? [[person.help.points, 'помощь', 'help-info', '', person.help.title]] : [])]
     : mine
       ? [[owned.length, 'проектов'], [state.follows.length, 'подписок'], [state.saved.length, 'сохранено']]
-      : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'поддержали'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
+      : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'нравится'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
   const actions = mine
     ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
@@ -2990,7 +2990,7 @@ function renderProfile(handle, tab) {
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
   const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -3493,7 +3493,7 @@ function fileIcon(path) {
 }
 
 function aiNav(active) {
-  return subnav('ai', [['', 'Проекты'], ['connect', 'Подключить'], ['editor', 'Редактор']], active);
+  return subnav('ai', [['', 'Проекты'], ['connect', 'Подключить'], ...(online ? [] : [['editor', 'Редактор']])], active);
 }
 
 function renderAi(current) {
@@ -3602,7 +3602,7 @@ function renderAiHub() {
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
   const shared = ai.workspaces.filter(workspace => workspace.role !== 'owner' && workspace.present);
   const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
-  return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${aiHowHtml()}</div>`;
+  return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length ? '' : aiHowHtml()}</div>`;
 }
 
 // My computers, from the projects they carry: each can be unlinked right here.
@@ -3737,7 +3737,7 @@ function boxAccountsHtml(view) {
       : `<button class="btn btn-primary btn-xs" data-action="box-sign-in" data-id="${escapeHtml(box.deviceId)}" data-engine="${account.engine}">Войти</button>`;
     return `<div class="account-row ${account.signedIn ? 'on' : ''}"><span class="account-mark">${icon(account.engine === 'codex' ? 'code' : 'sparkle')}</span><span class="account-text"><b>${name}</b><small>${account.signedIn ? `${account.engine === 'codex' ? 'Codex' : 'Claude Code'} работает по твоей подписке` : `${account.engine === 'codex' ? 'Codex' : 'Claude Code'} · вход не выполнен`}</small></span>${account.signedIn ? icon('check') : ''}${button}</div>${flow}${failed}`;
   }).join('');
-  return `<section class="block box-accounts">${intro}<div class="account-list">${rows}</div><p class="fine">После остановки облачного ПК вход нужно повторить — dotop его не хранит.</p></section>`;
+  return `<section class="block box-accounts">${intro}<div class="account-list">${rows}</div></section>`;
 }
 
 function signInStepsHtml(deviceId, signIn) {
@@ -3770,7 +3770,7 @@ function engineCommand() {
 }
 
 function computerSetupHtml(expired, minutes, status) {
-  const engine = `<div class="cstep-row">${chipRadio('pair-engine', [['claude', 'Claude Code', 'code'], ['codex', 'Codex', 'sparkle']], ai.pairEngine || 'claude')}${chipRadio('pair-os', [['unix', 'macOS · Linux', 'monitor'], ['win', 'Windows', 'grid']], ai.pairOs)}</div>${codeBlock(engineCommand())}${cloudFor(ai.pairEngine === 'codex' ? 'gpt' : 'claude') ? `<small class="cstep-hint">${icon('cloud')} Вход в аккаунт не нужен — модели через облако dotop</small>` : `<small class="cstep-hint">Потом войди: ${ai.pairEngine === 'codex' ? '<code>codex login</code>' : '<code>/login</code> в <code>claude</code>'}</small>`}`;
+  const engine = `<div class="cstep-row">${chipRadio('pair-engine', [['claude', 'Claude Code', 'code'], ['codex', 'Codex', 'sparkle']], ai.pairEngine || 'claude')}${chipRadio('pair-os', [['unix', 'macOS · Linux', 'monitor'], ['win', 'Windows', 'grid']], ai.pairOs)}</div>${codeBlock(engineCommand())}<small class="cstep-hint">Потом войди: ${ai.pairEngine === 'codex' ? '<code>codex login</code>' : '<code>/login</code> в <code>claude</code>'}</small>`;
   return `<ol class="csteps">${connectStep('download', 'Движок', engine, 'ai-engines')}${connectStep('shield', 'Доступ', accessChips(), 'ai-access')}${connectStep('code', 'В папке проекта', `${codeBlock(agentCommand(), 'Скопировать команду')}${pairCodeHtml(expired, minutes)}`, 'ai-computer')}${connectStep('check', 'Готово', status)}</ol>`;
 }
 
@@ -3891,8 +3891,10 @@ async function loadWorkspace(id, { force = false } = {}) {
   if (!force && failedLately(`workspace:${id}`)) return;
   ai.loading.add(id);
   try {
-    const { workspace } = await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}`);
+    const chat = ai.chat?.[id];
+    const { workspace } = await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}${chat && chat !== 'new' ? `?chat=${encodeURIComponent(chat)}` : ''}`);
     ai.details.set(id, workspace);
+    if (ai.chat?.[id] !== 'new') ai.chat = { ...(ai.chat || {}), [id]: workspace.chat || '' };
     ai.errors.delete(id);
     noteFailure(`workspace:${id}`, false);
   } catch (error) {
@@ -4250,11 +4252,10 @@ function composerHtml(detail) {
   if (!modes.includes(ai.mode)) ai.mode = modes.includes('edit') ? 'edit' : modes[0];
   const engines = (detail.device?.engines || []).filter(engine => engine.ok);
   const engine = ai.engine[detail.id] || engines[0]?.id || 'demo';
-  const hasSession = (detail.tasks || []).some(task => task.engine === engine && task.events?.some(event => event.sessionId));
   const notReady = (detail.device?.engines || []).filter(item => !item.ok && item.note);
   const post = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = post && ai.mode !== 'read' ? `<label class="to-update ${ai.publish?.[detail.id] ? 'on' : ''}" title="Когда задача закончится, результат станет обновлением поста, подписчики получат уведомление"><input type="checkbox" name="task-publish" ${ai.publish?.[detail.id] ? 'checked' : ''}>${icon('bell')}<span>В обновления «${escapeHtml(post.title)}»</span></label>` : '';
-  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${tunePopHtml(detail, engine)}${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button>${hasSession ? `<label class="continue" title="Продолжить диалог: ИИ помнит прошлые задачи этой папки"><input type="checkbox" name="task-continue" ${ai.continueChat ? 'checked' : ''} aria-label="Продолжить диалог">${icon('comment')}<span>продолжить диалог</span></label>` : ''}<span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}</p>` : ''}</form>`;
+  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${tunePopHtml(detail, engine)}${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button><span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}${/Свои аккаунты/.test(notReady[0].note) ? ` <button type="button" class="fix-link" data-action="guide-fix" data-href="#/ai/connect/box" data-target=".box-accounts" data-say="Войди здесь">Войти</button>` : ` <button type="button" class="fix-link" data-action="engines-info" data-id="${escapeHtml(detail.id)}">Исправить</button>`}</p>` : ''}</form>`;
 }
 
 // Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
@@ -4295,12 +4296,12 @@ function taskCostHtml(task) {
 }
 
 function runsHtml(detail) {
-  const tasks = detail.tasks || [];
+  const tasks = ai.chat?.[detail.id] === 'new' ? [] : detail.tasks || [];
   if (!tasks.length) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', 'Что изменилось в последних коммитах?'];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  return tasks.map(task => `<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -4319,7 +4320,7 @@ function renderWorkspace(id, tab = '') {
   if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
-  else content = `${guideBannerHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
+  else content = `${guideBannerHtml(detail)}${chatBarHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
   return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
 }
 
@@ -4545,6 +4546,69 @@ function closeBoxScreen(fromHistory = false) {
 
 if (typeof window.addEventListener === 'function') window.addEventListener('popstate', () => { if (document.querySelector?.('#screen')?.open && !history.state?.screen) closeBoxScreen(true); });
 
+/* Chats of a folder: the bar above the runs says which one is open and opens the others; «+» starts a new one.
+   Between two turns where the program or the model changed, a quiet line says what the next one ran on. */
+const chatEngineNames = { claude: 'Claude Code', codex: 'Codex', cloud: 'Облако · Claude', 'cloud-gpt': 'Облако · GPT', demo: 'Демо' };
+const turnModel = task => task.model || task.cloud?.model || (task.events || []).find(event => event.kind === 'start')?.model || '';
+
+function chatSwitchHtml(before, task) {
+  if (!before) return '';
+  const was = `${before.engine}|${turnModel(before)}`;
+  const now = `${task.engine}|${turnModel(task)}`;
+  if (was === now || (before.engine === task.engine && (!turnModel(before) || !turnModel(task)))) return '';
+  return `<div class="turn-switch">${icon('refresh')}<span>${escapeHtml([chatEngineNames[task.engine] || task.engine, turnModel(task)].filter(Boolean).join(' · '))}</span></div>`;
+}
+
+function chatBarHtml(detail) {
+  const chats = detail.chats || [];
+  const fresh = ai.chat?.[detail.id] === 'new';
+  if (!chats.length && !fresh) return '';
+  const open = chats.find(chat => chat.id === detail.chat);
+  const title = fresh ? 'Новый чат' : open?.title || 'Чат';
+  return `<div class="chat-bar"><button class="chat-pick" data-action="chat-pick" data-id="${escapeHtml(detail.id)}" aria-label="Чаты этой папки: ${escapeHtml(title)}">${icon('comment')}<span>${escapeHtml(title)}</span>${chats.length > 1 ? `<small>${chats.length}</small>` : ''}${icon('chevronDown')}</button><button class="icon-btn chat-new" data-action="chat-new" data-id="${escapeHtml(detail.id)}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
+}
+
+function openChatPicker(workspaceId) {
+  const detail = ai.details.get(workspaceId);
+  if (!detail) return;
+  const rows = (detail.chats || []).map(chat => `<button class="chat-row ${chat.id === detail.chat && ai.chat?.[workspaceId] !== 'new' ? 'on' : ''}" data-action="chat-open" data-workspace="${escapeHtml(workspaceId)}" data-id="${escapeHtml(chat.id)}"><span class="chat-row-main"><b>${escapeHtml(chat.title)}</b><small>${escapeHtml(timeAgo(chat.updatedAt))} · ${chat.count} · ${escapeHtml(chat.engines.map(engine => chatEngineNames[engine] || engine).join(', '))}</small></span>${chat.id === detail.chat ? icon('check') : ''}</button>`).join('');
+  showDialog(`<div class="sheet-body chat-picker"><div class="chat-picker-head"><h2 id="modal-title">Чаты</h2><button class="btn btn-primary btn-sm" data-action="chat-new" data-id="${escapeHtml(workspaceId)}">${icon('plus')} Новый</button></div><div class="chat-list">${rows}</div></div>`, { kind: 'chats', id: workspaceId });
+}
+
+function startChat(workspaceId) {
+  if (modal.open) closeAnimated();
+  ai.chat = { ...(ai.chat || {}), [workspaceId]: 'new' };
+  renderKeepingInput();
+  setTimeout(() => document.querySelector?.(`#task-form[data-id="${workspaceId}"] textarea`)?.focus?.(), 60);
+}
+
+async function openChat(workspaceId, chatId) {
+  if (modal.open) closeAnimated();
+  ai.chat = { ...(ai.chat || {}), [workspaceId]: chatId };
+  await loadWorkspace(workspaceId, { force: true });
+  renderKeepingInput();
+  scrollRunsToEnd();
+}
+
+// The task just sent opens (or goes on) its chat.
+function joinChat(detail, task) {
+  if (!task.chatId) return;
+  if (ai.chat?.[detail.id] === 'new' || detail.chat !== task.chatId) detail.tasks = detail.tasks.filter(item => item.chatId === task.chatId);
+  detail.chat = task.chatId;
+  ai.chat = { ...(ai.chat || {}), [detail.id]: task.chatId };
+  noteChat(detail, task);
+}
+
+function noteChat(detail, task) {
+  detail.chats ||= [];
+  let chat = detail.chats.find(item => item.id === task.chatId);
+  if (!chat) { chat = { id: task.chatId, title: String(task.prompt || '').slice(0, 80), createdAt: task.createdAt, updatedAt: task.createdAt, count: 0, engines: [] }; detail.chats.unshift(chat); }
+  if (!chat.counted?.includes(task.id)) { chat.count += 1; chat.counted = [...(chat.counted || []), task.id]; }
+  chat.updatedAt = Math.max(chat.updatedAt, task.createdAt || 0);
+  if (!chat.engines.includes(task.engine)) chat.engines.push(task.engine);
+  detail.chats.sort((left, right) => right.updatedAt - left.updatedAt);
+}
+
 // A picture of a task opens in the full-screen viewer with the other pictures of that task.
 function openTaskShots(taskId, shotId) {
   let task = null;
@@ -4568,6 +4632,8 @@ function onTaskEvent({ workspaceId, task, events = [] }) {
   if (current.section === 'ai' && !current.page) renderKeepingInput();
   if (!detail) return;
   let entry = detail.tasks.find(item => item.id === task.id);
+  if (!entry && task.chatId && ai.chat?.[workspaceId] === 'new' && isMine(task.handle)) joinChat(detail, task);
+  else if (!entry && task.chatId && detail.chat && task.chatId !== detail.chat) { noteChat(detail, task); if (visible && !current.more) document.querySelector?.('.chat-bar')?.replaceWith?.(htmlElement(chatBarHtml(detail))); return; }
   const isNew = !entry;
   if (!entry) { entry = { ...task, events: [] }; detail.tasks.push(entry); }
   const known = entry.events.reduce((max, item) => Math.max(max, item.seq || 0), 0);
@@ -4758,7 +4824,7 @@ async function submitTask(form) {
   const engines = (detail.device?.engines || []).filter(engine => engine.ok);
   const engine = String(data.get('task-engine') || ai.engine[id] || engines[0]?.id || 'demo');
   ai.engine[id] = engine;
-  const continueChat = data.has('task-continue') ? data.get('task-continue') === 'on' : false;
+  const fresh = ai.chat?.[id] === 'new' || !detail.chat;
   const publish = data.get('task-publish') === 'on';
   // The model and the level from the second button: the cloud's, or Claude Code's and Codex's on the computer.
   const cloudChoice = { ...(data.get('task-model') ? { model: String(data.get('task-model')) } : {}), ...(data.get('task-effort') ? { effort: String(data.get('task-effort')) } : {}) };
@@ -4767,7 +4833,8 @@ async function submitTask(form) {
     const files = ai.attachments[id] || [];
     await Promise.all(files.filter(item => item.task).map(item => item.task));
     if (files.some(item => item.status === 'error')) throw new Error('Убери файлы с ошибкой');
-    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, continue: continueChat, attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
+    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
+    joinChat(detail, task);
     if (!detail.tasks.some(item => item.id === task.id)) detail.tasks.push(task);
     for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
     ai.attachments[id] = [];
@@ -4777,8 +4844,8 @@ async function submitTask(form) {
     scrollRunsToEnd();
   } catch (error) {
     ai.sending = false;
-    toast(error.message);
     renderKeepingInput();
+    guideTaskError(error.message, document.querySelector?.(`#task-form[data-id="${id}"]`));
   }
 }
 
@@ -4860,7 +4927,7 @@ function interestHtml(project) {
   const votes = voteCount(project);
   const saves = savesCount(project);
   const facts = [
-    `${votes} ${plural(votes, 'поддержал', 'поддержали', 'поддержали')}`,
+    `${votes} нравится`,
     `${saves} ${plural(saves, 'сохранил', 'сохранили', 'сохранили')}`,
     stats.impressions ? `${Math.round(quality.retention * 100)}% досмотрели` : '',
     `${number.format(stats.impressions)} ${plural(stats.impressions, 'показ', 'показа', 'показов')}`
@@ -5030,7 +5097,7 @@ function openPlus() {
   closeLayer();
   const mode = remote?.config?.payments;
   const until = hasPlusNow() ? `<p class="fine">Сейчас Плюс действует до ${plusEndText(remote.account.plusUntil)} — новый месяц добавится сверху.</p>` : '';
-  showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${usd(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul><details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${usd(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
+  showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${usd(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul>${plusPlan.perks.length > 3 ? `<details class="plus-more"><summary>Ещё ${plusPlan.perks.length - 3}</summary><ul class="plus-perks">${plusPlan.perks.slice(3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul></details>` : ''}<details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${usd(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
 }
 
 // The methods the server has on: with one there is nothing to choose; with several a small menu asks.
@@ -5689,8 +5756,7 @@ function stepOneValid(form) {
     const input = form.elements?.[name];
     if (input && !input.value.trim()) {
       showWizardStep(1);
-      input.reportValidity?.();
-      input.focus?.();
+      showFix(input, name === 'title' ? 'Напиши название' : 'Коротко: что это и для кого');
       return false;
     }
   }
@@ -6070,6 +6136,59 @@ function formError(form, message) {
   haptic('error');
   const element = form.querySelector?.('.form-error');
   if (element) element.textContent = message; else toast(message);
+  // The field the message is about is brought into view and ringed in red.
+  const field = fieldFor(form, message);
+  if (field) showFix(field, element ? '' : message);
+  else element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+}
+
+const fieldHints = [[/ник|handle/i, '[name="handle"]'], [/почт|e-mail|email/i, '[name="email"]'], [/парол/i, '[name="password"]'], [/код/i, '[name="code"]'], [/назван/i, '[name="title"]'], [/имя/i, '[name="name"]'], [/ссылк|адрес/i, 'input[type="url"]'], [/ключ/i, '[name="key"]']];
+function fieldFor(form, message) {
+  for (const [pattern, selector] of fieldHints) if (pattern.test(message)) { const field = form.querySelector?.(selector); if (field) return field; }
+  return null;
+}
+
+/* Leading the person to what needs them: the page where it is opens, the thing comes into view, a red ring
+   pulses around it and a red bubble says what to fill in or do. A field loses the ring as soon as it is typed in. */
+function showFix(element, message = '') {
+  if (!element) { if (message) toast(message); return; }
+  element.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  element.classList?.add('needs-fix');
+  setTimeout(() => element.classList?.remove('needs-fix'), 4000);
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName || '')) element.focus?.({ preventScroll: true });
+  if (message) setTimeout(() => showFixTip(element, message), 300);
+  haptic('warn');
+}
+function showFixTip(element, message) {
+  if (typeof document.createElement !== 'function') return;
+  document.querySelector?.('.fix-tip')?.remove?.();
+  const tip = document.createElement('div');
+  tip.className = 'fix-tip';
+  tip.setAttribute('role', 'alert');
+  tip.textContent = message;
+  liftToTop(tip);
+  const box = element.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, box.left + box.width / 2 - tip.offsetWidth / 2));
+  const above = box.top - tip.offsetHeight - 10;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${above > 60 ? above : box.bottom + 10}px`;
+  setTimeout(() => tip.remove(), 4000);
+}
+function guideTo(href, selector, message = '') {
+  const show = () => showFix(document.querySelector?.(selector), message);
+  if (href && location.hash !== href) { location.hash = href; setTimeout(show, 500); } else show();
+}
+if (typeof document.addEventListener === 'function') document.addEventListener('input', event => { event.target?.classList?.remove?.('needs-fix'); document.querySelector?.('.fix-tip')?.remove?.(); });
+
+// A task that cannot go: the reason decides where the person is taken.
+function guideTaskError(message, form) {
+  if (/Опиши задачу/.test(message)) return showFix(form?.querySelector?.('textarea[name="task-prompt"]'), message);
+  if (/режим/i.test(message)) return showFix(form?.querySelector?.('.mode-pick'), message);
+  if (/Плюс/.test(message)) { toast(message); return openPlus(); }
+  if (/баланс|денег|деньги/i.test(message)) { toast(message); return openCloudTopup(); }
+  if (/вложени|файл/i.test(message)) return showFix(form?.querySelector?.('.task-files'), message);
+  if (/движ|engine|вход/i.test(message)) return showFix(form?.querySelector?.('.engine-chip'), message);
+  toast(message);
 }
 
 /* Events */
@@ -6147,7 +6266,12 @@ document.addEventListener('click', async event => {
     try {
       ai.box = await apiCall('POST', action === 'box-start' ? '/api/box/start' : '/api/box/stop', action === 'box-start' ? { size: ai.boxSize || ai.box?.box?.size || 'standard' } : {});
       ai.boxError = '';
-    } catch (error) { ai.boxError = error.message; }
+    } catch (error) {
+      ai.boxError = error.message;
+      if (/в Плюсе/.test(error.message)) openPlus();
+      else if (/баланс/i.test(error.message)) openCloudTopup();
+      else setTimeout(() => showFix(document.querySelector?.('.box-size.on') || document.querySelector?.('.box-page .form-error'), error.message), 50);
+    }
     loadBox(true);
   }
   else if (action === 'box-sign-in') {
@@ -6504,6 +6628,10 @@ document.addEventListener('click', async event => {
     if (game) openViewer([game.header, ...game.shots].map(url => `<img src="${escapeHtml(url)}" alt="${escapeHtml(game.title)}" referrerpolicy="no-referrer" draggable="false">`), Number(target.dataset.index) || 0);
   } else if (action === 'viewer-close') closeViewer();
   else if (action === 'shot-open') openTaskShots(target.dataset.task, target.dataset.shot);
+  else if (action === 'chat-pick') openChatPicker(id);
+  else if (action === 'chat-new') startChat(id);
+  else if (action === 'chat-open') openChat(target.dataset.workspace, id);
+  else if (action === 'guide-fix') guideTo(target.dataset.href, target.dataset.target, target.dataset.say || '');
   else if (action === 'box-screen') openBoxScreen(target.dataset.id);
   else if (action === 'screen-close') closeBoxScreen();
   else if (action === 'screen-keys') document.querySelector('#screen [data-screen-type]')?.focus();
@@ -7087,7 +7215,6 @@ document.addEventListener('change', async event => {
   else if (target.name === 'task-engine') { ai.engine[route().extra] = target.value; renderKeepingInput(); }
   else if (target.name === 'task-model') ai.model = { ...(ai.model || {}), [route().extra]: target.value };
   else if (target.name === 'task-effort') { ai.effort = { ...(ai.effort || {}), [route().extra]: target.value }; target.title = effortHints[target.value] || ''; }
-  else if (target.name === 'task-continue') ai.continueChat = target.checked;
   else if (target.name === 'task-publish') {
     const id = target.closest?.('form')?.dataset.id;
     if (id) { ai.publish = { ...(ai.publish || {}), [id]: target.checked }; target.closest('.to-update')?.classList.toggle('on', target.checked); }
@@ -7470,6 +7597,7 @@ modal.addEventListener('scroll', () => {
   if (sheetDetent === 'half' && modal.scrollTop > 2 && !sheetDrag?.active) setDetent('full');
   // Content scrolled under the handle and the close button fades out instead of running into them.
   modal.classList.toggle('scrolled', modal.scrollTop > 8);
+  floatPostCta();
 }, { passive: true });
 modal.addEventListener('focusin', event => {
   const block = event.target.closest?.('.peb');
@@ -7549,6 +7677,59 @@ document.addEventListener('contextmenu', event => {
   clearTimeout(commentHold);
   openCommentMenu(row.dataset.project, row.dataset.comment, { x: event.clientX, y: event.clientY });
 });
+/* A long press on an icon without words says what it is, like a tooltip on a phone: the name shows above the
+   finger, and letting go does not press the button. Elements with a long press of their own keep it. */
+let pressTip = null;
+function pressLabel(element) {
+  const label = (element.getAttribute?.('aria-label') || element.getAttribute?.('title') || '').trim();
+  const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
+  return label && !text.includes(label) ? label : '';
+}
+// A tip goes into the top layer (a popover), so it shows above an open window too, not under it.
+function liftToTop(tip) {
+  document.body.appendChild(tip);
+  if (typeof tip.showPopover !== 'function') return;
+  tip.setAttribute('popover', 'manual');
+  try { tip.showPopover(); } catch { /* an older browser: it stays a plain fixed element */ }
+}
+function showPressTip(element, label) {
+  document.querySelector?.('.press-tip')?.remove?.();
+  const tip = document.createElement('div');
+  tip.className = 'press-tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.textContent = label;
+  liftToTop(tip);
+  const box = element.getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, box.left + box.width / 2 - width / 2));
+  const above = box.top - tip.offsetHeight - 10;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${above > 8 ? above : box.bottom + 10}px`;
+  haptic('select');
+  setTimeout(() => tip.remove(), 1600);
+}
+document.addEventListener('pointerdown', event => {
+  clearTimeout(pressTip?.timer);
+  pressTip = null;
+  if (event.pointerType !== 'touch') return;
+  const element = event.target.closest?.('button, a, [role="tab"], label.cbtn');
+  if (!element || element.closest('[data-device-menu], .comment[data-comment], .msg-row, #feed .card-media, #viewer, #screen, textarea, input')) return;
+  const label = pressLabel(element);
+  if (!label) return;
+  pressTip = { element, x: event.clientX, y: event.clientY, shown: false };
+  pressTip.timer = setTimeout(() => { if (pressTip?.element === element) { pressTip.shown = true; showPressTip(element, label); } }, 450);
+});
+document.addEventListener('pointermove', event => {
+  if (pressTip && !pressTip.shown && Math.hypot(event.clientX - pressTip.x, event.clientY - pressTip.y) > 10) { clearTimeout(pressTip.timer); pressTip = null; }
+});
+['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, () => { if (pressTip && !pressTip.shown) { clearTimeout(pressTip.timer); pressTip = null; } }));
+// The tap that ends a long press only showed the name.
+document.addEventListener('click', event => {
+  if (pressTip?.shown && event.target.closest?.('button, a, [role="tab"], label.cbtn') === pressTip.element) { event.preventDefault(); event.stopPropagation(); }
+  pressTip = null;
+}, true);
+document.addEventListener('contextmenu', event => { if (pressTip?.element && event.target.closest?.('button, a, [role="tab"], label.cbtn') === pressTip.element) event.preventDefault(); });
+
 let deviceHold = null;
 let deviceHoldStart = null;
 let deviceMenuShownAt = 0;
@@ -8134,12 +8315,13 @@ function supportSectionHtml(project) {
     return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, ссылка для денег, инвесторы</small></span>${icon('chevronRight')}</button>`);
   }
   const { sum, people, bar } = supportProgress(funding);
+  const shown = mine ? `<span class="support-sum">${sum}</span>${people}` : people.replace(/^ · /, '');
   const supporters = (funding.supporters || []).slice(0, 4);
   const faces = supporters.length ? `<button class="support-faces mini" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}</button>` : '';
   const action = mine
     ? `<button class="icon-btn support-edit" data-action="funding-edit" data-id="${pid}" aria-label="Настроить сбор">${icon('pen')}</button>`
     : `<button class="support-open" data-action="support-open" data-id="${pid}">${icon('sparkle')} Поддержать</button>`;
-  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b><small><span class="support-sum">${sum}</span>${people}</small></span>${faces}${action}${bar}</div></section>`;
+  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b>${shown ? `<small>${shown}</small>` : ''}</span>${faces}${action}${mine ? bar : ''}</div></section>`;
 }
 
 // The gift the panel opens with: the biggest one the balance covers, or the smallest.
@@ -8163,8 +8345,7 @@ function openGift(projectId, giftId) {
   const balance = sparksBalance();
   const enough = balance >= gift.price;
   const funding = project.funding || {};
-  const { sum, people, bar } = supportProgress(funding);
-  const goal = `<div class="gift-goal">${funding.text ? `<b>${icon('flag')}${escapeHtml(funding.text)}</b>` : ''}<small>${sum}${people}</small>${bar}</div>`;
+  const goal = funding.text ? `<div class="gift-goal"><b>${icon('flag')}${escapeHtml(funding.text)}</b></div>` : '';
   const host = funding.link ? linkHost(funding.link) : '';
   const extras = funding.link || (funding.supporters || []).length ? `<div class="gift-extras">${funding.link ? externalLink(funding.link, 'link-pill', `${icon('coins')}Деньгами${host ? ` · ${escapeHtml(host)}` : ''}`) : ''}${(funding.supporters || []).length ? `<button class="link-pill" data-action="supporters" data-id="${escapeHtml(project.id)}">${icon('users')}Кто поддержал</button>` : ''}</div>` : '';
   const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}<div class="gift-hero"><i class="gift-ico big g-${gift.id}">${icon(gift.icon)}</i><h3>${escapeHtml(gift.label)}</h3><p>${escapeHtml(gift.hint)}</p><span class="gift-price">${icon('sparkle')}${gift.price}</span></div><div class="gift-pick">${postGifts.map(item => `<button type="button" class="${item.id === gift.id ? 'on' : ''}" data-pick="${item.id}" aria-pressed="${item.id === gift.id}"><i class="gift-ico small g-${item.id}">${icon(item.icon)}</i><small>${item.price}</small></button>`).join('')}</div><textarea class="field" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${icon('send')} Подарить за ${gift.price} ${plural(gift.price, 'искру', 'искры', 'искр')}</button><p class="support-note">${enough ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - gift.price}.` : `Нужно ${gift.price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`}</p>${extras}</div>`, 'gift');
@@ -9752,11 +9933,8 @@ function postActionsHtml(project) {
     ];
   } else {
     const voted = state.votes.includes(project.id);
-    const watching = watchingList().includes(project.id);
     items = [
-      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать поддержку' : 'Поддержать'}">${ring('up')}<span>${voted ? 'Поддержано' : 'Поддержать'}</span></button>`,
-      online ? `<button class="pact watch ${watching ? 'on' : ''}" data-action="watch" data-id="${id}" aria-pressed="${watching}">${ring('bell')}<span>${watching ? 'Следишь' : 'Следить'}</span></button>` : '',
-      online ? `<a class="pact" href="#/inbox/${encodeURIComponent(project.handle)}">${ring('inbox')}<span>Написать</span></a>` : '',
+      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать «Нравится»' : 'Нравится'}">${ring('up')}<span>Нравится</span></button>`,
       act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
       act(`data-action="post-menu" data-id="${id}"`, 'more', 'Ещё')
     ];
@@ -9961,6 +10139,20 @@ function menuItem(action, iconName, label, extra = '', danger = false) {
   return `<button class="menu-item ${danger ? 'danger' : ''}" data-action="${action}" ${extra}>${icon(iconName)}<span>${label}</span></button>`;
 }
 
+// The post's main button (play, open the site, Steam) as a round copy at the bottom right once it scrolled away.
+function floatPostCta() {
+  const cta = modal.querySelector?.('.store-cta');
+  const away = Boolean(cta && cta.getBoundingClientRect().bottom < 0);
+  let copy = modal.querySelector?.('.cta-float');
+  if (away && !copy && cta.cloneNode) {
+    copy = cta.cloneNode(true);
+    copy.className = `${cta.className.replace('store-cta', '')} cta-float`;
+    copy.setAttribute('aria-label', cta.textContent.trim());
+    copy.querySelectorAll('small').forEach(node => node.remove());
+    modal.appendChild(copy);
+  } else if (!away && copy) copy.remove();
+}
+
 function openPostMenu(id) {
   const project = projectById(id);
   if (!project) return;
@@ -9973,6 +10165,7 @@ function openPostMenu(id) {
     ...(mine ? [] : topics.map(([key, label]) => menuItem('pref-set', 'minus', `Меньше про ${escapeHtml(label)}`, `data-key="${escapeHtml(key)}" data-kind="less" data-id="${pid}"`))),
     mine ? '' : menuItem('pref-set', 'eyeOff', `Не показывать посты @${handle}`, `data-key="author:${handle}" data-kind="hidden" data-id="${pid}"`),
     online && !mine ? menuItem('watch', 'bell', watchingList().includes(id) ? 'Не следить за обновлениями' : 'Следить за обновлениями', `data-id="${pid}"`) : '',
+    online && !mine ? `<a class="menu-item" role="menuitem" href="#/inbox/${encodeURIComponent(project.handle)}" data-action="close-modal">${icon('inbox')}<span>Написать автору</span></a>` : '',
     online && !mine ? menuItem('repost', 'repost', repostedList().includes(id) ? 'Убрать репост' : 'Репост к себе', `data-id="${pid}"`) : '',
     menuItem('copy-link', 'link', 'Скопировать ссылку', `data-id="${pid}"`),
     menuItem('feed-prefs', 'gear', 'Настроить ленту'),

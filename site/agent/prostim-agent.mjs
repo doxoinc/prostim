@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -426,8 +426,41 @@ async function hello(first = false) {
   }
   const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()], screen: hasScreen() });
   cloudAccess = answer?.cloud?.token ? answer.cloud : null;
+  if (answer?.agent) selfUpdate(answer.agent).catch(error => console.log(`Обновить агент не получилось: ${error.message}`));
   if (cloudAccess && !cloudAccess.base) cloudAccess = { ...cloudAccess, claude: false };
   return answer;
+}
+
+/* Updating itself: when the site hands out a newer agent and no task runs here, the new file is downloaded,
+   checked (it parses and says the version the site named), put in place of this one and started in this very
+   process (process.execve keeps the terminal, the pid and «не давать уснуть»; older Node runs it as a child).
+   PROSTIM_NO_UPDATE=1 turns this off. A cloud computer takes the newest agent at every start anyway. */
+const newer = (left, right) => { const a = String(left).split('.').map(Number); const b = String(right).split('.').map(Number); for (let index = 0; index < 3; index += 1) if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) > (b[index] || 0); return false; };
+let updating = false;
+async function selfUpdate(latest) {
+  if (updating || process.env.PROSTIM_NO_UPDATE || IS_BOX || !/^\d+\.\d+\.\d+$/.test(latest) || !newer(latest, VERSION) || tasks.size) return;
+  const file = process.argv[1] ? path.resolve(process.argv[1]) : '';
+  if (!file || !file.endsWith('.mjs')) return;
+  updating = true;
+  try {
+    const response = await fetch(`${config.server}/agent.mjs`);
+    if (!response.ok) throw new Error(`сайт ответил ${response.status}`);
+    const code = await response.text();
+    if ((/const VERSION = '([\d.]+)'/.exec(code) || [])[1] !== latest) throw new Error('скачалась не та версия');
+    const fresh = file.replace(/\.mjs$/, `.new-${process.pid}.mjs`);
+    await fs.writeFile(fresh, code, { mode: 0o755 });
+    const check = await run(process.execPath, ['--check', fresh], { timeout: 20000 });
+    if (!check.ok) { await fs.rm(fresh, { force: true }); throw new Error('новая версия не прошла проверку'); }
+    await fs.rename(fresh, file);
+    console.log(`↻ Агент обновлён: ${VERSION} → ${latest}, перезапускаюсь`);
+    if (typeof process.execve === 'function') process.execve(process.execPath, [process.execPath, ...process.argv.slice(1)], process.env);
+    const child = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit' });
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+    child.on('exit', code => process.exit(code ?? 0));
+  } catch (error) {
+    updating = false;
+    throw error;
+  }
 }
 
 // The cloud mode: Claude Code talks to dotop, which calls the model with its own key. The computer's
@@ -955,7 +988,7 @@ function bindCancel(taskId, emitter) {
 const loginHint = /not logged in|please run \/login|invalid api key|authentication|401|unauthori/i;
 // Codex set up with another provider (~/.codex/config.toml) whose key is not allowed the model.
 const modelHint = /403|forbidden|无权|not have access|does not have access|model_not_found|does not exist/i;
-const codexHint = text => loginHint.test(text) ? 'Выполни «codex login» на компьютере.' : /quota|billing/i.test(text) ? 'На ключе, с которым работает Codex на этом компьютере, закончились деньги или квота.' : modelHint.test(text) ? 'Codex на этом компьютере ходит к провайдеру из ~/.codex/config.toml, и его ключ не даёт эту модель: поменяй модель там или войди заново («codex login»). Или выбери «Облако dotop · GPT».' : '';
+const codexHint = text => loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом ChatGPT: «Облачный ПК» → «Свои аккаунты»' : 'Выполни «codex login» на компьютере.') : /quota|billing/i.test(text) ? 'На ключе, с которым работает Codex на этом компьютере, закончились деньги или квота.' : modelHint.test(text) ? 'Codex на этом компьютере ходит к провайдеру из ~/.codex/config.toml, и его ключ не даёт эту модель: поменяй модель там или войди заново («codex login»). Или выбери «Облако dotop · GPT».' : '';
 
 function claudeTool(block, root) {
   const input = block.input || {};
@@ -1018,7 +1051,7 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
       const text = String(event.result || '');
       const ok = !event.is_error && event.subtype === 'success' && !(event.num_turns <= 1 && loginHint.test(text));
       finished = ok ? 'done' : 'error';
-      emitter.push({ kind: ok ? 'done' : 'error', ok, text: clip(text, 12000), costUsd: event.total_cost_usd ?? null, durationMs: event.duration_ms ?? null, turns: event.num_turns ?? null, sessionId: event.session_id || '', denied: (event.permission_denials || []).map(item => item.tool_name).slice(0, 20), hint: loginHint.test(text) ? 'На компьютере с агентом выполни «claude auth login» и повтори задачу.' : '' });
+      emitter.push({ kind: ok ? 'done' : 'error', ok, text: clip(text, 12000), costUsd: event.total_cost_usd ?? null, durationMs: event.duration_ms ?? null, turns: event.num_turns ?? null, sessionId: event.session_id || '', denied: (event.permission_denials || []).map(item => item.tool_name).slice(0, 20), hint: loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом Claude: «Облачный ПК» → «Свои аккаунты»' : 'На компьютере с агентом выполни «claude auth login» и повтори задачу.') : '' });
     }
   }, env);
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }

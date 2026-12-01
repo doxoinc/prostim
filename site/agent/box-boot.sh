@@ -25,9 +25,6 @@ if api -o /tmp/dotop-work.tgz "$DOTOP_SERVER/api/agent/box/snapshot" && [ -s /tm
 fi
 rm -f /tmp/dotop-work.tgz
 
-# A sign-in left in an old snapshot (saved before they were kept out) is not brought back either.
-rm -f "$WORK/.claude/.credentials.json" "$WORK/.codex/auth.json"
-
 # 2a. A computer with a card: Node.js when the image has none, the desktop and VirtualGL
 if [ -n "${DOTOP_GPU:-}" ] && [ -z "${DOTOP_SKIP_INSTALL:-}" ]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -116,12 +113,12 @@ export PROSTIM_AGENT_CONFIG="$WORK/.prostim/agent.json"
 dirs=()
 for dir in "$WORK"/projects/*/; do dirs+=(--dir "${dir%/}"); done
 
-# 5. Saving: the whole home without caches and installed packages (they come back with npm install), and
-# without the sign-ins to a person's own Claude and ChatGPT accounts: dotop does not keep them, so after a
-# restart the person signs in again («Облачный ПК» → «Свои аккаунты»).
+# 5. Saving: the whole home without caches and installed packages (they come back with npm install). It is the
+# person's own disk, so the sign-ins of Claude Code and Codex to their own accounts stay too: the next start
+# needs no new sign-in.
 save() {
   tar --exclude='./.npm' --exclude='./.cache' --exclude='node_modules' --exclude='./.prostim' \
-    --exclude='./.claude/.credentials.json' --exclude='./.codex/auth.json' --exclude='./.codex/auth.json.lock' \
+    --exclude='./.codex/auth.json.lock' \
     --exclude='./Unity' --exclude='./.cache' --exclude='./.local/share/Trash' \
     -czf /tmp/dotop-out.tgz -C "$WORK" . 2>/dev/null \
     && api -T /tmp/dotop-out.tgz -H 'Content-Type: application/gzip' "$DOTOP_SERVER/api/agent/box/snapshot" >/dev/null \
