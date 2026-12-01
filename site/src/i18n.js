@@ -227,15 +227,18 @@ export function pluralFor(lang, count, one, few, many) {
 
 /* The page */
 const TRANSLATED_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
-const LEAVE_ALONE = '[translate="no"], code, pre, textarea, script, style';
+// What people write is left as it is; a text field's placeholder and label are the interface and get translated,
+// only its text (the value) is not.
+const LEAVE_ALONE = '[translate="no"], code, pre, script, style';
+const LEAVE_TEXT = `${LEAVE_ALONE}, textarea`;
 
-function leftAlone(element) {
-  return !element || Boolean(element.closest?.(LEAVE_ALONE));
+function leftAlone(element, selector = LEAVE_ALONE) {
+  return !element || Boolean(element.closest?.(selector));
 }
 
 function translateTextNode(node) {
   const text = node.data;
-  if (!CYRILLIC_TEXT.test(text) || leftAlone(node.parentElement)) return;
+  if (!CYRILLIC_TEXT.test(text) || leftAlone(node.parentElement, LEAVE_TEXT)) return;
   const out = translateText(text);
   if (out !== text) node.data = out;
 }

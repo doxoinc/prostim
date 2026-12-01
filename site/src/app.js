@@ -427,6 +427,7 @@ function trustBadge(person, compact = false) {
 }
 
 function renderKeepingInput() {
+  if (!chatInk && document.querySelector?.('.chat-strip')) noteChatInk();
   const values = [];
   for (const element of main.querySelectorAll?.('input[name], textarea[name]') || []) if (element.type !== 'file' && element.type !== 'radio' && element.type !== 'checkbox') values.push([element.name, element.value]);
   const focused = document.activeElement?.name;
@@ -659,6 +660,7 @@ function afterRender(view, changedPage, current) {
   }
   feed.addEventListener('scroll', () => {
     feedScrollTop = feed.scrollTop;
+    if (modeMenuOpen()) toggleModeMenu(false);
     // Decorative animations pause while the feed moves, so scrolling keeps the full frame rate.
     document.body.classList.add('scrolling');
     clearTimeout(scrollIdleTimer);
@@ -1314,6 +1316,7 @@ function setupFeedGrid() {
   grid.addEventListener('wheel', onPinchWheel, { passive: false });
   grid.addEventListener('scroll', () => {
     gridScrollTop = grid.scrollTop;
+    if (modeMenuOpen()) toggleModeMenu(false);
     if (grid.scrollTop + grid.clientHeight * 2.5 > grid.scrollHeight) growGrid(grid);
   }, { passive: true });
 }
@@ -1581,6 +1584,7 @@ function shrinkToTile(grid, tile, rect) {
 // the next step in the same movement. Where there is no next step (the feed zooming in, the smallest grid
 // zooming out) it gives a little, with more and more resistance, and wobbles back like jelly.
 let pinch = null;
+let pinchQuietUntil = 0;
 const pinchArea = target => !modal.open && target?.closest?.('#feed, #feed-grid');
 const touchGap = touches => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 const PINCH_OUT = 0.72; // with reduced motion: fingers this much closer make one step out at once
@@ -1809,9 +1813,10 @@ function gridMorph(from, to, point) {
     const old = before.get(tile.dataset.key);
     if (!onScreen(now, view) && !(old && onScreen(old, view))) return;
     tile.style.transformOrigin = old ? '0 0' : '50% 50%';
+    tile.style.willChange = 'transform, opacity';
     tiles.push(old ? { tile, dx: old.left - now.left, dy: old.top - now.top, scale: old.width / now.width } : { tile, fresh: true });
   });
-  const clear = () => tiles.forEach(({ tile }) => { tile.style.transform = tile.style.transformOrigin = tile.style.opacity = ''; });
+  const clear = () => tiles.forEach(({ tile }) => { tile.style.transform = tile.style.transformOrigin = tile.style.opacity = tile.style.willChange = ''; });
   return {
     dir: to > from ? 1 : -1, p: 0,
     apply(p) {
@@ -1870,13 +1875,15 @@ function feedToGridMorph(to) {
   const tileRadius = parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 0;
   const others = [...overlay.querySelectorAll('.grid-tile')].filter(other => other !== tile && onScreen(other.getBoundingClientRect(), view));
   const parts = [...focus.item.querySelectorAll('.card-info, .rail, .card-shade, .boost-glow, .boost-next')];
+  others.forEach(other => { other.style.willChange = 'transform, opacity'; });
+  parts.forEach(part => { part.style.willChange = 'opacity'; });
   document.body.classList.add('zooming');
   media.style.transformOrigin = '50% 50%';
   media.style.willChange = 'transform';
   const reset = () => {
     media.style.transform = media.style.clipPath = media.style.opacity = media.style.transformOrigin = media.style.willChange = '';
-    parts.forEach(part => { part.style.opacity = ''; });
-    others.forEach(other => { other.style.opacity = other.style.transform = ''; });
+    parts.forEach(part => { part.style.opacity = part.style.willChange = ''; });
+    others.forEach(other => { other.style.opacity = other.style.transform = other.style.willChange = ''; });
     document.body.classList.remove('zooming');
   };
   return {
@@ -1931,9 +1938,11 @@ function gridToFeedMorph(point) {
   grid.classList.add('morphing');
   tile.style.zIndex = '3';
   tile.style.transformOrigin = '50% 50%';
+  tile.style.willChange = 'transform';
+  others.forEach(other => { other.style.willChange = 'transform, opacity'; });
   const reset = () => {
-    tile.style.transform = tile.style.clipPath = tile.style.zIndex = tile.style.transformOrigin = '';
-    others.forEach(other => { other.style.opacity = other.style.transform = ''; });
+    tile.style.transform = tile.style.clipPath = tile.style.zIndex = tile.style.transformOrigin = tile.style.willChange = '';
+    others.forEach(other => { other.style.opacity = other.style.transform = other.style.willChange = ''; });
     grid.classList.remove('morphing');
   };
   return {
@@ -1999,11 +2008,17 @@ document.addEventListener('touchmove', event => {
   zoomMove(pinch.gesture, touchGap(event.touches) / pinch.base, point);
 }, { passive: true });
 ['touchend', 'touchcancel'].forEach(name => document.addEventListener(name, event => {
+  if (pinch) pinchQuietUntil = Date.now() + 450;
   if (!pinch || event.touches.length >= 2) return;
   const { gesture } = pinch;
   pinch = null;
   zoomEnd(gesture);
 }));
+document.addEventListener('click', event => {
+  if (Date.now() > pinchQuietUntil) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 // Set on the feed and the grid only, so ordinary scrolling elsewhere is never held up by it. A trackpad
 // pinch comes as a stream of small wheel steps; when they stop for a moment the fingers are off.
@@ -3451,10 +3466,27 @@ function publisherMineHtml() {
   return `<section class="block my-apps"><h2 class="block-title">Мои заявки и заказы</h2>${applications.slice(0, 4).map(applicationRowHtml).join('')}${orders.slice(0, 6).map(orderRowHtml).join('')}</section>`;
 }
 
-function offersHtml() {
+// Each service has a colour of its own, so the cards read apart at a glance.
+const offerHues = { review: 210, page: 265, trailer: 330, localization: 170, playtest: 25, nextfest: 285, press: 45, audit: 150, port: 195 };
+const offerPrice = offer => (offer.price ? `от ${usd(offer.price)}` : 'по запросу');
+
+function offerCardHtml(offer, big = false) {
+  return `<article class="offer ${big ? 'big' : ''}" style="--hue:${offerHues[offer.id] ?? 210}"><span class="offer-ico">${icon(offer.icon)}</span><b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offerPrice(offer)}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span><button class="btn btn-sm offer-order" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon('send')} Заказать</button></article>`;
+}
+
+// On the Steam overview: the services in one row that scrolls sideways, high on the page.
+function offersRailHtml() {
   const offers = offerList();
   if (!offers.length) return '';
-  return `<section class="block offers"><h2 class="block-title">Услуги издателя</h2><p class="block-lead">Отдельно от издания и без договора: закажи — издатель назовёт цену и сроки в чате, оплата после этого.</p><div class="offer-grid">${offers.map(offer => `<button class="offer" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon(offer.icon)}<b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offer.price ? `от ${usd(offer.price)}` : 'по запросу'}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span></button>`).join('')}</div></section>`;
+  return `<section class="block offers-rail"><h2 class="block-title desk-title">Услуги издателя<a class="text-link inline" href="#/steam/services">Все ${offers.length} ${icon('chevronRight')}</a></h2><p class="block-lead">Без договора и издания: закажи — цену и сроки назовём в чате.</p><div class="offer-row">${offers.map(offer => offerCardHtml(offer)).join('')}</div></section>`;
+}
+
+// «Steam → Услуги»: how ordering works, every service, and my orders.
+function servicesPageHtml() {
+  const offers = offerList();
+  const steps = [['send', 'Заказ', 'Выбери услугу и проект, напиши пару слов'], ['comment', 'Цена и сроки', 'Издатель посмотрит проект и ответит в чате'], ['coins', 'Оплата и работа', 'Платишь, когда согласен; статус — в «Мои заказы»']];
+  const orders = myOrders();
+  return `<section class="services-hero"><span class="services-kicker">${icon('briefcase')} ${escapeHtml(studio.name)} · услуги</span><h1>Помощь с игрой — отдельно от издания</h1><p>Страница Steam, трейлер, локализация, тесты и продвижение. Без договора и доли с продаж: платишь только за то, что заказал.</p></section><ol class="services-steps">${steps.map(([name, title, text], index) => `<li><i>${index + 1}</i>${icon(name)}<span><b>${escapeHtml(title)}</b><small>${escapeHtml(text)}</small></span></li>`).join('')}</ol>${orders.length ? `<section class="block my-apps"><h2 class="block-title">Мои заказы</h2>${orders.slice(0, 8).map(orderRowHtml).join('')}</section>` : ''}<div class="offer-grid">${offers.map(offer => offerCardHtml(offer, true)).join('')}</div><p class="fine services-fine">Цены — ориентир «от»: точную цену и сроки издатель называет в чате, после того как посмотрит проект. Хочешь выпустить игру целиком — это <a class="text-link inline" href="#/steam">издание за ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam</a>.</p>`;
 }
 
 function applicationPathHtml(state) {
@@ -3656,8 +3688,9 @@ function renderStudio() {
 }
 
 function renderSteam(page) {
-  const tab = ['studio', 'documents', 'discussions'].includes(page) ? page : '';
-  const navigation = subnav('steam', [['', 'Обзор'], ['studio', 'Студия'], ['documents', 'Документы'], ['discussions', 'Обсуждения']], tab);
+  const tab = ['services', 'studio', 'documents', 'discussions'].includes(page) ? page : '';
+  const navigation = subnav('steam', [['', 'Обзор'], ['services', 'Услуги'], ['studio', 'Студия'], ['documents', 'Документы'], ['discussions', 'Обсуждения']], tab);
+  if (tab === 'services') return `<div class="page">${navigation}${servicesPageHtml()}</div>`;
   if (tab === 'studio') return `<div class="page">${navigation}<h1 class="sr-only">Студия ${escapeHtml(studio.name)}</h1>${renderStudio()}${gamesHtml()}</div>`;
   if (tab === 'documents') {
     return `<div class="page">${navigation}<h1 class="sr-only">Документы Steam</h1><div class="tile-grid">${steamDocuments.map(document => `<button class="doc-tile" data-action="document" data-id="${document.id}"><span class="doc-icon">${icon(document.icon)}</span><span><b>${document.title}</b><small>${document.subtitle}</small></span></button>`).join('')}</div>${faqHtml()}<a class="ext-link" href="https://partner.steamgames.com/doc/home" target="_blank" rel="noopener noreferrer">${icon('external')} Документация Steamworks</a></div>`;
@@ -3666,7 +3699,7 @@ function renderSteam(page) {
     const topics = allTopics();
     return `<div class="page">${navigation}<div class="page-head"><h1 class="sr-only">Обсуждения Steam</h1><span class="muted-count">${topics.length} тем</span><button class="btn btn-primary btn-sm" data-action="new-topic">${icon('plus')} Тема</button></div><div class="topic-list">${topics.map(topic => `<button class="topic-row" data-action="topic" data-id="${escapeHtml(topic.id)}">${avatar({ initials: (topic.author || '?').slice(0, 1), color: topic.color || (topic.author === 'Вы' ? '#e5e1d8' : '#b7d5fa'), avatar: topic.avatar })}<span class="topic-text"><small>${topic.pinned ? `${icon('pin')} ` : ''}${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author || '')}${topic.createdAt ? ` · ${timeAgo(topic.createdAt)}` : ''}</small><b>${escapeHtml(topic.title)}</b></span><span class="topic-count">${icon('comment')}${topicReplies(topic).length}</span></button>`).join('')}</div></div>`;
   }
-  return `<div class="page">${navigation}<section class="steam-hero"><div class="hero-art chrome-art">${liquidHtml()}${wavesSvg('hero-waves')}</div><span class="hero-fee" aria-hidden="true"><b>${feePercent}</b><small>наша доля</small></span><div class="hero-copy"><span class="hero-kicker">${icon('gamepad')} ${escapeHtml(studio.name)} · паблишинг</span><h1>Выпускаем твою игру <span class="chroma" data-text="в Steam">в Steam</span></h1><p class="hero-lead">Берём всего <b class="accent-text">${feePercent}</b> с выплаты Steam. Договор, страница, билд, запуск и выплаты — через издателя в Молдове.</p><div class="hero-actions"><button class="btn btn-primary hero-main" data-action="application">${icon('send')} Подать заявку</button>${steamLinkHtml('btn btn-glass', 'Мы в Steam')}<a class="btn btn-glass" href="#/steam/studio">${icon('users')} Кто мы</a></div></div></section>${moneySplitHtml()}${perksHtml()}${gamesHtml()}${publisherMineHtml()}<section class="block"><h2 class="block-title">Путь игры</h2>${stepsHtml()}</section>${servicesHtml()}${offersHtml()}${payoutHtml()}<div class="blocks-2">${calculatorHtml()}${mySteamProjectsHtml() || readinessHtml()}</div>${studioCardHtml()}${roadmapHtml()}${faqHtml()}</div>`;
+  return `<div class="page">${navigation}<section class="steam-hero"><div class="hero-art chrome-art">${liquidHtml()}${wavesSvg('hero-waves')}</div><span class="hero-fee" aria-hidden="true"><b>${feePercent}</b><small>наша доля</small></span><div class="hero-copy"><span class="hero-kicker">${icon('gamepad')} ${escapeHtml(studio.name)} · паблишинг</span><h1>Выпускаем твою игру <span class="chroma" data-text="в Steam">в Steam</span></h1><p class="hero-lead">Берём всего <b class="accent-text">${feePercent}</b> с выплаты Steam. Договор, страница, билд, запуск и выплаты — через издателя в Молдове.</p><div class="hero-actions"><button class="btn btn-primary hero-main" data-action="application">${icon('send')} Подать заявку</button>${steamLinkHtml('btn btn-glass', 'Мы в Steam')}<a class="btn btn-glass" href="#/steam/studio">${icon('users')} Кто мы</a></div></div></section>${moneySplitHtml()}${offersRailHtml()}${perksHtml()}${gamesHtml()}${publisherMineHtml()}<section class="block"><h2 class="block-title">Путь игры</h2>${stepsHtml()}</section>${servicesHtml()}${payoutHtml()}<div class="blocks-2">${calculatorHtml()}${mySteamProjectsHtml() || readinessHtml()}</div>${studioCardHtml()}${roadmapHtml()}${faqHtml()}</div>`;
 }
 
 /* AI world */
@@ -4538,6 +4571,7 @@ function afterAiRender(current, changedPage) {
   const page = current.page === 'connections' ? 'connect' : current.page;
   if (page === 'connect' && ['pc', 'phone'].includes(connectMethod(current.extra))) ensurePairCode();
   if (page === 'w' && current.extra) {
+    placeChatInk();
     loadWorkspace(current.extra);
     const detail = ai.details.get(current.extra);
     if (detail && current.more === 'files') loadTree(current.extra);
@@ -4754,13 +4788,44 @@ function chatBarHtml(detail) {
   const fresh = ai.chat?.[detail.id] === 'new';
   if (!chats.length && !fresh) return '';
   const wid = escapeHtml(detail.id);
-  const open = fresh ? null : chats.find(chat => chat.id === detail.chat) || null;
-  const ordered = [...(open ? [open] : []), ...chats.filter(chat => chat !== open)].slice(0, 12);
-  const chip = chat => chat === open
-    ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon('comment')}<span>${escapeHtml(chat.title)}</span></button>`
-    : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
-  const freshChip = fresh ? `<span class="chat-chip on" aria-current="true">${icon('plus')}<span>Новый чат</span></span>` : '';
-  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки">${freshChip}${ordered.map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
+  const openId = fresh ? '' : detail.chat;
+  const chip = chat => chat.id === openId
+    ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon('comment')}<span>${escapeHtml(chat.title)}</span></button>`
+    : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
+  const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon('plus')}<span>Новый чат</span></span>` : '';
+  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
+}
+
+/* The pill under the open chat. Drawn again with the page, it starts where it stood before (inkFrom) and slides
+   to the chat now open; the row keeps its sideways scroll and brings the open chat into view. */
+let chatInk = null;
+function noteChatInk() {
+  const strip = document.querySelector?.('.chat-strip');
+  const active = strip?.querySelector?.('.chat-chip.on');
+  chatInk = strip ? { scroll: strip.scrollLeft, left: active?.offsetLeft ?? null, width: active?.offsetWidth ?? 0 } : null;
+}
+function placeChatInk() {
+  const strip = document.querySelector?.('.chat-strip');
+  const ink = strip?.querySelector?.('.chat-ink');
+  const from = chatInk;
+  chatInk = null;
+  if (!ink?.style) return;
+  const active = strip.querySelector('.chat-chip.on');
+  if (from) strip.scrollLeft = from.scroll;
+  if (!active) { ink.style.opacity = '0'; return; }
+  const to = { left: active.offsetLeft, width: active.offsetWidth };
+  if (from?.left !== null && from?.left !== undefined && motionOk()) {
+    ink.style.transition = 'none';
+    ink.style.transform = `translateX(${from.left}px)`;
+    ink.style.width = `${from.width}px`;
+    ink.getBoundingClientRect();
+    ink.style.transition = '';
+  }
+  ink.style.opacity = '1';
+  ink.style.transform = `translateX(${to.left}px)`;
+  ink.style.width = `${to.width}px`;
+  const seen = strip.scrollLeft;
+  if (to.left < seen + 8 || to.left + to.width > seen + strip.clientWidth - 28) strip.scrollTo?.({ left: Math.max(0, to.left - 24), behavior: from && motionOk() ? 'smooth' : 'auto' });
 }
 
 function openChatPicker(workspaceId) {
@@ -4844,9 +4909,27 @@ function startChat(workspaceId) {
 
 async function openChat(workspaceId, chatId) {
   if (modal.open) closeAnimated();
+  const detail = ai.details.get(workspaceId);
+  const order = (detail?.chats || []).map(chat => chat.id);
+  const was = order.indexOf(ai.chat?.[workspaceId] === 'new' ? '' : detail?.chat);
+  const now = order.indexOf(chatId);
+  noteChatInk();
+  const strip = document.querySelector?.('.chat-strip');
+  strip?.querySelector?.('.chat-chip.on')?.classList.remove('on');
+  strip?.querySelector?.(`[data-chat-key="${globalThis.CSS?.escape ? CSS.escape(chatId) : chatId}"]`)?.classList.add('on');
+  placeChatInk();
+  noteChatInk();
+  document.querySelector?.('#runs')?.classList?.add('chat-leaving');
   ai.chat = { ...(ai.chat || {}), [workspaceId]: chatId };
   await loadWorkspace(workspaceId, { force: true });
+  noteChatInk();
   renderKeepingInput();
+  placeChatInk();
+  const runs = document.querySelector?.('#runs');
+  if (runs?.classList && motionOk()) {
+    runs.classList.add(now > was ? 'chat-from-right' : 'chat-from-left');
+    setTimeout(() => runs.classList.remove('chat-from-right', 'chat-from-left'), 400);
+  }
   scrollRunsToEnd();
 }
 
@@ -7629,12 +7712,23 @@ function stopSwipeClick(event) { event.preventDefault(); event.stopPropagation()
 // it on. Moving the finger is a scroll or a swipe, not a hold.
 let feedHold = null;
 
+const FAST_EDGE = 0.3; // the outer 30% on each side
 function holdFeed() {
   const hold = feedHold;
   const video = hold?.media.querySelector?.('video[data-feed-video]');
   if (!hold || !video || video.paused) return;
   hold.held = true;
   hold.video = video;
+  const box = hold.media.getBoundingClientRect?.();
+  const across = box?.width ? (hold.x - box.left) / box.width : 0.5;
+  if (across < FAST_EDGE || across > 1 - FAST_EDGE) {
+    hold.fast = true;
+    video.playbackRate = 2;
+    hold.media.classList.add('fast');
+    hold.media.insertAdjacentHTML?.('beforeend', `<span class="speed-mark" aria-hidden="true"><b>2×</b>${icon('play')}${icon('play')}</span>`);
+    haptic('select');
+    return;
+  }
   video.pause();
   hold.media.classList.add('held');
   hold.media.insertAdjacentHTML?.('beforeend', `<span class="hold-mark" aria-hidden="true">${icon('pause')}</span>`);
@@ -7647,10 +7741,16 @@ function releaseFeedHold() {
   if (!hold) return;
   clearTimeout(hold.timer);
   if (!hold.held) return;
-  hold.media.classList.remove('held');
-  hold.media.querySelectorAll?.('.hold-mark').forEach(mark => mark.remove());
-  const item = hold.media.closest?.('.feed-item');
-  if (item?.classList.contains('in-view') && !modal.open) playFeedVideo(hold.video);
+  if (hold.fast) {
+    hold.video.playbackRate = 1;
+    hold.media.classList.remove('fast');
+    hold.media.querySelectorAll?.('.speed-mark').forEach(mark => mark.remove());
+  } else {
+    hold.media.classList.remove('held');
+    hold.media.querySelectorAll?.('.hold-mark').forEach(mark => mark.remove());
+    const item = hold.media.closest?.('.feed-item');
+    if (item?.classList.contains('in-view') && !modal.open) playFeedVideo(hold.video);
+  }
   // Letting go is not a tap: the post does not open.
   lastTap = { time: 0, id: '', count: 0 };
   document.addEventListener('click', stopSwipeClick, { capture: true, once: true });
@@ -8738,18 +8838,42 @@ function openFunding(projectId) {
   const funding = project.funding || {};
   const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо dotop. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах работают всегда: их видно на посте, и они приходят тебе на баланс.</p></form></div>`, 'funding');
   dialog.querySelectorAll('[data-goal]').forEach(button => button.addEventListener('click', () => { dialog.querySelector('[name="goal"]').value = button.dataset.goal; haptic('select'); }));
-  const rewardsBox = document.createElement('div');
-  rewardsBox.className = 'fund-rewards';
-  rewardsBox.innerHTML = `<span class="pt-label">Награды за поддержку · как на Kickstarter</span><p class="fine">Что получит тот, кто подарит от стольких-то искр: имя в титрах, ключ Steam, артбук, футболка. Для физической награды человек напишет, куда отправить, — это увидишь только ты.</p><div class="fr-list">${(funding.rewards || []).map(rewardFieldsHtml).join('')}</div><button type="button" class="btn btn-ghost btn-sm fr-add">${icon('plus')} Добавить награду</button>`;
+  const rewardsBox = document.createElement('section');
+  rewardsBox.className = 'fund-rewards rw-editor';
+  rewardsBox.innerHTML = `<div class="rw-head"><span class="rw-mark">${icon('gift')}</span><span><b>Награды за поддержку</b><small>Как на Kickstarter: что получит тот, кто подарит от стольких-то искр</small></span><em class="rw-count"></em></div><div class="fr-list rw-list">${(funding.rewards || []).map(rewardFieldsHtml).join('')}</div><div class="rw-empty"><p>Наград пока нет — с ними поддерживают охотнее.</p></div><div class="rw-ideas"><small>Быстро добавить</small><div>${rewardIdeas.map(([title, sparks, kind], index) => `<button type="button" class="rw-idea" data-idea="${index}">${icon(kind === 'physical' ? 'box' : 'gift')}${escapeHtml(title)}<em>${sparks}</em></button>`).join('')}</div></div><button type="button" class="rw-add fr-add">${icon('plus')} Своя награда</button><p class="rw-note">${icon('lock')} Для физической награды человек напишет, куда отправить, — это увидишь только ты, в чате.</p>`;
   dialog.querySelector('.fund-form .form-error')?.before?.(rewardsBox);
-  const addReward = () => {
+  const syncRewards = () => {
+    const count = rewardsBox.querySelectorAll('.fund-reward').length;
+    rewardsBox.classList.toggle('has-rewards', count > 0);
+    rewardsBox.querySelector('.rw-count').textContent = count ? `${count} из 8` : '';
+    rewardsBox.querySelector('.fr-add').disabled = count >= 8;
+    rewardsBox.querySelectorAll('.rw-idea').forEach(button => { button.disabled = count >= 8; });
+  };
+  const addReward = (reward = {}) => {
     const list = rewardsBox.querySelector('.fr-list');
     if (list.children.length >= 8) { toast('Не больше 8 наград'); return; }
-    list.insertAdjacentHTML('beforeend', rewardFieldsHtml({}));
-    list.lastElementChild?.querySelector('input')?.focus?.();
+    list.insertAdjacentHTML('beforeend', rewardFieldsHtml(reward));
+    syncRewards();
+    const card = list.lastElementChild;
+    card?.classList.add('rw-new');
+    if (!reward.title) card?.querySelector('.rw-title')?.focus?.();
+    haptic('tap');
   };
-  rewardsBox.querySelector('.fr-add').addEventListener('click', addReward);
-  rewardsBox.addEventListener('click', event => { const remove = event.target.closest?.('[data-remove-reward]'); if (remove) remove.closest('.fund-reward').remove(); });
+  rewardsBox.querySelector('.fr-add').addEventListener('click', () => addReward());
+  rewardsBox.addEventListener('click', event => {
+    const idea = event.target.closest?.('[data-idea]');
+    if (idea) { const [title, sparks, kind] = rewardIdeas[Number(idea.dataset.idea)]; addReward({ title: translateText(title), sparks, kind }); return; }
+    const remove = event.target.closest?.('[data-remove-reward]');
+    if (remove) { remove.closest('.fund-reward').remove(); syncRewards(); haptic('tap'); }
+  });
+  rewardsBox.addEventListener('change', event => {
+    const kind = event.target.closest?.('[data-kind]');
+    if (!kind) return;
+    const card = kind.closest('.fund-reward');
+    card.classList.toggle('physical', kind.value === 'physical');
+    card.querySelector('.rw-icon').innerHTML = icon(kind.value === 'physical' ? 'box' : 'gift');
+  });
+  syncRewards();
   dialog.querySelector('.fund-form').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -8759,7 +8883,7 @@ function openFunding(projectId) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
-      const rewards = [...form.querySelectorAll('.fund-reward')].map(row => ({ id: row.dataset.rewardId || '', title: row.querySelector('[name="r-title"]').value, text: row.querySelector('[name="r-text"]').value, sparks: Number(row.querySelector('[name="r-sparks"]').value) || 0, limit: Number(row.querySelector('[name="r-limit"]').value) || 0, kind: row.querySelector('[name="r-kind"]').value })).filter(item => item.title.trim());
+      const rewards = [...form.querySelectorAll('.fund-reward')].map(row => ({ id: row.dataset.rewardId || '', title: row.querySelector('[name="r-title"]').value, text: row.querySelector('[name="r-text"]').value, sparks: Number(row.querySelector('[name="r-sparks"]').value) || 0, limit: Number(row.querySelector('[name="r-limit"]').value) || 0, kind: row.querySelector('[data-kind]:checked')?.value || 'digital' })).filter(item => item.title.trim());
       const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding`, { goal: Number(data.get('goal')) || 0, text: data.get('text'), link, investors: data.get('investors') === 'on', rewards });
       replaceProject(result.project);
       closeLayer();
@@ -8773,9 +8897,15 @@ function openFunding(projectId) {
   });
 }
 
+// Rewards ready to add with one tap: [title, sparks, kind].
+const rewardIdeas = [['Имя в титрах', 50, 'digital'], ['Ключ Steam', 150, 'digital'], ['Артбук PDF', 100, 'digital'], ['Ранний доступ к билдам', 200, 'digital'], ['Постер с автографом', 300, 'physical'], ['Футболка', 500, 'physical']];
+let rewardSeq = 0;
+// One reward in the editor, drawn like the card a supporter sees: what, a few words, from how many sparks,
+// digital or physical, how many (empty — no limit).
 function rewardFieldsHtml(reward = {}) {
   const kind = reward.kind === 'physical' ? 'physical' : 'digital';
-  return `<fieldset class="fund-reward" data-reward-id="${escapeHtml(reward.id || '')}"><div class="fr-row"><input class="field" name="r-title" maxlength="60" placeholder="Что получит: имя в титрах, ключ Steam, футболка" aria-label="Награда" value="${escapeHtml(reward.title || '')}"><button type="button" class="icon-btn" data-remove-reward aria-label="Убрать награду">${icon('trash')}</button></div><input class="field" name="r-text" maxlength="200" placeholder="Подробнее · необязательно" aria-label="Подробнее о награде" value="${escapeHtml(reward.text || '')}"><div class="fr-row fr-nums"><label>${icon('sparkle')}<span>от</span><input class="field" name="r-sparks" type="number" min="5" max="100000" step="5" inputmode="numeric" value="${reward.sparks || 100}" aria-label="От скольких искр"></label><label><span>штук</span><input class="field" name="r-limit" type="number" min="0" max="100000" inputmode="numeric" value="${reward.limit || 0}" aria-label="Сколько штук, 0 — без ограничения"></label><select class="field" name="r-kind" aria-label="Какая награда"><option value="digital" ${kind === 'digital' ? 'selected' : ''}>Цифровая</option><option value="physical" ${kind === 'physical' ? 'selected' : ''}>Физическая</option></select></div></fieldset>`;
+  const uid = `rk${++rewardSeq}`;
+  return `<fieldset class="fund-reward rw-card ${kind === 'physical' ? 'physical' : ''}" data-reward-id="${escapeHtml(reward.id || '')}"><div class="rw-top"><span class="rw-icon">${icon(kind === 'physical' ? 'box' : 'gift')}</span><input class="rw-title" name="r-title" maxlength="60" placeholder="Что получит человек" aria-label="Награда" value="${escapeHtml(reward.title || '')}" autocomplete="off"><button type="button" class="rw-del" data-remove-reward aria-label="Убрать награду" title="Убрать награду">${icon('trash')}</button></div><textarea class="rw-text" name="r-text" rows="1" maxlength="200" placeholder="Как и когда получит · необязательно" aria-label="Подробнее о награде">${escapeHtml(reward.text || '')}</textarea><div class="rw-meta"><label class="rw-price" title="От скольких искр">${icon('sparkle')}<span>от</span><input name="r-sparks" type="number" min="5" max="100000" step="5" inputmode="numeric" value="${reward.sparks || 100}" aria-label="От скольких искр"></label><div class="rw-kind" role="radiogroup" aria-label="Какая награда"><label><input type="radio" name="${uid}" value="digital" data-kind ${kind === 'digital' ? 'checked' : ''}><span>${icon('download')}Цифровая</span></label><label><input type="radio" name="${uid}" value="physical" data-kind ${kind === 'physical' ? 'checked' : ''}><span>${icon('box')}Физическая</span></label></div><label class="rw-limit" title="Сколько штук; пусто — без ограничения"><span>шт.</span><input name="r-limit" type="number" min="0" max="100000" inputmode="numeric" value="${reward.limit || ''}" placeholder="∞" aria-label="Сколько штук, пусто — без ограничения"></label></div></fieldset>`;
 }
 
 // An author looking for money gets a card of its own under the support block: «Связаться по финансированию»
@@ -9198,6 +9328,12 @@ function placeModeBar(menu) {
   bar.style.setProperty('--from-y', `${Math.round(from ? from.top - box.top : -12)}px`);
 }
 
+// Open and not already folding away (the bar's own classes are redrawn with it, so the menu says it).
+function modeMenuOpen() {
+  const menu = topbar.querySelector?.('.mode-menu');
+  return Boolean(menu && !menu.hidden && !menu.classList?.contains('closing'));
+}
+
 function toggleModeMenu(open) {
   const menu = topbar.querySelector?.('.mode-menu');
   const toggle = topbar.querySelector?.('[data-action="feed-modes"]');
@@ -9370,6 +9506,7 @@ function iosTick() {
   input.type = 'checkbox';
   input.setAttribute('switch', '');
   label.appendChild(input);
+  label.addEventListener('click', event => event.stopPropagation());
   document.head.appendChild(label);
   label.click();
   label.remove();

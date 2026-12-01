@@ -627,7 +627,10 @@ test('chats of a folder: a bar names the open chat, «+» starts a new one, a li
   const detail = { id: 'w1', device: { name: 'Мак' }, chat: 'k-1', chats: [{ id: 'k-1', title: 'Сделай меню', createdAt: 1, updatedAt: 3, count: 3, engines: ['claude', 'codex'] }, { id: 'k-9', title: 'Другое', createdAt: 0, updatedAt: 0, count: 1, engines: ['claude'] }], tasks: [turn('t1', 'claude', 'opus'), turn('t2', 'claude', 'opus'), turn('t3', 'codex', ''), turn('t4', 'claude', 'sonnet')] };
   runInContext(`ai.details.set('w1', ${JSON.stringify(detail)})`, app.context);
   const bar = runInContext(`chatBarHtml(ai.details.get('w1'))`, app.context);
-  assert.match(bar, /<div class="chat-strip"[^>]*><button class="chat-chip on" data-action="chat-pick" data-id="w1" data-chat-ws="w1" data-chat-menu="k-1"[^>]*>.*?<span>Сделай меню<\/span><\/button><button class="chat-chip" data-action="chat-open" data-workspace="w1" data-id="k-9"[^>]*><span>Другое<\/span>/, 'the open chat first, then the others, each with a menu on a long press');
+  assert.match(bar, /<div class="chat-strip"[^>]*><i class="chat-ink" aria-hidden="true"><\/i><button class="chat-chip on" data-action="chat-pick" data-id="w1" data-chat-ws="w1" data-chat-menu="k-1" data-chat-key="k-1"[^>]*>.*?<span>Сделай меню<\/span><\/button><button class="chat-chip" data-action="chat-open" data-workspace="w1" data-id="k-9"[^>]*><span>Другое<\/span>/, 'chats in their order, the open one marked, each with a menu on a long press');
+  const switched = runInContext(`chatBarHtml({ ...ai.details.get('w1'), chat: 'k-9' })`, app.context);
+  assert.match(switched, /data-chat-key="k-1"[^>]*>.*?data-chat-key="k-9"/, 'opening another chat does not move it to the front');
+  assert.match(switched, /<button class="chat-chip on" data-action="chat-pick"[^>]*data-chat-key="k-9"/);
   assert.match(bar, /class="icon-btn chat-all" data-action="chat-pick" data-id="w1" aria-label="Все чаты: 2"/, 'all of them in the list');
   assert.match(bar, /class="icon-btn chat-new" data-action="chat-new" data-id="w1" aria-label="Новый чат" >/);
   runInContext("openChatPicker('w1')", app.context);
@@ -661,7 +664,8 @@ test('the Steam page: my applications with their step, orders to pay, the servic
   assert.match(mine, /<b>Старая<\/b><small>Отправлена/, 'an older application reads its status word');
   assert.match(mine, /data-action="order-pay" data-id="o1">Оплатить \$25/);
   assert.doesNotMatch(mine, /Пресс-кит/, 'a finished order leaves the Steam page');
-  const offers = runInContext('offersHtml()', app.context);
+  const offers = runInContext('servicesPageHtml()', app.context);
+  assert.match(runInContext('offersRailHtml()', app.context), /href="#\/steam\/services">Все 8[\s\S]*class="offer-row"/, 'a row on the overview and a page of its own');
   assert.match(offers, /Разбор страницы Steam[\s\S]*от \$25/, 'the publisher’s price');
   assert.match(offers, /Порт на веб и мобильные[\s\S]*по запросу/);
   assert.doesNotMatch(offers, /Трейлер/, 'a service turned off is not offered');
