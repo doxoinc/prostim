@@ -66,7 +66,10 @@ test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its
   assert.equal((await me('POST', '/api/auth/register', { handle: 'boxowner', name: 'Облачник', password: 'secret12' })).status, 200);
   const before = (await me('GET', '/api/box')).body;
   assert.equal(before.enabled, true);
-  assert.deepEqual(before.sizes.map(size => size.key), ['standard', 'power', 'studio']);
+  assert.deepEqual(before.sizes.map(size => size.key), ['standard', 'power', 'studio', 'gpu', 'gpuPro']);
+  assert.deepEqual(before.sizes.map(size => size.kind), ['cpu', 'cpu', 'cpu', 'gpu', 'gpu'], 'two kinds: on the processor and with a card');
+  assert.match(before.sizes.find(size => size.key === 'gpu').gpu, /NVIDIA T4/);
+  assert.doesNotMatch(before.sizes.find(size => size.key === 'studio').what, /Unity/, 'no promise of Unity without a screen');
   assert.equal((await me('POST', '/api/box/start', { size: 'standard' })).status, 402, 'in Plus');
   assert.equal((await me('POST', '/api/plus/trial', {})).status, 200);
   const big = await me('POST', '/api/box/start', { size: 'studio' });
@@ -98,4 +101,31 @@ test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its
   assert.ok(back, 'the same project, not a new one');
   assert.equal(await readFile(path.join(work, 'index.html'), 'utf8'), '<h1>Сделано с телефона</h1>');
   await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 60);
+});
+
+test('unlinking a running cloud computer stops it first: it saves its files, then its key goes', async () => {
+  const me = client();
+  assert.equal((await me('POST', '/api/auth/register', { handle: 'boxunlink', name: 'Отвязка', password: 'secret12' })).status, 200);
+  assert.equal((await me('POST', '/api/plus/trial', {})).status, 200);
+  const started = await me('POST', '/api/box/start', { size: 'standard' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const workspace = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облачный ПК'), 'agent online');
+  const work = path.join(dataDir, 'box-work', started.body.box.id, 'projects', 'мой-проект');
+  await writeFile(path.join(work, 'notes.txt'), 'не потерять');
+  const unlinked = await me('DELETE', `/api/devices/${workspace.device.id}`, {});
+  assert.equal(unlinked.status, 200);
+  assert.equal(unlinked.body.stopping, true, 'it was running: it stops first');
+  assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === workspace.device.id), 'its folders leave the list at once');
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped after its last save', 60);
+  const state = JSON.parse(await readFile(path.join(dataDir, 'db.json'), 'utf8'));
+  assert.ok(state.boxes && Object.values(state.boxes).some(box => box.id === started.body.box.id && box.savedAt > 0), 'the files were saved with its own key');
+  assert.equal(state.devices[workspace.device.id].revoked, true, 'and only then the key was taken');
+  assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === workspace.device.id), 'its folders do not come back');
+  const again = await until(async () => { const result = await me('POST', '/api/box/start', { size: 'standard' }); return result.status === 200 && result.body.box.status === 'starting' ? result : null; }, 'start again', 40);
+  const back = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облачный ПК'), 'back after a new start');
+  assert.equal(back.device.id, workspace.device.id, 'the same computer comes back with a new key');
+  assert.equal(await readFile(path.join(dataDir, 'box-work', again.body.box.id, 'projects', 'мой-проект', 'notes.txt'), 'utf8'), 'не потерять');
+  await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 60);
 });

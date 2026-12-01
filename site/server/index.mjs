@@ -26,6 +26,7 @@ import { vapidKeys } from './push.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
+import { acceptWebSocket, createScreens, refuseUpgrade } from './screen.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -33,6 +34,8 @@ const staticRoot = path.join(root, 'src');
 const agentFile = path.join(root, 'agent', 'prostim-agent.mjs');
 // Compresses videos in the browser before upload (src/compress.js loads it only when a video is picked).
 const mediabunnyFile = path.join(root, 'node_modules', 'mediabunny', 'dist', 'bundles', 'mediabunny.min.mjs');
+// noVNC draws the screen of a cloud computer with a card; its ES modules are served as they are.
+const novncDir = path.join(root, 'node_modules', '@novnc', 'novnc');
 const PORT = Number(process.env.PORT) || Number(process.argv[process.argv.indexOf('--port') + 1]) || 4173;
 const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(root, 'data'));
@@ -397,6 +400,9 @@ const agentStreams = new Map();
 // Cloud computers (server/boxes.mjs): one device per person's box, the same id every start and a new token.
 const boxes = createBoxes({
   D, save: () => db.save(), env: process.env, dataDir: DATA_DIR, hasPlus, online: id => agentStreams.has(id), randomId: () => `b-${randomUUID().slice(0, 12)}`,
+  // The owner's pages redraw the computer at once: started, running, saving, stopped.
+  changed: box => pushTo([box.ownerId], 'box', { status: box.status }),
+  stopped: box => finishUnlink(box),
   newDevice(user, box) {
     const raw = token();
     let device = box.deviceId && D.devices[box.deviceId];
@@ -404,9 +410,19 @@ const boxes = createBoxes({
       device = { id: `d-${randomUUID().slice(0, 12)}`, ownerId: user.id, name: 'Облачный ПК', platform: 'dotop-cloud', allow: 'full', engines: [], createdAt: Date.now(), lastSeen: 0, cloud: true };
       D.devices[device.id] = device;
     }
-    Object.assign(device, { tokenHash: sha256(raw), revoked: false });
+    Object.assign(device, { tokenHash: sha256(raw), revoked: false, unlinking: false });
     return { id: device.id, token: raw };
   }
+});
+// Screens of cloud computers with a card: a page and the computer's agent meet here (server/screen.mjs).
+const screens = createScreens({
+  ask(device, command) {
+    const stream = agentStreams.get(device.id);
+    if (!stream) return false;
+    sse(stream, 'cmd', command);
+    return true;
+  },
+  touch: deviceId => boxes.touch(deviceId)
 });
 const pending = new Map();
 
@@ -3211,18 +3227,41 @@ on('DELETE', '/api/workspaces/:id/shares/:handle', async ({ user, params }) => {
   return { workspace: workspaceView(workspace, user.id, true) };
 });
 
-on('DELETE', '/api/devices/:id', async ({ user, params }) => {
-  needUser(user);
-  const device = D.devices[params.id];
-  if (!device || device.ownerId !== user.id) fail(404, 'Устройство не найдено');
+// The key of a computer stops working, its folders leave every list and the agent is cut off.
+function revokeDevice(device) {
   device.revoked = true;
+  device.unlinking = false;
   device.tokenHash = '';
   agentStreams.get(device.id)?.end();
   agentStreams.delete(device.id);
   for (const workspace of Object.values(D.workspaces)) if (workspace.deviceId === device.id) delete D.workspaces[workspace.id];
+}
+
+// A cloud computer unlinked while it ran: once it has saved its files and stopped, its key goes.
+function finishUnlink(box) {
+  const device = box?.deviceId ? D.devices[box.deviceId] : null;
+  if (!device?.unlinking) return;
+  revokeDevice(device);
   db.save();
   notifyDevice(device);
-  return { ok: true };
+}
+
+on('DELETE', '/api/devices/:id', async ({ user, params }) => {
+  needUser(user);
+  const device = D.devices[params.id];
+  if (!device || device.ownerId !== user.id) fail(404, 'Устройство не найдено');
+  // A cloud computer that still runs is stopped first: it saves its files with its own key, which goes after.
+  // Its folders leave the lists at once, and it is no longer offered tasks.
+  const box = boxes.byDevice(device.id);
+  if (box && ['starting', 'running', 'stopping'].includes(box.status) && !device.revoked) {
+    device.unlinking = true;
+    for (const workspace of Object.values(D.workspaces)) if (workspace.deviceId === device.id) delete D.workspaces[workspace.id];
+    await boxes.stop(user, 'Остановлен: облачный ПК отвязан');
+    if (D.boxes[user.id]?.status === 'stopped') finishUnlink(box);
+  } else revokeDevice(device);
+  db.save();
+  notifyDevice(device);
+  return { ok: true, stopping: Boolean(device.unlinking) };
 });
 
 /* Device agent protocol */
@@ -3237,6 +3276,7 @@ on('GET', '/api/box', async ({ user }) => {
   const device = view.box?.deviceId ? D.devices[view.box.deviceId] : null;
   // Always Claude first: the agent lists ready engines first, and the rows must not swap on a sign-in.
   view.accounts = ['claude', 'codex'].map(id => (device?.engines || []).find(engine => engine.id === id && engine.login)).filter(Boolean).map(engine => ({ engine: engine.id, signedIn: Boolean(engine.account), ok: engine.ok }));
+  if (view.box) view.box.screen = Boolean(device?.screen && agentStreams.has(device.id) && !device.unlinking);
   return view;
 });
 
@@ -3305,7 +3345,11 @@ on('PUT', '/api/agent/box/snapshot', async ({ device, request }) => {
   box.savedAt = Date.now();
   box.savedBytes = size;
   // The last save on the way out: the computer is done, its minutes stop here and it can start again.
-  if (box.status === 'stopping') Object.assign(box, { status: 'stopped', taskId: '' });
+  if (box.status === 'stopping') {
+    Object.assign(box, { status: 'stopped', taskId: '' });
+    finishUnlink(box);
+    pushTo([box.ownerId], 'box', { status: box.status });
+  }
   db.save();
   return { ok: true, bytes: size };
 });
@@ -3348,12 +3392,17 @@ on('GET', '/api/agent/stream', async ({ request, response, device }) => {
 on('POST', '/api/agent/hello', async ({ device, body }) => {
   if (!device) fail(401, 'Устройство не привязано');
   device.lastSeen = Date.now();
+  // A cloud computer being unlinked only saves its files and stops: its folders do not come back.
+  if (device.unlinking) return { workspaces: {}, deviceId: device.id, cloud: null };
   device.allow = MODES.includes(body.allow) ? body.allow : device.allow;
   const enginesBefore = JSON.stringify(device.engines || []);
   device.engines = (Array.isArray(body.engines) ? body.engines : []).slice(0, 8).map(cleanEngine);
   const enginesChanged = JSON.stringify(device.engines) !== enginesBefore;
   if (body.name) device.name = cleanText(body.name, 60);
   device.version = cleanText(body.version, 20);
+  // A computer with a desktop (a cloud computer with a card) can show its screen in the browser.
+  const screenBefore = Boolean(device.screen);
+  device.screen = body.screen === true;
   const reported = Array.isArray(body.workspaces) ? body.workspaces.slice(0, 30) : [];
   const mapping = {};
   const changed = [];
@@ -3384,6 +3433,7 @@ on('POST', '/api/agent/hello', async ({ device, body }) => {
   db.save();
   // A sign-in finished on the computer, or an engine went missing: the pages showing it learn at once.
   if (changed.length || body.first || enginesChanged) notifyDevice(device);
+  if (screenBefore !== device.screen) { const box = boxes.byDevice(device.id); if (box) pushTo([box.ownerId], 'box', { status: box.status }); }
   return { workspaces: mapping, deviceId: device.id, cloud: cloud.access(device) };
 });
 
@@ -3499,6 +3549,11 @@ const server = http.createServer(async (request, response) => {
   if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
   if (pathname === '/android.sh') return serveFile(request, response, path.join(root, 'agent', 'android.sh'));
   if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
+  if (pathname.startsWith('/vendor/novnc/')) {
+    const relative = pathname.slice('/vendor/novnc/'.length);
+    if (!/^(core|vendor\/pako)\/[\w/.-]+\.js$/.test(relative) || relative.includes('..')) return sendJson(response, 404, { error: 'Файл не найден' });
+    return serveFile(request, response, path.join(novncDir, relative), 'public, max-age=86400');
+  }
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
     // Task files and task pictures are private: they have routes of their own that check who asks.
@@ -3546,6 +3601,36 @@ on('GET', '/api/events', async ({ request, response, user }) => {
 // A 40 MB video from a phone on a slow connection can take longer than Node's default five minutes for
 // one whole request; CloudFront streams the upload body straight through to here.
 server.requestTimeout = 15 * 60 * 1000;
+
+// WebSocket for the screens of cloud computers: the page of the owner (signed in, from this site) and the agent
+// with the one-time key it got in its command stream.
+server.on('upgrade', (request, socket, head) => {
+  socket.on('error', () => {});
+  try {
+    const url = new URL(request.url, 'http://localhost');
+    const agentMatch = /^\/api\/agent\/screen\/([\w-]{8,64})$/.exec(url.pathname);
+    if (agentMatch) {
+      const connection = acceptWebSocket(request, socket, head);
+      if (connection) screens.openAgent(agentMatch[1], url.searchParams.get('key'), connection);
+      return;
+    }
+    const pageMatch = /^\/api\/devices\/([\w-]{4,64})\/screen$/.exec(url.pathname);
+    if (!pageMatch) return refuseUpgrade(socket, 404, 'Not Found');
+    const user = currentUser(request);
+    const device = D.devices[pageMatch[1]];
+    if (!user || !device || device.ownerId !== user.id || device.revoked || device.unlinking) return refuseUpgrade(socket, 403, 'Forbidden');
+    // Only a page of this site: another site cannot open the screen with the person's cookie.
+    const origin = String(request.headers.origin || '');
+    const host = String(request.headers['x-forwarded-host'] || request.headers.host || '');
+    const allowed = [host, process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean);
+    if (origin && !allowed.includes(new URL(origin).host)) return refuseUpgrade(socket, 403, 'Forbidden');
+    if (!device.screen || !agentStreams.has(device.id)) return refuseUpgrade(socket, 409, 'Conflict');
+    const connection = acceptWebSocket(request, socket, head);
+    if (connection) screens.openBrowser(connection, device);
+  } catch {
+    refuseUpgrade(socket, 400, 'Bad Request');
+  }
+});
 
 server.listen(PORT, HOST, () => {
   // How full the storage is, right in the Render logs; unused files are swept a minute after start and every 6 hours.

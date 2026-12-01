@@ -6,10 +6,11 @@
 import { spawn, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs, existsSync, readdirSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -18,6 +19,10 @@ const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
 // A cloud computer of dotop (box-boot.sh sets DOTOP_BOX): the only place where the site may start a sign-in
 // to a person's own Claude or ChatGPT account.
 const IS_BOX = Boolean(process.env.DOTOP_BOX);
+// A cloud computer with a card runs a desktop with a VNC server on this port (localhost only, box-boot.sh);
+// its screen opens in the browser through the site (openScreen).
+const SCREEN_PORT = Number(process.env.DOTOP_SCREEN_PORT || 0);
+const hasScreen = () => Boolean(SCREEN_PORT) && typeof WebSocket === 'function';
 const configDir = path.join(os.homedir(), '.prostim');
 const configFile = process.env.PROSTIM_AGENT_CONFIG || path.join(configDir, 'agent.json');
 const SKIP = new Set(['.git', '.prostim', 'node_modules', 'dist', 'build', '.next', '.nuxt', '.venv', 'venv', '__pycache__', 'target', '.idea', '.vscode', '.DS_Store', 'Library', 'Temp', 'obj', '.gradle', 'Pods', 'DerivedData']);
@@ -419,7 +424,7 @@ async function hello(first = false) {
     if (!existsSync(item.dir)) continue;
     workspaces.push({ key: item.key, name: item.name, ...(await gitInfo(item.dir)) });
   }
-  const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()] });
+  const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()], screen: hasScreen() });
   cloudAccess = answer?.cloud?.token ? answer.cloud : null;
   if (cloudAccess && !cloudAccess.base) cloudAccess = { ...cloudAccess, claude: false };
   return answer;
@@ -672,10 +677,38 @@ async function signOut(command) {
   return { ok: true };
 }
 
+/* The screen in the browser: the site asks for it with a one-time key; the agent connects back over WebSocket
+   and passes the bytes between it and the VNC server of the desktop, both ways, unchanged. */
+function openScreen(command) {
+  if (!hasScreen() || !/^[\w-]{8,64}$/.test(String(command.id || ''))) return;
+  const url = `${config.server.replace(/^http/, 'ws')}/api/agent/screen/${encodeURIComponent(command.id)}?key=${encodeURIComponent(command.key || '')}`;
+  const socket = new WebSocket(url);
+  socket.binaryType = 'arraybuffer';
+  const vnc = net.connect(SCREEN_PORT, '127.0.0.1');
+  const early = [];
+  let open = false;
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    vnc.destroy();
+    try { socket.close(); } catch {}
+  };
+  socket.addEventListener('open', () => { open = true; for (const chunk of early.splice(0)) socket.send(chunk); });
+  socket.addEventListener('message', event => vnc.write(Buffer.from(event.data)));
+  socket.addEventListener('close', end);
+  socket.addEventListener('error', end);
+  vnc.on('data', chunk => { if (open) socket.send(chunk); else early.push(chunk); });
+  vnc.on('close', end);
+  vnc.on('error', end);
+  console.log('▣ Экран открыт в браузере');
+}
+
 async function handleCommand(command) {
   const reply = (ok, data, error) => api('/api/agent/reply', { id: command.id, ok, data, error }).catch(() => {});
   try {
     if (command.type === 'task') return enqueueTask(command);
+    if (command.type === 'screen') return openScreen(command);
     if (command.type === 'sign-in') return reply(true, await startSignIn(command));
     if (command.type === 'sign-in-code') return reply(true, await finishSignIn(command));
     if (command.type === 'sign-out') return reply(true, await signOut(command));

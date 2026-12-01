@@ -1285,6 +1285,54 @@ test('the AI shows pictures in the task: from .prostim/outbox and from a browser
   }
 });
 
+test('the screen of a computer with a desktop: the page and the agent meet on the site, bytes pass both ways', async t => {
+  if (process.platform === 'win32') { t.skip('stand-in programs are scripts with a shebang'); return; }
+  const net = await import('node:net');
+  // A stand-in VNC server on the computer: it greets like RFB and answers every message with «echo:» and it.
+  const vnc = net.createServer(socket => { socket.write('RFB 003.008\n'); socket.on('data', data => socket.write(Buffer.concat([Buffer.from('echo:'), data]))); });
+  await new Promise(resolve => vnc.listen(0, '127.0.0.1', resolve));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-screen-'));
+  const project = path.join(home, 'game');
+  await mkdir(project);
+  await writeFile(path.join(home, 'claude'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; elif [ "$1" = "auth" ]; then echo "{\\"loggedIn\\":false}"; fi\n', { mode: 0o755 });
+  await writeFile(path.join(home, 'codex'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.0.0"; else echo "Not logged in"; fi\n', { mode: 0o755 });
+  const signUp = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.6.3.1' }, body: JSON.stringify({ handle: 'screenowner', name: 'Экран', password: 'secret12' }) });
+  const cookie = signUp.headers.get('set-cookie').split(';')[0];
+  const owner = async (method, url, body) => { const response = await fetch(`${base}${url}`, { method, headers: { Cookie: cookie, ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) }); return { status: response.status, body: await response.json().catch(() => ({})) }; };
+  const agent = await pairedAgent(owner, home, ['--dir', project, '--allow', 'edit', '--name', 'С экраном'], { PROSTIM_CLAUDE: path.join(home, 'claude'), PROSTIM_CODEX: path.join(home, 'codex'), DOTOP_SCREEN_PORT: String(vnc.address().port) });
+  const until = async (check, label) => {
+    for (let attempt = 0; attempt < 120; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 150)); }
+    throw new Error(`timed out: ${label}`);
+  };
+  const open = (deviceId, headers) => new Promise(resolve => {
+    const socket = new WebSocket(`${base.replace('http', 'ws')}/api/devices/${deviceId}/screen`, { headers });
+    socket.binaryType = 'arraybuffer';
+    const got = [];
+    socket.onmessage = event => got.push(Buffer.from(event.data).toString());
+    socket.onopen = () => resolve({ socket, got, ok: true });
+    socket.onerror = () => resolve({ socket, got, ok: false });
+  });
+  try {
+    const folder = await until(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'game'), 'agent online');
+    const deviceId = folder.device.id;
+    const page = await open(deviceId, { Cookie: cookie, Origin: base });
+    assert.equal(page.ok, true, 'the owner opens the screen');
+    await until(() => page.got.includes('RFB 003.008\n'), 'the VNC greeting came through the agent');
+    page.socket.send(new TextEncoder().encode('кадр'));
+    await until(() => page.got.includes('echo:кадр'), 'and the answer to the page');
+    page.socket.close();
+    const signOther = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.6.3.2' }, body: JSON.stringify({ handle: 'screenstranger', name: 'Чужой', password: 'secret12' }) });
+    const stranger = await open(deviceId, { Cookie: signOther.headers.get('set-cookie').split(';')[0], Origin: base });
+    assert.equal(stranger.ok, false, 'not for someone else');
+    const elsewhere = await open(deviceId, { Cookie: cookie, Origin: 'https://evil.example' });
+    assert.equal(elsewhere.ok, false, 'not from another site with the owner\'s cookie');
+  } finally {
+    agent.kill('SIGTERM');
+    vnc.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test('a sign-in from the site is refused on an ordinary computer', async () => {
   const owner = client();
   await owner('POST', '/api/auth/register', { handle: 'plainpc', name: 'Мак', password: 'secret12' }, { 'X-Forwarded-For': '10.6.1.1' });

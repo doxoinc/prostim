@@ -190,6 +190,10 @@ function connectEvents() {
   liveEvents.addEventListener('paired', event => { ai.paired = parse(event); toast(`Компьютер «${ai.paired.name}» подключён`); refreshWorkspaces(); });
   liveEvents.addEventListener('dm', () => reloadAll());
   liveEvents.addEventListener('notice', event => toast(parse(event).text || ''));
+  // The cloud computer moved (started, running, saving, stopped): its page and the hub redraw from the server.
+  liveEvents.addEventListener('box', () => loadBox(true, true));
+  // A payment settled (here, in Telegram or in another tab): balances, Plus and sparks come again.
+  liveEvents.addEventListener('payment', () => reloadAll());
   liveEvents.addEventListener('notify', event => onNotify(parse(event)));
 }
 
@@ -2320,6 +2324,31 @@ function setPull(distance) {
   document.body.classList?.toggle('ptr-ready', ready);
 }
 
+// Pulled down in ИИ-мир: everything the pages show comes again from the server, and the live channel reconnects.
+async function refreshAi() {
+  if (feedRefreshing) return;
+  feedRefreshing = true;
+  setPull(64);
+  document.body.classList?.add('ptr-loading');
+  const started = Date.now();
+  const current = route();
+  const page = current.page === 'connections' ? 'connect' : current.page;
+  ai.failedAt.clear();
+  await Promise.all([
+    reloadAll({ rerender: false }),
+    refreshWorkspaces(),
+    page === 'w' && current.extra ? loadWorkspace(current.extra, { force: true }) : null,
+    page === 'w' && current.extra && current.more === 'changes' ? loadGit(current.extra, true) : null,
+    page === 'w' && current.extra && current.more === 'files' ? loadTree(current.extra, true) : null,
+    page === 'connect' || !page ? loadBox(true) : null
+  ].filter(Boolean)).catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 700 - (Date.now() - started))));
+  feedRefreshing = false;
+  document.body.classList?.remove('ptr-loading');
+  setPull(0);
+  renderKeepingInput();
+}
+
 async function refreshFeed() {
   if (feedRefreshing) return;
   feedRefreshing = true;
@@ -3469,10 +3498,11 @@ function aiNav(active) {
 
 function renderAi(current) {
   const page = current.page === 'connections' ? 'connect' : current.page;
+  const pull = `<div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div>`;
   if (page === 'editor') return renderEditor();
-  if (page === 'connect') return renderConnect(current.extra);
-  if (page === 'w' && current.extra) return renderWorkspace(current.extra, current.more);
-  return renderAiHub();
+  if (page === 'connect') return pull + renderConnect(current.extra);
+  if (page === 'w' && current.extra) return pull + renderWorkspace(current.extra, current.more);
+  return pull + renderAiHub();
 }
 
 function lastSeenText(device) {
@@ -3490,6 +3520,13 @@ const agentOutdated = device => Boolean(device?.version && latestAgent() && !age
 function agentUpdateCommand() {
   const origin = location.origin;
   return /win/i.test(navigator.platform || '') ? `iwr ${origin}/agent.mjs -OutFile $HOME\\prostim-agent.mjs; node $HOME\\prostim-agent.mjs` : `curl -fsSL ${origin}/agent.mjs -o ~/prostim-agent.mjs && node ~/prostim-agent.mjs`;
+}
+
+// After a cloud task: what the month cost now, in the chip by the task field without redrawing the page.
+async function refreshCloudSpend() {
+  if (!online || !me || !remote) return;
+  try { remote.cloud = { ...remote.cloud, ...(await apiCall('GET', '/api/cloud')).cloud }; } catch { return; }
+  document.querySelectorAll?.('.cloud-chip span').forEach(chip => { chip.textContent = moneyText(cloudMonthUsd(remote.cloud)); });
 }
 
 // The cloud this month: what was spent and on what, prices per million tokens, the balance and the last tasks.
@@ -3612,7 +3649,7 @@ function connectStep(iconName, title, body, help = '') {
   return `<li class="cstep"><span class="cstep-mark">${icon(iconName)}</span><div class="cstep-body"><h3>${title}${help ? helpLink(help) : ''}</h3>${body}</div></li>`;
 }
 
-async function loadBox(quiet = false) {
+async function loadBox(quiet = false, anyPage = false) {
   if (!online || !me || ai.boxLoading) return;
   ai.boxLoading = true;
   try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
@@ -3624,6 +3661,7 @@ async function loadBox(quiet = false) {
   if (ai.box?.box?.status !== 'running') ai.signIn = null;
   const current = route();
   if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') renderKeepingInput();
+  else if (anyPage && current.section === 'ai' && !current.page) renderKeepingInput();
 }
 
 // Every time the page is drawn: the state is asked again when it is older than 15 seconds, and every 4 seconds
@@ -3633,12 +3671,17 @@ function watchBox() {
   const age = Date.now() - (ai.boxAt || 0);
   // A Codex sign-in finishes on OpenAI's page, not here: the page asks until the computer reports it.
   const busy = ['starting', 'stopping'].includes(ai.box.box?.status) || ai.signIn?.engine === 'codex';
-  const wait = busy ? Math.max(0, 4000 - age) : age > 15000 ? 0 : -1;
+  // While it runs: its minutes, balance and accounts every half a minute; otherwise when the page is drawn.
+  const wait = busy ? Math.max(0, 4000 - age) : ai.box.box?.status === 'running' ? Math.max(0, 30000 - age) : age > 15000 ? 0 : -1;
   if (wait < 0) return;
   ai.boxTimer = setTimeout(() => { ai.boxTimer = null; loadBox(true); }, wait);
 }
 
 const boxStatusText = { starting: 'Запускается · 1–2 мин', running: 'Работает', stopping: 'Сохраняет файлы', stopped: 'Остановлен' };
+// A computer with a card boots longer: the NVIDIA machine, then the desktop is set up on it.
+const boxStatusFor = box => box.status === 'starting' && box.kind === 'gpu' ? 'Запускается · 5–8 мин' : boxStatusText[box.status] || box.status;
+// The two kinds side by side: on the processor (no screen, the AI works in it) and with a card (a desktop in the browser).
+const boxKinds = [['cpu', 'code', 'Процессор', 'Без экрана: ИИ работает в нём по задачам, Blender рендерит без окна'], ['gpu', 'monitor', 'Видеокарта', 'Рабочий стол в браузере: Blender, Godot, Unity с окном, рендер на видеокарте']];
 
 function boxPageHtml() {
   if (!online) return `<div class="note">${icon('lock')}<p>Облачный ПК работает на сервере dotop.</p></div>`;
@@ -3655,17 +3698,20 @@ function boxPageHtml() {
   const hours = left => { const minutes = Math.floor(left); return `${Math.floor(minutes / 60)} ч${minutes % 60 ? ` ${minutes % 60} мин` : ''}`; };
   const live = box && ['starting', 'running', 'stopping'].includes(box.status);
   const status = live
-    ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusText[box.status] || box.status)}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))}</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>`
+    ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusFor(box))}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))}</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>${box.status === 'running' && box.kind === 'gpu' ? (box.screen ? `<button class="btn btn-grad btn-block box-screen-open" data-action="box-screen" data-id="${escapeHtml(box.deviceId)}">${icon('monitor')} Открыть экран</button>` : `<p class="fine box-note"><span class="dots"><i></i><i></i><i></i></span> Рабочий стол готовится — экран откроется здесь</p>`) : ''}`
     : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
-  const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'monitor'] };
-  const sizes = `<div class="box-sizes" role="radiogroup" aria-label="Мощность">${view.sizes.map(size => `<label class="box-size ${chosen === size.key ? 'on' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`).join('')}</div>`;
+  const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'code'], gpu: ['monitor', 'gamepad'], gpuPro: ['monitor', 'film'] };
+  const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small><span class="box-size-what">${escapeHtml(size.what || '')}</span><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`;
+  const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3>${icon(iconName)}${title}</h3><small>${text}</small></div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
+  const soon = view.sizes.find(size => size.key === chosen)?.ready === false;
   const action = !view.enabled
     ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Скоро</button>`
     : !view.plus ? `<button class="btn btn-grad btn-block" data-action="plus">${icon('crown')} В Плюсе</button>`
     : live ? `<button class="btn btn-ghost btn-block" data-action="box-stop" ${box.status === 'stopping' ? 'disabled' : ''}>${icon('pause')} Остановить</button>`
+    : soon ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Видеокарты скоро</button>`
     : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить</button>`;
   const money = view.plus ? `<p class="box-money"><span>${icon('crown')} ${hours(view.minutesLeft)}</span><span>${icon('coins')} $${view.balanceUsd.toFixed(2)} <button class="text-link inline" data-action="cloud-usage">${icon('plus')}</button></span></p>` : '';
-  const facts = `<div class="box-facts">${[['lock', 'Своя машина'], ['folder', 'Файлы до 3 ГБ'], ['clock', `Стоп через ${view.idleMinutes} мин без задач`]].map(([name, text]) => `<span>${icon(name)}${text}</span>`).join('')}</div>`;
+  const facts = `<div class="box-facts">${[['lock', 'Своя машина'], ['folder', 'Файлы до 3 ГБ'], ['clock', `Стоп через ${view.idleMinutes} мин без задач и без экрана`]].map(([name, text]) => `<span>${icon(name)}${text}</span>`).join('')}</div>`;
   return `<section class="block box-page"><div class="connect-sub"><h2 class="block-title">${icon('cloud')} Облачный ПК</h2>${helpLink('ai-cloud')}</div>${status}${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}${facts}</section>${boxAccountsHtml(view)}`;
 }
 
@@ -3812,6 +3858,12 @@ async function refreshWorkspaces() {
     }
   } catch {}
   const current = route();
+  // The open project is gone (its computer was unlinked, access was closed): its page says so instead of the old copy.
+  if (current.section === 'ai' && current.page === 'w' && current.extra && ai.workspaces.length >= 0 && !ai.workspaces.some(workspace => workspace.id === current.extra) && ai.details.has(current.extra)) {
+    ai.details.delete(current.extra);
+    ai.errors.set(current.extra, 'Проекта больше нет в твоём списке: компьютер отвязан или доступ закрыт');
+  }
+  if (current.section === 'ai' && ['connect', 'connections'].includes(current.page) && connectMethod(current.extra) === 'box') loadBox(true);
   if (current.section === 'ai' && current.page !== 'editor') {
     const detail = current.page === 'w' ? ai.details.get(current.extra) : null;
     if (detail?.engineChanged && !current.more) { detail.engineChanged = false; renderKeepingInput(); }
@@ -4424,6 +4476,74 @@ if (typeof document.addEventListener === 'function') document.addEventListener('
   if (event.target?.closest?.('.task-composer')) setChatReading(false);
 });
 
+/* The screen of a cloud computer with a card, full screen over the page: noVNC draws the desktop that comes
+   through the site (server/screen.mjs). Taps are clicks, a long press is the right button, two fingers scroll;
+   «Клавиатура» opens the phone's keyboard and types into the desktop. The cross, Esc or the phone's Back closes it. */
+
+let screenSession = null;
+
+async function openBoxScreen(deviceId) {
+  if (!deviceId || typeof document.createElement !== 'function') return;
+  let dialog = document.querySelector('#screen');
+  if (!dialog?.showModal) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'screen';
+    dialog.className = 'screen';
+    dialog.setAttribute('aria-label', 'Экран облачного ПК');
+    document.body.appendChild(dialog);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); closeBoxScreen(); });
+  }
+  dialog.innerHTML = `<div class="screen-bar"><button class="icon-btn" data-action="screen-close" aria-label="Закрыть экран">${icon('close')}</button><span class="screen-state" data-screen-state><span class="dots"><i></i><i></i><i></i></span> Подключаюсь к рабочему столу…</span><button class="icon-btn" data-action="screen-keys" aria-label="Клавиатура" title="Клавиатура">${icon('text')}</button><button class="icon-btn" data-action="screen-full" aria-label="Во весь экран" title="Во весь экран">${icon('ratioWide')}</button></div><div class="screen-view" data-screen-view></div><input class="screen-type" data-screen-type autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Ввод на экран облачного ПК">`;
+  dialog.showModal();
+  if (!history.state?.screen) history.pushState?.({ ...(history.state || {}), screen: true }, '');
+  const state = text => { const element = dialog.querySelector('[data-screen-state]'); if (element) element.textContent = text; };
+  try {
+    const [{ default: RFB }, { default: keysyms }] = await Promise.all([import('/vendor/novnc/core/rfb.js'), import('/vendor/novnc/core/input/keysymdef.js')]);
+    if (!dialog.open) return;
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/devices/${encodeURIComponent(deviceId)}/screen`;
+    const rfb = new RFB(dialog.querySelector('[data-screen-view]'), url);
+    rfb.scaleViewport = true;
+    rfb.resizeSession = false;
+    rfb.background = '#000';
+    rfb.addEventListener('connect', () => state('Рабочий стол облачного ПК'));
+    rfb.addEventListener('disconnect', event => state(event.detail?.clean ? 'Экран закрыт' : 'Связь с экраном прервалась — закрой и открой снова'));
+    screenSession = { rfb, dialog, keysyms };
+    bindScreenTyping(dialog);
+  } catch (error) {
+    state(`Не открылось: ${error.message}`);
+  }
+}
+
+// The phone's keyboard types into the desktop: letters as they come, Backspace and Enter as keys.
+function bindScreenTyping(dialog) {
+  const field = dialog.querySelector('[data-screen-type]');
+  if (!field) return;
+  field.addEventListener('input', () => {
+    const { rfb, keysyms } = screenSession || {};
+    for (const char of field.value) rfb?.sendKey(keysyms.lookup(char.codePointAt(0)));
+    field.value = '';
+  });
+  field.addEventListener('keydown', event => {
+    const special = { Backspace: 0xff08, Enter: 0xff0d, Tab: 0xff09, Escape: 0xff1b, ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54, Delete: 0xffff };
+    if (!special[event.key]) return;
+    event.preventDefault();
+    screenSession?.rfb?.sendKey(special[event.key]);
+  });
+}
+
+function closeBoxScreen(fromHistory = false) {
+  const dialog = document.querySelector('#screen');
+  if (!dialog?.open) return;
+  try { screenSession?.rfb?.disconnect(); } catch {}
+  screenSession = null;
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  dialog.close();
+  dialog.innerHTML = '';
+  if (!fromHistory && history.state?.screen) history.back();
+}
+
+if (typeof window.addEventListener === 'function') window.addEventListener('popstate', () => { if (document.querySelector?.('#screen')?.open && !history.state?.screen) closeBoxScreen(true); });
+
 // A picture of a task opens in the full-screen viewer with the other pictures of that task.
 function openTaskShots(taskId, shotId) {
   let task = null;
@@ -4459,6 +4579,7 @@ function onTaskEvent({ workspaceId, task, events = [] }) {
     const banner = document.querySelector?.('.guide-banner');
     if (banner) banner.outerHTML = guideBannerHtml(detail) || '<span hidden></span>';
   }
+  if (['done', 'error'].includes(task.status) && isCloudEngine(task.engine)) refreshCloudSpend();
   if (['done', 'error'].includes(task.status)) { ai.git.delete(workspaceId); if (ai.trees.has(workspaceId) && events.some(event => event.kind === 'changes')) loadTree(workspaceId, true); }
 }
 
@@ -6382,6 +6503,10 @@ document.addEventListener('click', async event => {
     if (game) openViewer([game.header, ...game.shots].map(url => `<img src="${escapeHtml(url)}" alt="${escapeHtml(game.title)}" referrerpolicy="no-referrer" draggable="false">`), Number(target.dataset.index) || 0);
   } else if (action === 'viewer-close') closeViewer();
   else if (action === 'shot-open') openTaskShots(target.dataset.task, target.dataset.shot);
+  else if (action === 'box-screen') openBoxScreen(target.dataset.id);
+  else if (action === 'screen-close') closeBoxScreen();
+  else if (action === 'screen-keys') document.querySelector('#screen [data-screen-type]')?.focus();
+  else if (action === 'screen-full') { const screen = document.querySelector('#screen'); if (document.fullscreenElement) document.exitFullscreen?.(); else screen?.requestFullscreen?.().catch(() => {}); }
   else if (action === 'runs-end') scrollRunsToEnd(true);
   else if (action === 'viewer-step') stepViewer(Number(target.dataset.direction));
   else if (action === 'wizard-step') setWizardStep(target.dataset.step);
@@ -6499,13 +6624,14 @@ document.addEventListener('click', async event => {
   } else if (action === 'revoke-device') {
     if (!confirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
     try {
-      await apiCall('DELETE', `/api/devices/${encodeURIComponent(id)}`);
+      const result = await apiCall('DELETE', `/api/devices/${encodeURIComponent(id)}`);
       ai.details.clear();
       ai.failedAt.clear();
       ai.pairError = '';
-      await refreshWorkspaces();
+      ai.signIn = null;
+      await Promise.all([refreshWorkspaces(), loadBox(true)]);
       go('#/ai');
-      toast('Компьютер отвязан');
+      toast(result.stopping ? 'Облачный ПК сохраняет файлы и выключается' : 'Компьютер отвязан');
     } catch (error) { toast(error.message); }
   }
 });
@@ -7033,13 +7159,15 @@ document.addEventListener('pointercancel', () => { pointerStart = null; });
 
 document.addEventListener('touchstart', event => {
   const feed = event.target.closest?.('#feed');
-  pullState = feed && feed.scrollTop <= 0 && !feedRefreshing && !modal.open && event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, distance: 0 } : null;
+  // ИИ-мир scrolls with the window: a pull from its very top reloads projects, computers and the open page.
+  const aiPage = !feed && document.body.dataset.section === 'ai' && (window.scrollY || 0) <= 0 && !event.target.closest?.('textarea, input, .tune-pop, .code-block, pre');
+  pullState = (feed ? feed.scrollTop <= 0 : aiPage) && !feedRefreshing && !modal.open && event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, distance: 0, ai: !feed } : null;
 }, { passive: true });
 document.addEventListener('touchmove', event => {
   if (!pullState) return;
   const deltaY = event.touches[0].clientY - pullState.y;
   const deltaX = Math.abs(event.touches[0].clientX - pullState.x);
-  if (deltaY <= 0 || deltaX > deltaY || (document.querySelector('#feed')?.scrollTop || 0) > 0) {
+  if (deltaY <= 0 || deltaX > deltaY || (pullState.ai ? (window.scrollY || 0) > 0 : (document.querySelector('#feed')?.scrollTop || 0) > 0)) {
     if (pullState.distance) { pullState.distance = 0; setPull(0); }
     return;
   }
@@ -7049,8 +7177,9 @@ document.addEventListener('touchmove', event => {
 document.addEventListener('touchend', () => {
   if (!pullState) return;
   const ready = pullState.distance >= 70;
+  const aiPull = pullState.ai;
   pullState = null;
-  if (ready) refreshFeed(); else setPull(0);
+  if (ready) (aiPull ? refreshAi() : refreshFeed()); else setPull(0);
 });
 document.addEventListener('touchcancel', () => { if (pullState) { pullState = null; setPull(0); } });
 window.addEventListener('pagehide', () => { endView(); flushFeedEvents(true); });
