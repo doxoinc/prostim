@@ -259,7 +259,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
   }
 
   return {
-    apply, isAdmin, featureOn, setKeys, clearKeys, setMethodOn, setSandbox, setTestPayments, keyView, setFeature,
+    apply, isAdmin, featureOn, record: note, setKeys, clearKeys, setMethodOn, setSandbox, setTestPayments, keyView, setFeature,
     addAdmin, removeAdmin, envAdmins, createCode, setCodeActive, deleteCode, redeem, codeView, referral, setReferral,
     get log() { return state.log; }, get admins() { return state.admins; }, get testPayments() { return state.testPayments; }, get off() { return state.off; }
   };

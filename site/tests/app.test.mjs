@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 
-const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'compress.js', 'i18n.js', 'help.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
+const source = (await Promise.all(['data.js', 'icons.js', 'state.js', 'page.js', 'chat.js', 'ads.js', 'looks.js', 'social.js', 'ecosystem.js', 'trust.js', 'timeline.js', 'recommend.js', 'compress.js', 'publisher.js', 'i18n.js', 'help.js', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))))
   .map(content => content.replace(/^import .*;\n/gm, '').replace(/^export /gm, ''))
   .join('\n');
 
@@ -640,6 +640,26 @@ test('chats of a folder: a bar names the open chat, «+» starts a new one, a li
   assert.equal(joined.tasks, 0, 'the turns of the other chat are not shown in this one');
   assert.equal(joined.first.title, 'Новая игра');
   assert.equal(joined.first.count, 1, 'a task is counted once, however often it is heard of');
+});
+
+test('the Steam page: my applications with their step, orders to pay, the services; the publisher’s desk', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [], config: { offers: offersWith({ trailer: { on: false }, review: { price: 25 } }) }, applications: [{ id: 'a1', title: 'Ровер', stage: 'Демо', state: 'changes', requests: [{ id: 'r1', text: 'Капсула', done: false }, { id: 'r2', text: 'Трейлер', done: true }], history: [] }, { title: 'Старая', status: 'Отправлена' }], orders: [{ id: 'o1', offer: 'review', title: 'Разбор страницы Steam', state: 'quoted', label: 'Ждёт оплаты', price: 25, createdAt: Date.now() }, { id: 'o2', offer: 'press', title: 'Пресс-кит и рассылка', state: 'done', label: 'Готово', price: 79, createdAt: Date.now() }] };`, app.context);
+  const mine = runInContext('publisherMineHtml()', app.context);
+  assert.match(mine, /Нужны правки · Демо · правок: 1/, 'the step and the changes left');
+  assert.match(mine, /<b>Старая<\/b><small>Отправлена/, 'an older application reads its status word');
+  assert.match(mine, /data-action="order-pay" data-id="o1">Оплатить \$25/);
+  assert.doesNotMatch(mine, /Пресс-кит/, 'a finished order leaves the Steam page');
+  const offers = runInContext('offersHtml()', app.context);
+  assert.match(offers, /Разбор страницы Steam[\s\S]*от \$25/, 'the publisher’s price');
+  assert.match(offers, /Порт на веб и мобильные[\s\S]*по запросу/);
+  assert.doesNotMatch(offers, /Трейлер/, 'a service turned off is not offered');
+  const desk = runInContext(`adminPublisherHtml({ publisher: { applications: [{ id: 'a1', title: 'Ровер', state: 'sent', stage: 'Демо', createdAt: Date.now(), description: 'Нужна страница', contact: '@rover', author: { handle: 'gamedev1', plus: true }, requests: [], history: [] }, { id: 'a2', title: 'Вышла', state: 'released', author: { handle: 'x' }, requests: [], history: [] }], orders: [{ id: 'o1', offer: 'review', title: 'Разбор страницы Steam', state: 'new', label: 'Новый', price: null, createdAt: Date.now(), author: { handle: 'gamedev1' }, projectTitle: '' }], offers: offersWith({}) } })`, app.context);
+  assert.match(desk, /data-admin-app="a1"/);
+  assert.doesNotMatch(desk, /data-admin-app="a2"/, 'released ones are out of «Открытые»');
+  assert.match(desk, /@gamedev1 · Плюс/);
+  assert.match(desk, /data-admin-order="o1"[\s\S]*name="price"/);
+  assert.match(desk, /data-admin-offer="port"[\s\S]*placeholder="по запросу"/);
 });
 
 test('a picture the AI showed sits in the task as a small preview that opens the viewer, and a line once it is gone', () => {

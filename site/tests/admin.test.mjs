@@ -30,8 +30,8 @@ function startMock() {
     const json = (data, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(data)); };
     const good = request.headers['crypto-pay-api-token'] === TOKEN;
     if (url.pathname === '/cryptopay/getMe') return good ? json({ ok: true, result: { app_id: 1, name: 'dotop shop' } }) : json({ ok: false, error: { name: 'UNAUTHORIZED' } }, 401);
-    if (url.pathname === '/cryptopay/createInvoice') { state.payload = sent.payload; return json({ ok: true, result: { invoice_id: 91, status: 'active', bot_invoice_url: 'https://t.me/CryptoBot?start=IVadmin' } }); }
-    if (url.pathname === '/cryptopay/getInvoices') return json({ ok: true, result: { items: [{ invoice_id: 91, status: state.crypto, fiat: 'USD', amount: '0.99', payload: state.payload }] } });
+    if (url.pathname === '/cryptopay/createInvoice') { state.payload = sent.payload; state.amount = sent.amount; return json({ ok: true, result: { invoice_id: 91, status: 'active', bot_invoice_url: 'https://t.me/CryptoBot?start=IVadmin' } }); }
+    if (url.pathname === '/cryptopay/getInvoices') return json({ ok: true, result: { items: [{ invoice_id: 91, status: state.crypto, fiat: 'USD', amount: state.amount || '0.99', payload: state.payload }] } });
     json({}, 404);
   });
   return new Promise(resolve => mock.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${mock.address().port}`)));
@@ -220,4 +220,75 @@ test('features: the cloud PC can be switched off; admins can add and remove admi
   assert.equal((await boss('GET', '/api/admin')).status, 200, 'an admin from ADMIN_HANDLES stays');
   await boss('DELETE', `/api/admin/admins/${entry.id}`);
   assert.equal((await other('GET', '/api/admin')).status, 403);
+});
+
+test('the publisher’s desk: an application moves, the author gets changes to make and sends it back; services are ordered, priced and paid', async () => {
+  const author = await person('gamedev1');
+  const sent = await author('POST', '/api/applications', { title: 'Ровер', stage: 'Демо', description: 'Нужна страница и запуск', contact: '@rover', url: 'https://example.com/demo' });
+  assert.equal(sent.status, 200, sent.text);
+  const id = sent.body.application.id;
+  assert.equal(sent.body.application.state, 'sent');
+  assert.equal((await other('POST', `/api/admin/applications/${id}`, { state: 'review' })).status, 403, 'only the publisher');
+  let desk = (await boss('GET', '/api/admin')).body.publisher;
+  assert.equal(desk.applications[0].title, 'Ровер');
+  assert.equal(desk.applications[0].author.handle, 'gamedev1');
+  assert.ok((await boss('GET', '/api/bootstrap')).body.activity.unread >= 1, 'the publisher hears of it');
+
+  const asked = await boss('POST', `/api/admin/applications/${id}`, { state: 'changes', note: 'Игра нравится', requests: 'Капсула без текста по краям\n\nТрейлер короче 90 секунд', notes: 'Сильный кандидат' });
+  assert.equal(asked.status, 200, asked.text);
+  assert.equal((await boss('POST', `/api/admin/applications/${id}`, { state: 'nope' })).status, 400);
+  let mine = (await author('GET', '/api/bootstrap')).body;
+  let application = mine.applications[0];
+  assert.equal(application.state, 'changes');
+  assert.equal(application.status, 'Нужны правки');
+  assert.deepEqual(application.requests.map(item => [item.text, item.done]), [['Капсула без текста по краям', false], ['Трейлер короче 90 секунд', false]]);
+  assert.equal(application.notes, undefined, 'the publisher’s own note stays on the desk');
+  const chat = mine.threads.find(thread => thread.official);
+  assert.match(JSON.stringify(chat), /Нужны правки[\s\S]*Игра нравится[\s\S]*Капсула без текста/);
+
+  const ticked = await author('POST', `/api/applications/${id}/requests/${application.requests[0].id}`, { done: true });
+  assert.equal(ticked.body.application.requests[0].done, true);
+  const toAi = await author('POST', `/api/applications/${id}/requests/${application.requests[1].id}/task`, {});
+  assert.equal(toAi.status, 409, 'without a post linked to a folder there is no AI to hand it to');
+  assert.equal((await other('POST', `/api/applications/${id}/resubmit`, {})).status, 404);
+  const back = await author('POST', `/api/applications/${id}/resubmit`, { note: 'Капсулу поправил' });
+  assert.equal(back.body.application.state, 'review');
+  assert.equal((await author('POST', `/api/applications/${id}/resubmit`, {})).status, 409);
+  await boss('POST', `/api/admin/applications/${id}`, { state: 'soon', note: 'Страница на проверке Valve' });
+  application = (await author('GET', '/api/bootstrap')).body.applications[0];
+  assert.equal(application.state, 'soon');
+  assert.deepEqual(application.history.map(entry => [entry.state, entry.by]), [['sent', 'author'], ['changes', 'publisher'], ['review', 'author'], ['soon', 'publisher']]);
+
+  // Services: ordered from the catalog, priced by the publisher, paid (a test payment here), taken into work.
+  assert.equal((await author('POST', '/api/orders', { offer: 'nothing', note: 'x' })).status, 400);
+  const ordered = await author('POST', '/api/orders', { offer: 'review', note: 'Посмотрите страницу' });
+  assert.equal(ordered.status, 200, ordered.text);
+  const orderId = ordered.body.order.id;
+  assert.equal(ordered.body.order.state, 'new');
+  assert.equal((await author('POST', `/api/orders/${orderId}/pay`, {})).status, 409, 'nothing to pay before a price');
+  assert.equal((await boss('POST', `/api/admin/orders/${orderId}`, { state: 'quoted' })).status, 400, 'a price is needed');
+  await boss('POST', `/api/admin/orders/${orderId}`, { state: 'quoted', price: 35, note: 'Сделаем за 2 дня' });
+  mine = (await author('GET', '/api/bootstrap')).body;
+  assert.deepEqual([mine.orders[0].state, mine.orders[0].price], ['quoted', 35]);
+  // Paid through CryptoBot, which an earlier test switched on.
+  state.crypto = 'active';
+  const payment = (await author('POST', `/api/orders/${orderId}/pay`, { method: 'cryptobot' })).body.payment;
+  assert.deepEqual([payment.kind, payment.amount, payment.mode], ['service', 35, 'live']);
+  state.crypto = 'paid';
+  assert.equal((await author('GET', `/api/payments/${payment.id}`)).body.payment.status, 'succeeded');
+  mine = (await author('GET', '/api/bootstrap')).body;
+  assert.deepEqual([mine.orders[0].state, mine.orders[0].test], ['paid', false]);
+  assert.equal((await author('POST', `/api/orders/${orderId}/cancel`, {})).status, 409, 'a paid order is the publisher’s to cancel');
+  await boss('POST', `/api/admin/orders/${orderId}`, { state: 'working' });
+  desk = (await boss('GET', '/api/admin')).body.publisher;
+  assert.equal(desk.orders[0].state, 'working');
+  assert.equal(desk.orders[0].author.handle, 'gamedev1');
+
+  // The catalog: the publisher sets a starting price or takes a service out.
+  await boss('POST', '/api/admin/offers/review', { price: 25 });
+  assert.equal((await author('GET', '/api/bootstrap')).body.config.offers.find(item => item.id === 'review').price, 25);
+  await boss('POST', '/api/admin/offers/trailer', { on: false });
+  assert.equal((await author('GET', '/api/bootstrap')).body.config.offers.some(item => item.id === 'trailer'), false);
+  assert.equal((await author('POST', '/api/orders', { offer: 'trailer', note: 'x' })).status, 400);
+  assert.equal((await boss('POST', '/api/admin/offers/review', { price: -3 })).status, 400);
 });

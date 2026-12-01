@@ -15,6 +15,7 @@ import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { I18N_EN } from '../src/i18n-en.js';
 import { translateFor, useDictionary } from '../src/i18n.js';
+import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
 import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebhookOk, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
@@ -163,6 +164,8 @@ function seed() {
 // DEMO_ADS=0 takes them out.
 function seedDemoAds() {
   D.promotions ||= [];
+  D.orders ||= [];
+  D.offerSettings ||= {};
   if (process.env.DEMO_ADS === '0') { D.promotions = D.promotions.filter(item => !item.demo); return; }
   const now = Date.now();
   for (const projectId of ['between-shores', 'pulse']) {
@@ -922,6 +925,14 @@ function activatePayment(payment) {
       user.sparks = (user.sparks || 0) + pack.sparks;
       user.sparkLog = [{ amount: pack.sparks, label: 'Покупка искр', at: now }, ...(user.sparkLog || [])].slice(0, 30);
     }
+  } else if (payment.kind === 'service') {
+    // A service order the publisher priced: paid, it waits for the work (a test payment is marked as one).
+    const order = D.orders.find(item => item.id === payment.ref);
+    if (order && order.state === 'quoted') {
+      Object.assign(order, { state: 'paid', paidAt: now, test: !paidForReal(payment) });
+      order.history.push({ state: 'paid', at: now, by: 'author' });
+      tellPublisher(`Заказ оплачен: «${offerTitle(order.offer)}» от @${D.users[order.userId]?.handle || ''}`, order.id);
+    }
   } else if (payment.kind === 'plus') {
     const user = D.users[payment.userId];
     if (user) {
@@ -1308,9 +1319,94 @@ function adminView(request) {
       ...admin.envAdmins().map(handle => ({ ...(personCard(userByHandle(handle)) || { handle, name: '' }), locked: true })),
       ...admin.admins.map(id => personCard(D.users[id])).filter(Boolean).map(person => ({ ...person, locked: false }))
     ],
-    log: admin.log.slice(0, 30)
+    log: admin.log.slice(0, 30),
+    publisher: publisherDesk()
   };
 }
+
+function publisherDesk() {
+  const person = id => { const user = D.users[id]; return user ? { handle: user.handle, name: user.name, plus: hasPlus(user) } : { handle: '', name: '' }; };
+  return {
+    applications: D.applications.slice(0, 200).map(item => ({ ...applicationView(item, true), author: person(item.userId) })),
+    orders: D.orders.slice(0, 200).map(order => ({ ...orderView(order), author: person(order.userId), projectTitle: D.projects.find(item => item.id === order.projectId)?.title || '' })),
+    offers: publisherOffers.map(offer => ({ ...offer, price: D.offerSettings[offer.id]?.price === undefined ? offer.price : D.offerSettings[offer.id].price, on: D.offerSettings[offer.id]?.on !== false, base: offer.price }))
+  };
+}
+
+// The publisher moves an application, answers the author and may list what to change (one change per line).
+on('POST', '/api/admin/applications/:id', async ({ request, user, params, body }) => {
+  needAdmin(user);
+  const application = D.applications.find(item => item.id === params.id) || fail(404, 'Заявка не найдена');
+  application.history ||= [];
+  application.requests ||= [];
+  const before = applicationState(application);
+  const state = applicationLabel(body.state) && body.state ? String(body.state) : before;
+  if (!['sent', 'review', 'changes', 'contract', 'page', 'soon', 'released', 'declined'].includes(state)) fail(400, 'Нет такого статуса');
+  const note = cleanText(body.note, 2000);
+  const asks = (Array.isArray(body.requests) ? body.requests : String(body.requests || '').split('\n')).map(text => cleanText(text, 300)).filter(Boolean).slice(0, 20);
+  if (state === 'changes' && !asks.length && !application.requests.some(item => !item.done)) fail(400, 'Напиши, что поправить: одна правка в строке');
+  if (body.notes !== undefined) application.notes = cleanText(body.notes, 4000);
+  const now = Date.now();
+  for (const text of asks) application.requests.push({ id: randomUUID().slice(0, 8), text, done: false, at: now });
+  if (state !== before || note || asks.length) {
+    Object.assign(application, { state, status: applicationLabel(state) });
+    application.history.push({ state, at: now, by: 'publisher', note, asks: asks.length || undefined });
+    const project = application.projectId ? D.projects.find(item => item.id === application.projectId) : null;
+    if (project && state !== before) {
+      const was = project.steam?.status || 'none';
+      project.steam = cleanSteam({ status: steamStatusFor(state) }, project.steam);
+      steamStatusChanged(project, was, project.ownerId);
+    }
+    const lines = [`Заявка «${application.title}»: ${applicationLabel(state)}.`, note, asks.length ? `Что поправить:\n${asks.map(text => `— ${text}`).join('\n')}` : ''].filter(Boolean);
+    tellAuthor(application.userId, lines.join('\n\n'), '/#/me/applications');
+  }
+  admin.record(user, `Заявка «${clip(application.title, 60)}»: ${applicationLabel(state)}`);
+  db.save();
+  return adminView(request);
+});
+
+// The publisher prices an order (the author then pays it), takes it into work, finishes or declines it.
+on('POST', '/api/admin/orders/:id', async ({ request, user, params, body }) => {
+  needAdmin(user);
+  const order = D.orders.find(item => item.id === params.id) || fail(404, 'Заказ не найден');
+  const state = String(body.state || order.state);
+  if (!['new', 'quoted', 'paid', 'working', 'done', 'declined'].includes(state)) fail(400, 'Нет такого статуса');
+  const note = cleanText(body.note, 2000);
+  if (state === 'quoted') {
+    const price = cleanOfferPrice(body.price);
+    if (!price) fail(400, 'Назови цену в долларах');
+    if (!['new', 'quoted'].includes(order.state)) fail(409, 'Заказ уже оплачен');
+    order.price = price;
+  }
+  const now = Date.now();
+  if (state !== order.state || note) {
+    order.state = state;
+    order.history.push({ state, at: now, by: 'publisher', note, ...(state === 'quoted' ? { price: order.price } : {}) });
+    const title = offerTitle(order.offer);
+    const head = state === 'quoted' ? `Заказ «${title}»: цена $${order.price}. Оплатить можно на странице Steam, в блоке «Мои заказы».` : `Заказ «${title}»: ${orderLabel(state)}.`;
+    tellAuthor(order.userId, [head, note].filter(Boolean).join('\n\n'), '/#/steam');
+  }
+  admin.record(user, `Заказ «${offerTitle(order.offer)}»: ${orderLabel(state)}${state === 'quoted' ? ` · $${order.price}` : ''}`);
+  db.save();
+  return adminView(request);
+});
+
+// The catalog: a starting price (empty — on request) and whether the service is offered at all.
+on('POST', '/api/admin/offers/:id', async ({ request, user, params, body }) => {
+  needAdmin(user);
+  const offer = publisherOffers.find(item => item.id === params.id) || fail(404, 'Такой услуги нет');
+  const settings = { ...(D.offerSettings[offer.id] || {}) };
+  if (body.price !== undefined) {
+    const price = cleanOfferPrice(body.price);
+    if (price === undefined) fail(400, 'Цена — от $1 до $100 000, или пусто: по запросу');
+    settings.price = price;
+  }
+  if (body.on !== undefined) settings.on = Boolean(body.on);
+  D.offerSettings[offer.id] = settings;
+  admin.record(user, `Услуга «${offer.title}»: ${settings.on === false ? 'выключена' : settings.price === null ? 'цена по запросу' : `от $${settings.price ?? offer.price}`}`);
+  db.save();
+  return adminView(request);
+});
 
 on('GET', '/api/admin', async ({ request, user }) => { needAdmin(user); return adminView(request); });
 
@@ -1519,7 +1615,8 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     projects: D.projects.filter(project => visibleTo(project, meId)).map(project => projectView(project, meId)),
     topics: D.topics.map(topicView),
     threads: meId ? threadsFor(meId) : [],
-    applications: meId ? D.applications.filter(item => item.userId === meId) : [],
+    applications: meId ? D.applications.filter(item => item.userId === meId).map(item => applicationView(item)) : [],
+    orders: meId ? D.orders.filter(order => order.userId === meId).map(order => orderView(order)) : [],
     follows: meId ? (D.follows[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     votes: meId ? D.projects.filter(project => project.votes.includes(meId)).map(project => project.id) : [],
     saved: meId ? D.projects.filter(project => project.saves.includes(meId)).map(project => project.id) : [],
@@ -1535,7 +1632,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
-    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), sparksBuy: cloudTopupOpen(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
+    config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), offers: offersWith(D.offerSettings), sparksBuy: cloudTopupOpen(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };
 });
 
@@ -2570,24 +2667,30 @@ on('POST', '/api/projects/:id/steam-texts', async ({ user, params }) => {
 });
 
 // The Steam status of a project. "Скоро" and "Вышла" tell the people who follow it; the release day
-// comes with a free day of promotion.
+// comes with a free day of promotion. The same happens when the author sets it and when the publisher moves the
+// application there.
+function steamStatusChanged(project, before, actorId) {
+  const status = project.steam?.status || 'none';
+  if (status !== before && (status === 'coming' || status === 'released')) {
+    const snippet = status === 'released' ? 'вышла в Steam' : 'скоро в Steam — добавь в желаемое';
+    for (const id of project.watchers || []) notifier.notify(id, { type: 'steam', actorId, projectId: project.id, snippet, url: `/#/project/${project.id}` });
+  }
+  if (status === 'released' && !project.releaseBoost) {
+    const now = Date.now();
+    project.releaseBoost = now;
+    if (!D.promotions.some(item => item.projectId === project.id && promotionLive(item))) {
+      D.promotions.push({ id: `ad-${randomUUID().slice(0, 12)}`, projectId: project.id, ownerId: project.ownerId, plan: 'day', days: 1, impressions: 300, shown: 0, clicks: 0, status: 'active', gift: 'release', createdAt: now, startsAt: now, endsAt: now + 864e5 });
+    }
+  }
+}
+
 on('POST', '/api/projects/:id/steam', async ({ user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const before = project.steam?.status || 'none';
   project.steam = cleanSteam({ ...body, price: undefined }, project.steam); // the price comes from Steam only
   const status = project.steam.status;
-  if (status !== before && (status === 'coming' || status === 'released')) {
-    const snippet = status === 'released' ? 'вышла в Steam' : 'скоро в Steam — добавь в желаемое';
-    for (const id of project.watchers || []) notifier.notify(id, { type: 'steam', actorId: user.id, projectId: project.id, snippet, url: `/#/project/${project.id}` });
-  }
-  if (status === 'released' && !project.releaseBoost) {
-    const now = Date.now();
-    project.releaseBoost = now;
-    if (!D.promotions.some(item => item.projectId === project.id && promotionLive(item))) {
-      D.promotions.push({ id: `ad-${randomUUID().slice(0, 12)}`, projectId: project.id, ownerId: user.id, plan: 'day', days: 1, impressions: 300, shown: 0, clicks: 0, status: 'active', gift: 'release', createdAt: now, startsAt: now, endsAt: now + 864e5 });
-    }
-  }
+  steamStatusChanged(project, before, user.id);
   db.save();
   return { project: projectView(project, user.id), releaseBoost: status === 'released' && project.releaseBoost && Date.now() - project.releaseBoost < 5000 };
 });
@@ -3019,7 +3122,7 @@ on('POST', '/api/applications', async ({ user, body }) => {
   const application = {
     id: randomUUID(), userId: user.id, title: cleanText(body.title, 100), stage: cleanText(body.stage, 40) || 'Демо',
     url: safeHttpUrl(cleanText(body.url, 500)), description: cleanText(body.description, 2400), contact: cleanText(body.contact, 120),
-    status: 'Отправлена', createdAt: Date.now()
+    status: 'Отправлена', state: 'sent', createdAt: Date.now(), history: [{ state: 'sent', at: Date.now(), by: 'author' }], requests: []
   };
   if (!application.title || !application.description || !application.contact) fail(400, 'Заполни название, описание и контакт');
   const project = body.projectId ? D.projects.find(item => item.id === String(body.projectId) && item.ownerId === user.id) : null;
@@ -3031,9 +3134,127 @@ on('POST', '/api/applications', async ({ user, body }) => {
   if (hasPlus(user)) Object.assign(application, { priority: true, documentReview: true });
   D.applications.unshift(application);
   D.messages.push({ id: randomUUID(), from: 'prostim', to: user.id, text: `Заявка «${application.title}» отправлена издателю. Ответ придёт в этот чат.`, createdAt: Date.now() });
+  tellPublisher(`Новая заявка в Steam: «${application.title}» от @${user.handle}${application.priority ? ' · Плюс' : ''}`, application.id);
   db.save();
   pushTo([user.id], 'dm', {});
-  return { application };
+  return { application: applicationView(application) };
+});
+
+/* The publisher's desk: applications move along a path, the publisher answers in the author's chat and may ask
+   for changes, which the author ticks off or hands to the AI in the project's folder. Services are ordered
+   from the Steam page, priced by the publisher and paid like everything else. */
+
+function applicationView(application, forPublisher = false) {
+  const state = applicationState(application);
+  const view = { ...application, state, status: applicationLabel(state), history: application.history || [], requests: application.requests || [] };
+  if (!forPublisher) delete view.notes;
+  return view;
+}
+
+function offerTitle(id) {
+  return publisherOffers.find(offer => offer.id === id)?.title || id;
+}
+
+function orderView(order) {
+  return { id: order.id, offer: order.offer, title: offerTitle(order.offer), projectId: order.projectId || '', note: order.note || '', state: order.state, label: orderLabel(order.state), price: order.price ?? null, test: Boolean(order.test), createdAt: order.createdAt, history: order.history || [] };
+}
+
+function publisherIds() {
+  return Object.values(D.users).filter(user => admin.isAdmin(user)).map(user => user.id);
+}
+
+// Every admin hears of an application or an order (in the notifications, on «Админка → Издатель»).
+function tellPublisher(text, ref) {
+  for (const id of publisherIds()) notifier.notify(id, { type: 'desk', snippet: text, url: '/#/admin/publisher', ref });
+}
+
+// The author hears from the publisher in the chat with dotop and in the notifications.
+function tellAuthor(userId, text, url) {
+  D.messages.push({ id: randomUUID(), from: 'prostim', to: userId, text, createdAt: Date.now() });
+  notifier.notify(userId, { type: 'desk', snippet: text, url });
+  pushTo([userId], 'dm', {});
+}
+
+function requireOwnApplication(id, user) {
+  const application = D.applications.find(item => item.id === String(id));
+  if (!application || application.userId !== user.id) fail(404, 'Заявка не найдена');
+  application.requests ||= [];
+  application.history ||= [];
+  return application;
+}
+
+on('POST', '/api/applications/:id/requests/:rid', async ({ user, params, body }) => {
+  needUser(user);
+  const application = requireOwnApplication(params.id, user);
+  const request = application.requests.find(item => item.id === params.rid) || fail(404, 'Правка не найдена');
+  request.done = Boolean(body.done);
+  db.save();
+  return { application: applicationView(application) };
+});
+
+// A change the publisher asked for goes to the AI in the folder linked to the game's post.
+on('POST', '/api/applications/:id/requests/:rid/task', async ({ user, params }) => {
+  needUser(user);
+  const application = requireOwnApplication(params.id, user);
+  const request = application.requests.find(item => item.id === params.rid) || fail(404, 'Правка не найдена');
+  const project = application.projectId ? D.projects.find(item => item.id === application.projectId && item.ownerId === user.id) : null;
+  if (!project) fail(409, 'Заявка не связана с постом игры — подай её из поста');
+  const { workspace } = linkedWorkspace(project, user);
+  const task = createTask(user, workspace.id, { prompt: taskFromRequest(application, request), mode: 'edit' }, { projectId: project.id, purpose: 'publisher' });
+  request.taskId = task.id;
+  db.save();
+  return { task, workspaceId: workspace.id, application: applicationView(application) };
+});
+
+// Done with the changes: back to the publisher.
+on('POST', '/api/applications/:id/resubmit', async ({ user, params, body }) => {
+  needUser(user);
+  const application = requireOwnApplication(params.id, user);
+  if (applicationState(application) !== 'changes') fail(409, 'Издатель сейчас ничего не просил поправить');
+  const note = cleanText(body.note, 1000);
+  Object.assign(application, { state: 'review', status: applicationLabel('review') });
+  application.history.push({ state: 'review', at: Date.now(), by: 'author', note });
+  tellPublisher(`@${user.handle} поправил «${application.title}» и просит посмотреть снова${note ? `: ${clip(note, 120)}` : ''}`, application.id);
+  db.save();
+  return { application: applicationView(application) };
+});
+
+on('POST', '/api/orders', async ({ user, body }) => {
+  needUser(user);
+  const offer = offersWith(D.offerSettings).find(item => item.id === String(body.offer || '')) || fail(400, 'Такой услуги нет');
+  if (D.orders.filter(order => order.userId === user.id && orderOpen(order)).length >= 10) fail(429, 'Открытых заказов уже 10 — дождись ответа по ним');
+  const project = body.projectId ? D.projects.find(item => item.id === String(body.projectId) && item.ownerId === user.id) : null;
+  const note = cleanText(body.note, 2000);
+  if (!note && !project) fail(400, 'Выбери проект или напиши пару слов о задаче');
+  const now = Date.now();
+  const order = { id: `ord-${randomUUID().slice(0, 10)}`, userId: user.id, offer: offer.id, projectId: project?.id || '', note, state: 'new', price: null, createdAt: now, history: [{ state: 'new', at: now, by: 'author' }] };
+  D.orders.unshift(order);
+  D.messages.push({ id: randomUUID(), from: 'prostim', to: user.id, text: `Заказ «${offer.title}» у издателя. Цену и сроки напишем в этот чат.`, createdAt: now });
+  tellPublisher(`Новый заказ: «${offer.title}» от @${user.handle}${project ? ` · «${clip(project.title, 60)}»` : ''}`, order.id);
+  db.save();
+  pushTo([user.id], 'dm', {});
+  return { order: orderView(order) };
+});
+
+on('POST', '/api/orders/:id/pay', async ({ request, user, params, body }) => {
+  needUser(user);
+  const order = D.orders.find(item => item.id === params.id && item.userId === user.id) || fail(404, 'Заказ не найден');
+  if (order.state !== 'quoted' || !order.price) fail(409, 'Издатель ещё не назначил цену');
+  const payment = await startPayment(request, user, { kind: 'service', amount: order.price, description: `Услуга издателя: ${offerTitle(order.offer)}`, title: offerTitle(order.offer), ref: order.id, back: '#/steam', method: body.method });
+  order.paymentId = payment.id;
+  db.save();
+  return { payment: paymentView(payment) };
+});
+
+on('POST', '/api/orders/:id/cancel', async ({ user, params }) => {
+  needUser(user);
+  const order = D.orders.find(item => item.id === params.id && item.userId === user.id) || fail(404, 'Заказ не найден');
+  if (!['new', 'quoted'].includes(order.state)) fail(409, 'Оплаченный заказ отменяет издатель — напиши в чат');
+  order.state = 'canceled';
+  order.history.push({ state: 'canceled', at: Date.now(), by: 'author' });
+  tellPublisher(`@${user.handle} отменил заказ «${offerTitle(order.offer)}»`, order.id);
+  db.save();
+  return { order: orderView(order) };
 });
 
 /* Direct messages */

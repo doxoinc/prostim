@@ -11,6 +11,7 @@ import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordSta
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
+import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { postStages, postPlatforms, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
 
@@ -2991,9 +2992,10 @@ function renderProfile(handle, tab) {
       ? people.map(project => `<div class="person-row"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(project, 'lg')}<span><b>${escapeHtml(project.author)}</b><small>@${escapeHtml(project.handle)}</small></span></button>${followPill(project.handle, 'small')}</div>`).join('')
       : emptyState('users', 'Подпишись на авторов', '<a class="btn btn-ghost" href="#/search">Найти авторов</a>');
   } else if (activeTab === 'applications') {
-    const applications = online ? remote.applications : state.applications;
-    content = applications.length
-      ? applications.map((application, index) => `<div class="app-row"><span class="doc-icon small">${icon('gamepad')}</span><span><b>${escapeHtml(application.title)}</b><small>${escapeHtml(application.status || application.stage || 'Черновик')}${application.createdAt ? ` · ${timeAgo(application.createdAt)}` : ''}${application.priority ? ' · приоритет Плюса' : ''}</small></span><button class="icon-btn" data-action="download-application" data-index="${index}" aria-label="Скачать заявку">${icon('download')}</button></div>`).join('')
+    const applications = myApplications();
+    const orders = myOrders();
+    content = applications.length || orders.length
+      ? `${applications.map(applicationRowHtml).join('')}${orders.map(orderRowHtml).join('')}`
       : emptyState('gamepad', 'Заявок пока нет', `<button class="btn btn-primary" data-action="application">${icon('send')} Подать заявку</button>`);
   } else if (activeTab === 'reposts') {
     const shared = projects().filter(project => (project.reposters || []).includes(handle) && visibleInFeed(project));
@@ -3416,6 +3418,177 @@ function studioCardHtml() {
   return `<section class="block studio-card"><div class="studio-head"><span class="studio-mark">${logoMark}</span><div><h2>${escapeHtml(studio.name)}</h2><p>${escapeHtml(studio.tagline)} · ${escapeHtml(studio.country)}</p></div></div><div class="studio-facts"><span class="accent-fact">${icon('percent')} ${feePercent} с выплаты Steam</span><span>${icon('check')} Работаем по договору</span><span>${icon('coins')} Счёт и выплаты в Молдове</span><span>${icon('users')} Отвечаем в чате</span></div>${studio.team.length ? `<div class="studio-people">${studio.team.map(person => `<span>${avatar(person)}<b>${escapeHtml(person.name)}</b><small>${escapeHtml(person.role)}</small></span>`).join('')}</div>` : ''}<div class="hero-actions">${steamLinkHtml('btn btn-ghost')}<a class="btn btn-ghost" href="#/steam/studio">${icon('users')} Кто мы</a>${official ? `<a class="btn btn-ghost" href="#/inbox/prostim">${icon('inbox')} Написать</a>` : ''}</div></section>`;
 }
 
+/* The publisher's side for the author: where each application stands, what the publisher asked to change
+   (ticked off or handed to the AI in the game's folder), and the services ordered from the Steam page. */
+function myOrders() {
+  return online ? remote?.orders || [] : [];
+}
+
+function offerList() {
+  return remote?.config?.offers || offersWith();
+}
+
+const applicationIcon = state => applicationStates.find(([id]) => id === state)?.[2] || 'send';
+
+function applicationRowHtml(application, index) {
+  const state = applicationState(application);
+  const open = (application.requests || []).filter(item => !item.done).length;
+  const share = Math.max(0, applicationStep(state)) / (applicationPath.length - 1);
+  return `<button class="app-row app-state-${state}" data-action="application-open" data-index="${index}"><span class="doc-icon small">${icon(applicationIcon(state))}</span><span><b>${escapeHtml(application.title)}</b><small>${escapeHtml(applicationLabel(state))}${application.stage ? ` · ${escapeHtml(application.stage)}` : ''}${open ? ` · правок: ${open}` : ''}${application.priority ? ' · приоритет Плюса' : ''}</small>${state === 'declined' ? '' : `<i class="app-progress" style="--p:${share}" aria-hidden="true"></i>`}</span>${icon('chevronRight')}</button>`;
+}
+
+function orderRowHtml(order) {
+  const offer = offerList().find(item => item.id === order.offer) || offersWith({}).find(item => item.id === order.offer);
+  const pay = order.state === 'quoted' && order.price ? `<button class="btn btn-primary btn-sm" data-action="order-pay" data-id="${escapeHtml(order.id)}">Оплатить ${usd(order.price)}</button>` : '';
+  const cancel = ['new', 'quoted'].includes(order.state) ? `<button class="icon-btn" data-action="order-cancel" data-id="${escapeHtml(order.id)}" aria-label="Отменить заказ" title="Отменить заказ">${icon('close')}</button>` : '';
+  return `<div class="app-row order-row order-${escapeHtml(order.state)}"><span class="doc-icon small">${icon(offer?.icon || 'briefcase')}</span><span><b>${escapeHtml(order.title)}</b><small>${escapeHtml(order.label)}${order.price ? ` · ${usd(order.price)}` : ''}${order.test ? ' · тест' : ''} · ${timeAgo(order.createdAt)}</small></span>${pay}${cancel}</div>`;
+}
+
+function publisherMineHtml() {
+  const applications = myApplications();
+  const orders = myOrders().filter(orderOpen);
+  if (!applications.length && !orders.length) return '';
+  return `<section class="block my-apps"><h2 class="block-title">Мои заявки и заказы</h2>${applications.slice(0, 4).map(applicationRowHtml).join('')}${orders.slice(0, 6).map(orderRowHtml).join('')}</section>`;
+}
+
+function offersHtml() {
+  const offers = offerList();
+  if (!offers.length) return '';
+  return `<section class="block offers"><h2 class="block-title">Услуги издателя</h2><p class="block-lead">Отдельно от издания и без договора: закажи — издатель назовёт цену и сроки в чате, оплата после этого.</p><div class="offer-grid">${offers.map(offer => `<button class="offer" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon(offer.icon)}<b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offer.price ? `от ${usd(offer.price)}` : 'по запросу'}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span></button>`).join('')}</div></section>`;
+}
+
+function applicationPathHtml(state) {
+  if (state === 'declined') return `<p class="app-declined">${icon('close')} ${escapeHtml(applicationLabel(state))} — ответ издателя в истории ниже и в чате</p>`;
+  const step = applicationStep(state);
+  return `<ol class="app-path" style="--p:${step / (applicationPath.length - 1)}">${applicationPath.map((id, at) => `<li class="${at < step ? 'done' : at === step ? 'on' : ''}"><i>${icon(at < step ? 'check' : applicationIcon(id === 'review' && state === 'changes' ? 'changes' : id))}</i><span>${escapeHtml(id === 'review' && state === 'changes' ? applicationLabel('changes') : applicationLabel(id))}</span></li>`).join('')}</ol>`;
+}
+
+function openApplicationSheet(index) {
+  const application = myApplications()[index];
+  if (!application) return;
+  const state = applicationState(application);
+  const project = application.projectId ? projects().find(item => item.id === application.projectId) : null;
+  const requests = application.requests || [];
+  const reqs = requests.length ? `<section class="app-reqs"><h3>Что поправить</h3>${requests.map(request => `<div class="app-req ${request.done ? 'done' : ''}"><button class="req-check" data-action="request-done" data-app="${escapeHtml(application.id)}" data-id="${escapeHtml(request.id)}" data-done="${request.done ? '0' : '1'}" aria-pressed="${request.done}" aria-label="${request.done ? 'Не готово' : 'Готово'}">${icon('check')}</button><span>${escapeHtml(request.text)}</span>${request.done ? '' : `<button class="btn btn-ghost btn-xs" data-action="request-task" data-app="${escapeHtml(application.id)}" data-id="${escapeHtml(request.id)}" ${project?.workspaceId ? '' : 'title="Сначала свяжи пост с папкой в ИИ-мире"'}>${icon('sparkle')} ${request.taskId ? 'Ещё задачу ИИ' : 'В задачу ИИ'}</button>`}</div>`).join('')}${state === 'changes' ? `<button class="btn btn-primary btn-block" data-action="application-resubmit" data-id="${escapeHtml(application.id)}">${icon('send')} Готово — отправить на проверку</button>` : ''}</section>` : '';
+  const history = (application.history || []).slice().reverse().map(entry => `<li><b>${escapeHtml(applicationLabel(entry.state))}</b><small>${entry.by === 'publisher' ? 'издатель' : 'ты'} · ${timeAgo(entry.at)}</small>${entry.note ? `<p translate="no">${escapeHtml(entry.note)}</p>` : ''}</li>`).join('');
+  showDialog(`<div class="sheet-body app-sheet"><span class="hero-icon steam">${icon('gamepad')}</span><h2 id="modal-title">${escapeHtml(application.title)}</h2><p class="fine">${escapeHtml(application.stage || '')}${application.createdAt ? ` · ${timeAgo(application.createdAt)}` : ''}${application.priority ? ' · приоритет Плюса' : ''}</p>${applicationPathHtml(state)}${reqs}${history ? `<h3 class="app-h">История</h3><ol class="app-history">${history}</ol>` : ''}<div class="sheet-actions"><a class="btn btn-ghost" href="#/inbox/dotop" data-action="close-modal">${icon('comment')} Чат с издателем</a><button class="btn btn-ghost" data-action="download-application" data-index="${index}">${icon('download')} Скачать</button></div></div>`, { kind: 'application', id: application.id || String(index) });
+}
+
+async function applicationCall(path, body, okText = '') {
+  try {
+    const { application } = await apiCall('POST', path, body);
+    const list = remote.applications || [];
+    const at = list.findIndex(item => item.id === application.id);
+    if (at >= 0) list[at] = application;
+    if (okText) toast(okText);
+    if (modal.open && at >= 0) openApplicationSheet(at);
+    else render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function requestToAi(applicationId, requestId, button) {
+  if (button) button.disabled = true;
+  try {
+    const { workspaceId, application } = await apiCall('POST', `/api/applications/${encodeURIComponent(applicationId)}/requests/${encodeURIComponent(requestId)}/task`, {});
+    const list = remote.applications || [];
+    const at = list.findIndex(item => item.id === application.id);
+    if (at >= 0) list[at] = application;
+    closeAnimated();
+    toast('Задача ушла в ИИ-мир — открываю папку проекта');
+    ai.chat = { ...(ai.chat || {}), [workspaceId]: '' };
+    await loadWorkspace(workspaceId, { force: true }).catch(() => {});
+    go(`#/ai/w/${workspaceId}`);
+  } catch (error) {
+    if (button) button.disabled = false;
+    if (/свяжи/.test(error.message)) toast(error.message);
+    else toast(error.message);
+  }
+}
+
+function openOrderSheet(offerId) {
+  if (needLogin('Чтобы заказать услугу, войди в аккаунт')) return;
+  const offer = offerList().find(item => item.id === offerId);
+  if (!offer) return;
+  const own = projects().filter(project => isMine(project.handle));
+  const pick = own.length ? `<p class="field-label">Для какого проекта</p>${chipRadio('projectId', [...own.slice(0, 8).map(project => [project.id, escapeHtml(project.title), project.category === 'games' ? 'gamepad' : 'grid']), ['', 'Без проекта', 'minus']], own[0].id)}` : '';
+  showDialog(`<div class="sheet-body order-sheet"><span class="hero-icon steam">${icon(offer.icon)}</span><h2 id="modal-title">${escapeHtml(offer.title)}</h2><p class="lead">${escapeHtml(offer.text)}</p><p class="order-price"><b>${offer.price ? `от ${usd(offer.price)}` : 'Цена по запросу'}</b>${offer.days ? ` · ${escapeHtml(offer.days)}` : ''}</p><form id="order-form" class="form" data-offer="${escapeHtml(offer.id)}">${pick}<textarea name="note" rows="3" maxlength="2000" placeholder="Что нужно: сроки, языки, ссылки на материалы" aria-label="Что нужно"></textarea><button class="btn btn-primary btn-block" type="submit">${icon('send')} Заказать</button></form><p class="fine">Платить сейчас не нужно: издатель посмотрит проект, назовёт цену и сроки в чате, и тогда здесь появится «Оплатить».</p></div>`, { kind: 'order', id: offer.id });
+}
+
+async function submitOrder(form, data, submit) {
+  if (submit) submit.disabled = true;
+  try {
+    const { order } = await apiCall('POST', '/api/orders', { offer: form.dataset.offer, projectId: String(data.get('projectId') || ''), note: String(data.get('note') || '').trim() });
+    remote.orders = [order, ...(remote.orders || [])];
+    closeAnimated();
+    toast('Заказ у издателя — цену и сроки напишем в чат');
+    render();
+  } catch (error) {
+    if (submit) submit.disabled = false;
+    formError(form, error.message);
+  }
+}
+
+async function payOrder(id, anchor) {
+  try {
+    await buy(anchor, `/api/orders/${encodeURIComponent(id)}/pay`);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function cancelOrder(id) {
+  if (!askConfirm('Отменить заказ?')) return;
+  try {
+    const { order } = await apiCall('POST', `/api/orders/${encodeURIComponent(id)}/cancel`, {});
+    remote.orders = (remote.orders || []).map(item => (item.id === order.id ? order : item));
+    toast('Заказ отменён');
+    render();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/* «Админка → Издатель»: applications to answer, orders to price, the catalog of services. */
+function adminPublisherHtml(data) {
+  const desk = data.publisher || { applications: [], orders: [], offers: [] };
+  const filter = adminState.deskFilter || 'open';
+  const waiting = item => ['sent', 'review'].includes(item.state);
+  const open = item => !['released', 'declined'].includes(item.state);
+  const filters = [['open', 'Открытые', desk.applications.filter(open).length], ['waiting', 'Ждут ответа', desk.applications.filter(waiting).length], ['all', 'Все', desk.applications.length]];
+  const apps = desk.applications.filter(item => (filter === 'all' ? true : filter === 'waiting' ? waiting(item) : open(item)));
+  const stateOptions = current => applicationStates.map(([id, label]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+  const appCards = apps.map(item => {
+    const project = item.projectId ? projects().find(entry => entry.id === item.projectId) : null;
+    const readiness = project ? projectReadiness(project) : null;
+    const facts = [item.author.handle ? `@${escapeHtml(item.author.handle)}${item.author.plus ? ' · Плюс' : ''}` : '', escapeHtml(item.stage || ''), timeAgo(item.createdAt)].filter(Boolean).join(' · ');
+    const links = [item.url ? `<a href="${escapeHtml(safeUrl(item.url) || '#')}" target="_blank" rel="noopener noreferrer">${icon('external')} Демо или трейлер</a>` : '', project ? `<a href="#/project/${escapeHtml(project.id)}">${icon('grid')} Пост · готовность ${readiness.percent}% · следят ${project.watchers || 0}</a>` : '', item.author.handle ? `<a href="#/inbox/${escapeHtml(item.author.handle)}">${icon('comment')} Написать</a>` : ''].filter(Boolean).join('');
+    const asks = (item.requests || []).map(request => `<li class="${request.done ? 'done' : ''}">${icon(request.done ? 'check' : 'pen')}<span>${escapeHtml(request.text)}</span>${request.taskId ? `<small>${icon('sparkle')} у ИИ</small>` : ''}</li>`).join('');
+    const last = (item.history || []).slice(-3).reverse().map(entry => `<li><b>${escapeHtml(applicationLabel(entry.state))}</b> <small>${entry.by === 'publisher' ? 'издатель' : 'автор'} · ${timeAgo(entry.at)}</small>${entry.note ? `<p>${escapeHtml(entry.note)}</p>` : ''}</li>`).join('');
+    const kind = waiting(item) ? 'wait' : item.state === 'declined' ? 'off' : 'ok';
+    return `<section class="adm-card desk-app"><div class="adm-card-head"><h2>${escapeHtml(item.title)}</h2>${adminChip(kind, applicationLabel(item.state))}</div><p class="desk-facts">${facts}</p>${links ? `<p class="desk-links">${links}</p>` : ''}<p class="desk-text" translate="no">${escapeHtml(item.description || '')}</p><p class="desk-facts">${icon('send')} <span translate="no">${escapeHtml(item.contact || '')}</span></p>${asks ? `<ul class="desk-asks">${asks}</ul>` : ''}${last ? `<ol class="desk-history">${last}</ol>` : ''}<form class="adm-form desk-form" data-admin-app="${escapeHtml(item.id)}"><label><span>Статус</span><select class="field" name="state">${stateOptions(item.state)}</select></label><label><span>Ответ автору · придёт в чат</span><textarea class="field" name="note" rows="2" maxlength="2000"></textarea></label><label><span>Что поправить · по одной правке в строке</span><textarea class="field" name="requests" rows="2" maxlength="4000" placeholder="Капсула 616×353 без текста по краям"></textarea></label><label><span>Заметка для себя · автор не видит</span><textarea class="field" name="notes" rows="2" maxlength="4000">${escapeHtml(item.notes || '')}</textarea></label><button class="btn btn-primary btn-sm" type="submit">Сохранить</button></form></section>`;
+  }).join('');
+  const orderStatesList = [['new', 'Новый'], ['quoted', 'Назначить цену'], ['paid', 'Оплачен'], ['working', 'В работе'], ['done', 'Готово'], ['declined', 'Отклонить']];
+  const orders = desk.orders.filter(order => filter === 'all' || orderOpen(order));
+  const orderCards = orders.map(order => {
+    const kind = ['new', 'paid'].includes(order.state) ? 'wait' : ['declined', 'canceled'].includes(order.state) ? 'off' : 'ok';
+    return `<section class="adm-card desk-order"><div class="adm-card-head"><h2>${escapeHtml(order.title)}</h2>${adminChip(kind, `${order.label}${order.price ? ` · ${usd(order.price)}` : ''}${order.test ? ' · тест' : ''}`)}</div><p class="desk-facts">@${escapeHtml(order.author.handle)}${order.projectTitle ? ` · «${escapeHtml(order.projectTitle)}»` : ''} · ${timeAgo(order.createdAt)}</p>${order.note ? `<p class="desk-text" translate="no">${escapeHtml(order.note)}</p>` : ''}${['canceled'].includes(order.state) ? '' : `<form class="adm-form desk-form" data-admin-order="${escapeHtml(order.id)}"><div class="adm-grid"><label><span>Статус</span><select class="field" name="state">${orderStatesList.map(([id, label]) => `<option value="${id}" ${id === order.state ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></label><label><span>Цена, $</span><input class="field" name="price" type="number" min="1" step="any" value="${order.price ?? ''}"></label></div><label><span>Сообщение автору · сроки, что нужно от него</span><textarea class="field" name="note" rows="2" maxlength="2000"></textarea></label><button class="btn btn-primary btn-sm" type="submit">Сохранить</button></form>`}</section>`;
+  }).join('');
+  const offers = desk.offers.map(offer => `<form class="desk-offer" data-admin-offer="${escapeHtml(offer.id)}">${icon(offer.icon)}<b>${escapeHtml(offer.title)}</b><label class="desk-price"><span>от $</span><input class="field" name="price" type="number" min="1" step="any" value="${offer.price ?? ''}" placeholder="по запросу" aria-label="Цена от, $"></label><label class="desk-on"><input type="checkbox" name="on" ${offer.on ? 'checked' : ''}><span>в каталоге</span></label><button class="btn btn-ghost btn-sm" type="submit">Сохранить</button></form>`).join('');
+  return `<div class="seg desk-filter" role="tablist">${filters.map(([id, label, count]) => `<button role="tab" class="${id === filter ? 'on' : ''}" aria-selected="${id === filter}" data-action="admin-desk-filter" data-id="${id}">${escapeHtml(label)} <small>${count}</small></button>`).join('')}</div><h2 class="desk-h">${icon('gamepad')} Заявки в Steam</h2>${appCards || '<p class="fine">Здесь пусто.</p>'}<h2 class="desk-h">${icon('briefcase')} Заказы услуг</h2>${orderCards || '<p class="fine">Открытых заказов нет.</p>'}<h2 class="desk-h">${icon('tag')} Каталог услуг</h2><section class="adm-card">${offers}<p class="fine">Цена в каталоге — «от»; точную цену каждого заказа назначаешь в нём самом. Пусто — «по запросу».</p></section>`;
+}
+
+// An update of the post as a Steam news post (Steamworks → «События и объявления»): a heading, the text with
+// list lines as a list, the version and a link back to the post.
+function steamNewsText(update, project) {
+  const lines = String(update.text || '').split('\n').map(line => line.trim()).filter(Boolean);
+  const list = lines.filter(line => /^[-•—*]\s+/.test(line));
+  const text = lines.filter(line => !/^[-•—*]\s+/.test(line));
+  const origin = globalThis.location?.origin && globalThis.location.origin !== 'null' ? globalThis.location.origin : '';
+  return [`[h2]${update.title}${update.version ? ` · ${update.version}` : ''}[/h2]`, ...text, list.length ? `[list]\n${list.map(line => `[*]${line.replace(/^[-•—*]\s+/, '')}`).join('\n')}\n[/list]` : '', origin ? `[url=${origin}/#/project/${project.id}]${project.title} · dotop[/url]` : ''].filter(Boolean).join('\n\n');
+}
+
 function servicesHtml() {
   return `<section class="block"><h2 class="block-title">Что делает издатель</h2><div class="service-grid">${publisherServices.map(item => `<div class="service">${icon(item.icon)}<b>${item.title}</b><p>${item.text}</p></div>`).join('')}</div></section>`;
 }
@@ -3493,9 +3666,7 @@ function renderSteam(page) {
     const topics = allTopics();
     return `<div class="page">${navigation}<div class="page-head"><h1 class="sr-only">Обсуждения Steam</h1><span class="muted-count">${topics.length} тем</span><button class="btn btn-primary btn-sm" data-action="new-topic">${icon('plus')} Тема</button></div><div class="topic-list">${topics.map(topic => `<button class="topic-row" data-action="topic" data-id="${escapeHtml(topic.id)}">${avatar({ initials: (topic.author || '?').slice(0, 1), color: topic.color || (topic.author === 'Вы' ? '#e5e1d8' : '#b7d5fa'), avatar: topic.avatar })}<span class="topic-text"><small>${topic.pinned ? `${icon('pin')} ` : ''}${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author || '')}${topic.createdAt ? ` · ${timeAgo(topic.createdAt)}` : ''}</small><b>${escapeHtml(topic.title)}</b></span><span class="topic-count">${icon('comment')}${topicReplies(topic).length}</span></button>`).join('')}</div></div>`;
   }
-  const applications = myApplications();
-  const mine = applications.length ? `<section class="block my-apps"><h2 class="block-title">Мои заявки</h2>${applications.slice(0, 3).map(application => `<a class="app-row" href="#/me/applications"><span class="doc-icon small">${icon('gamepad')}</span><span><b>${escapeHtml(application.title)}</b><small>${escapeHtml(application.status || 'Черновик')} · ${escapeHtml(application.stage || '')}</small></span>${icon('chevronRight')}</a>`).join('')}</section>` : '';
-  return `<div class="page">${navigation}<section class="steam-hero"><div class="hero-art chrome-art">${liquidHtml()}${wavesSvg('hero-waves')}</div><span class="hero-fee" aria-hidden="true"><b>${feePercent}</b><small>наша доля</small></span><div class="hero-copy"><span class="hero-kicker">${icon('gamepad')} ${escapeHtml(studio.name)} · паблишинг</span><h1>Выпускаем твою игру <span class="chroma" data-text="в Steam">в Steam</span></h1><p class="hero-lead">Берём всего <b class="accent-text">${feePercent}</b> с выплаты Steam. Договор, страница, билд, запуск и выплаты — через издателя в Молдове.</p><div class="hero-actions"><button class="btn btn-primary hero-main" data-action="application">${icon('send')} Подать заявку</button>${steamLinkHtml('btn btn-glass', 'Мы в Steam')}<a class="btn btn-glass" href="#/steam/studio">${icon('users')} Кто мы</a></div></div></section>${moneySplitHtml()}${perksHtml()}${gamesHtml()}${mine}<section class="block"><h2 class="block-title">Путь игры</h2>${stepsHtml()}</section>${servicesHtml()}${payoutHtml()}<div class="blocks-2">${calculatorHtml()}${mySteamProjectsHtml() || readinessHtml()}</div>${studioCardHtml()}${roadmapHtml()}${faqHtml()}</div>`;
+  return `<div class="page">${navigation}<section class="steam-hero"><div class="hero-art chrome-art">${liquidHtml()}${wavesSvg('hero-waves')}</div><span class="hero-fee" aria-hidden="true"><b>${feePercent}</b><small>наша доля</small></span><div class="hero-copy"><span class="hero-kicker">${icon('gamepad')} ${escapeHtml(studio.name)} · паблишинг</span><h1>Выпускаем твою игру <span class="chroma" data-text="в Steam">в Steam</span></h1><p class="hero-lead">Берём всего <b class="accent-text">${feePercent}</b> с выплаты Steam. Договор, страница, билд, запуск и выплаты — через издателя в Молдове.</p><div class="hero-actions"><button class="btn btn-primary hero-main" data-action="application">${icon('send')} Подать заявку</button>${steamLinkHtml('btn btn-glass', 'Мы в Steam')}<a class="btn btn-glass" href="#/steam/studio">${icon('users')} Кто мы</a></div></div></section>${moneySplitHtml()}${perksHtml()}${gamesHtml()}${publisherMineHtml()}<section class="block"><h2 class="block-title">Путь игры</h2>${stepsHtml()}</section>${servicesHtml()}${offersHtml()}${payoutHtml()}<div class="blocks-2">${calculatorHtml()}${mySteamProjectsHtml() || readinessHtml()}</div>${studioCardHtml()}${roadmapHtml()}${faqHtml()}</div>`;
 }
 
 /* AI world */
@@ -5200,6 +5371,7 @@ async function afterPayment(payment) {
     toast('Готово: пост продвигается в ленте');
   } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${usd(payment.amount)}`);
   else if (payment.kind === 'sparks') toast(`Готово: ${String(payment.description).replace(/ для dotop$/, '')} на балансе`);
+  else if (payment.kind === 'service') toast('Оплачено — издатель берёт заказ в работу');
   else toast('Плюс подключён — лента без рекламы');
 }
 
@@ -6645,6 +6817,13 @@ document.addEventListener('click', async event => {
     if (game) openViewer([game.header, ...game.shots].map(url => `<img src="${escapeHtml(url)}" alt="${escapeHtml(game.title)}" referrerpolicy="no-referrer" draggable="false">`), Number(target.dataset.index) || 0);
   } else if (action === 'viewer-close') closeViewer();
   else if (action === 'shot-open') openTaskShots(target.dataset.task, target.dataset.shot);
+  else if (action === 'application-open') openApplicationSheet(Number(target.dataset.index));
+  else if (action === 'request-done') applicationCall(`/api/applications/${encodeURIComponent(target.dataset.app)}/requests/${encodeURIComponent(id)}`, { done: target.dataset.done === '1' });
+  else if (action === 'request-task') requestToAi(target.dataset.app, id, target);
+  else if (action === 'application-resubmit') applicationCall(`/api/applications/${encodeURIComponent(id)}/resubmit`, {}, 'Отправили издателю — ответ придёт в чат');
+  else if (action === 'offer-order') openOrderSheet(id);
+  else if (action === 'order-pay') payOrder(id, target);
+  else if (action === 'order-cancel') cancelOrder(id);
   else if (action === 'chat-pick') openChatPicker(id);
   else if (action === 'chat-new') startChat(id);
   else if (action === 'chat-open') openChat(target.dataset.workspace, id);
@@ -6844,7 +7023,8 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (form.id === 'code-form') { await redeemCode(form, value('code'), submit); return; }
-  if (form.dataset?.adminKeys || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
+  if (form.dataset?.adminKeys || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
+  if (form.id === 'order-form') { await submitOrder(form, data, submit); return; }
   if (form.id === 'boost-form') {
     if (submit) submit.disabled = true;
     try {
@@ -9279,8 +9459,8 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
-const adminTabs = [['', 'Обзор', 'grid'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
-const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака', sparks: 'Искры' };
+const adminTabs = [['', 'Обзор', 'grid'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
 const adminGuides = {
@@ -9365,7 +9545,7 @@ function renderAdmin(tab = '') {
   if (!adminState.loading && Date.now() - (adminState.at || 0) > 30000) setTimeout(() => loadAdmin(), 0);
   const current = adminTabs.some(([id]) => id === tab) ? tab : '';
   const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`).join('')}</nav>`;
-  const body = current === 'pay' ? adminPayHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  const body = current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
   return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
 }
 
@@ -9448,6 +9628,12 @@ async function submitAdmin(form, data, submit) {
       await adminCall('POST', '/api/admin/referral', { friend: { kind: value('friendKind'), amount: Number(value('friendAmount')) }, inviter: { kind: value('inviterKind'), amount: Number(value('inviterAmount')) } });
     } else if (form.id === 'admin-add-form') {
       await adminCall('POST', '/api/admin/admins', { handle: value('handle') }, 'Админ добавлен');
+    } else if (form.dataset.adminApp) {
+      await adminCall('POST', `/api/admin/applications/${encodeURIComponent(form.dataset.adminApp)}`, { state: value('state'), note: value('note'), requests: value('requests'), notes: value('notes') }, 'Сохранено — автор получил сообщение');
+    } else if (form.dataset.adminOrder) {
+      await adminCall('POST', `/api/admin/orders/${encodeURIComponent(form.dataset.adminOrder)}`, { state: value('state'), price: value('price'), note: value('note') }, 'Сохранено — автор получил сообщение');
+    } else if (form.dataset.adminOffer) {
+      await adminCall('POST', `/api/admin/offers/${encodeURIComponent(form.dataset.adminOffer)}`, { price: value('price'), on: data.get('on') === 'on' });
     }
   } finally {
     if (submit) submit.disabled = false;
@@ -9466,6 +9652,7 @@ function adminSwitch(changed) {
 
 async function adminAction(action, target) {
   if (action === 'admin-reload') { adminState.data = null; rerenderAdmin(); }
+  else if (action === 'admin-desk-filter') { adminState.deskFilter = target.dataset.id; rerenderAdmin(); }
   else if (action === 'admin-check') {
     target.disabled = true;
     const result = await adminCall('POST', '/api/admin/payments/check', { method: target.dataset.method }, '');
@@ -9934,7 +10121,7 @@ function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
   if (!list.length && !(mine && online)) return '';
-  const rows = list.slice(0, 12).map(update => `<article class="update">${update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`}<div class="update-body"><b>${escapeHtml(update.title)}</b><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.text ? `<p>${escapeHtml(update.text).replace(/\n/g, '<br>')}</p>` : ''}${uploadUrl(update.image) ? `<img src="${uploadUrl(update.image)}" alt="" loading="lazy">` : ''}</div>${mine && online ? `<button class="icon-btn" data-action="delete-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</article>`).join('');
+  const rows = list.slice(0, 12).map(update => `<article class="update">${update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`}<div class="update-body"><b>${escapeHtml(update.title)}</b><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.text ? `<p>${escapeHtml(update.text).replace(/\n/g, '<br>')}</p>` : ''}${uploadUrl(update.image) ? `<img src="${uploadUrl(update.image)}" alt="" loading="lazy">` : ''}</div>${mine ? `<span class="update-tools">${project.steam?.status && project.steam.status !== 'none' ? `<button class="icon-btn" data-action="copy" data-copy="${escapeHtml(steamNewsText(update, project))}" aria-label="Скопировать как новость Steam" title="Скопировать как новость Steam">${icon('steam')}</button>` : ''}${online ? `<button class="icon-btn" data-action="delete-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</span>` : ''}</article>`).join('');
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${escapeHtml(project.id)}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
   return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: версия, фичи, исправления. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
 }
