@@ -4940,3 +4940,21 @@ button.app-row { width: 100%; text-align: left; }
 .hero-icon.danger { background: color-mix(in srgb, #ff6b78 18%, transparent); color: #ff6b78; }
 .remove-ws .toggle-row { margin-top: 12px; }
 .btn-danger { background: #e5484d; color: #fff; }
+
+/* Chats: the open one first, the others after it, in a row that scrolls sideways */
+.chat-strip { flex: 1; min-width: 0; display: flex; gap: 6px; padding: 2px 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.chat-strip::-webkit-scrollbar { display: none; }
+.chat-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 168px; min-height: 34px; padding: 0 12px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 700; white-space: nowrap; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.chat-chip span { overflow: hidden; text-overflow: ellipsis; }
+.chat-chip .i { flex: none; font-size: 14px; }
+.chat-chip.on { max-width: 210px; background: var(--surface-2); border-color: var(--accent); color: var(--text); }
+.chat-bar .chat-all { flex: none; display: inline-flex; align-items: center; gap: 2px; width: auto; height: 34px; padding: 0 8px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); }
+.chat-bar .chat-all small { color: var(--muted); font-size: 12px; font-weight: 800; }
+.chat-bar .chat-new { width: 34px; height: 34px; border-radius: 50%; }
+.chat-list { overflow-x: clip; }
+.chat-row[data-chat] { position: relative; cursor: pointer; transition: transform .22s var(--ease); touch-action: pan-y; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.chat-row.swiping { transition: none; }
+.chat-row .swipe-tray { top: 2px; bottom: 2px; }
+.chat-hint { margin: 10px 2px 0; }
+/* A comment row only scrolls the page up and down: a sideways move is the swipe, never a scroll */
+.comment[data-comment] { touch-action: pan-y; }

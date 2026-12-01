@@ -627,8 +627,13 @@ test('chats of a folder: a bar names the open chat, «+» starts a new one, a li
   const detail = { id: 'w1', device: { name: 'Мак' }, chat: 'k-1', chats: [{ id: 'k-1', title: 'Сделай меню', createdAt: 1, updatedAt: 3, count: 3, engines: ['claude', 'codex'] }, { id: 'k-9', title: 'Другое', createdAt: 0, updatedAt: 0, count: 1, engines: ['claude'] }], tasks: [turn('t1', 'claude', 'opus'), turn('t2', 'claude', 'opus'), turn('t3', 'codex', ''), turn('t4', 'claude', 'sonnet')] };
   runInContext(`ai.details.set('w1', ${JSON.stringify(detail)})`, app.context);
   const bar = runInContext(`chatBarHtml(ai.details.get('w1'))`, app.context);
-  assert.match(bar, /data-action="chat-pick"[^>]*>.*<span>Сделай меню<\/span><small>2<\/small>/, 'the open chat and how many there are');
+  assert.match(bar, /<div class="chat-strip"[^>]*><button class="chat-chip on" data-action="chat-pick" data-id="w1" data-chat-ws="w1" data-chat-menu="k-1"[^>]*>.*?<span>Сделай меню<\/span><\/button><button class="chat-chip" data-action="chat-open" data-workspace="w1" data-id="k-9"[^>]*><span>Другое<\/span>/, 'the open chat first, then the others, each with a menu on a long press');
+  assert.match(bar, /class="icon-btn chat-all" data-action="chat-pick" data-id="w1" aria-label="Все чаты: 2"/, 'all of them in the list');
   assert.match(bar, /class="icon-btn chat-new" data-action="chat-new" data-id="w1" aria-label="Новый чат" >/);
+  runInContext("openChatPicker('w1')", app.context);
+  const picker = app.elements.get('#modal').innerHTML;
+  assert.match(picker, /<div class="chat-row on" role="button" tabindex="0" data-action="chat-open" data-workspace="w1" data-id="k-1" data-chat="k-1"/, 'rows that can be swiped');
+  assert.match(runInContext("swipeButtons({ matches: selector => selector === '.chat-row', dataset: { chatWs: 'w1', chat: 'k-9' } }).join('')", app.context), /data-action="chat-delete" data-workspace="w1" data-id="k-9"[\s\S]*data-action="chat-rename"/, 'a swipe shows delete and rename');
   const runs = runInContext(`runsHtml(ai.details.get('w1'))`, app.context);
   assert.equal((runs.match(/class="turn-switch"/g) || []).length, 2, 'Codex after Claude Code, then Claude Code on another model');
   assert.match(runs, /turn-switch">.*?<span>Codex<\/span>/);

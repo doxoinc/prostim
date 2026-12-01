@@ -382,10 +382,10 @@ function folderTasks(workspaceId) {
   return tasks;
 }
 
-function chatList(tasks) {
+function chatList(tasks, titles = {}) {
   const chats = new Map();
   for (const task of tasks) {
-    const chat = chats.get(task.chatId) || { id: task.chatId, title: clip(task.prompt, 80), createdAt: task.createdAt, updatedAt: task.createdAt, count: 0, engines: [] };
+    const chat = chats.get(task.chatId) || { id: task.chatId, title: titles[task.chatId] || clip(task.prompt, 80), named: Boolean(titles[task.chatId]), createdAt: task.createdAt, updatedAt: task.createdAt, count: 0, engines: [] };
     chat.updatedAt = task.createdAt;
     chat.count += 1;
     if (!chat.engines.includes(task.engine)) chat.engines.push(task.engine);
@@ -406,7 +406,7 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
     taskCount: tasks.length
   };
   if (detailed) {
-    const chats = chatList(tasks);
+    const chats = chatList(tasks, workspace.chatTitles || {});
     view.chats = chats.slice(0, 60);
     view.chat = chats.some(chat => chat.id === chatId) ? chatId : chats[0]?.id || '';
     view.tasks = tasks.filter(task => task.chatId === view.chat).slice(-60).map(task => ({ ...taskSummary(task), events: task.events }));
@@ -3544,6 +3544,41 @@ on('DELETE', '/api/devices/:id', async ({ user, params }) => {
   db.save();
   notifyDevice(device);
   return { ok: true, stopping: Boolean(device.unlinking) };
+});
+
+/* A chat of a folder: renamed (the name is the folder's, the chat keeps its id), or deleted with its tasks and
+   the files and pictures the server kept for them. Whoever may run tasks in the folder renames; the owner, or
+   the one whose tasks the chat holds, deletes. */
+function requireChat(workspace, chatId) {
+  const tasks = folderTasks(workspace.id).filter(task => task.chatId === chatId);
+  if (!tasks.length) fail(404, 'Чат не найден');
+  return tasks;
+}
+
+on('POST', '/api/workspaces/:id/chats/:chatId', async ({ user, params, body }) => {
+  needUser(user);
+  const { workspace } = requireWorkspace(params.id, user, 'run');
+  requireChat(workspace, params.chatId);
+  const title = cleanText(body.title, 80);
+  workspace.chatTitles = { ...(workspace.chatTitles || {}) };
+  if (title) workspace.chatTitles[params.chatId] = title;
+  else delete workspace.chatTitles[params.chatId];
+  db.save();
+  return { workspace: workspaceView(workspace, user.id, true, params.chatId) };
+});
+
+on('DELETE', '/api/workspaces/:id/chats/:chatId', async ({ user, params }) => {
+  needUser(user);
+  const { workspace, role } = requireWorkspace(params.id, user, 'run');
+  const tasks = requireChat(workspace, params.chatId);
+  if (role !== 'owner' && tasks.some(task => task.userId !== user.id)) fail(403, 'В этом чате есть задачи других людей — удалить его может владелец');
+  if (tasks.some(task => ['sent', 'queued', 'running'].includes(task.status))) fail(409, 'Сначала останови задачу, которая идёт');
+  const files = tasks.flatMap(task => [...(task.attachments || []).map(item => item.id), ...(task.events || []).filter(event => event.kind === 'image' && event.id).map(event => event.id)]).filter(name => D.uploads[name]);
+  if (files.length) { await db.deleteUploads(files).catch(() => {}); for (const name of files) delete D.uploads[name]; }
+  for (const task of tasks) delete D.tasks[task.id];
+  if (workspace.chatTitles?.[params.chatId]) { workspace.chatTitles = { ...workspace.chatTitles }; delete workspace.chatTitles[params.chatId]; }
+  db.save();
+  return { workspace: workspaceView(workspace, user.id, true), deleted: tasks.length };
 });
 
 /* A project out of AI World. The server drops its tasks, chats, attached files and pictures and unlinks the

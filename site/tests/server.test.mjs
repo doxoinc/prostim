@@ -263,6 +263,18 @@ test('chats of a folder: a task goes on in its chat, resumes that chat\'s sessio
     assert.equal(opened.chat, first.chatId);
     assert.deepEqual(opened.tasks.map(task => task.id), [first.id, second.id, switched.id, back.id]);
     assert.ok(opened.tasks.every(task => task.chatId === first.chatId));
+
+    // A chat renamed keeps its tasks; a chat deleted takes its tasks with it; a running one waits.
+    const renamed = await owner('POST', `/api/workspaces/${workspaceId}/chats/${first.chatId}`, { title: 'Меню паузы' });
+    assert.equal(renamed.body.workspace.chats.find(chat => chat.id === first.chatId).title, 'Меню паузы');
+    assert.equal((await owner('POST', `/api/workspaces/${workspaceId}/chats/k-nothing`, { title: 'x' })).status, 404);
+    assert.equal((await owner('DELETE', `/api/workspaces/${workspaceId}/chats/${stranger.chatId}`)).status, 409, 'its task is still running');
+    await finish(stranger.id, 's-x');
+    const dropped = await owner('DELETE', `/api/workspaces/${workspaceId}/chats/${stranger.chatId}`);
+    assert.equal(dropped.status, 200, JSON.stringify(dropped.body));
+    assert.equal(dropped.body.deleted, 1);
+    assert.deepEqual(dropped.body.workspace.chats.map(chat => chat.id).sort(), [first.chatId, other.chatId].sort());
+    assert.equal(dropped.body.workspace.chat, dropped.body.workspace.chats[0].id, 'the newest chat that is left opens');
   } finally {
     await reader.cancel().catch(() => {});
     await reading;

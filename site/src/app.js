@@ -4753,16 +4753,86 @@ function chatBarHtml(detail) {
   const chats = detail.chats || [];
   const fresh = ai.chat?.[detail.id] === 'new';
   if (!chats.length && !fresh) return '';
-  const open = chats.find(chat => chat.id === detail.chat);
-  const title = fresh ? 'Новый чат' : open?.title || 'Чат';
-  return `<div class="chat-bar"><button class="chat-pick" data-action="chat-pick" data-id="${escapeHtml(detail.id)}" aria-label="Чаты этой папки: ${escapeHtml(title)}">${icon('comment')}<span>${escapeHtml(title)}</span>${chats.length > 1 ? `<small>${chats.length}</small>` : ''}${icon('chevronDown')}</button><button class="icon-btn chat-new" data-action="chat-new" data-id="${escapeHtml(detail.id)}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
+  const wid = escapeHtml(detail.id);
+  const open = fresh ? null : chats.find(chat => chat.id === detail.chat) || null;
+  const ordered = [...(open ? [open] : []), ...chats.filter(chat => chat !== open)].slice(0, 12);
+  const chip = chat => chat === open
+    ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon('comment')}<span>${escapeHtml(chat.title)}</span></button>`
+    : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
+  const freshChip = fresh ? `<span class="chat-chip on" aria-current="true">${icon('plus')}<span>Новый чат</span></span>` : '';
+  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки">${freshChip}${ordered.map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
 }
 
 function openChatPicker(workspaceId) {
   const detail = ai.details.get(workspaceId);
   if (!detail) return;
-  const rows = (detail.chats || []).map(chat => `<button class="chat-row ${chat.id === detail.chat && ai.chat?.[workspaceId] !== 'new' ? 'on' : ''}" data-action="chat-open" data-workspace="${escapeHtml(workspaceId)}" data-id="${escapeHtml(chat.id)}"><span class="chat-row-main"><b>${escapeHtml(chat.title)}</b><small>${escapeHtml(timeAgo(chat.updatedAt))} · ${chat.count} · ${escapeHtml(chat.engines.map(engine => chatEngineNames[engine] || engine).join(', '))}</small></span>${chat.id === detail.chat ? icon('check') : ''}</button>`).join('');
-  showDialog(`<div class="sheet-body chat-picker"><div class="chat-picker-head"><h2 id="modal-title">Чаты</h2><button class="btn btn-primary btn-sm" data-action="chat-new" data-id="${escapeHtml(workspaceId)}">${icon('plus')} Новый</button></div><div class="chat-list">${rows}</div></div>`, { kind: 'chats', id: workspaceId });
+  const wid = escapeHtml(workspaceId);
+  const rows = (detail.chats || []).map(chat => `<div class="chat-row ${chat.id === detail.chat && ai.chat?.[workspaceId] !== 'new' ? 'on' : ''}" role="button" tabindex="0" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}"><span class="chat-row-main"><b>${escapeHtml(chat.title)}</b><small>${escapeHtml(timeAgo(chat.updatedAt))} · ${chat.count} · ${escapeHtml(chat.engines.map(engine => chatEngineNames[engine] || engine).join(', '))}</small></span>${chat.id === detail.chat ? icon('check') : ''}</div>`).join('');
+  showDialog(`<div class="sheet-body chat-picker"><div class="chat-picker-head"><h2 id="modal-title">Чаты</h2><button class="btn btn-primary btn-sm" data-action="chat-new" data-id="${wid}">${icon('plus')} Новый</button></div><div class="chat-list">${rows}</div><p class="fine chat-hint">Смахни чат влево или удерживай его — переименовать или удалить.</p></div>`, { kind: 'chats', id: workspaceId });
+}
+
+// A chat's menu: a long press on it (in the row or in the list) or a right click.
+function openChatMenu(workspaceId, chatId, point = null) {
+  const detail = ai.details.get(workspaceId);
+  const chat = detail?.chats?.find(item => item.id === chatId);
+  if (!chat) return;
+  const attrs = `data-workspace="${escapeHtml(workspaceId)}" data-id="${escapeHtml(chatId)}"`;
+  const current = chat.id === detail.chat && ai.chat?.[workspaceId] !== 'new';
+  const main = `<div class="cmenu-preview"><b>${escapeHtml(chat.title)}</b><p>${escapeHtml(timeAgo(chat.updatedAt))} · ${chat.count} ${plural(chat.count, 'задача', 'задачи', 'задач')}</p></div><div class="cmenu-group">${current ? '' : `<button role="menuitem" data-action="chat-open" ${attrs}>${icon('comment')}<span>Открыть</span></button>`}<button role="menuitem" data-action="chat-rename" ${attrs}>${icon('pen')}<span>Переименовать</span></button><button role="menuitem" class="danger" data-action="chat-delete" ${attrs}>${icon('trash')}<span>Удалить чат<small>Задачи и картинки в нём удалятся</small></span></button></div>`;
+  const host = menuHost(`Чат «${chat.title}»`);
+  host.panels = { main };
+  host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
+  if (!host.open) host.showModal();
+  commentMenuAt = Date.now();
+  host.point = point;
+  placeCommentMenu();
+  haptic('heavy');
+}
+
+function openChatRename(workspaceId, chatId) {
+  closeCommentMenu();
+  const chat = ai.details.get(workspaceId)?.chats?.find(item => item.id === chatId);
+  if (!chat) return;
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Название чата</h2><form id="chat-rename-form" class="form" data-workspace="${escapeHtml(workspaceId)}" data-id="${escapeHtml(chatId)}"><input class="field" name="title" maxlength="80" value="${escapeHtml(chat.title)}" aria-label="Название чата" autocomplete="off" required><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">Сохранить</button></form></div>`, { kind: 'chat-rename', id: chatId });
+  setTimeout(() => { const field = modal.querySelector?.('#chat-rename-form input'); field?.focus?.(); field?.select?.(); }, 80);
+}
+
+async function renameChat(form) {
+  const workspaceId = form.dataset.workspace;
+  const chatId = form.dataset.id;
+  const title = String(new FormData(form).get('title') || '').trim();
+  try {
+    const { workspace } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/chats/${encodeURIComponent(chatId)}`, { title });
+    const detail = ai.details.get(workspaceId);
+    if (detail) detail.chats = workspace.chats;
+    closeAnimated();
+    toast('Чат переименован');
+    renderKeepingInput();
+  } catch (error) {
+    formError(form, error.message);
+  }
+}
+
+async function deleteChat(workspaceId, chatId) {
+  closeCommentMenu();
+  const detail = ai.details.get(workspaceId);
+  const chat = detail?.chats?.find(item => item.id === chatId);
+  if (!chat || !askConfirm(`Удалить чат «${chat.title}»? Задачи и картинки в нём удалятся.`)) { closeCommentSwipe(); return; }
+  try {
+    const { workspace } = await apiCall('DELETE', `/api/workspaces/${encodeURIComponent(workspaceId)}/chats/${encodeURIComponent(chatId)}`);
+    const wasOpen = detail.chat === chatId;
+    detail.chats = workspace.chats;
+    if (wasOpen) {
+      ai.chat = { ...(ai.chat || {}), [workspaceId]: workspace.chat || '' };
+      ai.details.set(workspaceId, workspace);
+    }
+    toast('Чат удалён');
+    if (modal.open && dialogContext?.kind === 'chats') openChatPicker(workspaceId);
+    renderKeepingInput();
+  } catch (error) {
+    closeCommentSwipe();
+    toast(error.message);
+  }
 }
 
 function startChat(workspaceId) {
@@ -6834,6 +6904,8 @@ document.addEventListener('click', async event => {
   else if (action === 'order-pay') payOrder(id, target);
   else if (action === 'order-cancel') cancelOrder(id);
   else if (action === 'chat-pick') openChatPicker(id);
+  else if (action === 'chat-rename') openChatRename(target.dataset.workspace, id);
+  else if (action === 'chat-delete') deleteChat(target.dataset.workspace, id);
   else if (action === 'chat-new') startChat(id);
   else if (action === 'chat-open') openChat(target.dataset.workspace, id);
   else if (action === 'guide-fix') guideTo(target.dataset.href, target.dataset.target, target.dataset.say || '');
@@ -7034,6 +7106,7 @@ document.addEventListener('submit', async event => {
   if (form.id === 'code-form') { await redeemCode(form, value('code'), submit); return; }
   if (form.dataset?.adminKeys || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
   if (form.id === 'order-form') { await submitOrder(form, data, submit); return; }
+  if (form.id === 'chat-rename-form') { await renameChat(form); return; }
   if (form.id === 'boost-form') {
     if (submit) submit.disabled = true;
     try {
@@ -7742,6 +7815,7 @@ modal.addEventListener('touchstart', event => {
 // moves the sheet down. Sideways gestures are left to the gallery.
 modal.addEventListener('touchmove', event => {
   if (!sheetDrag) return;
+  if (commentSwipe?.active) { sheetDrag = null; return; }
   if (event.touches.length !== 1) { if (sheetDrag.active) setSheetOffset(0, true); sheetDrag = null; return; }
   const touch = event.touches[0];
   if (!sheetDrag.active) {
@@ -7919,7 +7993,7 @@ document.addEventListener('pointerdown', event => {
   pressTip = null;
   if (event.pointerType !== 'touch') return;
   const element = event.target.closest?.('button, a, [role="tab"], label.cbtn');
-  if (!element || element.closest('[data-device-menu], .comment[data-comment], .msg-row, #feed .card-media, #viewer, #screen, textarea, input')) return;
+  if (!element || element.closest('[data-device-menu], [data-chat-menu], .comment[data-comment], .msg-row, #feed .card-media, #viewer, #screen, textarea, input')) return;
   const label = pressLabel(element);
   if (!label) return;
   pressTip = { element, x: event.clientX, y: event.clientY, shown: false };
@@ -7935,6 +8009,32 @@ document.addEventListener('click', event => {
   pressTip = null;
 }, true);
 document.addEventListener('contextmenu', event => { if (pressTip?.element && event.target.closest?.('button, a, [role="tab"], label.cbtn') === pressTip.element) event.preventDefault(); });
+
+let aiChatHold = null;
+let aiChatHoldAt = null;
+let chatMenuShownAt = 0;
+document.addEventListener('pointerdown', event => {
+  clearTimeout(aiChatHold);
+  const item = event.target.closest?.('[data-chat-menu]');
+  if (!item || event.button > 0) return;
+  aiChatHoldAt = { x: event.clientX, y: event.clientY };
+  aiChatHold = setTimeout(() => { if (item.classList.contains('swiped')) return; chatMenuShownAt = Date.now(); openChatMenu(item.dataset.chatWs, item.dataset.chatMenu, aiChatHoldAt); }, 480);
+});
+['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, () => clearTimeout(aiChatHold)));
+document.addEventListener('pointermove', event => {
+  if (aiChatHoldAt && Math.hypot(event.clientX - aiChatHoldAt.x, event.clientY - aiChatHoldAt.y) > 8) clearTimeout(aiChatHold);
+});
+document.addEventListener('contextmenu', event => {
+  const item = event.target.closest?.('[data-chat-menu]');
+  if (!item) return;
+  event.preventDefault();
+  clearTimeout(aiChatHold);
+  chatMenuShownAt = Date.now();
+  openChatMenu(item.dataset.chatWs, item.dataset.chatMenu, { x: event.clientX, y: event.clientY });
+});
+document.addEventListener('click', event => {
+  if (Date.now() - chatMenuShownAt < 700 && event.target.closest?.('[data-chat-menu]')) { event.preventDefault(); event.stopPropagation(); }
+}, true);
 
 let deviceHold = null;
 let deviceHoldStart = null;
@@ -10976,6 +11076,15 @@ let commentHoldStart = null;
    «Ещё» and a long press open the full menu with the rarer things. */
 let commentSwipe = null;
 const SWIPE_BUTTON = 68;
+const SWIPE_ROWS = '.comment[data-comment], .chat-row[data-chat]';
+
+function swipeButtons(row) {
+  if (row.matches('.chat-row')) {
+    const attrs = `data-workspace="${escapeHtml(row.dataset.chatWs)}" data-id="${escapeHtml(row.dataset.chat)}"`;
+    return [`<button class="swipe-act swipe-danger" data-action="chat-delete" ${attrs}>${icon('trash')}<span>Удалить</span></button>`, `<button class="swipe-act swipe-reply" data-action="chat-rename" ${attrs}>${icon('pen')}<span>Имя</span></button>`];
+  }
+  return commentSwipeButtons(row);
+}
 
 function commentSwipeButtons(row) {
   const project = projectById(row.dataset.project);
@@ -10994,7 +11103,7 @@ function commentSwipeButtons(row) {
 }
 
 function closeCommentSwipe(except = null) {
-  document.querySelectorAll?.('.comment.swiped, .comment.swiping').forEach(row => {
+  document.querySelectorAll?.('.comment.swiped, .comment.swiping, .chat-row.swiped, .chat-row.swiping').forEach(row => {
     if (row === except) return;
     row.classList.remove('swiped', 'swiping', 'armed');
     row.style.transform = '';
@@ -11002,13 +11111,13 @@ function closeCommentSwipe(except = null) {
 }
 
 document.addEventListener('touchstart', event => {
-  const row = event.target.closest?.('.comment[data-comment]');
+  const row = event.target.closest?.(SWIPE_ROWS);
   if (!event.target.closest?.('.swipe-tray')) closeCommentSwipe(row);
   commentSwipe = null;
   if (!online || !me || !row || event.touches.length !== 1 || event.target.closest('a, input, textarea, audio, video, .voice-note, .swipe-tray, .comment-images')) return;
   const touch = event.touches[0];
   const width = Number(row.dataset.swipeWidth) || 0;
-  commentSwipe = { row, x: touch.clientX, y: touch.clientY, base: row.classList.contains('swiped') ? -width : 0, offset: 0, width, active: false };
+  commentSwipe = { row, x: touch.clientX, y: touch.clientY, base: row.classList.contains('swiped') ? -width : 0, offset: 0, width, active: false, lastX: touch.clientX, lastT: event.timeStamp, speed: 0 };
 }, { passive: true });
 
 document.addEventListener('touchmove', event => {
@@ -11018,11 +11127,12 @@ document.addEventListener('touchmove', event => {
   const dx = touch.clientX - swipe.x;
   const dy = touch.clientY - swipe.y;
   if (!swipe.active) {
-    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-    if (Math.abs(dx) < Math.abs(dy) * 1.4 || (dx > 0 && !swipe.base)) { commentSwipe = null; return; }
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+    // Decided once: up or down is a scroll (or the sheet's pull) for the whole gesture.
+    if (sheetDrag?.active || !swipe.row.isConnected || Math.abs(dx) < Math.abs(dy) * 1.2 || (dx > 0 && !swipe.base)) { commentSwipe = null; return; }
     let tray = swipe.row.querySelector(':scope > .swipe-tray');
     if (!tray) {
-      const buttons = commentSwipeButtons(swipe.row);
+      const buttons = swipeButtons(swipe.row);
       if (!buttons.length) { commentSwipe = null; return; }
       swipe.row.insertAdjacentHTML('beforeend', `<div class="swipe-tray" style="--n:${buttons.length}">${buttons.join('')}</div>`);
       tray = swipe.row.querySelector(':scope > .swipe-tray');
@@ -11035,6 +11145,10 @@ document.addEventListener('touchmove', event => {
     clearTimeout(commentHold);
   }
   if (event.cancelable) event.preventDefault();
+  const elapsed = Math.max(1, event.timeStamp - swipe.lastT);
+  swipe.speed = (touch.clientX - swipe.lastX) / elapsed;
+  swipe.lastX = touch.clientX;
+  swipe.lastT = event.timeStamp;
   let offset = Math.min(0, swipe.base + dx);
   const pulled = -offset;
   // Past the buttons the row resists, and far enough it arms the first action.
@@ -11058,7 +11172,9 @@ document.addEventListener('touchend', () => {
     first?.click();
     return;
   }
-  if (-swipe.offset > swipe.width / 2) {
+  // A quick flick decides by its direction; a slow drag by how far it went.
+  const open = swipe.speed < -0.35 ? true : swipe.speed > 0.35 ? false : -swipe.offset > swipe.width / 2;
+  if (open && row.isConnected) {
     row.classList.add('swiped');
     row.style.transform = `translateX(-${swipe.width}px)`;
     haptic('tap');
