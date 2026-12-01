@@ -3702,7 +3702,7 @@ function boxPageHtml() {
     : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
   const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'code'], gpu: ['monitor', 'gamepad'], gpuPro: ['monitor', 'film'] };
   const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`;
-  const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3 title="${escapeHtml(text)}">${icon(iconName)}${title}</h3>${helpLink('ai-cloud', `${title}: для чего какой компьютер`)}</div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
+  const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3 title="${escapeHtml(text)}">${icon(iconName)}${title}</h3></div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
   const soon = view.sizes.find(size => size.key === chosen)?.ready === false;
   const action = !view.enabled
     ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Скоро</button>`
@@ -3725,7 +3725,7 @@ function boxAccountsHtml(view) {
   const box = view.box;
   if (!box || box.status !== 'running' || !box.online) return '';
   const accounts = view.accounts || [];
-  const intro = `<div class="connect-sub"><h2 class="block-title">${icon('user')} Свои аккаунты</h2>${helpLink('ai-cloud')}</div><p class="cstep-hint">Войди своим Claude или ChatGPT — задачи пойдут по твоей подписке, без расхода облака dotop.</p>`;
+  const intro = `<div class="connect-sub"><h2 class="block-title">${icon('user')} Свои аккаунты</h2></div><p class="cstep-hint">Войди своим Claude или ChatGPT — задачи пойдут по твоей подписке, без расхода облака dotop.</p>`;
   if (!accounts.length) return `<section class="block box-accounts">${intro}<p class="fine box-note">${icon('refresh')} Останови и запусти облачный ПК — он обновится и научится входить в аккаунт</p></section>`;
   const rows = accounts.map(account => {
     const name = accountNames[account.engine];
@@ -7605,7 +7605,9 @@ function openPlusFromLink() {
   return true;
 }
 
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', event => {
+  const from = String(event?.oldURL || '').replace(/^[^#]*/, '');
+  if (from && !from.startsWith('#/help')) helpReturn = from;
   if (openPlusFromLink()) return;
   connectionVersion += 1;
   if (modal.open) modal.close();
@@ -8905,6 +8907,10 @@ function helpBlockHtml(block) {
 let helpQuery = '';
 const helpMatch = (article, query) => String(query || '').toLowerCase().split(/\s+/).filter(Boolean).every(word => helpText(article).includes(word));
 
+// The page help was opened from (a «?» anywhere): «Назад» at the top of help goes back there.
+let helpReturn = '';
+const helpBackHtml = () => `<a class="kb-close" href="${escapeHtml(helpReturn || '#/feed')}" aria-label="Назад">${icon('chevronLeft')}<span>Назад</span></a>`;
+
 function renderHelp(id) {
   const article = helpById(id);
   const inSection = section => helpArticles.filter(item => item.section === section);
@@ -8915,12 +8921,12 @@ function renderHelp(id) {
       const any = items.some(item => found.includes(item));
       return `<section class="kb-sec" data-help-sec ${any ? '' : 'hidden'}><h2>${icon(section.icon)}${escapeHtml(section.title)}</h2><div class="kb-links">${items.map(item => `<a class="kb-link" href="#/help/${item.id}" data-help-text="${escapeHtml(helpText(item))}" ${found.includes(item) ? '' : 'hidden'}><span class="kb-link-mark">${icon(item.icon)}</span><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.lead)}</small></span>${icon('chevronRight')}</a>`).join('')}</div></section>`;
     }).join('');
-    return `<div class="page kb-page"><div class="kb-hero"><span class="kb-mark">${icon('question')}</span><h1>Справка dotop</h1><label class="kb-search">${icon('search')}<input type="search" name="kb-search" value="${escapeHtml(helpQuery)}" placeholder="Поиск: Android, искры, Steam…" aria-label="Поиск по справке" autocomplete="off"></label></div><p class="kb-empty" ${found.length ? 'hidden' : ''}>Ничего не нашлось</p><div class="kb-secs">${sections}</div></div>`;
+    return `<div class="page kb-page">${helpBackHtml()}<div class="kb-hero"><span class="kb-mark">${icon('question')}</span><h1>Справка dotop</h1><label class="kb-search">${icon('search')}<input type="search" name="kb-search" value="${escapeHtml(helpQuery)}" placeholder="Поиск: Android, искры, Steam…" aria-label="Поиск по справке" autocomplete="off"></label></div><p class="kb-empty" ${found.length ? 'hidden' : ''}>Ничего не нашлось</p><div class="kb-secs">${sections}</div></div>`;
   }
   const nav = helpSections.map(section => `<div class="kb-group"><b>${icon(section.icon)}${escapeHtml(section.title)}</b>${inSection(section.id).map(item => `<a href="#/help/${item.id}" class="${item.id === article.id ? 'on' : ''}" ${item.id === article.id ? 'aria-current="page"' : ''}>${escapeHtml(item.title)}</a>`).join('')}</div>`).join('');
   const next = inSection(article.section).filter(item => item.id !== article.id);
   const section = helpSections.find(item => item.id === article.section);
-  return `<div class="page kb-page"><div class="kb-layout"><nav class="kb-nav" aria-label="Статьи справки">${nav}</nav><article class="kb-article"><a class="kb-back" href="#/help">${icon('chevronLeft')} Справка · ${escapeHtml(section?.title || '')}</a><span class="kb-art-mark">${icon(article.icon)}</span><h1>${escapeHtml(article.title)}</h1><p class="lead">${escapeHtml(article.lead)}</p>${article.blocks.map(helpBlockHtml).join('')}${next.length ? `<div class="kb-next"><b>Ещё в разделе</b>${next.map(item => `<a class="link-pill" href="#/help/${item.id}">${icon(item.icon)}${escapeHtml(item.title)}</a>`).join('')}</div>` : ''}</article></div></div>`;
+  return `<div class="page kb-page">${helpBackHtml()}<div class="kb-layout"><nav class="kb-nav" aria-label="Статьи справки">${nav}</nav><article class="kb-article"><a class="kb-back" href="#/help">${icon('chevronLeft')} Справка · ${escapeHtml(section?.title || '')}</a><span class="kb-art-mark">${icon(article.icon)}</span><h1>${escapeHtml(article.title)}</h1><p class="lead">${escapeHtml(article.lead)}</p>${article.blocks.map(helpBlockHtml).join('')}${next.length ? `<div class="kb-next"><b>Ещё в разделе</b>${next.map(item => `<a class="link-pill" href="#/help/${item.id}">${icon(item.icon)}${escapeHtml(item.title)}</a>`).join('')}</div>` : ''}</article></div></div>`;
 }
 
 // Typing filters the list in place, without a redraw, so the cursor stays where it is.

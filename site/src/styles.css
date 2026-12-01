@@ -4778,3 +4778,8 @@ details.own-keys > .fine:last-child { margin-bottom: 14px; }
 }
 /* The narrowest phones: «продолжить диалог» (on by default) gives its place to the model's name */
 @media (max-width: 360px) { .task-composer .composer-row .continue { display: none; } }
+
+/* Help: «Назад» at the top left returns to the page the «?» was on */
+.kb-close { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; margin: 0 0 6px -6px; padding: 0 12px 0 6px; border-radius: 99px; color: var(--text); font-size: 15px; font-weight: 700; }
+.kb-close:hover { background: var(--surface-2); }
+.kb-close .i { font-size: 20px; }
