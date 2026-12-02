@@ -4535,7 +4535,9 @@ function renderWorkspace(id, tab = '') {
     const error = ai.errors.get(id);
     return `<div class="page">${aiNav('')}${error ? emptyState('folder', 'Проект недоступен', '<a class="btn btn-ghost" href="#/ai">К проектам</a>', escapeHtml(error)) : '<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>'}</div>`;
   }
-  const tabs = [['', 'sparkle', 'Задачи'], ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [['access', 'users', 'Доступ']] : [])];
+  // The post tied to this folder: its players' feedback has a tab here, next to the tasks it turns into.
+  const post = detail.role === 'owner' ? projects().find(item => item.workspaceId === id && isMine(item.handle)) : null;
+  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [['access', 'users', 'Доступ']] : [])];
   const active = tabs.some(([key]) => key === tab) ? tab : '';
   const base = `#/ai/w/${encodeURIComponent(id)}`;
   const tabBar = `<nav class="ws-nav" aria-label="Разделы проекта">${tabs.map(([key, iconName, label]) => `<a href="${base}${key ? `/${key}` : ''}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>${icon(iconName)}<span>${label}</span></a>`).join('')}</nav>`;
@@ -4543,6 +4545,7 @@ function renderWorkspace(id, tab = '') {
   if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
+  else if (active === 'reviews') content = `<div class="ws-reviews"><a class="ws-post-link" href="#/project/${escapeHtml(post.id)}">${icon('grid')}<span><b>${escapeHtml(post.title)}</b><small>Отзывы игроков из поста: нажми на отзыв — в задачу ИИ как есть или промпт с ИИ</small></span>${icon('chevronRight')}</a>${hubFeedbackHtml(post)}</div>`;
   else content = `${guideBannerHtml(detail)}${chatBarHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
   return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
 }
@@ -8302,7 +8305,7 @@ function hubSteamHtml(project) {
   const repoNote = project.repo ? `<small class="ready-note">Репозиторий проверен ${timeAgo(project.repo.at) || 'только что'} · файлов: ${project.repo.files}</small>` : '';
   const repoButton = project.workspaceId ? `<button class="btn btn-ghost btn-sm" data-action="hub-repo-check" data-id="${pid}">${icon('refresh')} ${project.repo ? 'Проверить снова' : 'Репозиторий'}</button>` : '';
   const texts = steamTexts.get(project.id);
-  const textBlock = texts ? `<div class="steam-texts"><div class="steam-text"><b>Короткое описание</b><p>${escapeHtml(texts.short)}</p><button class="text-link inline" data-action="copy" data-copy="${escapeHtml(texts.short)}">${icon('doc')} Скопировать</button></div><div class="steam-text"><b>Об игре</b>${texts.about.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${texts.features.length ? `<ul>${texts.features.map(feature => `<li>${escapeHtml(feature)}</li>`).join('')}</ul>` : ''}<button class="text-link inline" data-action="copy" data-copy="${escapeHtml([...texts.about, ...texts.features.map(feature => `• ${feature}`)].join('\n\n'))}">${icon('doc')} Скопировать</button></div>${texts.tags.length ? `<div class="steam-text"><b>Теги</b><p>${texts.tags.map(escapeHtml).join(', ')}</p></div>` : ''}<small class="ready-note">${texts.source === 'ai' ? 'Написал Claude по посту' : 'Собрано из поста'}${texts.readme ? ' и README' : ''}</small></div>` : '';
+  const textBlock = texts ? `<div class="steam-texts"><div class="steam-text"><b>Короткое описание</b><p>${escapeHtml(texts.short)}</p><button class="text-link inline" data-action="copy" data-copy="${escapeHtml(texts.short)}">${icon('doc')} Скопировать</button></div><div class="steam-text"><b>Об игре</b>${texts.about.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${texts.features.length ? `<ul>${texts.features.map(feature => `<li>${escapeHtml(feature)}</li>`).join('')}</ul>` : ''}<button class="text-link inline" data-action="copy" data-copy="${escapeHtml([...texts.about, ...texts.features.map(feature => `• ${feature}`)].join('\n\n'))}">${icon('doc')} Скопировать</button></div>${texts.tags.length ? `<div class="steam-text"><b>Теги</b><p>${texts.tags.map(escapeHtml).join(', ')}</p></div>` : ''}<small class="ready-note">${texts.source === 'ai' ? 'Написал ИИ по посту' : 'Собрано из поста'}${texts.readme ? ' и README' : ''}</small></div>` : '';
   const date = steam.status === 'coming' ? `<label class="steam-date">${icon('clock')}<span>Дата выхода</span><input type="date" data-steam-date="${pid}" value="${steam.releaseAt ? new Date(steam.releaseAt).toISOString().slice(0, 10) : ''}"></label>` : '';
   const noticed = project.publisherNoticed ? `<div class="hub-notice">${icon('sparkle')}<span><b>Издатель заметил проект</b><small>Интерес в ленте высокий — подай заявку, её посмотрят первой</small></span></div>` : '';
   const apply = project.applicationId
@@ -8432,6 +8435,7 @@ async function hubDemoTask(id, button) {
 
 function rerenderHub(id) {
   const project = projectById(id);
+  if (route().section === 'ai' && route().more === 'reviews') { renderKeepingInput(); return; }
   const hub = modal.querySelector?.(`.hub[data-hub="${id}"]`);
   if (project && hub) hub.outerHTML = projectHubHtml(project);
 }
@@ -11506,7 +11510,7 @@ async function openCommentPrompt(projectId, commentId) {
     state.remove();
     send.disabled = false;
     const seen = [result.context?.readme ? 'README' : '', result.context?.files ? `${result.context.files} ${plural(result.context.files, 'файл', 'файла', 'файлов')} в корне` : '', result.context?.thread > 1 ? `ветка из ${result.context.thread}` : ''].filter(Boolean).join(' · ');
-    dialog.querySelector('.prompt-source').textContent = `${result.source === 'ai' ? 'Написал Claude' : result.limited ? 'Собрано по шаблону — разборы ИИ на сегодня закончились (с Плюсом без ограничения)' : 'Собрано по шаблону — ИИ сейчас недоступен'}${seen ? `. Учтено: ${seen}` : ''}${result.context?.readme || result.context?.files ? '' : '. Компьютер не в сети — README и файлы не прочитаны'}. Текст можно поправить.`;
+    dialog.querySelector('.prompt-source').textContent = `${result.source === 'ai' ? 'Написал ИИ' : result.limited ? 'Собрано по шаблону — разборы ИИ на сегодня закончились (с Плюсом без ограничения)' : 'Собрано по шаблону — ИИ сейчас недоступен'}${seen ? `. Учтено: ${seen}` : ''}${result.context?.readme || result.context?.files ? '' : '. Компьютер не в сети — README и файлы не прочитаны'}. Текст можно поправить.`;
   } catch (error) {
     state.innerHTML = `${icon('close')}<span>${escapeHtml(error.message)}</span>`;
     return;

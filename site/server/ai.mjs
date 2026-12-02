@@ -6,8 +6,42 @@ import { translateFor } from '../src/i18n.js';
 
 let clientPromise = null;
 
+// A cheap model with an OpenAI-compatible API goes first when set: DeepSeek (DEEPSEEK_API_KEY), or any other
+// (AI_COMPAT_URL + AI_COMPAT_KEY + AI_COMPAT_MODEL — OpenRouter, Groq, a local Ollama). Claude stays as the
+// second try; without either every caller has its plain template.
+export function compatSettings(env) {
+  if (env.AI_COMPAT_URL && env.AI_COMPAT_KEY) return { url: String(env.AI_COMPAT_URL).replace(/\/+$/, ''), key: env.AI_COMPAT_KEY, model: env.AI_COMPAT_MODEL || 'deepseek-chat' };
+  if (env.DEEPSEEK_API_KEY) return { url: 'https://api.deepseek.com', key: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL || 'deepseek-chat' };
+  return null;
+}
+
 export function aiAvailable(env) {
-  return Boolean(env.ANTHROPIC_API_KEY);
+  return Boolean(env.ANTHROPIC_API_KEY || compatSettings(env));
+}
+
+async function compatJson(settings, { system, prompt, schema }) {
+  try {
+    const response = await fetch(`${settings.url}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.key}` },
+      body: JSON.stringify({
+        model: settings.model,
+        temperature: 0.3,
+        max_tokens: 3000,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'system', content: `${system}\n\nAnswer with one JSON object only, matching this JSON Schema: ${JSON.stringify(schema)}` }, { role: 'user', content: prompt }]
+      }),
+      signal: AbortSignal.timeout(60000)
+    });
+    if (!response.ok) { console.error(`AI (compatible): ${response.status}`); return null; }
+    const data = await response.json();
+    const text = String(data?.choices?.[0]?.message?.content || '').replace(/^```(?:json)?\s*|\s*```$/g, '');
+    const parsed = JSON.parse(text);
+    return (schema.required || []).every(key => key in parsed) ? parsed : null;
+  } catch (error) {
+    console.error('AI (compatible):', error?.message || error);
+    return null;
+  }
 }
 
 async function aiClient() {
@@ -19,7 +53,12 @@ async function aiClient() {
 // Refusals fall back to another model on the server side (fallbacks: "default").
 // lang 'en': the instructions are the English lines of the site's dictionary, so the answer comes in English.
 export async function aiJson(env, { system, prompt, schema, effort = 'low', lang = 'ru' }) {
-  if (!aiAvailable(env)) return null;
+  const compat = compatSettings(env);
+  if (compat && env.AI_PROVIDER !== 'anthropic') {
+    const answer = await compatJson(compat, { system: translateFor(lang, system), prompt, schema });
+    if (answer || !env.ANTHROPIC_API_KEY) return answer;
+  }
+  if (!env.ANTHROPIC_API_KEY) return null;
   let Anthropic = null;
   try {
     const loaded = await aiClient();
