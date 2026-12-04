@@ -1,0 +1,970 @@
+<!doctype html>
+<!-- The second dotop trailer, 1080×1920, 44 s. Like trailer.html, everything is a function of time: renderAt(t)
+     puts every layer where it is at second t, so render.mjs (CUT=2) can step through it frame by frame.
+     Footage comes from shots2/ (capture2.mjs), the clock from timeline2.js. More of the loop than the first cut:
+     the feed, «Разбор с ИИ» sorting comments into bins, the AI fixing five bugs as a stack of code, every kind of
+     update with its capsule, and the ecosystem as one ring. ?t=17 shows one moment, ?play plays it. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --hot: #ff2e63; --orange: #ff5f3d; --amber: #ffb03b; --grad: linear-gradient(100deg, #ff2e63 0%, #ff5f3d 50%, #ffb03b 100%); --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  html, body { margin: 0; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; perspective: 2600px; perspective-origin: 50% 55%; background: #050506; font-family: Inter, system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  .layer { position: absolute; inset: 0; }
+  .i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
+
+  /* Backgrounds */
+  #bgWarm { background: radial-gradient(120% 80% at 50% 0%, #1a0b10 0%, #0a0607 60%, #050304 100%); }
+  #bgViolet { background: radial-gradient(120% 80% at 50% 10%, #1c1037 0%, #0c0819 60%, #06040d 100%); }
+  .ribbons { position: absolute; left: -240px; top: -240px; width: 1560px; height: 2400px; }
+  #sparkles .s { position: absolute; width: 60px; height: 60px; color: #c9b6ff; }
+  #grain { position: absolute; inset: -80px; opacity: .06; mix-blend-mode: overlay; pointer-events: none; }
+  #vignette { background: radial-gradient(ellipse 75% 60% at 50% 48%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); pointer-events: none; }
+  #flash { background: #fff; opacity: 0; pointer-events: none; }
+  #leak { background: radial-gradient(60% 40% at 80% 20%, rgba(255,120,60,.55), rgba(255,46,99,0) 70%); opacity: 0; mix-blend-mode: screen; pointer-events: none; }
+
+  /* The code store behind the intro and the AI: columns of real lines drifting up */
+  #rain { overflow: hidden; }
+  #rain .col { position: absolute; top: 0; width: 262px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent); mask-image: linear-gradient(90deg, #000 70%, transparent); font-family: var(--mono); font-size: 23px; font-weight: 500; line-height: 40px; white-space: pre; color: rgba(255, 255, 255, .5); }
+  .tk-k { color: #c792ff; } .tk-s { color: #ffcf7a; } .tk-n { color: #7fe3ff; } .tk-f { color: #ff7a93; } .tk-c { color: rgba(255,255,255,.38); } .tk-p { color: rgba(255,255,255,.45); }
+
+  /* Intro: code lines typed on the beats, then «одна лента.» */
+  #code { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+  .cl { position: absolute; left: 110px; top: 0; height: 150px; display: flex; align-items: center; gap: 34px; font-family: var(--mono); font-size: 104px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; transform-origin: 0 50%; }
+  .cl .ln { width: 70px; text-align: right; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.28); letter-spacing: 0; }
+  .cl .txt { position: relative; display: inline-block; overflow: hidden; }
+  .cl .fn { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .cl .pa { color: rgba(255,255,255,.55); }
+  .cl .ar { color: #7fe3ff; }
+  .cl .caret { position: absolute; top: 18px; width: 14px; height: 112px; border-radius: 3px; background: #ffb03b; }
+  .word { position: absolute; left: 0; right: 0; top: 50%; text-align: center; font-weight: 900; letter-spacing: -.04em; line-height: 1; white-space: nowrap; }
+  .word .rgb { position: absolute; inset: 0; mix-blend-mode: screen; }
+  .word .r { color: #ff2e63; }
+  .word .c { color: #34e7ff; }
+  .grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Logo */
+  .lockup { position: absolute; inset: 0; }
+  .lockup .mark { position: absolute; left: 0; top: 0; width: 210px; height: 210px; border-radius: 60px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; box-shadow: 0 30px 90px rgba(255, 70, 80, .35); transform-origin: 50% 50%; z-index: 2; }
+  .lockup .mark svg { width: 148px; height: 148px; }
+  .lockup .part { position: absolute; left: 0; top: 0; font-size: 196px; font-weight: 900; letter-spacing: -.06em; line-height: 1; white-space: nowrap; z-index: 1; }
+  .lockup .d { background: linear-gradient(100deg, #ff2e63, #ff3f59); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lockup .otop { background: linear-gradient(100deg, #ff4555 0%, #ff6a3f 45%, #ffb03b 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lockup .app { font-size: 92px; font-weight: 800; letter-spacing: -.03em; color: rgba(255, 255, 255, .9); }
+  .lockup .under { position: absolute; left: 0; right: 0; display: flex; justify-content: center; }
+  .reading { gap: 26px; font-size: 40px; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.62); }
+  .reading i { font-style: normal; color: rgba(255,255,255,.3); }
+  .trio { gap: 22px; align-items: center; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.82); }
+  .trio i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.35); }
+  .cta { display: inline-flex; align-items: center; gap: 18px; height: 116px; padding: 0 56px; border-radius: 99px; background: var(--grad); color: #fff; font-size: 48px; font-weight: 800; letter-spacing: -.01em; box-shadow: 0 20px 60px rgba(255, 70, 80, .45); }
+  .cta .i { font-size: 46px; stroke-width: 2.6; }
+
+  /* Captions above the phone */
+  .cap { position: absolute; left: 70px; right: 70px; top: 96px; }
+  .kicker { display: flex; align-items: center; gap: 16px; height: 44px; font-size: 30px; font-weight: 800; letter-spacing: .2em; }
+  .kicker .line { width: 0; height: 4px; border-radius: 2px; background: currentColor; }
+  .kicker .i { font-size: 34px; stroke-width: 2.4; }
+  .title { margin-top: 14px; font-size: 78px; font-weight: 900; line-height: 1.0; letter-spacing: -.045em; }
+  .title .w { display: inline-block; white-space: nowrap; margin-right: .22em; }
+  .sub { margin-top: 18px; font-size: 34px; font-weight: 600; line-height: 1.25; color: rgba(255,255,255,.72); letter-spacing: -.01em; }
+  .flow { margin-top: 22px; display: flex; align-items: center; gap: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; height: 70px; padding: 0 24px; border-radius: 99px; background: rgba(185, 163, 255, .08); border: 2px solid rgba(185, 163, 255, .25); color: rgba(239, 233, 255, .5); font-size: 31px; font-weight: 750; white-space: nowrap; }
+  .pill .i { font-size: 31px; }
+  .pill.lit { background: rgba(185, 163, 255, .22); border-color: #c9b6ff; color: #fff; box-shadow: 0 0 30px rgba(167, 139, 250, .35); }
+  .pill.lit .i { color: #c9b6ff; }
+  .arrow { font-size: 40px; color: rgba(201, 182, 255, .6); }
+
+  /* The phone */
+  #phone { position: absolute; left: 202px; top: 472px; width: 676px; height: 1421px; border-radius: 112px; background: linear-gradient(145deg, #2b2d31, #111214 40%, #1b1c1f); box-shadow: 0 50px 140px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.08); transform-origin: 50% 50%; }
+  #phone::before { content: ""; position: absolute; inset: 7px; border-radius: 106px; background: #050505; }
+  #screen { position: absolute; left: 18px; top: 18px; width: 640px; height: 1385px; border-radius: 96px; overflow: hidden; background: #000; isolation: isolate; }
+  #status { position: absolute; left: 0; right: 0; top: 0; height: 77px; display: flex; align-items: center; justify-content: space-between; padding: 6px 58px 0 70px; box-sizing: border-box; font-size: 27px; font-weight: 700; z-index: 20; }
+  #status .r { display: flex; gap: 10px; align-items: center; }
+  #island { position: absolute; left: 50%; top: 16px; width: 196px; height: 56px; margin-left: -98px; border-radius: 28px; background: #000; z-index: 21; }
+  #app { position: absolute; left: 0; top: 77px; width: 640px; height: 1308px; overflow: hidden; background: #0b0c0c; }
+  .shot { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; display: block; }
+  #strip { position: absolute; left: 0; top: 0; width: 640px; }
+  .card { position: relative; width: 640px; height: 1212.8px; overflow: hidden; }
+  .card img { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; }
+  #morph, #hero, #pageMorph { position: absolute; overflow: hidden; background-repeat: no-repeat; }
+  #dim, #sheetDim { position: absolute; inset: 0; background: #000; opacity: 0; }
+  #runBar { position: absolute; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #a78bfa, #67e8f9); box-shadow: 0 0 18px rgba(167, 139, 250, .8); }
+  .finger { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; background: rgba(255,255,255,.32); box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 26px rgba(0,0,0,.35); opacity: 0; z-index: 30; }
+  .ring { position: absolute; border-radius: 50%; border: 5px solid #fff; opacity: 0; z-index: 29; }
+  .hl { position: absolute; border-radius: 18px; box-shadow: 0 0 0 4px #ffd36e, 0 0 40px 10px rgba(255, 196, 80, .45); opacity: 0; z-index: 27; }
+  .hl.violet { box-shadow: 0 0 0 4px #c9b6ff, 0 0 40px 10px rgba(167, 139, 250, .5); }
+  #burst { position: absolute; width: 230px; height: 230px; margin: -115px 0 0 -115px; color: #fff; opacity: 0; z-index: 28; filter: drop-shadow(0 0 18px rgba(255, 46, 99, .95)) drop-shadow(0 10px 30px rgba(0, 0, 0, .5)); }
+  #burst svg { width: 100%; height: 100%; stroke-width: 2.8; }
+  .spark { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--amber); opacity: 0; z-index: 28; }
+
+  /* «Разбор с ИИ»: comment chips fly out of the phone into bins; the noise dissolves */
+  .bin { position: absolute; width: 380px; height: 340px; box-sizing: border-box; border-radius: 40px; border: 3px dashed currentColor; background: rgba(14, 14, 20, .82); box-shadow: 0 30px 80px rgba(0,0,0,.55); opacity: 0; z-index: 41; }
+  .bin .bh { position: absolute; left: 24px; right: 24px; top: 22px; display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 850; color: #fff; }
+  .bin .bh b { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: currentColor; }
+  .bin .bh b .i { color: #0b0b0c; font-size: 30px; stroke-width: 2.6; }
+  .bin .bh .lbl { color: #fff; }
+  .bin .cnt { margin-left: auto; font-family: var(--mono); font-size: 40px; font-weight: 800; }
+  .bin.bug { color: #ff6b7d; } .bin.idea { color: #ffb03b; } .bin.improve { color: #3ddc84; } .bin.noise { color: #8a8f98; }
+  .bin .gone { position: absolute; left: 24px; bottom: 22px; font-size: 25px; font-weight: 700; color: rgba(255,255,255,.5); }
+  .cm { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 14px; height: 80px; padding: 0 28px 0 12px; border-radius: 40px; background: rgba(30, 31, 36, .97); border: 2px solid rgba(255,255,255,.14); box-shadow: 0 18px 40px rgba(0,0,0,.5); font-size: 30px; font-weight: 700; white-space: nowrap; opacity: 0; z-index: 44; transform-origin: 50% 50%; }
+  .cm i { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; font-style: normal; font-size: 19px; font-weight: 900; color: #1b1030; background: #d8c8ff; }
+  .cm.bug { border-color: rgba(255, 107, 125, .6); } .cm.idea { border-color: rgba(255, 176, 59, .6); } .cm.improve { border-color: rgba(61, 220, 132, .6); }
+  .dust { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 3px; background: #9aa0aa; opacity: 0; z-index: 45; }
+
+  /* ИИ-мир: a stack of code panels, one per fixed file */
+  .panel { position: absolute; left: 100px; top: 0; width: 880px; box-sizing: border-box; border-radius: 34px; background: rgba(13, 11, 22, .97); border: 2px solid rgba(201, 182, 255, .5); box-shadow: 0 40px 100px rgba(0,0,0,.65), 0 0 60px rgba(167, 139, 250, .25); overflow: hidden; opacity: 0; transform-origin: 50% 0; z-index: 42; }
+  .panel .ph { display: flex; align-items: center; gap: 16px; height: 78px; padding: 0 28px; border-bottom: 2px solid rgba(201, 182, 255, .14); font-family: var(--mono); font-size: 28px; font-weight: 700; }
+  .panel .dots { display: flex; gap: 10px; } .panel .dots i { width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.18); }
+  .panel .fname { color: #efe9ff; } .panel .fname .i { color: #c9b6ff; margin-right: 10px; }
+  .panel .stat { margin-left: auto; display: flex; gap: 12px; font-weight: 800; } .panel .stat .a { color: #3ddc84; } .panel .stat .r { color: #ff6b7d; }
+  .panel .body { padding: 16px 0 22px; }
+  .panel .row { display: flex; height: 58px; align-items: center; font-family: var(--mono); font-size: 32px; font-weight: 500; white-space: pre; }
+  .panel .row .g { width: 64px; padding-right: 18px; text-align: right; color: rgba(255,255,255,.25); font-size: 24px; }
+  .panel .row .s { width: 36px; font-weight: 800; }
+  .panel .row.add { background: rgba(61, 220, 132, .14); } .panel .row.add .s { color: #3ddc84; }
+  .panel .row.del { background: rgba(255, 92, 110, .14); } .panel .row.del .s { color: #ff6b7d; } .panel .row.del .c { text-decoration: line-through; text-decoration-color: rgba(255, 107, 125, .6); }
+  .panel .row.hunk .c { color: #7fe3ff; }
+  .panel .tag { position: absolute; right: 26px; bottom: 22px; display: inline-flex; align-items: center; gap: 10px; height: 54px; padding: 0 22px; border-radius: 27px; background: rgba(61, 220, 132, .16); color: #3ddc84; font-size: 26px; font-weight: 800; }
+
+  /* Update kinds and the capsule with its measures */
+  .kind { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 16px; height: 88px; padding: 0 34px 0 16px; border-radius: 30px; background: rgba(18, 18, 22, .95); border: 3px solid currentColor; box-shadow: 0 24px 60px rgba(0,0,0,.55); font-size: 36px; font-weight: 850; white-space: nowrap; opacity: 0; z-index: 43; }
+  .kind span { color: #fff; }
+  .kind b { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; background: currentColor; }
+  .kind b .i { color: #0b0b0c; font-size: 32px; stroke-width: 2.6; }
+  #capsule { position: absolute; left: 0; top: 0; width: 960px; height: 550px; border-radius: 26px; background-size: cover; background-position: center; box-shadow: 0 40px 110px rgba(0,0,0,.7); opacity: 0; z-index: 44; transform-origin: 0 0; }
+  #measure { position: absolute; inset: 0; opacity: 0; z-index: 45; }
+  #measure .ml { position: absolute; display: inline-flex; align-items: center; height: 56px; padding: 0 22px; border-radius: 28px; background: #ffd23f; color: #1a1300; font-family: var(--mono); font-size: 30px; font-weight: 800; white-space: nowrap; }
+  #measure .note { position: absolute; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: 750; color: rgba(255,255,255,.85); }
+  #measure .note b { color: #ffd23f; }
+
+  /* The ecosystem ring around the phone */
+  #ringLayer > svg { position: absolute; inset: 0; }
+  .node { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; display: grid; place-items: center; background: rgba(22, 20, 28, .92); border: 3px solid rgba(255,255,255,.18); color: rgba(255,255,255,.55); opacity: 0; }
+  .node .i { font-size: 64px; stroke-width: 2.2; }
+  .node span { position: absolute; top: 162px; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 850; white-space: nowrap; color: rgba(255,255,255,.75); }
+  .node.lit { background: var(--grad); border-color: rgba(255,255,255,.85); color: #fff; box-shadow: 0 0 60px rgba(255, 90, 70, .6); }
+  .node.lit span { color: #fff; }
+  .node.above span { top: -58px; }
+
+  /* The player's notification */
+  #notice { position: absolute; left: 120px; top: 640px; width: 840px; display: flex; gap: 22px; padding: 26px 30px; box-sizing: border-box; border-radius: 40px; background: rgba(38, 38, 42, .94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 90px rgba(0,0,0,.6); opacity: 0; z-index: 46; }
+  #notice .nmark { flex: none; width: 84px; height: 84px; border-radius: 22px; background: #f2f1ee; color: #0b0b0c; display: grid; place-items: center; }
+  #notice .nmark svg { width: 60px; height: 60px; }
+  #notice .ntop { display: flex; justify-content: space-between; font-size: 28px; font-weight: 800; }
+  #notice .ntop small { color: rgba(255,255,255,.5); font-size: 26px; font-weight: 600; }
+  #notice p { margin: 6px 0 0; font-size: 31px; font-weight: 600; line-height: 1.3; color: rgba(255,255,255,.9); }
+  #notice .who { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 14px 6px 6px; border-radius: 99px; background: rgba(255,255,255,.08); font-size: 24px; font-weight: 700; color: rgba(255,255,255,.75); }
+  #notice .who i { width: 36px; height: 36px; border-radius: 50%; background: #ffd3a8; color: #4a2300; display: grid; place-items: center; font-style: normal; font-size: 16px; font-weight: 900; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="bgWarm"><svg class="ribbons" id="ribWarm" viewBox="0 0 1560 2400"></svg></div>
+  <div class="layer" id="bgViolet"><svg class="ribbons" id="ribViolet" viewBox="0 0 1560 2400"></svg><div class="layer" id="sparkles"></div></div>
+  <div class="layer" id="rain"></div>
+  <div class="layer" id="leak"></div>
+
+  <div class="layer" id="code"></div>
+  <div class="layer" id="words"></div>
+  <div class="layer" id="logo"></div>
+  <div class="layer" id="caps"></div>
+  <div class="layer" id="ringLayer"></div>
+
+  <div id="phone">
+    <div id="screen">
+      <div id="status"><span>9:41</span><span class="r" id="statusIcons"></span></div>
+      <div id="island"></div>
+      <div id="app"></div>
+    </div>
+  </div>
+  <div class="layer" id="fx"></div>
+  <div class="layer" id="outro"></div>
+  <div id="grain"></div>
+  <div class="layer" id="vignette"></div>
+  <div class="layer" id="flash"></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="blurX" x="-20%" y="-5%" width="140%" height="110%"><feGaussianBlur id="blurXs" stdDeviation="0 0"/></filter>
+    <filter id="blurY" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur id="blurYs" stdDeviation="0 0"/></filter>
+  </defs>
+</svg>
+
+<script type="module">
+import { T, DURATION, FPS, loop } from './timeline2.js';
+import { icon, logoMark } from '../../site/src/icons.js';
+
+const shots = JSON.parse(await (await fetch('./shots2/capture.json')).text());
+const R = shots.rects;
+const K = 640 / 390;                 // app points → screen pixels
+const CARD = R.feed.feed.h * K;      // one feed card, the tab bar below it
+const $ = selector => document.querySelector(selector);
+const el = (tag, className = '', html = '') => { const node = document.createElement(tag); if (className) node.className = className; if (html) node.innerHTML = html; return node; };
+
+/* Time helpers */
+const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = {
+  out3: p => 1 - Math.pow(1 - p, 3),
+  out5: p => 1 - Math.pow(1 - p, 5),
+  in3: p => p * p * p,
+  inOut3: p => (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  outExpo: p => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)),
+  // A light overshoot for small things only (chips, pills, nodes); the phone, the logo and the button never bounce.
+  outBack: p => { const c = 0.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); }
+};
+const set = (node, style) => { for (const [key, value] of Object.entries(style)) node.style[key] = value; };
+const show = (node, on, extra = {}) => set(node, { visibility: on ? 'visible' : 'hidden', ...extra });
+const phoneScreen = { left: 202 + 18, top: 472 + 18 + 77 };            // where app point (0,0) is on the stage
+const appToStage = (x, y) => ({ x: phoneScreen.left + x * K, y: phoneScreen.top + y * K });
+const centerOf = rect => ({ x: (rect.x + rect.w / 2) * K, y: (rect.y + rect.h / 2) * K });
+const stageCenter = rect => appToStage(rect.x + rect.w / 2, rect.y + rect.h / 2);
+const blurOf = value => (value > 0.3 ? `blur(${value.toFixed(1)}px)` : 'none');
+function float(t) {
+  const live = seg(t, T.phoneIn + 0.6, T.phoneIn + 1.4) * (1 - seg(t, T.outro - 0.3, T.outro));
+  return { live, x: Math.sin(t * 0.52) * 18 * live, y: Math.sin(t * 0.71 + 1) * 14 * live, ry: Math.sin(t * 0.6) * 7 * live, rx: Math.cos(t * 0.47) * 3.5 * live };
+}
+
+/* Tiny GDScript colouring for the code store and the panels */
+const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function colour(line) {
+  return escape(line)
+    .replace(/(#.*)$/, '<span class="tk-c">$1</span>')
+    .replace(/(&quot;|")([^"]*)("|&quot;)/g, '<span class="tk-s">"$2"</span>')
+    .replace(/\b(func|var|if|else|elif|return|extends|for|in|and|not|true|false|await|signal)\b/g, '<span class="tk-k">$1</span>')
+    .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tk-n">$1</span>')
+    .replace(/\b([a-z_]+)(?=\()/g, '<span class="tk-f">$1</span>');
+}
+
+/* Background art */
+function ribbonsSvg(colors) {
+  const paths = [
+    'M -100 520 C 320 260, 640 900, 980 560 S 1500 300, 1700 520',
+    'M -120 1480 C 300 1180, 760 1880, 1100 1500 S 1520 1260, 1720 1420',
+    'M -100 2050 C 360 1820, 760 2300, 1120 2060 S 1500 1900, 1700 2000'
+  ];
+  return `<defs>${colors.map(pair => `<linearGradient id="${pair.id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${pair.a}" stop-opacity="0"/><stop offset=".3" stop-color="${pair.a}"/><stop offset=".7" stop-color="${pair.b}"/><stop offset="1" stop-color="${pair.b}" stop-opacity="0"/></linearGradient>`).join('')}<filter id="rb-${colors[0].id}" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="44"/></filter></defs>${paths.map((d, index) => `<g class="rib" data-i="${index}"><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="${[300, 240, 260][index]}" fill="none" filter="url(#rb-${colors[0].id})" opacity=".55"/><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="10" fill="none" opacity=".55" stroke-linecap="round"/></g>`).join('')}`;
+}
+$('#ribWarm').innerHTML = ribbonsSvg([{ id: 'w1', a: '#ff2e63', b: '#ffb03b' }, { id: 'w2', a: '#ff5f3d', b: '#ff2e63' }, { id: 'w3', a: '#ffb03b', b: '#ff2e63' }]);
+$('#ribViolet').innerHTML = ribbonsSvg([{ id: 'v1', a: '#7c5cff', b: '#c084fc' }, { id: 'v2', a: '#4f46e5', b: '#a78bfa' }, { id: 'v3', a: '#c084fc', b: '#67e8f9' }]);
+for (const [x, y, s] of [[120, 260, 1], [930, 340, .7], [860, 1560, .9], [150, 1720, .6], [980, 980, .5]]) { const node = el('div', 's', icon('sparkle')); node.querySelector('svg').style.cssText = 'width:100%;height:100%;fill:currentColor;stroke:none'; set(node, { left: `${x}px`, top: `${y}px` }); node.dataset.s = s; $('#sparkles').append(node); }
+$('#statusIcons').innerHTML = `<svg width="34" height="22" viewBox="0 0 34 22"><rect x="0" y="14" width="6" height="8" rx="1.5" fill="#fff"/><rect x="9" y="10" width="6" height="12" rx="1.5" fill="#fff"/><rect x="18" y="5" width="6" height="17" rx="1.5" fill="#fff"/><rect x="27" y="0" width="6" height="22" rx="1.5" fill="#fff"/></svg><svg width="30" height="22" viewBox="0 0 30 22"><path d="M15 20.5 19.5 15a6.5 6.5 0 0 0-9 0z M15 3a19 19 0 0 1 13.5 5.6l-3 3.2A14.6 14.6 0 0 0 15 7.4 14.6 14.6 0 0 0 4.5 11.8l-3-3.2A19 19 0 0 1 15 3z M15 10a11.6 11.6 0 0 1 8.3 3.4l-3 3.1A7.4 7.4 0 0 0 15 14.3a7.4 7.4 0 0 0-5.3 2.2l-3-3.1A11.6 11.6 0 0 1 15 10z" fill="#fff"/></svg><svg width="50" height="24" viewBox="0 0 50 24"><rect x="1" y="1" width="42" height="22" rx="7" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2"/><rect x="4" y="4" width="33" height="16" rx="4.5" fill="#fff"/><rect x="45" y="8" width="3.5" height="8" rx="1.5" fill="rgba(255,255,255,.45)"/></svg>`;
+{
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(256, 256);
+  let seed = 11;
+  for (let index = 0; index < image.data.length; index += 4) { seed = (seed * 16807) % 2147483647; const value = seed % 256; image.data[index] = image.data[index + 1] = image.data[index + 2] = value; image.data[index + 3] = 255; }
+  context.putImageData(image, 0, 0);
+  set($('#grain'), { background: `url(${canvas.toDataURL()})`, imageRendering: 'pixelated' });
+}
+
+/* The code store: the demo game's real scripts and the fixes, in drifting columns */
+const storeLines = [
+  'extends Node3D', '', 'func _ready():', '    var save := SaveGame.load_slot()', '    light = save.get("light", 1.0)', '    if light <= 0.0:', '        light = 1.0', '    $Lamp.energy = light', '',
+  'func open_menu():', '    get_tree().paused = true', '    if Cutscene.current:', '        Cutscene.current.pause()', '    show()', '',
+  'func _on_dock(lighthouse):', '    linear_velocity = Vector3.ZERO', '    freeze = false', '    lighthouse.release(self)', '',
+  'func say(line: String):', '    text = tr(line) if tr(line) != "" else line', '    visible_characters = 0', '',
+  '# 0.4.1: фонарь горит, лодка плывёт', 'signal update_published(version)', 'func publish(kind := "fix"):', '    await feed.post(update)', '    return true', '',
+  'var bugs := triage.sorted("bug")', 'for bug in bugs:', '    agent.fix(bug)', '# лента → отзывы → ИИ → обновление', ''
+];
+const rainCols = [];
+for (let col = 0; col < 4; col += 1) {
+  const lines = [];
+  for (let index = 0; index < 64; index += 1) lines.push(colour(storeLines[(index * 7 + col * 11) % storeLines.length]));
+  const node = el('div', 'col', lines.join('\n'));
+  set(node, { left: `${-20 + col * 280}px` });
+  node.dataset.speed = [46, 64, 38, 56][col];
+  node.dataset.offset = col * 330;
+  $('#rain').append(node);
+  rainCols.push(node);
+}
+
+/* Intro: four calls typed on the beats, stacking up like lines of code, then «одна лента.» */
+const calls = [['выложи', 'игру'], ['услышь', 'игроков'], ['почини', 'баги'], ['обнови', 'ленту']];
+const codeLines = calls.map(([fn, arg], index) => {
+  const text = `${fn}(${arg});`;
+  const node = el('div', 'cl', `<span class="ln">${String(index + 1).padStart(2, '0')}</span><span class="txt"><span class="fn">${fn}</span><span class="pa">(</span><span class="ar">${arg}</span><span class="pa">);</span></span>`);
+  $('#code').append(node);
+  return { node, at: T.words[index], chars: text.length };
+});
+const caret = el('div', 'caret'); caret.className = 'cl'; caret.innerHTML = '<span class="ln"></span><span class="caret" style="position:relative;display:inline-block"></span>';
+const finalWord = el('div', 'word', `<span class="rgb r">одна лента.</span><span class="rgb c">одна лента.</span><span class="main grad">одна лента.</span>`);
+set(finalWord, { fontSize: '160px', marginTop: '-80px' });
+$('#words').append(finalWord);
+
+/* Logo, twice */
+function logoHtml(withCta) {
+  const under = withCta
+    ? `<div class="under trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></div><div class="under cta-row"><div class="cta">${icon('plus')}<span>Выложи свой проект</span></div></div>`
+    : '<div class="under reading"><span>do</span><i>·</i><span>top</span><i>·</i><span>app</span></div>';
+  return `<div class="lockup"><div class="mark">${logoMark}</div><span class="part d">d</span><span class="part otop">otop</span><span class="part app">.app</span>${under}</div>`;
+}
+const logo1 = el('div', 'layer', logoHtml(false));
+const logo2 = el('div', 'layer', logoHtml(true));
+$('#logo').append(logo1);
+$('#outro').append(logo2);
+
+/* Captions */
+const captions = [
+  { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Игры, приложения и [инструменты]', sub: 'Листай, играй в демо, открывай код', at: T.feed + 0.15, until: T.feedCaption2 },
+  { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Поддержи то, что [зацепило]', sub: 'Двойной тап — и автор видит отклик', at: T.feedCaption2, until: T.grid - 0.25, keepKicker: true },
+  { kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — пост раскроется', at: T.grid, until: T.feedback - 0.2 },
+  { kicker: 'РАЗБОР С ИИ', icon: 'comment', color: '#ff7a8a', title: 'ИИ разбирает отзывы [за секунды]', sub: 'Баги, идеи, улучшения — шум уходит', sub2: 'Все баги — одной задачей ИИ', sub2At: T.bugsTap, at: T.feedback, until: T.ai - 0.25, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
+  { kicker: 'ИИ-РЕДАКТОР', icon: 'code', color: '#c9b6ff', title: 'ИИ чинит пять багов [в твоём коде]', flow: [['comment', 'Отзывы'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.ai + 0.25, until: T.update - 0.25, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Фикс, апдейт или [крупный релиз]', sub: 'Своя капсула, как в Steam', sub2: 'Старые обновления — под туманом', sub2At: T.list + 0.1, at: T.update + 0.25, until: T.feedBack - 0.2, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
+  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Исправление — [сразу в ленте]', sub: 'Игроку +15 искр за отзыв', at: T.feedBack - 0.2, until: T.steam - 0.2, keepKicker: true, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
+  { kicker: 'ЭКОСИСТЕМА', icon: 'sparkle', color: '#ff8a5b', title: 'Одна петля — от поста [до релиза]', sub: 'Лента, отзывы, ИИ, обновления и Steam', at: T.steam, until: T.outro - 0.1 }
+];
+for (const caption of captions) {
+  const node = el('div', 'cap');
+  const words = caption.title.replace(/\[([^\]]+)\]/g, (_, inner) => inner.split(' ').map(word => `§${word}`).join(' ')).split(' ');
+  node.innerHTML = `<div class="kicker" style="color:${caption.color}"><span class="line"></span>${icon(caption.icon)}<span class="kt">${caption.kicker}</span></div><div class="title">${words.map(word => word.startsWith('§') ? `<span class="w acc">${word.slice(1)}</span>` : `<span class="w">${word}</span>`).join('')}</div>${caption.sub ? `<div class="subs" style="position:relative"><div class="sub s1">${caption.sub}</div>${caption.sub2 ? `<div class="sub s2" style="position:absolute;left:0;right:0;top:0">${caption.sub2}</div>` : ''}</div>` : ''}${caption.flow ? `<div class="flow">${caption.flow.map(([iconName, label], index) => `${index ? `<span class="arrow">${icon('chevronRight')}</span>` : ''}<span class="pill">${icon(iconName)}${label}</span>`).join('')}</div>` : ''}`;
+  node.querySelectorAll('.acc').forEach(span => { set(span, { background: caption.accent || 'var(--grad)', webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }); });
+  caption.node = node;
+  $('#caps').append(node);
+}
+
+/* Phone content */
+const app = $('#app');
+const img = (name, className = 'shot', ext = 'png') => { const node = el('img', className); node.src = `./shots2/${name}.${ext}`; return node; };
+const strip = el('div'); strip.id = 'strip';
+const cards = ['aurora', 'termy', 'rhythm', 'pixel', 'flowboard'].map(name => { const card = el('div', 'card'); card.append(img(`card-${name}`, '')); strip.append(card); return card; });
+const rhythmVoted = img('card-rhythm-voted', ''); cards[2].append(rhythmVoted);
+const chrome = img('chrome-feed');
+const grid2 = img('grid2'), grid3 = img('grid3');
+const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = 'url(./shots2/card-flowboard.png)';
+const dim = el('div'); dim.id = 'dim';
+const hero = el('div'); hero.id = 'hero'; set(hero, { backgroundImage: 'url(./shots2/cover-aurora.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
+const postTop = img('post-top');
+const sheetDim = el('div'); sheetDim.id = 'sheetDim';
+const fbBefore = img('fb-before'), fbRunning = img('fb-running'), fbAfter = img('fb-after'), fbBugs = img('fb-bugs'), fbTask = img('fb-task');
+const runBar = el('div'); runBar.id = 'runBar';
+const taskTop = img('task-top'), taskMid = img('task-mid'), taskBottom = img('task-bottom');
+const updateForm = img('update-form');
+const updFolded = img('updates-folded'), updFog = img('updates-fog'), updOpen = img('updates-open'), updMajor = img('updates-major');
+const pageMorph = el('div'); pageMorph.id = 'pageMorph'; set(pageMorph, { backgroundImage: 'url(./shots2/capsule-fog.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
+const updatePage = img('update-page');
+const updated = img('card-aurora-updated'), chrome2 = img('chrome-feed');
+const activity = img('player-activity'), steamShot = img('steam');
+const finger1 = el('div', 'finger'), finger2 = el('div', 'finger'), ring = el('div', 'ring');
+const glow = el('div', 'hl');
+const burst = el('div', '', icon('up')); burst.id = 'burst';
+const sparks = Array.from({ length: 10 }, () => el('div', 'spark'));
+app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTop, sheetDim, fbBefore, fbRunning, runBar, fbAfter, fbBugs, fbTask, taskTop, taskMid, taskBottom, updateForm, updFolded, updFog, updOpen, updMajor, updatePage, pageMorph, updated, chrome2, activity, steamShot, glow, ring, finger1, finger2, burst, ...sparks);
+
+/* «Разбор с ИИ»: bins beside the phone and the comments that fly into them */
+const fx = $('#fx');
+const binSpecs = { bug: ['bug', 'Баги', 40, 700], idea: ['bulb', 'Идеи', 660, 700], improve: ['wand', 'Улучшения', 40, 1230], noise: ['eyeOff', 'Шум', 660, 1230] };
+const bins = Object.fromEntries(Object.entries(binSpecs).map(([kind, [iconName, label, x, y]]) => {
+  const node = el('div', `bin ${kind}`, `<div class="bh"><b>${icon(iconName)}</b><span class="lbl">${label}</span><span class="cnt">0</span></div>${kind === 'noise' ? '<div class="gone">скрыт из разбора</div>' : ''}`);
+  set(node, { left: `${x}px`, top: `${y}px` });
+  fx.append(node);
+  return [kind, { node, x, y, count: node.querySelector('.cnt') }];
+}));
+const sortComments = [
+  ['bug', 'ГС', 'Вылет при выходе в меню'], ['noise', 'КЛ', '🔥🔥🔥'], ['bug', 'МК', 'Фонарь гаснет после загрузки'], ['idea', 'КЛ', 'Добавьте фоторежим'],
+  ['noise', 'НИ', 'го ещё'], ['bug', 'ВЛ', 'Лодка зависает у маяка'], ['improve', 'ВЛ', 'Звук ветра объёмнее'], ['noise', 'ГС', 'Подпишись на мой канал'],
+  ['bug', 'ТА', 'Пропадает текст в диалогах'], ['idea', 'ГС', 'Кооп на двоих'], ['improve', 'ДК', 'Инверсия на геймпаде'], ['noise', 'ВЛ', 'лайк']
+];
+const flights = sortComments.map(([kind, initials, text], index) => {
+  const node = el('div', `cm ${kind}`, `<i>${initials}</i>${text}`);
+  fx.append(node);
+  const land = T.sort + 0.35 + index * 0.15;
+  const nth = sortComments.slice(0, index).filter(([other]) => other === kind).length;
+  const dust = kind === 'noise' ? Array.from({ length: 9 }, () => { const piece = el('div', 'dust'); fx.append(piece); return piece; }) : [];
+  return { node, kind, land, nth, dust, from: appToStage(110 + (index % 3) * 85, 330 + (index % 4) * 95) };
+});
+
+/* ИИ-мир: one panel per fixed file */
+const files = [
+  { name: 'scripts/lantern.gd', add: 3, del: 1, start: 12, rows: [['h', '@@ func _ready():'], [' ', '    var save := SaveGame.load_slot()'], ['-', '    light = save.get("light")'], ['+', '    light = save.get("light", 1.0)'], ['+', '    if light <= 0.0:'], ['+', '        light = 1.0'], [' ', '    $Lamp.energy = light']] },
+  { name: 'scripts/menu.gd', add: 2, del: 1, start: 3, rows: [['h', '@@ func open_menu():'], [' ', '    get_tree().paused = true'], ['-', '    Cutscene.current.stop()'], ['+', '    if Cutscene.current:'], ['+', '        Cutscene.current.pause()'], [' ', '    show()']] },
+  { name: 'scripts/boat.gd', add: 2, del: 1, start: 3, rows: [['h', '@@ func _on_dock(lighthouse):'], [' ', '    linear_velocity = Vector3.ZERO'], ['-', '    freeze = true'], ['+', '    freeze = false'], ['+', '    lighthouse.release(self)']] },
+  { name: 'scripts/dialog.gd', add: 1, del: 1, start: 3, rows: [['h', '@@ func say(line: String):'], ['-', '    text = tr(line)'], ['+', '    text = tr(line) if tr(line) != "" else line'], [' ', '    visible_characters = 0']] }
+];
+const panels = files.map((file, index) => {
+  let number = file.start;
+  const rows = file.rows.map(([sign, code]) => {
+    const kind = sign === 'h' ? 'hunk' : sign === '+' ? 'add' : sign === '-' ? 'del' : '';
+    const gutter = sign === 'h' ? '' : sign === '-' ? '' : String(number++);
+    return `<div class="row ${kind}"><span class="g">${gutter}</span><span class="s">${sign === 'h' ? '' : sign === ' ' ? '' : sign}</span><span class="c">${colour(code)}</span></div>`;
+  }).join('');
+  const node = el('div', 'panel', `<div class="ph"><span class="dots"><i></i><i></i><i></i></span><span class="fname">${icon('file')}${file.name}</span><span class="stat"><span class="a">+${file.add}</span><span class="r">−${file.del}</span></span></div><div class="body">${rows}</div><div class="tag">${icon('check')}${['Фонарь горит', 'Меню без вылета', 'Лодка плывёт', 'Текст на месте'][index]}</div>`);
+  fx.append(node);
+  return { node, rows: [...node.querySelectorAll('.row')], tag: node.querySelector('.tag'), from: appToStage(R.taskMid.diffs[index].x + R.taskMid.diffs[index].w / 2, R.taskMid.diffs[index].y) };
+});
+const swaps = [0, 1, 2].map(index => T.code + 0.95 + index * 0.72);
+
+/* Updates: the five kinds, the capsule and its measures */
+const kindSpecs = [['#ff8a5b', 'bug', 'Исправления'], ['#7cc4ff', 'sparkle', 'Небольшое обновление'], ['#c4f56f', 'refresh', 'Обновление'], ['#ffd23f', 'rocket', 'Крупное обновление'], ['#c9b6ff', 'megaphone', 'Новости']];
+const kindSpots = [[40, 640], [520, 760], [40, 1080], [480, 1210], [70, 1500]];
+const kinds = kindSpecs.map(([color, iconName, label], index) => { const node = el('div', 'kind', `<b>${icon(iconName)}</b><span>${label}</span>`); node.style.color = color; fx.append(node); return { node, at: T.kinds + index * 0.24, pick: R.form.picks[index], spot: kindSpots[index] }; });
+const capsule = el('div'); capsule.id = 'capsule'; capsule.style.backgroundImage = 'url(./shots2/capsule-lantern.jpg)';
+const CAP = { x: 60, y: 760, w: 960, h: 550 };
+const measure = el('div', '', `<svg width="1080" height="1920" style="position:absolute;inset:0"><g fill="none" stroke="#ffd23f" stroke-width="4" stroke-linecap="round">
+  <path class="mh" d="M ${CAP.x} ${CAP.y - 60} H ${CAP.x + CAP.w}"/><path d="M ${CAP.x} ${CAP.y - 84} V ${CAP.y - 36} M ${CAP.x + CAP.w} ${CAP.y - 84} V ${CAP.y - 36}" class="mt"/>
+  <path class="mv" d="M ${CAP.x - 30} ${CAP.y} V ${CAP.y + CAP.h}"/><path d="M ${CAP.x - 54} ${CAP.y} H ${CAP.x - 6} M ${CAP.x - 54} ${CAP.y + CAP.h} H ${CAP.x - 6}" class="mt"/>
+  <path class="mc" d="M ${CAP.x - 14} ${CAP.y + 40} V ${CAP.y - 14} H ${CAP.x + 40} M ${CAP.x + CAP.w + 14} ${CAP.y + CAP.h - 40} V ${CAP.y + CAP.h + 14} H ${CAP.x + CAP.w - 40}"/></g></svg>
+  <span class="ml" style="left:${CAP.x + CAP.w / 2 - 95}px;top:${CAP.y - 88}px">1232 px</span><span class="ml" style="left:${CAP.x - 10}px;top:${CAP.y + CAP.h / 2 - 28}px;transform:translateX(-50%) rotate(-90deg)">706</span>
+  <div class="note" style="top:${CAP.y + CAP.h + 44}px">Капсула обновления — <b>как в Steam</b></div>`); measure.id = 'measure';
+fx.append(capsule, measure);
+const measurePaths = [...measure.querySelectorAll('path')].map(path => { const length = Math.ceil(path.getTotalLength()) + 2; path.style.strokeDasharray = length; path.style.strokeDashoffset = length; return { path, length }; });
+
+/* The player hears about it */
+const notice = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop</span><small>сейчас</small></div><p><span class="who"><i>ВЛ</i>Вере пришло</span><br>«Северное сияние» 0.4.1: лодка больше не застревает — твой отзыв учли, +15 искр</p></div>`); notice.id = 'notice';
+fx.append(notice);
+
+/* The ecosystem ring */
+const RING = { x: 540, y: 1180, r: 440 };
+const ringLayer = $('#ringLayer');
+const ringSvg = `<svg width="1080" height="1920"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2e63"/><stop offset=".5" stop-color="#ff8a5b"/><stop offset="1" stop-color="#ffd23f"/></linearGradient></defs><circle id="ringBase" cx="${RING.x}" cy="${RING.y}" r="${RING.r}" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="6" stroke-dasharray="4 18" stroke-linecap="round"/><circle id="ringLit" cx="${RING.x}" cy="${RING.y}" r="${RING.r}" fill="none" stroke="url(#ringGrad)" stroke-width="10" stroke-linecap="round" transform="rotate(-90 ${RING.x} ${RING.y})"/><circle id="comet" r="16" fill="#fff"/></svg>`;
+ringLayer.innerHTML = ringSvg;
+const ringLength = 2 * Math.PI * RING.r;
+$('#ringLit').style.strokeDasharray = `${ringLength}`;
+const nodeSpecs = [['flame', 'Лента'], ['comment', 'Отзывы'], ['sparkle', 'ИИ'], ['refresh', 'Обновление'], ['steam', 'Steam']];
+const nodes = nodeSpecs.map(([iconName, label], index) => {
+  const angle = -Math.PI / 2 + index * (Math.PI * 2 / 5);
+  const node = el('div', `node ${index === 0 ? 'above' : ''}`, `${icon(iconName)}<span>${label}</span>`);
+  set(node, { left: `${RING.x + Math.cos(angle) * RING.r}px`, top: `${RING.y + Math.sin(angle) * RING.r}px` });
+  ringLayer.append(node);
+  return { node, angle, at: T.loopNodes[index] };
+});
+
+await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
+for (const name of ['cover-aurora.jpg', 'capsule-fog.jpg', 'capsule-lantern.jpg']) await new Promise(resolve => { const probe = new Image(); probe.onload = probe.onerror = resolve; probe.src = `./shots2/${name}`; });
+await document.fonts.load('900 80px Inter');
+await document.fonts.load('700 40px Inter');
+await document.fonts.load('800 100px "JetBrains Mono"');
+await document.fonts.load('500 30px "JetBrains Mono"');
+await document.fonts.ready;
+
+const widthOf = node => node.getBoundingClientRect().width;
+const glyphs = { d: widthOf(logo1.querySelector('.d')), otop: widthOf(logo1.querySelector('.otop')), app: widthOf(logo1.querySelector('.app')) };
+const lineWidths = codeLines.map(line => widthOf(line.node.querySelector('.txt')));
+flights.forEach(flight => { flight.w = widthOf(flight.node); });
+kinds.forEach(kind => { kind.w = widthOf(kind.node); });
+
+// One lockup at time t: lands as «D» at t0, «otop» slides out, turns upright at flip, «.app» and the line under it at app.
+function lockupAt(node, t, { t0, flip, app, wordY }) {
+  const S = 146, gap = 8, BIG = 210, CX = 540;
+  const baseline = wordY + 157;
+  const aWidth = S + gap + glyphs.otop;
+  const iconA = { x: CX - aWidth / 2 + S / 2, y: baseline - S / 2 };
+  const otopA = CX - aWidth / 2 + S + gap;
+  const bWidth = glyphs.d + glyphs.otop + 10 + glyphs.app;
+  const dB = CX - bWidth / 2, otopB = dB + glyphs.d, appB = otopB + glyphs.otop + 10;
+  const iconB = { x: CX, y: wordY - 160 };
+  const land = ease.outExpo(seg(t, t0, t0 + 0.45));
+  const slide = ease.out5(seg(t, t0 + 0.2, t0 + 0.75));
+  const turn = ease.inOut3(seg(t, flip, flip + 0.6));
+  const arc = Math.sin(turn * Math.PI) * 70;
+  const iconX = lerp(iconA.x, iconB.x, turn), iconY = lerp(iconA.y, iconB.y, turn) - arc;
+  const size = lerp(S, BIG, turn);
+  set(node.querySelector('.mark'), { opacity: clamp(land * 2).toFixed(3), transform: `translate(${(iconX - BIG / 2).toFixed(1)}px, ${(iconY - BIG / 2).toFixed(1)}px) scale(${(size / BIG * lerp(1.35, 1, land)).toFixed(4)}) rotate(${lerp(90, 0, turn).toFixed(2)}deg)`, filter: land < 1 ? `blur(${((1 - land) * 14).toFixed(1)}px)` : 'none', boxShadow: `0 30px 90px rgba(255, 70, 80, ${(0.2 + turn * 0.15).toFixed(2)})` });
+  const otopX = lerp(lerp(iconA.x - S * 0.2, otopA, slide), otopB, turn);
+  set(node.querySelector('.otop'), { opacity: clamp(slide * 3).toFixed(3), transform: `translate(${otopX.toFixed(1)}px, ${wordY}px)` });
+  const dIn = ease.out3(seg(t, flip + 0.2, flip + 0.6));
+  set(node.querySelector('.d'), { opacity: dIn.toFixed(3), transform: `translate(${dB.toFixed(1)}px, ${(wordY + (1 - dIn) * 40).toFixed(1)}px)`, filter: dIn < 1 ? `blur(${((1 - dIn) * 10).toFixed(1)}px)` : 'none' });
+  const appIn = ease.out5(seg(t, app, app + 0.45));
+  set(node.querySelector('.app'), { opacity: appIn.toFixed(3), transform: `translate(${(appB - (1 - appIn) * 30).toFixed(1)}px, ${(baseline - 92 * 0.8).toFixed(1)}px)` });
+  return { appIn, under: wordY + 240 };
+}
+
+function fingerAt(node, point, at, press = 0.1, hold = 0.25) {
+  const p = Math.min(seg(at.t, at.from - 0.15, at.from), 1 - seg(at.t, at.from + hold, at.from + hold + 0.2));
+  if (p <= 0) return false;
+  set(node, { opacity: p.toFixed(3), left: `${point.x}px`, top: `${point.y}px`, transform: `scale(${at.t < at.from ? 1 : lerp(0.82, 1, seg(at.t, at.from, at.from + press + 0.2)).toFixed(3)})` });
+  return true;
+}
+function highlight(rect, t, from, until, violet = false) {
+  if (!rect || t < from || t > until + 0.3) return false;
+  const p = ease.out3(seg(t, from, from + 0.35)) * (1 - seg(t, until, until + 0.3));
+  const pad = 8 + Math.sin((t - from) * 5) * 2;
+  glow.className = `hl ${violet ? 'violet' : ''}`;
+  set(glow, { left: `${rect.x * K - pad}px`, top: `${rect.y * K - pad}px`, width: `${rect.w * K + pad * 2}px`, height: `${rect.h * K + pad * 2}px`, opacity: p.toFixed(3) });
+  return true;
+}
+// A screen that slides up from the bottom of the phone like a sheet, and a vertical scroll between two shots.
+const rise = (t, at, length = 0.5) => (1 - ease.out5(seg(t, at, at + length))) * 1308;
+
+function renderAt(t) {
+  const frame = Math.round(t * FPS);
+
+  /* Backgrounds */
+  const toViolet = seg(t, T.ai - 0.15, T.ai + 0.15) * (1 - seg(t, T.update - 0.2, T.update + 0.1));
+  set($('#bgWarm'), { opacity: (1 - toViolet).toFixed(3) });
+  set($('#bgViolet'), { opacity: toViolet.toFixed(3) });
+  const introGlow = t < T.logo ? 0.25 + 0.5 * seg(t, T.words[2], T.logo) : 1;
+  const ringGlow = 1 + 0.35 * seg(t, T.steam, T.steam + 0.5) * (1 - seg(t, T.outro, T.outro + 0.4));
+  document.querySelectorAll('#ribWarm .rib, #ribViolet .rib').forEach(group => {
+    const index = Number(group.dataset.i);
+    const sway = float(t);
+    const dx = Math.sin(t * 0.42 + index * 1.7) * 150 + (t - 20) * (index % 2 ? -7 : 7) - sway.x * 2.2;
+    const dy = Math.cos(t * 0.33 + index) * 70 - sway.y * 1.6;
+    const depth = 1 + Math.sin(t * 0.55 + index * 2.1) * 0.08;
+    group.setAttribute('transform', `translate(${dx.toFixed(1)} ${dy.toFixed(1)}) rotate(${(Math.sin(t * 0.21 + index) * 4).toFixed(2)} 780 1200) translate(780 1200) scale(${depth.toFixed(4)}) translate(-780 -1200)`);
+    group.setAttribute('opacity', Math.min(1, (group.closest('#ribWarm') ? introGlow : 1) * ringGlow).toFixed(3));
+  });
+  document.querySelectorAll('#sparkles .s').forEach((node, index) => {
+    const pulse = 0.55 + 0.45 * Math.sin(t * 2.4 + index * 1.3);
+    set(node, { transform: `scale(${(Number(node.dataset.s) * (0.6 + pulse * 0.5)).toFixed(3)}) rotate(${(t * 12 + index * 40).toFixed(1)}deg)`, opacity: (0.25 + pulse * 0.6).toFixed(3) });
+  });
+  // The code store: strong behind the intro, back in violet while the AI edits
+  {
+    const intro = 1 - seg(t, T.logo - 0.2, T.logo + 0.3);
+    const ai = seg(t, T.ai, T.code + 0.3) * (1 - seg(t, T.aiEnd, T.update));
+    const amount = Math.max(intro * 0.15, ai * 0.09);
+    set($('#rain'), { opacity: amount.toFixed(3), visibility: amount > 0.005 ? 'visible' : 'hidden' });
+    rainCols.forEach(col => { const travel = (t * Number(col.dataset.speed) + Number(col.dataset.offset)) % 1300; set(col, { transform: `translateY(${(-travel).toFixed(1)}px)` }); });
+  }
+  set($('#grain'), { transform: `translate(${-((frame * 37) % 80)}px, ${-((frame * 53) % 80)}px)` });
+  const leaks = [T.logo, T.feed, T.grid, T.feedback, T.ai, T.update, T.steam, T.logo2];
+  const leak = Math.max(...leaks.map(at => Math.exp(-Math.abs(t - at) * 5) * (t >= at - 0.05 ? 1 : 0.3)));
+  set($('#leak'), { opacity: (leak * 0.55).toFixed(3) });
+  const hits = [...T.words, T.logo, T.logo2];
+  const flash = Math.max(0, ...hits.map((at, index) => (t >= at && t < at + 0.16 ? (1 - (t - at) / 0.16) * (index >= T.words.length ? 0.85 : 0.18) : 0)));
+  set($('#flash'), { opacity: flash.toFixed(3) });
+
+  /* Intro: the calls are typed on the beats and stack up; «одна лента.» lands on the fifth */
+  {
+    const collapse = ease.in3(seg(t, T.words[4] - 0.02, T.words[4] + 0.16));
+    const active = codeLines.filter(line => t >= line.at).length - 1;
+    codeLines.forEach((line, index) => {
+      if (t < line.at || collapse >= 1) { line.node.style.opacity = 0; return; }
+      const typed = clamp((t - line.at) / 0.24);
+      const shown = Math.round(typed * line.chars);
+      const up = codeLines.filter(other => other.at > line.at && t >= other.at).reduce((sum, other) => sum + ease.outExpo(seg(t, other.at, other.at + 0.3)), 0);
+      const y = 885 - up * 150;
+      const fresh = ease.outExpo(seg(t, line.at, line.at + 0.25));
+      const split = (1 - seg(t, line.at, line.at + 0.25)) * 14;
+      set(line.node, { opacity: ((index === active ? 1 : lerp(1, 0.32, clamp(up))) * (1 - collapse)).toFixed(3), transform: `translateY(${(y - 75).toFixed(1)}px) scale(${(lerp(1.12, 1, fresh) * (1 - collapse * 0.15)).toFixed(4)}) scaleY(${(1 - collapse * 0.8).toFixed(3)})`, filter: `blur(${((1 - fresh) * 10 + (index === active ? 0 : clamp(up) * 2.5) + collapse * 16).toFixed(2)}px) drop-shadow(${(-split).toFixed(1)}px 0 0 rgba(255,46,99,.8)) drop-shadow(${split.toFixed(1)}px 0 0 rgba(52,231,255,.8))` });
+      set(line.node.querySelector('.txt'), { width: `${(lineWidths[index] * shown / line.chars).toFixed(1)}px` });
+    });
+    // The caret follows the line being typed and blinks while it waits for the next beat.
+    const line = codeLines[Math.max(0, active)];
+    if (active >= 0 && collapse < 1) {
+      const typed = clamp((t - line.at) / 0.24);
+      const blink = typed < 1 || Math.floor(t * 4) % 2 === 0 ? 1 : 0;
+      if (!caret.isConnected) $('#code').append(caret);
+      set(caret, { opacity: (blink * (1 - collapse)).toFixed(3), transform: `translate(${(lineWidths[active] * typed + 10).toFixed(1)}px, ${(885 - 75).toFixed(1)}px)` });
+    } else caret.style.opacity = 0;
+    const on = t >= T.words[4] && t < T.logo;
+    if (!on) finalWord.style.opacity = 0;
+    else {
+      const p = ease.outExpo(seg(t, T.words[4], T.words[4] + 0.28));
+      const exit = ease.in3(seg(t, T.logo - 0.14, T.logo));
+      const split = (1 - seg(t, T.words[4], T.words[4] + 0.3)) * 20 + exit * 26;
+      set(finalWord, { opacity: (Math.min(1, p * 1.4) * (1 - exit)).toFixed(3), transform: `scale(${(lerp(1.35, 1, p) * (1 + (t - T.words[4]) * 0.04) * (1 + exit * 0.25)).toFixed(4)})`, filter: `blur(${((1 - p) * 18 + exit * 14).toFixed(2)}px)` });
+      set(finalWord.querySelector('.r'), { transform: `translate(${-split}px, ${split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
+      set(finalWord.querySelector('.c'), { transform: `translate(${split}px, ${-split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
+    }
+  }
+
+  /* The logo after the intro */
+  {
+    const out = ease.in3(seg(t, T.phoneIn, T.phoneIn + 0.5));
+    const visible = t >= T.logo && t < T.phoneIn + 0.5;
+    set(logo1, { opacity: visible ? (1 - out).toFixed(3) : 0, transform: `scale(${(1 + out * 2.6 + Math.max(0, t - T.logo) * 0.02).toFixed(4)})`, filter: out > 0 ? `blur(${(out * 22).toFixed(2)}px)` : 'none' });
+    if (visible) {
+      const { under } = lockupAt(logo1, t, { t0: T.logo, flip: T.flip, app: T.appSuffix, wordY: 900 });
+      logo1.querySelectorAll('.reading > *').forEach((part, index) => {
+        const rp = ease.out3(seg(t, T.appSuffix + 0.15 + index * 0.06, T.appSuffix + 0.55 + index * 0.06));
+        set(part, { opacity: rp.toFixed(3), transform: `translateY(${((1 - rp) * 20).toFixed(1)}px)` });
+      });
+      set(logo1.querySelector('.reading'), { top: `${under}px` });
+    }
+  }
+
+  /* The phone: glides up, whips into ИИ-мир and back, steps back for the bins, the code, the capsule; shrinks into
+     the ring; drops at the end */
+  const sortDim = seg(t, T.sort - 0.1, T.sort + 0.3) * (1 - seg(t, T.sorted - 0.35, T.sorted));
+  const codeDim = seg(t, T.code, T.code + 0.4) * (1 - seg(t, T.aiEnd - 0.45, T.aiEnd));
+  const kindDim = seg(t, T.kinds - 0.1, T.kinds + 0.3) * (1 - seg(t, T.capsule - 0.1, T.capsule + 0.2));
+  const capDim = seg(t, T.capsule, T.capsule + 0.35) * (1 - seg(t, T.list - 0.4, T.list));
+  const ringIn = ease.inOut3(seg(t, T.steam - 0.1, T.steam + 0.55));
+  {
+    const riseIn = ease.out5(seg(t, T.phoneIn + 0.05, T.phoneIn + 0.95));
+    const drop = ease.in3(seg(t, T.outro, T.outro + 0.45));
+    const whip = (at, dir) => {
+      const out = ease.in3(seg(t, at - 0.2, at + 0.05));
+      const back = ease.out3(seg(t, at + 0.05, at + 0.45));
+      if (t < at - 0.2 || t > at + 0.45) return { x: 0, blur: 0 };
+      return t < at + 0.05 ? { x: -dir * out * 1300, blur: out * 40 } : { x: dir * (1 - back) * 1300, blur: (1 - back) * 40 };
+    };
+    const w1 = whip(T.ai, 1), w2 = whip(T.update, -1);
+    const whipX = w1.x + w2.x, whipBlur = Math.max(w1.blur, w2.blur);
+    const sway = float(t);
+    const scenePush = 1 + 0.02 * Math.sin((t - T.feed) * 0.35);
+    const tilt = Math.sin(t * 0.45) * 1.2 * (1 - ringIn);
+    const back = Math.max(sortDim * 0.05, codeDim * 0.1, capDim * 0.08, kindDim * 0.03);
+    const shade = Math.max(sortDim * 0.55, codeDim * 0.72, kindDim * 0.3, capDim * 0.65);
+    const y = (1 - riseIn) * 1400 + drop * 900 + sway.y + codeDim * 90;
+    const scale = scenePush * lerp(0.94, 1, riseIn) * (1 - drop * 0.3) * (1 - back) * lerp(1, 0.52, ringIn);
+    const visible = t >= T.phoneIn && t < T.outro + 0.5;
+    $('#blurXs').setAttribute('stdDeviation', `${whipBlur.toFixed(2)} 0`);
+    const blur = whipBlur > 0.3 ? 'url(#blurX)' : drop > 0 ? `blur(${(drop * 18).toFixed(1)}px)` : riseIn < 1 ? `blur(${((1 - riseIn) * 10).toFixed(1)}px)` : '';
+    set($('#phone'), { opacity: visible ? (clamp(riseIn * 1.6) * (1 - drop)).toFixed(3) : 0, transform: `translate(${(whipX + sway.x).toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${sway.ry.toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${scale.toFixed(4)}) rotate(${(tilt + drop * 9).toFixed(2)}deg)`, filter: `${blur} ${shade > 0.01 ? `brightness(${(1 - shade).toFixed(3)})` : ''}`.trim() || 'none' });
+  }
+
+  /* Inside the phone */
+  let gloss = false;
+  finger1.style.opacity = 0; finger2.style.opacity = 0; ring.style.opacity = 0;
+  // Feed: card to card under bars that stay
+  {
+    let index = 0, motion = 0;
+    T.swipes.forEach(at => { const p = ease.inOut3(seg(t, at - 0.05, at + 0.33)); index += p; if (p > 0 && p < 1) motion = Math.sin(p * Math.PI); });
+    const onFeed = t < T.pinch1 + 0.9;
+    $('#blurYs').setAttribute('stdDeviation', `0 ${(motion * 14).toFixed(2)}`);
+    show(strip, onFeed && !(t >= T.pinch1 + 0.1), { transform: `translateY(${(-index * CARD).toFixed(1)}px)`, filter: motion > 0.05 ? 'url(#blurY)' : 'none' });
+    set(rhythmVoted, { opacity: seg(t, T.tap + 0.18, T.tap + 0.3).toFixed(3) });
+    show(chrome, onFeed, { opacity: (1 - seg(t, T.pinch1 + 0.15, T.pinch1 + 0.6)).toFixed(3) });
+  }
+  // Double tap: two touches, then a big ↑ and sparks
+  {
+    const tap = { x: 140 * K, y: 300 * K };
+    fingerAt(finger1, tap, { t, from: T.tap }, 0.05, 0.12);
+    const p = seg(t, T.tap + 0.16, T.tap + 0.9);
+    const pop = ease.outBack(seg(t, T.tap + 0.16, T.tap + 0.42));
+    const fade = seg(t, T.tap + 0.55, T.tap + 0.9);
+    show(burst, p > 0 && p < 1, { left: `${tap.x}px`, top: `${tap.y - fade * 60 * K}px`, opacity: (1 - fade).toFixed(3), transform: `scale(${(pop * 1.05).toFixed(3)}) rotate(${lerp(-14, 0, pop).toFixed(1)}deg)` });
+    sparks.forEach((spark, index) => {
+      const angle = index / sparks.length * Math.PI * 2 + 0.3;
+      const sp = ease.out3(seg(t, T.tap + 0.18, T.tap + 0.75));
+      const dist = sp * (150 + (index % 3) * 40);
+      show(spark, sp > 0 && sp < 1, { left: `${tap.x + Math.cos(angle) * dist}px`, top: `${tap.y + Math.sin(angle) * dist}px`, opacity: (1 - sp).toFixed(3), transform: `scale(${(1 - sp * 0.6).toFixed(3)})`, background: index % 2 ? '#ff2e63' : '#ffb03b' });
+    });
+  }
+  // Pinch: Flowboard's card shrinks into its tile while the grid gathers around it; then three columns
+  {
+    const tile = R.grid2.flowboard;
+    const p = ease.inOut3(seg(t, T.pinch1 + 0.1, T.pinch1 + 0.85));
+    const active = t >= T.pinch1 + 0.1 && t < T.pinch1 + 0.9;
+    const box = { x: lerp(0, tile.x, p), y: lerp(0, tile.y, p), w: lerp(390, tile.w, p), h: lerp(R.feed.feed.h, tile.h, p) };
+    const scale = Math.max(box.w / 390, box.h / R.feed.feed.h);
+    show(morph, active, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(0, 10, p) * K}px`, backgroundSize: `${390 * scale * K}px ${797 * scale * K}px`, backgroundPosition: `${box.w * K / 2 - 195 * scale * K}px ${box.h * K / 2 - R.feed.feed.h / 2 * scale * K}px` });
+    const g2in = seg(t, T.pinch1 + 0.1, T.pinch1 + 0.7);
+    const g2out = seg(t, T.pinch2 + 0.05, T.pinch2 + 0.6);
+    const step = seg(t, T.pinch2 + 0.05, T.pinch2 + 0.6);
+    const stepBlur = Math.sin(step * Math.PI) * 9;
+    const pivot2 = centerOf(tile), pivot3 = centerOf(R.grid3.flowboard || tile);
+    show(grid2, t >= T.pinch1 + 0.1 && t < T.pinch2 + 0.6, { opacity: (g2in * (1 - seg(t, T.pinch2 + 0.08, T.pinch2 + 0.36))).toFixed(3), transformOrigin: `${pivot2.x}px ${pivot2.y}px`, transform: `scale(${(lerp(1.5, 1, ease.out3(g2in)) * lerp(1, 0.68, ease.inOut3(g2out))).toFixed(4)})`, filter: blurOf(stepBlur) });
+    show(grid3, t >= T.pinch2 + 0.05 && t < T.feedback + 0.6, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${pivot3.x}px ${pivot3.y}px`, transform: `scale(${lerp(1.45, 1, ease.inOut3(step)).toFixed(4)})`, filter: blurOf(stepBlur) });
+    let fingers = null;
+    for (const [a, b] of [[T.pinch1 - 0.1, T.pinch1 + 0.75], [T.pinch2 - 0.1, T.pinch2 + 0.55]]) if (t >= a && t < b + 0.2) fingers = { p: ease.inOut3(seg(t, a + 0.1, b)), fade: Math.min(seg(t, a, a + 0.12), 1 - seg(t, b, b + 0.2)) };
+    if (fingers) {
+      const center = { x: 195 * K, y: 420 * K };
+      [finger1, finger2].forEach((finger, index) => {
+        const gap = lerp(250, 70, fingers.p) * K / 2;
+        const dir = index ? 1 : -1;
+        set(finger, { opacity: fingers.fade.toFixed(3), left: `${center.x + dir * gap * 0.8}px`, top: `${center.y + dir * gap * 0.6}px`, transform: `scale(${lerp(1, 0.92, fingers.p).toFixed(3)})` });
+      });
+    }
+  }
+  // Holding a tile: its cover opens into the post, the page rises under it
+  {
+    const tile = R.grid3.aurora, gallery = R.post.gallery;
+    const center = centerOf(tile);
+    if (t >= T.hold - 0.15 && t < T.hero + 0.1) {
+      const hp = seg(t, T.hold, T.hero);
+      set(finger1, { opacity: Math.min(seg(t, T.hold - 0.15, T.hold), 1 - seg(t, T.hero - 0.05, T.hero + 0.1)).toFixed(3), left: `${center.x}px`, top: `${center.y}px`, transform: `scale(${lerp(1, 0.85, hp).toFixed(3)})` });
+      const size = lerp(90, 250, ease.out3(hp));
+      set(ring, { width: `${size}px`, height: `${size}px`, left: `${center.x - size / 2}px`, top: `${center.y - size / 2}px`, opacity: (0.95 * (1 - ease.out3(hp) * 0.85) * (t < T.hero ? 1 : 0)).toFixed(3) });
+    }
+    const h = ease.inOut3(seg(t, T.hero, T.hero + 0.6));
+    const heroOn = t >= T.hero && t < T.hero + 0.75;
+    const rect = { x: lerp(tile.x, gallery.x, h), y: lerp(tile.y, gallery.y, h), w: lerp(tile.w, gallery.w, h), h: lerp(tile.h, gallery.h, h) };
+    show(hero, heroOn, { left: `${rect.x * K}px`, top: `${rect.y * K}px`, width: `${rect.w * K}px`, height: `${rect.h * K}px`, borderRadius: `${lerp(6, 0, h) * K}px`, opacity: (1 - seg(t, T.hero + 0.6, T.hero + 0.75)).toFixed(3), boxShadow: `0 ${(20 * Math.sin(h * Math.PI)).toFixed(1)}px 60px rgba(0,0,0,${(0.5 * Math.sin(h * Math.PI)).toFixed(2)})` });
+    set(dim, { opacity: (t >= T.hero && t < T.feedback + 0.6 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
+    const page = ease.out5(seg(t, T.hero + 0.2, T.hero + 0.75));
+    const below = (gallery.y + gallery.h) * K;
+    show(postTop, t >= T.hero + 0.25 && t < T.feedback + 0.6, { opacity: page.toFixed(3), transform: `translateY(${((1 - page) * 160).toFixed(1)}px)`, clipPath: t < T.hero + 0.6 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none' });
+  }
+  // «Разбор с ИИ»: the comments sheet rises, «Разобрать», the bar runs, the list comes back sorted
+  {
+    set(sheetDim, { opacity: (t >= T.feedback && t < T.feedback + 0.6 ? ease.out3(seg(t, T.feedback, T.feedback + 0.4)) * 0.55 : 0).toFixed(3) });
+    show(fbBefore, t >= T.feedback && t < T.run + 0.35, { transform: `translateY(${rise(t, T.feedback, 0.55).toFixed(1)}px)` });
+    fingerAt(finger1, centerOf(R.fbBefore.run), { t, from: T.run }, 0.08, 0.12);
+    if (highlight(R.fbBefore.run, t, T.run - 0.05, T.run + 0.25, true)) gloss = true;
+    const running = t >= T.run + 0.12 && t < T.sorted + 0.35;
+    show(fbRunning, running, { opacity: seg(t, T.run + 0.12, T.run + 0.3).toFixed(3) });
+    const bar = R.fbRunning.bar;
+    const progress = ease.inOut3(seg(t, T.run + 0.25, T.sorted - 0.1));
+    show(runBar, running && t < T.sorted + 0.1, { left: `${bar.x * K}px`, top: `${bar.y * K - 2}px`, width: `${(bar.w * K * progress).toFixed(1)}px`, opacity: (1 - seg(t, T.sorted, T.sorted + 0.1)).toFixed(3) });
+    const after = ease.out5(seg(t, T.sorted, T.sorted + 0.45));
+    show(fbAfter, t >= T.sorted && t < T.bugsTap + 0.5, { opacity: after.toFixed(3), transform: `translateY(${((1 - after) * 60).toFixed(1)}px)`, filter: blurOf((1 - after) * 8) });
+    const chip = R.fbAfter.chips[1];
+    fingerAt(finger2, centerOf(chip), { t, from: T.bugsTap }, 0.08, 0.15);
+    if (highlight(chip, t, T.bugsTap - 0.1, T.bugsTap + 0.3)) gloss = true;
+    const bugs = ease.out5(seg(t, T.bugsTap + 0.15, T.bugsTap + 0.55));
+    show(fbBugs, t >= T.bugsTap + 0.15 && t < T.batch + 0.6, { opacity: bugs.toFixed(3), transform: `translateX(${((1 - bugs) * 120).toFixed(1)}px)`, filter: blurOf((1 - bugs) * 10) });
+    fingerAt(finger1, centerOf(R.fbBugs.batch), { t, from: T.batch }, 0.08, 0.15);
+    if (highlight(R.fbBugs.batch, t, T.batch - 0.15, T.batch + 0.25, true)) gloss = true;
+    show(fbTask, t >= T.batch + 0.2 && t < T.ai + 0.05, { transform: `translateY(${rise(t, T.batch + 0.2, 0.5).toFixed(1)}px)` });
+    if (highlight(R.fbTask.text, t, T.batch + 0.6, T.send - 0.15, true)) gloss = true;
+    fingerAt(finger2, centerOf(R.fbTask.send), { t, from: T.send }, 0.08, 0.15);
+    if (highlight(R.fbTask.send, t, T.send - 0.1, T.ai - 0.2, true)) gloss = true;
+  }
+  // ИИ-мир: the task from the top, the edits with their diffs, the end with «В обновление»
+  {
+    const toMid = ease.inOut3(seg(t, T.aiMid - 0.1, T.aiMid + 0.4));
+    const toEnd = ease.inOut3(seg(t, T.aiEnd - 0.1, T.aiEnd + 0.4));
+    const blurMid = Math.sin(toMid * Math.PI) * 10, blurEnd = Math.sin(toEnd * Math.PI) * 10;
+    show(taskTop, t >= T.ai + 0.05 && t < T.aiMid + 0.4, { transform: `translateY(${(-toMid * 700).toFixed(1)}px)`, opacity: (1 - toMid * 0.7).toFixed(3), filter: blurOf(blurMid) });
+    show(taskMid, t >= T.aiMid - 0.1 && t < T.aiEnd + 0.4, { transform: `translateY(${((1 - toMid) * 700 - toEnd * 700).toFixed(1)}px)`, opacity: (Math.min(1, toMid * 1.5) * (1 - toEnd * 0.7)).toFixed(3), filter: blurOf(Math.max(blurMid, blurEnd)) });
+    show(taskBottom, t >= T.aiEnd - 0.1 && t < T.update + 0.05, { transform: `translateY(${((1 - toEnd) * 700).toFixed(1)}px)`, opacity: Math.min(1, toEnd * 1.5).toFixed(3), filter: blurOf(blurEnd) });
+    fingerAt(finger1, centerOf(R.task.publish), { t, from: T.publish }, 0.1, 0.2);
+    if (highlight(R.task.publish, t, T.publish - 0.05, T.update - 0.2, true)) gloss = true;
+  }
+  // The update form: the five kinds light up in turn, then the capsule
+  {
+    show(updateForm, t >= T.update + 0.05 && t < T.list + 0.5, { transform: `translateY(${(-ease.inOut3(seg(t, T.list, T.list + 0.45)) * 400).toFixed(1)}px)`, opacity: (1 - seg(t, T.list + 0.1, T.list + 0.45)).toFixed(3) });
+    const lit = kinds.findLast?.(kind => t >= kind.at) || null;
+    if (lit && t < T.capsule - 0.1 && highlight(lit.pick, t, lit.at - 0.02, Math.min(lit.at + 0.2, T.capsule - 0.3))) gloss = true;
+    if (highlight(R.form.capsule, t, T.capsule - 0.1, T.capsule + 0.3)) gloss = true;
+  }
+  // The post's updates: folded, scrolled down to the fog, «Ещё» opens the rest; then the major one opens its page
+  {
+    const scroll = ease.inOut3(seg(t, T.list + 0.4, T.list + 0.85));
+    const scrollBlur = Math.sin(scroll * Math.PI) * 10;
+    const fromFold = (R.updates.fold.y - R.fog.fold.y) * K;
+    show(updFolded, t >= T.list && t < T.list + 0.9, { transform: `translateY(${(rise(t, T.list, 0.45) - scroll * fromFold).toFixed(1)}px)`, filter: blurOf(scrollBlur) });
+    const open = ease.inOut3(seg(t, T.list + 1.05, T.list + 1.4));
+    const openShift = (R.fog.rows[2].y - R.updatesOpen.rows[2].y) * K;
+    show(updFog, t >= T.list + 0.4 && t < T.list + 1.45, { transform: `translateY(${((1 - scroll) * fromFold - open * openShift).toFixed(1)}px)`, opacity: (1 - open).toFixed(3), filter: blurOf(Math.max(scrollBlur, Math.sin(open * Math.PI) * 6)) });
+    fingerAt(finger2, centerOf(R.fog.more), { t, from: T.list + 0.95 }, 0.08, 0.1);
+    if (highlight(R.fog.more, t, T.list + 0.85, T.list + 1.1)) gloss = true;
+    const upBack = ease.inOut3(seg(t, T.major - 0.45, T.major - 0.1));
+    const upBlur = Math.sin(upBack * Math.PI) * 16;
+    show(updOpen, t >= T.list + 1.05 && t < T.major - 0.05, { transform: `translateY(${((1 - open) * openShift + upBack * 900).toFixed(1)}px)`, opacity: Math.min(1, open * 1.5).toFixed(3), filter: blurOf(Math.max(upBlur, Math.sin(open * Math.PI) * 6)) });
+    const card = R.updatesMajor.card, page = R.updatePage.hero;
+    show(updMajor, t >= T.major - 0.45 && t < T.major + 0.75, { transform: `translateY(${((upBack - 1) * 900).toFixed(1)}px)`, filter: blurOf(upBlur) });
+    if (highlight(card, t, T.major - 0.15, T.major + 0.2)) gloss = true;
+    fingerAt(finger1, centerOf(card), { t, from: T.major }, 0.08, 0.15);
+    const m = ease.inOut3(seg(t, T.major + 0.2, T.major + 0.75));
+    const capsuleH = card.w * 706 / 1232;
+    const box = { x: lerp(card.x, page.x, m), y: lerp(card.y, page.y, m), w: lerp(card.w, page.w, m), h: lerp(capsuleH, page.h, m) };
+    show(pageMorph, t >= T.major + 0.2 && t < T.major + 0.9, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(14, 0, m) * K}px`, opacity: (1 - seg(t, T.major + 0.75, T.major + 0.9)).toFixed(3) });
+    const pageIn = ease.out5(seg(t, T.major + 0.45, T.major + 0.9));
+    show(updatePage, t >= T.major + 0.45 && t < T.feedBack + 0.35, { opacity: pageIn.toFixed(3), transform: `translateY(${((1 - pageIn) * 140).toFixed(1)}px)`, clipPath: t < T.major + 0.8 ? `inset(${((page.y + page.h) * K).toFixed(1)}px 0 0 0)` : 'none' });
+  }
+  // Back in the feed: the card carries 0.4.1; the player's notifications; Steam at the end of the ring
+  {
+    const back = ease.out5(seg(t, T.feedBack - 0.1, T.feedBack + 0.35));
+    const on = t >= T.feedBack - 0.1 && t < T.notice + 1.0;
+    show(updated, on, { opacity: back.toFixed(3), transform: `translateX(${((1 - back) * -200).toFixed(1)}px)`, filter: blurOf((1 - back) * 12) });
+    show(chrome2, on, { opacity: back.toFixed(3) });
+    if (highlight(R.updated.chip, t, T.feedBack + 0.3, T.notice + 0.6)) gloss = true;
+    const act = ease.out3(seg(t, T.notice + 0.7, T.notice + 1.0));
+    show(activity, t >= T.notice + 0.7 && t < T.loopNodes[4] + 0.35, { opacity: act.toFixed(3) });
+    const st = ease.out3(seg(t, T.loopNodes[4] - 0.05, T.loopNodes[4] + 0.3));
+    show(steamShot, t >= T.loopNodes[4] - 0.05 && t < T.outro + 0.5, { opacity: st.toFixed(3), transform: `translateX(${((1 - st) * 160).toFixed(1)}px)` });
+  }
+  if (!gloss) glow.style.opacity = 0;
+
+  /* Over the phone: the bins of «Разбор с ИИ» */
+  {
+    const open = ease.outBack(seg(t, T.sort - 0.1, T.sort + 0.3));
+    const leave = ease.in3(seg(t, T.sorted - 0.4, T.sorted - 0.05));
+    const kindsRow = stageCenter(R.fbAfter.kinds);
+    Object.entries(bins).forEach(([kind, bin], index) => {
+      const on = t >= T.sort - 0.1 && t < T.sorted;
+      if (!on) { bin.node.style.opacity = 0; return; }
+      const landed = flights.filter(flight => flight.kind === kind && t >= flight.land).length;
+      bin.count.textContent = kind === 'noise' ? `−${landed}` : String(landed);
+      const tx = (kindsRow.x - (bin.x + 190)) * leave, ty = (kindsRow.y - (bin.y + 170)) * leave;
+      const pulse = flights.some(flight => flight.kind === kind && t >= flight.land && t < flight.land + 0.18) ? 1.04 : 1;
+      set(bin.node, { opacity: (clamp(open * 1.4) * (1 - leave)).toFixed(3), transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${(lerp(0.55, 1, open) * lerp(1, 0.25, leave) * pulse).toFixed(4)}) rotate(${((index % 2 ? 1 : -1) * (1 - open) * 8).toFixed(2)}deg)` });
+    });
+    flights.forEach(flight => {
+      const launch = flight.land - 0.55;
+      const bin = bins[flight.kind];
+      if (t < launch || t > T.sorted) { flight.node.style.opacity = 0; flight.dust.forEach(piece => { piece.style.opacity = 0; }); return; }
+      const p = ease.inOut3(seg(t, launch, flight.land));
+      const target = { x: bin.x + 190 + (flight.nth % 2 ? 14 : -14), y: bin.y + 122 + flight.nth * 46 };
+      const x = lerp(flight.from.x, target.x, p), y = lerp(flight.from.y, target.y, p) - Math.sin(p * Math.PI) * 180;
+      const leave = ease.in3(seg(t, T.sorted - 0.4, T.sorted - 0.05));
+      const spin = Math.sin(p * Math.PI) * (target.x > 540 ? 10 : -10);
+      if (flight.kind === 'noise') {
+        // The noise never lands: it bursts into dust just before the bin.
+        const burstAt = flight.land - 0.12;
+        const gone = ease.out3(seg(t, burstAt, burstAt + 0.3));
+        set(flight.node, { opacity: (clamp(seg(t, launch, launch + 0.12) * 1.5) * (1 - gone)).toFixed(3), transform: `translate(${(x - flight.w / 2).toFixed(1)}px, ${(y - 38).toFixed(1)}px) scale(${(lerp(0.9, 0.7, p) * (1 + gone * 0.5)).toFixed(3)}) rotate(${spin.toFixed(2)}deg)`, filter: `blur(${(gone * 14).toFixed(1)}px) grayscale(1)` });
+        flight.dust.forEach((piece, index) => {
+          const d = ease.out3(seg(t, burstAt, burstAt + 0.6));
+          const angle = index / flight.dust.length * Math.PI * 2 + flight.nth;
+          const dist = d * (60 + (index % 3) * 36);
+          show(piece, d > 0 && d < 1, { left: `${x + Math.cos(angle) * dist}px`, top: `${y + Math.sin(angle) * dist - d * 40}px`, opacity: ((1 - d) * 0.9).toFixed(3), transform: `rotate(${(d * 180 + index * 30).toFixed(1)}deg) scale(${(1 - d * 0.5).toFixed(3)})` });
+        });
+        return;
+      }
+      const settle = ease.out3(seg(t, flight.land - 0.1, flight.land + 0.2));
+      const kindsRow = stageCenter(R.fbAfter.kinds);
+      set(flight.node, { opacity: (clamp(seg(t, launch, launch + 0.12) * 1.5) * (1 - leave)).toFixed(3), transform: `translate(${(x - flight.w / 2 + (kindsRow.x - target.x) * leave).toFixed(1)}px, ${(y - 38 + (kindsRow.y - target.y) * leave).toFixed(1)}px) scale(${(lerp(0.95, 0.66, settle) * lerp(1, 0.25, leave)).toFixed(3)}) rotate(${(spin + settle * (flight.nth % 2 ? 2 : -2)).toFixed(2)}deg)`, filter: p > 0.2 && p < 0.8 ? 'blur(1.2px)' : 'none' });
+    });
+  }
+
+  /* Over the phone: the stack of code panels */
+  {
+    let front = 0;
+    swaps.forEach(at => { front += ease.inOut3(seg(t, at, at + 0.45)); });
+    const back = ease.inOut3(seg(t, T.aiEnd - 0.45, T.aiEnd - 0.05));
+    const home = appToStage(195, 380);
+    panels.forEach((panel, index) => {
+      const enter = ease.out5(seg(t, T.code + index * 0.08, T.code + 0.55 + index * 0.08));
+      const on = t >= T.code + index * 0.08 && t < T.aiEnd;
+      if (!on) { panel.node.style.opacity = 0; return; }
+      const slot = index - front;                      // 0 in front, 1, 2 behind; below 0 it swipes away
+      const gone = slot < 0 ? clamp(-slot) : 0;
+      const depth = Math.max(0, slot);
+      const restY = 760 - depth * 74, restScale = 1 - depth * 0.07;
+      const startX = panel.from.x - 540, startY = panel.from.y - restY;
+      const x = lerp(startX, 0, enter) - gone * 1350 + (home.x - 540) * back;
+      const y = restY + lerp(startY, 0, enter) + (home.y - restY) * back;
+      const scale = lerp(0.3, restScale, enter) * lerp(1, 0.2, back);
+      const visibleDepth = depth < 3.2 ? 1 - depth * 0.24 : 0;
+      set(panel.node, { opacity: (clamp(enter * 2) * visibleDepth * (1 - gone * 0.6) * (1 - back * 0.9)).toFixed(3), zIndex: String(Math.round(50 - depth * 10)), transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)}) rotateY(${(-gone * 28).toFixed(2)}deg) rotate(${(-gone * 6).toFixed(2)}deg)`, filter: `brightness(${(1 - Math.min(depth, 2) * 0.28).toFixed(3)})${gone > 0.05 ? ` blur(${(gone * 10).toFixed(1)}px)` : ''}` });
+      // Lines type in once the panel comes to the front; its fix tag pops when they are done.
+      const frontAt = index === 0 ? T.code + 0.35 : swaps[index - 1] + 0.25;
+      panel.rows.forEach((row, rowIndex) => {
+        const p = ease.out3(seg(t, frontAt + rowIndex * 0.07, frontAt + rowIndex * 0.07 + 0.22));
+        set(row, { opacity: lerp(0.3, 1, p).toFixed(3), transform: `translateX(${((1 - p) * 26).toFixed(1)}px)` });
+      });
+      const tagIn = ease.outBack(seg(t, frontAt + panel.rows.length * 0.07 + 0.05, frontAt + panel.rows.length * 0.07 + 0.35));
+      set(panel.tag, { opacity: clamp(tagIn * 1.3).toFixed(3), transform: `scale(${lerp(0.6, 1, tagIn).toFixed(3)})` });
+    });
+  }
+
+  /* Over the phone: the kinds of an update, and the capsule with its measures */
+  {
+    kinds.forEach((kind, index) => {
+      if (t < kind.at - 0.05 || t > T.capsule + 0.3) { kind.node.style.opacity = 0; return; }
+      const from = stageCenter(kind.pick);
+      const p = ease.outBack(seg(t, kind.at, kind.at + 0.4));
+      const q = ease.in3(seg(t, T.capsule - 0.15, T.capsule + 0.2));
+      const [sx, sy] = kind.spot;
+      const x = lerp(from.x - kind.w / 2, sx, clamp(p)), y = lerp(from.y - 44, sy, clamp(p));
+      const bob = Math.sin((t - kind.at) * 2.4 + index) * 6;
+      set(kind.node, { opacity: (clamp(p * 1.5) * (1 - q)).toFixed(3), transform: `translate(${(x + (index % 2 ? 1 : -1) * q * 300).toFixed(1)}px, ${(y + bob).toFixed(1)}px) scale(${lerp(0.4, 1, p).toFixed(3)})` });
+    });
+    const out = stageCenter(R.form.capsule);
+    const p = ease.inOut3(seg(t, T.capsule, T.capsule + 0.55));
+    const q = ease.in3(seg(t, T.list - 0.35, T.list + 0.05));
+    const on = t >= T.capsule && t < T.list + 0.05;
+    const fromW = R.form.capsule.w * K;
+    const w = lerp(fromW, CAP.w, p) * lerp(1, 0.5, q);
+    const h = w * 550 / 960;
+    const cx = lerp(out.x, CAP.x + CAP.w / 2, p), cy = lerp(out.y, CAP.y + CAP.h / 2, p) - q * 500;
+    show(capsule, on, { opacity: (clamp(p * 3) * (1 - q)).toFixed(3), transform: `translate(${(cx - w / 2).toFixed(1)}px, ${(cy - h / 2).toFixed(1)}px) scale(${(w / 960).toFixed(4)}) rotate(${(Math.sin(p * Math.PI) * -3).toFixed(2)}deg)` });
+    const draw = ease.inOut3(seg(t, T.capsule + 0.35, T.capsule + 0.75));
+    set(measure, { opacity: (seg(t, T.capsule + 0.3, T.capsule + 0.42) * (1 - seg(t, T.list - 0.45, T.list - 0.2))).toFixed(3) });
+    measurePaths.forEach(({ path, length }) => { path.style.strokeDashoffset = (length * (1 - draw)).toFixed(1); });
+    measure.querySelectorAll('.ml, .note').forEach((label, index) => {
+      const lp = ease.outBack(seg(t, T.capsule + 0.5 + index * 0.12, T.capsule + 0.8 + index * 0.12));
+      label.style.opacity = clamp(lp * 1.3).toFixed(3);
+      label.style.scale = lerp(0.7, 1, lp).toFixed(3);
+    });
+  }
+
+  /* The player hears about it */
+  {
+    const p = ease.out5(seg(t, T.notice, T.notice + 0.45));
+    const q = ease.in3(seg(t, T.notice + 1.15, T.notice + 1.4));
+    set(notice, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * -60 - q * 60).toFixed(1)}px) scale(${lerp(0.96, 1, p).toFixed(3)})` });
+  }
+
+  /* The ecosystem ring: drawn around the shrunken phone, each part lights up as the comet reaches it */
+  {
+    const draw = ease.inOut3(seg(t, T.steam + 0.05, T.loopNodes[4] + 0.2));
+    const leave = ease.in3(seg(t, T.outro - 0.15, T.outro + 0.3));
+    const on = t >= T.steam - 0.05 && t < T.outro + 0.35;
+    set(ringLayer, { visibility: on ? 'visible' : 'hidden', opacity: (seg(t, T.steam - 0.05, T.steam + 0.3) * (1 - leave)).toFixed(3), transform: `scale(${lerp(1, 1.4, leave).toFixed(4)})`, transformOrigin: `${RING.x}px ${RING.y}px` });
+    if (on) {
+      $('#ringLit').style.strokeDashoffset = (ringLength * (1 - draw)).toFixed(1);
+      const angle = -Math.PI / 2 + draw * Math.PI * 2 + (t > T.loopNodes[4] + 0.2 ? (t - T.loopNodes[4] - 0.2) * 2.2 : 0);
+      const comet = $('#comet');
+      comet.setAttribute('cx', (RING.x + Math.cos(angle) * RING.r).toFixed(1));
+      comet.setAttribute('cy', (RING.y + Math.sin(angle) * RING.r).toFixed(1));
+      comet.setAttribute('opacity', seg(t, T.steam + 0.05, T.steam + 0.25).toFixed(3));
+      nodes.forEach(node => {
+        const p = ease.outBack(seg(t, T.steam + 0.1, T.steam + 0.5));
+        const lit = ease.out3(seg(t, node.at, node.at + 0.25));
+        node.node.classList.toggle('lit', t >= node.at);
+        set(node.node, { opacity: clamp(p * 1.4).toFixed(3), transform: `scale(${(lerp(0.4, 1, p) * (1 + (t >= node.at && t < node.at + 0.3 ? Math.sin(lit * Math.PI) * 0.12 : 0))).toFixed(4)})` });
+      });
+    }
+  }
+
+  /* Captions */
+  for (const caption of captions) {
+    const node = caption.node;
+    const on = t >= caption.at - 0.01 && t < caption.until + 0.4;
+    node.style.visibility = on ? 'visible' : 'hidden';
+    if (!on) continue;
+    const kickIn = caption.keepKicker ? 1 : ease.out3(seg(t, caption.at, caption.at + 0.35));
+    const kickOut = ease.in3(seg(t, caption.until, caption.until + 0.25));
+    const nextKeeps = captions.find(other => other.keepKicker && Math.abs(other.at - caption.until) < 0.01);
+    set(node.querySelector('.kicker'), { opacity: (kickIn * (nextKeeps ? 1 : 1 - kickOut)).toFixed(3) });
+    set(node.querySelector('.kicker .line'), { width: `${(kickIn * 56).toFixed(1)}px` });
+    set(node.querySelector('.kicker .kt'), { letterSpacing: `${lerp(0.5, 0.2, kickIn).toFixed(3)}em` });
+    node.querySelectorAll('.title .w').forEach((word, index) => {
+      const p = ease.outExpo(seg(t, caption.at + 0.08 + index * 0.05, caption.at + 0.6 + index * 0.05));
+      const q = ease.in3(seg(t, caption.until + index * 0.025, caption.until + 0.22 + index * 0.025));
+      set(word, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 70 - q * 50).toFixed(1)}px)`, filter: `blur(${((1 - p) * 14 + q * 10).toFixed(2)}px)` });
+    });
+    node.querySelectorAll('.sub').forEach(sub => {
+      const second = sub.classList.contains('s2');
+      const at = second ? caption.sub2At : caption.at + 0.35;
+      const until = second ? caption.until : caption.sub2At ? caption.sub2At - 0.05 : caption.until;
+      const p = ease.out3(seg(t, at, at + 0.45));
+      const q = ease.in3(seg(t, until, until + 0.22));
+      set(sub, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 30 - q * 20).toFixed(1)}px)`, filter: `blur(${((1 - p) * 8 + q * 6).toFixed(2)}px)` });
+    });
+    node.querySelectorAll('.flow > *').forEach((part, index) => {
+      const p = ease.out5(seg(t, caption.at + 0.3 + index * 0.06, caption.at + 0.75 + index * 0.06));
+      const q = ease.in3(seg(t, caption.until, caption.until + 0.22));
+      set(part, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 24 - q * 30).toFixed(1)}px)` });
+      if (part.classList.contains('pill')) part.classList.toggle('lit', t >= loop[Math.floor(index / 2)]);
+    });
+  }
+
+  /* The end: the same «D», the mark turns upright, «dotop.app», the three parts and the call */
+  {
+    const visible = t >= T.logo2 - 0.05;
+    set(logo2, { opacity: visible ? (1 - seg(t, T.fade, T.end - 0.1)).toFixed(3) : 0, transform: `scale(${(1 + Math.max(0, t - T.logo2) * 0.012).toFixed(4)})` });
+    if (visible) {
+      const { under } = lockupAt(logo2, t, { t0: T.logo2, flip: T.logo2 + 0.85, app: T.logo2 + 1.3, wordY: 800 });
+      set(logo2.querySelector('.trio'), { top: `${under}px` });
+      logo2.querySelectorAll('.trio > *').forEach((part, index) => {
+        const p = ease.out3(seg(t, T.logo2 + 1.45 + index * 0.07, T.logo2 + 1.85 + index * 0.07));
+        set(part, { opacity: p.toFixed(3), transform: `translateY(${((1 - p) * 26).toFixed(1)}px)` });
+      });
+      const cp = ease.out5(seg(t, T.cta, T.cta + 0.6));
+      const breathe = t > T.cta + 0.8 ? 1 + (Math.sin((t - T.cta - 0.8) * 2.6) * 0.5 + 0.5) * 0.018 : 1;
+      set(logo2.querySelector('.cta-row'), { top: `${under + 110}px` });
+      set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.4).toFixed(3), transform: `translateY(${((1 - cp) * 40).toFixed(1)}px) scale(${(lerp(0.92, 1, cp) * breathe).toFixed(4)})` });
+    }
+  }
+
+  // A short camera shake on the two slams, and a fade to black at the very end
+  const shake = [T.logo, T.logo2].reduce((sum, at) => sum + (t >= at && t < at + 0.35 ? Math.exp(-(t - at) * 12) : 0), 0);
+  const sx = Math.sin(frame * 2.7) * shake * 12, sy = Math.cos(frame * 3.3) * shake * 8;
+  for (const id of ['#logo', '#outro']) $(id).style.translate = shake > 0.01 ? `${sx.toFixed(1)}px ${sy.toFixed(1)}px` : '0 0';
+  set($('#stage'), { filter: t > T.fade ? `brightness(${(1 - seg(t, T.fade + 0.4, T.end)).toFixed(3)})` : 'none' });
+}
+
+window.renderAt = renderAt;
+window.timeline = { FPS, DURATION };
+const params = new URLSearchParams(location.search);
+if (params.has('play')) { const start = performance.now(); const tick = () => { renderAt(((performance.now() - start) / 1000) % DURATION); requestAnimationFrame(tick); }; tick(); }
+else renderAt(Number(params.get('t') || 0));
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

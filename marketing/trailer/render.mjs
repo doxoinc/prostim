@@ -9,13 +9,16 @@ import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, here, herePath } from './chrome.mjs';
-import { FPS, DURATION } from './timeline.js';
+// CUT=2 renders the second cut: trailer2.html on timeline2.js → out/dotop-trailer-v2.mp4 with out/music-v2.wav.
+const CUT2 = process.env.CUT === '2';
+const { FPS, DURATION } = await import(CUT2 ? './timeline2.js' : './timeline.js');
+const name = CUT2 ? 'dotop-trailer-v2' : 'dotop-trailer';
 
 const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : null; };
 const stills = option('at')?.split(',').map(Number);
 const from = Number(option('from') || 0), to = Number(option('to') || DURATION);
-const framesDir = process.env.FRAMES_DIR || join(tmpdir(), 'dotop-trailer-frames');
+const framesDir = process.env.FRAMES_DIR || join(tmpdir(), `${name}-frames`);
 
 await mkdir(herePath('out/'), { recursive: true });
 const browser = await launch({ args: ['--hide-scrollbars', '--force-color-profile=srgb', '--allow-file-access-from-files', '--font-render-hinting=none'] });
@@ -23,14 +26,14 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
 page.on('pageerror', error => console.error('page error:', error.message));
 page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
-await page.goto(`${here('trailer.html').href}?t=0`);
+await page.goto(`${here(CUT2 ? 'trailer2.html' : 'trailer.html').href}?t=0`);
 await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 const stage = await page.$('#stage');
 
 if (stills) {
   for (const t of stills) {
     await page.evaluate(time => window.renderAt(time), t);
-    await stage.screenshot({ path: herePath(`out/still-${t}.jpg`), type: 'jpeg', quality: 90 });
+    await stage.screenshot({ path: herePath(`out/${CUT2 ? 'v2-' : ''}still-${t}.jpg`), type: 'jpeg', quality: 90 });
     console.log('still', t);
   }
   await browser.close();
@@ -52,12 +55,12 @@ console.log('frames:', (await readdir(framesDir)).length, 'in', framesDir);
 // Encode: compile the Swift encoder once, then run it.
 const binary = join(tmpdir(), 'dotop-trailer-encode');
 if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(herePath('encode.swift')).mtimeMs) execFileSync('swiftc', ['-O', herePath('encode.swift'), '-o', binary], { stdio: 'inherit' });
-const audio = herePath('out/music.wav');
-const output = herePath(from || to !== DURATION ? 'out/dotop-trailer-part.mp4' : 'out/dotop-trailer.mp4');
+const audio = herePath(CUT2 ? 'out/music-v2.wav' : 'out/music.wav');
+const output = herePath(from || to !== DURATION ? `out/${name}-part.mp4` : `out/${name}.mp4`);
 execFileSync(binary, [framesDir, String(FPS), existsSync(audio) && !from ? audio : '-', output], { stdio: 'inherit' });
 console.log('video:', output);
 // A lighter copy for messengers and phones: 6 Mbit/s, about a third of the size.
 if (!from && to === DURATION) {
-  execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath('out/dotop-trailer-light.mp4'), '6'], { stdio: 'inherit' });
-  console.log('light copy:', herePath('out/dotop-trailer-light.mp4'));
+  execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-light.mp4`), '6'], { stdio: 'inherit' });
+  console.log('light copy:', herePath(`out/${name}-light.mp4`));
 }

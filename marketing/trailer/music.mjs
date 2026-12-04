@@ -4,7 +4,9 @@
 // same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { herePath } from './chrome.mjs';
-import { T, cues, DURATION, BPM } from './timeline.js';
+// CUT=2 scores the second cut (timeline2.js) into out/music-v2.wav.
+const CUT2 = process.env.CUT === '2';
+const { T, cues, DURATION, BPM } = await import(CUT2 ? './timeline2.js' : './timeline.js');
 
 const SR = 48000;
 const N = Math.round(SR * DURATION);
@@ -215,6 +217,7 @@ for (const cue of cues) {
   else if (cue.kind === 'whip') { sweepNoise(cue.t, 0.32, { from: 600, peak: 6000, gain: 0.32, pan: [0.9, -0.9], q: 2 }); kick(cue.t + 0.3, { gain: 0.5, from: 120, to: 50, decay: 0.2, length: 0.3 }); }
   else if (cue.kind === 'zip') tone(cue.t, cue.length, 380, 1500, { gain: 0.06, decay: 0.5, pan: -0.2, send: 0.3, shape: 'tri' });
   else if (cue.kind === 'tap') tone(cue.t, 0.05, 2200, 1500, { gain: 0.14, decay: 0.012, pan: 0.15, send: 0.05 });
+  else if (cue.kind === 'tick') tone(cue.t, 0.06, 3400, 2600, { gain: 0.08, decay: 0.018, pan: Math.sin(cue.t * 7) * 0.5, send: 0.15 });
   else if (cue.kind === 'pop') tone(cue.t, 0.18, 950, 420, { gain: 0.16, decay: 0.07, pan: 0.1, send: 0.2 });
   else if (cue.kind === 'flip') { sweepNoise(cue.t, 0.45, { from: 400, peak: 3800, gain: 0.2, pan: [-0.5, 0.5] }); tone(cue.t, 0.45, 260, 900, { gain: 0.05, decay: 0.3, send: 0.4, shape: 'tri' }); }
   else if (cue.kind === 'notice') [0, 0.11, 0.22].forEach((offset, index) => tone(cue.t + offset, 0.6, midi([84, 88, 91][index]), midi([84, 88, 91][index]), { gain: 0.06, decay: 0.22, send: 0.45, pan: 0.2 }));
@@ -314,5 +317,6 @@ for (let index = 0; index < N; index += 1) {
   data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, R[index] * gain)) * 32767), 46 + index * 4);
 }
 await mkdir(herePath('out/'), { recursive: true });
-await writeFile(herePath('out/music.wav'), data);
-console.log('music: out/music.wav', (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2));
+const musicFile = CUT2 ? 'out/music-v2.wav' : 'out/music.wav';
+await writeFile(herePath(musicFile), data);
+console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2));
