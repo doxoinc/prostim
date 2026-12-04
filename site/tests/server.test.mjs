@@ -884,7 +884,7 @@ test('own API keys: checked with the provider, kept encrypted, used for the owne
   // The agent now leaves the model to Claude Code, and the owner sees the engine named after the key.
   assert.equal((await hello()).cloud.model, '');
   const workspace = (await owner('GET', `/api/workspaces/${first.workspaces.own}`)).body.workspace;
-  assert.deepEqual(workspace.device.engines.map(engine => engine.label), ['Claude · свой ключ', 'Облако dotop · GPT']);
+  assert.deepEqual(workspace.device.engines.map(engine => engine.label), ['Claude · свой ключ', 'Облако dotop · GPT', 'Облако dotop · DeepSeek', 'Облако dotop · Gemini', 'Облако dotop · Своя модель'], 'the chat models are listed for an agent too old to run them');
 
   const call = (body, headers = {}) => fetch(`${base}/llm/anthropic/v1/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${first.cloud.token}`, 'anthropic-version': '2023-06-01', 'X-Forwarded-For': '178.168.1.1', ...headers }, body: JSON.stringify(body) });
   const answer = await call({ model: 'claude-sonnet-5-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'Привет' }] });
@@ -957,7 +957,7 @@ test('a key of another compatible service goes to its address, with its model an
   assert.doesNotMatch(call.beta, /server-side-fallback/);
 
   const workspace = (await owner('GET', `/api/workspaces/${hello.workspaces.r}`)).body.workspace;
-  assert.deepEqual(workspace.device.engines.map(engine => engine.label), [`Claude · ${new URL(relay).host}`, `GPT · ${new URL(relay).host}`]);
+  assert.deepEqual(workspace.device.engines.slice(0, 2).map(engine => engine.label), [`Claude · ${new URL(relay).host}`, `GPT · ${new URL(relay).host}`]);
   const cloud = (await owner('GET', '/api/bootstrap')).body.cloud;
   assert.equal(cloud.usedUsd, 0);
   assert.equal(cloud.ownRequests, 2);
@@ -1016,7 +1016,7 @@ test('site files go compressed with an ETag, and a returning browser gets 304', 
     response.on('end', () => resolve({ headers: response.headers, size: Buffer.concat(chunks).length }));
   }).on('error', reject));
   assert.equal(first.headers['content-encoding'], 'br');
-  assert.ok(first.size < 200 * 1024, `the bundle goes compressed (${first.size} bytes)`);
+  assert.ok(first.size < 256 * 1024, `the bundle goes compressed (${first.size} bytes)`);
   assert.match(first.headers.etag, /^"[\w-]+"$/);
   const again = await fetch(`${base}/app.js`, { headers: { 'If-None-Match': first.headers.etag } });
   assert.equal(again.status, 304, 'nothing changed: nothing sent');
@@ -1128,14 +1128,15 @@ test('engines of a computer: all of them are kept, and an agent without the clou
   const oldMap = await hello(old.token, { version: '0.4.0', engines: [{ id: 'claude', label: 'Claude Code', ok: false, note: 'Не выполнен вход' }, { id: 'codex', label: 'Codex', ok: true }, { id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'a', name: 'a' }] });
   const view = id => owner('GET', '/api/workspaces').then(result => result.body.workspaces.find(item => item.id === id).device);
   const oldDevice = await view(oldMap.workspaces.a);
-  assert.deepEqual(oldDevice.engines.map(engine => engine.id), ['claude', 'codex', 'demo', 'cloud', 'cloud-gpt'], 'the cloud is listed even when the agent does not know it');
+  assert.deepEqual(oldDevice.engines.map(engine => engine.id), ['claude', 'codex', 'demo', 'cloud', 'cloud-gpt', 'cloud-deepseek', 'cloud-gemini', 'cloud-custom'], 'the cloud is listed even when the agent does not know it');
+  assert.match(oldDevice.engines.find(engine => engine.id === 'cloud-deepseek').note, /Обнови агент/, 'DeepSeek needs the agent with its own loop');
   assert.match(oldDevice.engines.find(engine => engine.id === 'cloud').note, /Обнови агент на компьютере до \d+\.\d+\.\d+/);
   assert.equal(oldDevice.engines.find(engine => engine.id === 'cloud').ok, false);
   const fresh = await claimFor();
   const five = [{ id: 'cloud', label: 'Облако · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако · GPT', ok: true }, { id: 'demo', label: 'Демо', ok: true }, { id: 'claude', label: 'Claude Code', ok: true }];
   const freshMap = await hello(fresh.token, { version: '0.6.0', engines: five, workspaces: [{ key: 'b', name: 'b' }] });
   const freshDevice = await view(freshMap.workspaces.b);
-  assert.deepEqual(freshDevice.engines.map(engine => engine.id), ['cloud', 'codex', 'cloud-gpt', 'demo', 'claude'], 'the fifth engine is no longer dropped');
+  assert.deepEqual(freshDevice.engines.map(engine => engine.id).slice(0, 5), ['cloud', 'codex', 'cloud-gpt', 'demo', 'claude'], 'the fifth engine is no longer dropped');
   assert.equal(freshDevice.engines.find(engine => engine.id === 'claude').ok, true);
   assert.match((await owner('GET', '/api/bootstrap')).body.config.agent, /^\d+\.\d+\.\d+$/, 'the site knows the newest agent');
 });

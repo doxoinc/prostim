@@ -756,6 +756,11 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .tstep-main { flex: 1; min-width: 0; }
 .tstep-main > p { color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
 .tstep.change > .i { color: var(--accent); }
+/* An update the AI published from the chat: what went out and the way to the post. */
+.tstep.posted { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.tstep.posted > .i { color: var(--accent); }
+.tstep.posted b { display: block; margin-top: 2px; font-size: 14.5px; }
+.tstep.posted .fix-link { margin-top: 6px; }
 .tstep.meta { color: var(--dim); font-size: 12px; font-weight: 650; padding-top: 4px; padding-bottom: 4px; }
 .tstep.meta > .i { font-size: 14px; margin-top: 1px; }
 /* Steps as in Claude Code and Codex: a tool call is one line (what, with what, +/− lines, how it went) and its
@@ -1369,7 +1374,7 @@ body.pulling #topbar .services, body.ptr-loading #topbar .services { opacity: .1
 .pb-divider { height: 1px; margin: 6px 0; border: 0; background: var(--line-strong); }
 
 /* Post as a store page */
-dialog[data-kind="project"] { width: min(1120px, calc(100% - 48px)); max-height: calc(100dvh - 40px); background: var(--surface); }
+dialog:is([data-kind="project"], [data-kind="update-page"]) { width: min(1120px, calc(100% - 48px)); max-height: calc(100dvh - 40px); background: var(--surface); }
 .store { min-height: 100%; background: var(--page-bg, var(--surface)); color: var(--page-ink, var(--text)); }
 .store-top { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 28px; padding: 24px; }
 .store-media { position: relative; align-self: start; overflow: hidden; border-radius: 20px; background: #000; }
@@ -1543,7 +1548,7 @@ textarea.pe-field { display: block; width: 100%; min-height: 0; padding: 2px 4px
 .pe-add-btn:active { transform: scale(.96); }
 
 @media (max-width: 760px) {
-  dialog[data-kind="project"] { width: 100%; height: calc(100dvh - env(safe-area-inset-top) - 8px); max-height: none; }
+  dialog:is([data-kind="project"], [data-kind="update-page"]) { width: 100%; height: calc(100dvh - env(safe-area-inset-top) - 8px); max-height: none; }
   .store-top { display: block; padding: 0; }
   .store-media { border-radius: 0; }
   .store-slide { aspect-ratio: 4 / 3; }
@@ -2157,7 +2162,7 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 
 /* Project updates: a devlog in episodes */
 .card-update { display: flex; align-items: center; gap: 8px; max-width: 100%; margin-top: 10px; padding: 7px 12px 7px 9px; border-radius: 12px; background: rgba(255, 176, 59, .18); color: #ffe2b0; font-size: 13px; font-weight: 650; text-align: left; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-.card-update .i { flex: none; color: #ffb03b; }
+.card-update .i { flex: none; color: var(--kind, #ffb03b); }
 .card-update span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card-update b { color: #fff; }
 .card-update small { flex: none; opacity: .65; font-size: 11.5px; }
@@ -2173,8 +2178,73 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 .update-body small { margin-left: 8px; color: var(--dim); font-size: 12px; }
 .update-body p { margin-top: 4px; color: var(--muted); font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .update-body img { width: 100%; max-height: 320px; margin-top: 10px; object-fit: cover; border-radius: 14px; }
+/* An update written in blocks — by the author or by the AI in ИИ-мир — takes the colours and fonts of the post. */
+.update-body .update-page { display: grid; gap: 12px; margin-top: 10px; --brand: var(--page-accent, var(--accent)); --brand-ink: var(--page-accent-ink, var(--accent-ink)); --accent: var(--brand); --accent-ink: var(--brand-ink); }
+.update-page .pb-heading { margin-top: 2px; }
+.update-page .pb-media img, .update-page .pb-media video { max-height: 320px; object-fit: cover; border-radius: 14px; }
+.update-page .pb-button { min-height: 48px; }
+.update-ai { margin-left: 8px; padding: 2px 7px; border-radius: 7px; background: var(--surface-3); color: var(--muted); font-size: 11px; font-weight: 800; vertical-align: 1px; }
 .update-fields { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
-.update-image { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 14px; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 14px; cursor: pointer; }
+/* Kinds of updates, as in Steam: a coloured mark with an icon. A major update is a card with its cover. */
+.update-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.update-line small, .update-line .update-ai { margin-left: 0; }
+.update-kind { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 6px; border-radius: 8px; background: color-mix(in srgb, var(--kind) 16%, transparent); color: color-mix(in srgb, var(--kind) 72%, var(--page-ink, var(--text))); font-size: 11.5px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; }
+.update-kind .i { width: 14px; height: 14px; color: var(--kind); }
+.update-title { padding: 0; color: inherit; font: inherit; font-size: 15px; font-weight: 800; text-align: left; cursor: pointer; }
+.update-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.update-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; min-height: 36px; color: var(--page-accent, var(--accent)); }
+.update-more .i { width: 16px; height: 16px; }
+.update-card { display: grid; width: 100%; overflow: hidden; padding: 0; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--kind) 38%, var(--line)); background: color-mix(in srgb, var(--kind) 7%, var(--surface-2)); color: inherit; text-align: left; cursor: pointer; transition: transform .2s var(--ease), border-color .2s; }
+.update-card:hover { border-color: var(--kind); }
+.update-card:active { transform: scale(.99); }
+.update-body .update-card img { width: 100%; max-height: none; margin: 0; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0; }
+.update-card-art { display: grid; place-items: center; aspect-ratio: 32 / 9; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--kind) 45%, transparent), transparent 60%), color-mix(in srgb, var(--kind) 12%, var(--surface-3)); color: var(--kind); }
+.update-card-art .i { width: 40px; height: 40px; }
+.update-card-text { display: grid; justify-items: start; gap: 6px; padding: 14px 16px 16px; }
+.update-card-text b { font-family: var(--page-font, inherit); font-size: 20px; line-height: 1.2; letter-spacing: -.01em; }
+.update-card-lead { color: var(--muted); font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.update-card-more { display: inline-flex; align-items: center; gap: 4px; color: var(--kind); font-size: 13.5px; font-weight: 800; }
+.update-card-more .i { width: 16px; height: 16px; }
+.update.major .update-line { margin-top: 8px; }
+.card-update { --kind: #ffb03b; }
+.card-update.major { background: color-mix(in srgb, var(--kind) 26%, rgba(0, 0, 0, .3)); }
+/* The page of one update: the cover across the top, then the update in the post's colours and fonts. */
+.update-hero img { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 440px; object-fit: cover; }
+.update-full-head { display: grid; justify-items: start; gap: 10px; max-width: 760px; margin: 0 auto; padding: 22px 24px 8px; }
+.update-back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--page-ink, var(--text)) 8%, transparent); color: inherit; font-size: 13.5px; font-weight: 700; }
+.update-back span { max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.update-full-head .store-title { font-size: calc(32px * var(--font-k, 1)); }
+.update-full-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--muted); font-size: 13.5px; }
+.update-full-meta b { padding: 3px 8px; border-radius: 8px; background: var(--grad); color: #fff; font-size: 12px; }
+.update-full-meta .update-ai { margin-left: 0; }
+.update-full-meta .update-tools { margin-left: auto; }
+.update-full-body .update-page { display: grid; gap: 16px; --brand: var(--page-accent, var(--accent)); --brand-ink: var(--page-accent-ink, var(--accent-ink)); --accent: var(--brand); --accent-ink: var(--brand-ink); }
+.update-full-body > p { color: var(--muted); font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.update-full-body > img { width: 100%; border-radius: 16px; }
+.update-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 760px; margin: 12px auto 0; padding: 0 24px; }
+.update-step { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--page-ink, var(--text)) 4%, transparent); color: inherit; text-align: left; }
+.update-step + .update-step, .update-steps > span + .update-step { justify-content: flex-end; text-align: right; }
+.update-step span { display: grid; min-width: 0; }
+.update-step small { color: var(--dim); font-size: 12px; }
+.update-step b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.update-step .i { flex: none; width: 18px; height: 18px; color: var(--muted); }
+@media (max-width: 760px) {
+  .update-full-head { padding: 18px 16px 6px; }
+  .update-full-head .store-title { font-size: calc(26px * var(--font-k, 1)); }
+  .update-steps { grid-template-columns: 1fr; padding: 0 16px; }
+  .update-step + .update-step, .update-steps > span + .update-step { justify-content: flex-start; text-align: left; flex-direction: row-reverse; }
+}
+/* The kind of the update the author writes: one chip each, the chosen one filled with its colour. */
+.kind-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind-pick { position: relative; cursor: pointer; }
+.kind-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.kind-pick span { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px 0 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 13.5px; font-weight: 700; }
+.kind-pick span .i { width: 16px; height: 16px; color: var(--kind); }
+.kind-pick input:checked + span { border-color: var(--kind); background: color-mix(in srgb, var(--kind) 18%, var(--surface-2)); color: var(--text); }
+.kind-pick input:focus-visible + span { outline: 2px solid var(--kind); outline-offset: 2px; }
+.kind-hint { margin-top: -4px; }
+.update-editor .pe-update { padding-top: 12px; }
+.tstep-kind { display: block; margin-top: 2px; color: var(--dim); font-size: 12px; font-weight: 700; }
 .watch-btn.on { color: #ffb03b; }
 
 /* Menus for a post and a person */
@@ -3781,6 +3851,8 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .own-keys > .fine { margin: 10px 0 0; }
 .own-key-name small { overflow-wrap: anywhere; }
 .own-key-other { flex-basis: 100%; }
+/* A model of one's own: the address, the model and the key, each on its own line. */
+.own-key-form.custom input { flex-basis: 100%; }
 .own-key-other summary { color: var(--muted); font-size: 13px; font-weight: 650; cursor: pointer; }
 .own-key-other[open] { display: grid; gap: 8px; }
 .own-key-other input { width: 100%; height: 38px; padding: 0 12px; border-radius: 12px; border: 0; background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14px; }
@@ -4055,7 +4127,7 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .pick-model small { color: var(--dim); font-size: 11.5px; line-height: 1.3; }
 .pick-model em { margin-top: 4px; color: #ffd48a; font-size: 12px; font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
 .pick-model.on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.pick-note { color: var(--dim); font-size: 12px; line-height: 1.45; }
+.pick-note { display: block; color: var(--dim); font-size: 12px; line-height: 1.45; }
 .pick-effort { display: grid; gap: 8px; margin-top: 16px; }
 .pick-effort > b { font-size: 14px; }
 .effort-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }

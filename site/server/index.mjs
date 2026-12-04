@@ -10,7 +10,7 @@ import { HttpError, fail, sha256, token, hashPassword, verifyPassword, pairingCo
 import { addHelp, emptyHelp, helpSummary, trustSummary } from '../src/trust.js';
 import { demoProjects, initialTopics } from '../src/data.js';
 import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recordStat, statSignals, tasteSignals } from '../src/recommend.js';
-import { cleanDemoUrl, cleanFocus, cleanPostFields, forkSource, normalizeUrl } from '../src/page.js';
+import { cleanDemoUrl, cleanFocus, cleanPage, cleanPostFields, cleanTheme, cleanUpdateBlocks, cleanUpdateKind, forkSource, normalizeUrl, updateCover, updateKinds, updateTextFromBlocks } from '../src/page.js';
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { I18N_EN } from '../src/i18n-en.js';
@@ -24,7 +24,7 @@ import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO
 import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
-import { CLOUD_EFFORTS, CLOUD_MODELS, createCloud } from './cloud.mjs';
+import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
@@ -244,7 +244,7 @@ function projectView(project, meId) {
     playtest: project.playtest?.open !== false || project.ownerId === meId ? playtestView(project, meId) : null,
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
     lastUpdateAt: project.lastUpdateAt || 0,
-    updates: (project.updates || []).map(update => ({ id: update.id, title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', ...(update.taskId ? { taskId: update.taskId } : {}), createdAt: update.createdAt })),
+    updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
@@ -343,10 +343,23 @@ const AGENT_LATEST = (/const VERSION = '([\d.]+)'/.exec(readFileSync(agentFile, 
 // for (with the levels of reasoning each one has), what the program runs by itself, and, on a cloud
 // computer, that the person can sign in to their own account from the site.
 const ENGINE_MODEL = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+// Models of the agent's own loop (agent 0.15.0) go into JSON, never into a command line: their names may have
+// «/» and «@», as services that resell many providers name them (deepseek/deepseek-chat).
+const API_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
+// Engines of the agent's own loop on the computer itself: models the person runs there (Ollama, LM Studio)
+// or an address they gave the agent. The site never sees their keys.
+const LOCAL_API_ENGINES = ['ollama', 'lmstudio', 'api'];
 const cleanEfforts = list => (Array.isArray(list) ? list : []).filter(level => CLOUD_EFFORTS.includes(level)).filter((level, index, all) => all.indexOf(level) === index);
 
 function cleanEngine(engine) {
   const clean = { id: cleanText(engine?.id, 20), label: cleanText(engine?.label, 60), version: cleanText(engine?.version, 40), ok: Boolean(engine?.ok), note: cleanText(engine?.note, 200) };
+  if (LOCAL_API_ENGINES.includes(clean.id)) {
+    clean.models = (Array.isArray(engine.models) ? engine.models : []).slice(0, 24).filter(model => API_MODEL.test(String(model?.id || ''))).map(model => ({ id: model.id, name: cleanText(model.name, 60) || model.id, note: cleanText(model.note, 60), efforts: [] }));
+    clean.model = API_MODEL.test(String(engine.model || '')) ? engine.model : clean.models[0]?.id || '';
+    clean.efforts = [];
+    clean.local = true;
+    return clean;
+  }
   if (!['claude', 'codex'].includes(clean.id)) return clean;
   if (Array.isArray(engine.models)) {
     clean.models = engine.models.slice(0, 16).filter(model => ENGINE_MODEL.test(String(model?.id || ''))).map(model => ({ id: model.id, name: cleanText(model.name, 40) || model.id, note: cleanText(model.note, 60), efforts: cleanEfforts(model.efforts) }));
@@ -366,6 +379,8 @@ function deviceEngines(device) {
   const update = `Обнови агент на компьютере${AGENT_LATEST ? ` до ${AGENT_LATEST}` : ''} — команда в «ИИ-мир → Подключить»`;
   if (!engines.some(engine => engine.id === 'cloud')) engines.push({ id: 'cloud', label: 'Облако dotop · Claude', version: '', ok: false, note: update, outdated: true });
   if (!engines.some(engine => engine.id === 'cloud-gpt')) engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', version: '', ok: false, note: update, outdated: true });
+  // DeepSeek, Gemini and a model of one's own run in the agent's own loop, from agent 0.15.0.
+  for (const provider of CHAT_IDS) if (!engines.some(engine => engine.id === chatEngine(provider))) engines.push({ id: chatEngine(provider), label: `Облако dotop · ${CHAT_PROVIDERS[provider].name}`, version: '', ok: false, note: update, outdated: true });
   return engines;
 }
 
@@ -491,12 +506,29 @@ function callAgent(device, type, args = {}, timeout = 20000) {
   });
 }
 
+// The post's page as the AI sees it, so it rewrites the page from what is there rather than from nothing:
+// blocks without the sizes of their files, cut to what fits a prompt.
+function agentPage(project) {
+  const blocks = (Array.isArray(project.page) ? project.page : []).slice(0, 40);
+  const page = [];
+  let size = 0;
+  for (const block of blocks) {
+    const text = JSON.stringify(block);
+    if (size + text.length > 9000) break;
+    size += text.length;
+    page.push(block);
+  }
+  return page;
+}
+
 function deliverTask(task) {
   const workspace = D.workspaces[task.workspaceId];
   const device = workspace && D.devices[workspace.deviceId];
   const stream = device && agentStreams.get(device.id);
   if (!stream) return false;
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}) });
+  // The post this folder belongs to: the AI needs its name and its design to write an update that fits.
+  const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}) });
   return true;
 }
 
@@ -1903,6 +1935,114 @@ on('POST', '/api/agent/tasks/:id/shots', async ({ device, params, request }) => 
   return { id: name };
 });
 
+/* Pictures for an update the AI writes: the agent uploads them from the project folder, and the update's
+   blocks point at them like the author's own uploads. Private to the task's owner; 8 MB and 12 a task. */
+on('POST', '/api/agent/tasks/:id/images', async ({ device, params, request }) => {
+  if (!device) fail(401, 'Устройство не привязано');
+  const task = D.tasks[params.id];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  if (Object.values(D.uploads).filter(meta => meta.type === 'image' && meta.taskId === task.id).length >= SHOTS_PER_TASK) fail(429, `Задача уже загрузила ${SHOTS_PER_TASK} картинок`);
+  let filename = 'picture.png';
+  try { filename = decodeURIComponent(String(request.headers['x-file-name'] || filename)); } catch {}
+  filename = cleanText(path.basename(filename.replace(/\\/g, '/')), 120) || 'picture.png';
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > SHOT_LIMIT) fail(413, 'Картинка больше 8 МБ');
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  const sniffed = sniffMedia(bytes);
+  if (sniffed?.[0] !== 'image') fail(400, 'Нужна картинка PNG, JPEG, WebP или GIF');
+  const name = `i-${randomUUID().slice(0, 18)}.${sniffed[1]}`;
+  await storeUpload(name, bytes);
+  D.uploads[name] = { userId: task.userId, type: 'image', taskId: task.id, filename, size, createdAt: Date.now() };
+  db.save();
+  return { url: `/uploads/${name}`, type: 'image' };
+});
+
+/* An update the AI wrote in ИИ-мир, from the file `.prostim/update.json` of the task's folder: the same
+   blocks and cleaning as the author's form, the same notifications, and the same update when `id` is given. */
+const UPDATES_PER_TASK = 3;
+
+on('POST', '/api/agent/updates', async ({ device, body }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const task = D.tasks[String(body.taskId || '')];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  const workspace = D.workspaces[task.workspaceId];
+  const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
+  const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
+  if (!project) fail(409, 'Эта папка не связана с постом автора — обновление публиковать некуда');
+  const title = cleanText(body.title, 100);
+  if (!title) fail(400, 'У обновления нет заголовка');
+  const version = cleanText(body.version, 24);
+  const text = cleanText(body.text, 2000);
+  // Editing: the AI names the update it rewrites, and only an update of this post can be rewritten.
+  if (body.id) {
+    const update = (project.updates || []).find(item => item.id === String(body.id)) || fail(404, 'Такого обновления нет');
+    if (Number(task.agentEdits || 0) >= UPDATES_PER_TASK) fail(429, `Задача уже правила обновления ${UPDATES_PER_TASK} раза`);
+    task.agentEdits = Number(task.agentEdits || 0) + 1;
+    update.title = title;
+    update.version = version;
+    if (body.kind !== undefined) update.kind = cleanUpdateKind(body.kind);
+    if (body.blocks !== undefined) {
+      const blocks = cleanUpdateBlocks(body.blocks, block => { try { return ownedUpload(block.url, owner, 'image'); } catch { return null; } });
+      if (blocks.length) {
+        update.blocks = blocks;
+        if (!update.image) update.image = updateCover(blocks);
+      } else delete update.blocks;
+    }
+    update.text = text || (update.blocks?.length ? updateTextFromBlocks(update.blocks) : update.text || '');
+    update.editedAt = Date.now();
+    db.save();
+    return { projectId: project.id, update: { id: update.id, title: update.title, edited: true } };
+  }
+  if (Number(task.agentUpdates || 0) >= UPDATES_PER_TASK) fail(429, `Задача уже опубликовала ${UPDATES_PER_TASK} обновления`);
+  task.agentUpdates = Number(task.agentUpdates || 0) + 1;
+  const update = addProjectUpdate(project, owner, { title, version, text, kind: body.kind, blocks: body.blocks, taskId: task.id, fromAi: true });
+  task.publishedUpdate ||= update.id;
+  return { projectId: project.id, update: { id: update.id, title: update.title, kind: update.kind } };
+});
+
+/* The post itself, rewritten from the chat: title, summary, the colours and the page in blocks. Only fields
+   the AI sent change; pictures must be the author's own or already on the page. */
+const POST_EDITS_PER_TASK = 2;
+
+on('POST', '/api/agent/post', async ({ device, body }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const task = D.tasks[String(body.taskId || '')];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  const workspace = D.workspaces[task.workspaceId];
+  const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
+  const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
+  if (!project) fail(409, 'Эта папка не связана с постом автора — править нечего');
+  if (Number(task.agentPostEdits || 0) >= POST_EDITS_PER_TASK) fail(429, `Задача уже правила пост ${POST_EDITS_PER_TASK} раза`);
+  task.agentPostEdits = Number(task.agentPostEdits || 0) + 1;
+  if (typeof body.title === 'string') {
+    const title = cleanText(body.title, 80);
+    if (!title) fail(400, 'Нужно название поста');
+    project.title = title;
+  }
+  if (typeof body.summary === 'string') {
+    const summary = cleanText(body.summary, 160);
+    if (!summary) fail(400, 'Нужно короткое описание');
+    project.summary = summary;
+  }
+  if (typeof body.description === 'string') project.description = cleanText(body.description, 2400);
+  if (body.theme && typeof body.theme === 'object') project.theme = cleanTheme({ ...(project.theme || {}), ...body.theme });
+  if (body.page !== undefined) {
+    const pageFiles = new Set((Array.isArray(project.page) ? project.page : []).map(block => block?.url).filter(Boolean));
+    project.page = cleanPage(body.page, block => {
+      if (pageFiles.has(block.url)) return { url: block.url, type: block.type };
+      try { return ownedUpload(block.url, owner); } catch { return null; }
+    });
+  }
+  project.updatedAt = Date.now();
+  db.save();
+  return { project: { id: project.id, title: project.title } };
+});
+
 on('GET', '/api/shots/:name', async ({ user, params, response }) => {
   needUser(user);
   const meta = D.uploads[params.name];
@@ -2705,14 +2845,51 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   if (!title) fail(400, 'Нужен заголовок обновления');
   const image = body.image ? ownedUpload(body.image, user, 'image').url : '';
   const taskId = typeof body.taskId === 'string' && D.tasks[body.taskId]?.workspaceId === project.workspaceId ? body.taskId : '';
-  addProjectUpdate(project, user, { title, text: body.text, version: body.version, image, taskId });
+  addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, taskId, blocks: body.blocks });
+  return { project: projectView(project, user.id) };
+});
+
+// The author edits an update, including the one the AI wrote in ИИ-мир: fields left out stay as they are.
+on('PATCH', '/api/projects/:id/updates/:uid', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (project.ownerId !== user.id) fail(403, 'Обновления правит только автор');
+  const update = (project.updates || []).find(item => item.id === params.uid) || fail(404, 'Обновления нет');
+  if (body.title !== undefined) {
+    const title = cleanText(body.title, 100);
+    if (!title) fail(400, 'Нужен заголовок обновления');
+    update.title = title;
+  }
+  if (body.version !== undefined) update.version = cleanText(body.version, 24);
+  if (body.kind !== undefined) update.kind = cleanUpdateKind(body.kind);
+  if (body.image !== undefined) {
+    const image = body.image ? ownedUpload(body.image, user, 'image').url : '';
+    if (image) update.image = image;
+    else delete update.image;
+  }
+  if (body.blocks !== undefined) {
+    const blocks = cleanUpdateBlocks(body.blocks, block => { try { return ownedUpload(block.url, user, 'image'); } catch { return null; } });
+    if (blocks.length) {
+      update.blocks = blocks;
+      if (!update.image) update.image = updateCover(blocks);
+    } else delete update.blocks;
+  }
+  if (body.text !== undefined) update.text = cleanText(body.text, 2000);
+  else if (body.blocks !== undefined) update.text = update.blocks?.length ? updateTextFromBlocks(update.blocks) : '';
+  if (!update.text && update.blocks?.length) update.text = updateTextFromBlocks(update.blocks);
+  update.editedAt = Date.now();
+  db.save();
   return { project: projectView(project, user.id) };
 });
 
 // One update of a post: from the author's form or from a finished AI task. Feedback the task worked on is
-// closed (+15 sparks to its authors) and everyone who follows the project hears about it.
-function addProjectUpdate(project, user, { title, text = '', version = '', image = '', taskId = '' }) {
-  const update = { id: randomUUID().slice(0, 12), title: cleanText(title, 100) || 'Обновление', text: cleanText(text, 2000), version: cleanText(version, 24), ...(image ? { image } : {}), ...(taskId ? { taskId } : {}), createdAt: Date.now() };
+// closed (+15 sparks to its authors) and everyone who follows the project hears about it. The AI writes an
+// update in blocks — headings, text, pictures, lists, quotes, buttons — cleaned exactly like the page.
+function addProjectUpdate(project, user, { title, text = '', version = '', kind = '', image = '', taskId = '', blocks = [], fromAi = false }) {
+  const clean = cleanUpdateBlocks(blocks, block => { try { return ownedUpload(block.url, user, 'image'); } catch { return null; } });
+  const plain = cleanText(text, 2000) || (clean.length ? updateTextFromBlocks(clean) : '');
+  const cover = image || updateCover(clean);
+  const update = { id: randomUUID().slice(0, 12), kind: cleanUpdateKind(kind), title: cleanText(title, 100) || 'Обновление', text: plain, version: cleanText(version, 24), ...(cover ? { image: cover } : {}), ...(clean.length ? { blocks: clean } : {}), ...(taskId ? { taskId } : {}), ...(fromAi ? { fromAi: true } : {}), createdAt: Date.now() };
   project.updates = [update, ...(project.updates || [])].slice(0, 50);
   project.lastUpdateAt = update.createdAt;
   // A version shows in the feed once it has something of its own.
@@ -2728,7 +2905,10 @@ function addProjectUpdate(project, user, { title, text = '', version = '', image
     }
   }
   db.save();
-  for (const id of project.watchers || []) notifier.notify(id, { type: 'update', actorId: user.id, projectId: project.id, snippet: update.version ? `${update.version} · ${update.title}` : update.title, url: `/#/project/${project.id}` });
+  // A major update is news of its own: its mark goes into the notification, which opens its page.
+  const label = update.kind === 'major' || update.kind === 'patch' ? `${updateKinds[update.kind].label}: ` : '';
+  const where = update.kind === 'major' ? `/#/project/${project.id}/update/${update.id}` : `/#/project/${project.id}`;
+  for (const id of project.watchers || []) notifier.notify(id, { type: 'update', actorId: user.id, projectId: project.id, snippet: `${label}${update.version ? `${update.version} · ${update.title}` : update.title}`, url: where });
   return update;
 }
 
@@ -3404,19 +3584,24 @@ function createTask(user, workspaceId, body, extra = {}) {
   const ceiling = MODES.indexOf(device?.allow || 'edit');
   if (MODES.indexOf(mode) > ceiling) fail(403, 'Компьютер не разрешает этот режим. Владелец задаёт предел при запуске агента.');
   if (mode === 'full' && role !== 'owner') fail(403, 'Полный доступ доступен только владельцу');
+  // A named engine the computer has is used (a cloud one without a key is then refused below, with the reason);
+  // without a name, the first one the owner can actually run — a cloud engine without a key is not offered.
   const engines = device?.engines?.filter(engine => engine.ok).map(engine => engine.id) || [];
-  const engine = engines.includes(body.engine) ? body.engine : engines[0] || 'demo';
-  if (engine === 'cloud' || engine === 'cloud-gpt') {
+  const usable = (device?.engines || []).map(item => cloud.engineView(item, D.users[device.ownerId])).filter(engine => engine.ok).map(engine => engine.id);
+  const engine = engines.includes(body.engine) ? body.engine : usable[0] || 'demo';
+  const chat = chatProviderOf(engine);
+  if (engine === 'cloud' || engine === 'cloud-gpt' || chat) {
     // The owner of the computer pays for the cloud; the address is checked again on every model call.
-    const why = cloud.refusal(D.users[device.ownerId], '', engine === 'cloud-gpt' ? 'gpt' : 'claude');
+    const why = cloud.refusal(D.users[device.ownerId], '', chat || (engine === 'cloud-gpt' ? 'gpt' : 'claude'));
     if (why) fail(403, why);
   }
   // A model and a level of reasoning for the cloud: the server enforces them on every model call. For Claude
   // Code and Codex on the computer's own account the agent passes them to the program: only a model the
   // agent listed, and only a level that engine (or that model) has.
-  const reported = device?.engines?.find(item => item.id === engine);
+  // A chat engine's models are the ones the cloud lists for the owner; the server checks them on every call.
+  const reported = chat ? cloud.engineView(device.engines.find(item => item.id === engine), D.users[device.ownerId]) : device?.engines?.find(item => item.id === engine);
   const ownModel = reported?.models?.find(item => item.id === body.model);
-  const ownLevels = ownModel?.efforts?.length ? ownModel.efforts : engine === 'claude' ? reported?.efforts || [] : CLOUD_EFFORTS;
+  const ownLevels = ownModel?.efforts?.length ? ownModel.efforts : engine === 'claude' || chat || LOCAL_API_ENGINES.includes(engine) ? reported?.efforts || [] : CLOUD_EFFORTS;
   const cloudChoice = engine === 'cloud' || engine === 'cloud-gpt' ? {
     ...(engine === 'cloud' && CLOUD_MODELS.includes(body.model) ? { model: body.model } : {}),
     ...(CLOUD_EFFORTS.includes(body.effort) ? { effort: body.effort } : {})
@@ -3880,8 +4065,10 @@ const server = http.createServer(async (request, response) => {
       const formPost = request.method === 'POST' && /^\/api\/auth\/oauth\/[^/]+\/callback$/.test(pathname);
       if (!isAgent && !formPost && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
-      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/shots$/.test(pathname);
-      const body = formPost ? await readForm(request) : needsBody ? await readJson(request) : {};
+      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
+      // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
+      const wideBody = pathname === '/api/agent/updates' || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
+      const body = formPost ? await readForm(request) : needsBody ? await readJson(request, wideBody ? 256 * 1024 : 64 * 1024) : {};
       const user = isAgent ? null : currentUser(request);
       const lang = requestLang(request);
       if (user && lang && user.lang !== lang) { user.lang = lang; db.save(); }

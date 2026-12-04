@@ -4,18 +4,25 @@
 // Files never leave the computer except what a task shows (steps, diffs, file you open).
 
 import { spawn, execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs, existsSync, readdirSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.13.0';
+const VERSION = '0.15.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+// The agent's own loop of tools (DeepSeek, Gemini, models of one's own): model names go into JSON, so they may
+// have «/» and «@»; how many steps a task may take and how much of each tool's output the model sees.
+const API_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
+const API_STEPS = 60;
+const API_OUTPUT = 12000;
+const API_HISTORY = 400000;
+const CHAT_PROVIDER_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'Своя модель' };
 // A cloud computer of dotop (box-boot.sh sets DOTOP_BOX): the only place where the site may start a sign-in
 // to a person's own Claude or ChatGPT account.
 const IS_BOX = Boolean(process.env.DOTOP_BOX);
@@ -45,6 +52,10 @@ function parseArgs(argv) {
     else if (arg === '--name') options.name = next();
     else if (arg === '--allow') options.allow = next();
     else if (arg === '--engine') options.engine = next();
+    else if (arg === '--model-api') options.modelApi = next();
+    else if (arg === '--model-key') options.modelKey = next();
+    else if (arg === '--model') options.model = next();
+    else if (arg === '--model-name') options.modelName = next();
     else if (arg === '--remove') options.remove = next();
     else if (arg === '--list') options.list = true;
     else if (arg === '--forget') options.forget = true;
@@ -71,6 +82,13 @@ const help = `dotop агент ${VERSION}
                       read — только чтение и план, edit — правки файлов, full — правки и команды без вопросов
   --engine claude|codex|demo   движок по умолчанию (иначе первый найденный)
   --name <имя>       как компьютер называется на сайте
+
+Свои модели (любой API, совместимый с OpenAI: vLLM, llama.cpp, OpenRouter, локальный сервер):
+  --model-api <адрес>  адрес API, например http://127.0.0.1:8000/v1 (off — убрать)
+  --model-key <ключ>   ключ, если сервер его просит; хранится только на этом компьютере
+  --model <имя>        модель по умолчанию
+  --model-name <имя>   как движок называется на сайте
+  Ollama (порт 11434) и LM Studio (порт 1234) находятся сами, если запущены.
 
 Новые проекты с сайта («ИИ-мир → Новый проект») и свои версии чужих проектов
 появляются в папке ~/prostim-projects.
@@ -293,6 +311,7 @@ async function detectEngines() {
   } else {
     engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', bin: '', version: '', ok: false, note: 'Установи Codex — входить в аккаунт OpenAI не нужно' });
   }
+  engines.push(...await apiEngines());
   engines.push({ id: 'demo', label: 'Демо-движок', bin: '', version: VERSION, ok: true, note: 'Показывает шаги без модели, файлы не меняет' });
   return engines;
 }
@@ -328,13 +347,25 @@ if (options.allow) {
   config.allow = options.allow;
 }
 if (options.engine) config.engine = options.engine;
+// A model of one's own: the address, key and model stay in this computer's settings, the site never gets the key.
+if (options.modelApi === 'off') delete config.api;
+else if (options.modelApi) {
+  let base;
+  try { base = new URL(options.modelApi); } catch { console.error('--model-api: нужен адрес вида http://127.0.0.1:8000/v1'); process.exit(1); }
+  if (!/^https?:$/.test(base.protocol)) { console.error('--model-api: адрес http:// или https://'); process.exit(1); }
+  config.api = { base: base.href.replace(/\/+$/, ''), ...(options.modelKey ? { key: options.modelKey } : {}), ...(options.model ? { model: options.model } : {}), ...(options.modelName ? { name: options.modelName } : {}) };
+} else if (config.api && (options.modelKey || options.model || options.modelName)) {
+  if (options.modelKey) config.api.key = options.modelKey;
+  if (options.model) config.api.model = options.model;
+  if (options.modelName) config.api.name = options.modelName;
+}
 if (options.name) config.name = options.name;
 if (typeof options.keepAwake === 'boolean') config.keepAwake = options.keepAwake;
 config.allow ||= 'edit';
 config.name ||= os.hostname().replace(/\.local$/, '');
 
 if (options.list) {
-  console.log(JSON.stringify({ ...config, token: config.token ? '••••' : undefined }, null, 2));
+  console.log(JSON.stringify({ ...config, token: config.token ? '••••' : undefined, ...(config.api ? { api: { ...config.api, key: config.api.key ? '••••' : undefined } } : {}) }, null, 2));
   process.exit(0);
 }
 
@@ -342,7 +373,7 @@ if (options.code) {
   const server = String(options.server || config.server || '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(server)) { console.error('Укажи адрес сайта: --server https://...'); process.exit(1); }
   const engines = await detectEngines();
-  const response = await fetch(`${server}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: options.code, name: config.name, platform: `${os.platform()} ${os.arch()}`, allow: config.allow, engines: engines.map(({ bin, ...engine }) => engine) }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const response = await fetch(`${server}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: options.code, name: config.name, platform: `${os.platform()} ${os.arch()}`, allow: config.allow, engines: engines.map(({ bin, base, key, ...engine }) => engine) }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const result = await response.json().catch(() => ({}));
   if (!response.ok) { console.error(`Не удалось привязать: ${result.error || response.status}`); process.exit(1); }
   Object.assign(config, { server, token: result.token, deviceId: result.deviceId, owner: result.owner });
@@ -424,7 +455,7 @@ async function hello(first = false) {
     if (!existsSync(item.dir)) continue;
     workspaces.push({ key: item.key, name: item.name, ...(await gitInfo(item.dir)) });
   }
-  const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, ...engine }) => engine), workspaces, running: [...tasks.keys()], screen: hasScreen() });
+  const answer = await api('/api/agent/hello', { first, name: config.name, allow: config.allow, version: VERSION, engines: orderedEngines().map(({ bin, base, key, ...engine }) => engine), workspaces, running: [...tasks.keys()], screen: hasScreen() });
   cloudAccess = answer?.cloud?.token ? answer.cloud : null;
   // Projects removed on the site while this computer was off: it forgets them too (the files stay).
   if (Array.isArray(answer?.forget) && answer.forget.length) {
@@ -869,6 +900,50 @@ const SHOT_LIMIT = 8 * 1024 * 1024;
 const SHOTS_MAX = 12;
 const OUTBOX_NOTE = 'Пользователь видит эту задачу в чате dotop, часто с телефона. Чтобы показать ему картинку — скриншот страницы, игры или приложения, макет, график, — сохрани её как PNG, JPEG, WebP или GIF в папку .prostim/outbox/ в корне проекта: dotop сразу покажет её в чате, имя файла станет подписью. Делай это, когда картинка помогает увидеть результат.';
 
+// How the AI publishes to the feed: files with the update and the post in the same blocks the author's
+// editor uses. dotop uploads the pictures from the folder and publishes them when the task ends, so the
+// answer in the chat is not the post and nobody has to copy anything by hand.
+const BLOCKS_NOTE = [
+  'Блоки — те же, что в редакторе страницы поста:',
+  '{"type":"heading","text":"Заголовок","size":"l","font":"display","color":"#c4f56f","align":"center"}',
+  '{"type":"text","text":"Абзац: **жирный**, _курсив_, [ссылка](https://…)","size":"m","weight":400}',
+  '{"type":"image","file":"путь/в/папке.png","caption":"Подпись","ratio":"16:9"}',
+  '{"type":"list","items":["первое","второе"]}',
+  '{"type":"quote","text":"Цитата","author":"Кто сказал"}',
+  '{"type":"button","url":"https://…","label":"Играть"}',
+  '{"type":"divider"}',
+  'size: s, m, l, xl; weight: 400, 600, 800, 900; font: sans, display, serif, mono, round, hand, pixel; color: #rrggbb; align: center или не задавать; ratio картинки: 1:1, 4:5, 16:9 или не задавать. HTML не пиши.',
+  'Картинки — файлами из папки проекта (PNG, JPEG, WebP, GIF до 8 МБ, до 12 за задачу): dotop загрузит их сам. Уже загруженную картинку оставляй с её "url". Попросили картинку, а файла нет — сделай её сам (скриншот, рендер, график) и сохрани в папку.'
+].join('\n');
+
+const UPDATE_NOTE = [
+  'Обновление поста. Когда человек просит опубликовать или поправить обновление проекта — напиши файл .prostim/update.json в корне папки, и dotop опубликует его сразу после задачи; подписчики получат уведомление. Ответ в чате в пост не попадает.',
+  '{"kind":"regular","title":"до 100 знаков, обязательно","version":"0.4.1","text":"необязательно: короткий текст для уведомлений","id":"id старого обновления, если правишь его","blocks":[ … до 20 блоков ]}',
+  'kind — вид, как в Steam: patch — исправления багов, small — небольшое обновление, regular — обычное, major — крупное (у него своя страница: обложка-картинка первой, разделы с заголовками, списки изменений, кнопка), news — новости. Выбирай по сути изменений, если человек не сказал сам.',
+  'Оформляй под дизайн поста: крупный заголовок, короткие абзацы, картинка после вступления, списки для изменений, разделители между разделами — не одна колонка сплошного текста.'
+].join('\n');
+
+const POST_NOTE = [
+  'Страница поста. Когда человек просит поменять сам пост — название, описание, цвета, шрифт или страницу (блоки под описанием) — напиши .prostim/post.json, dotop применит его после задачи:',
+  '{"title":"до 80 знаков","summary":"одна строка до 160","description":"текст до 2400","theme":{"bg":"#rrggbb","accent":"#rrggbb","font":"display"},"page":[ … блоки, до 30 ]}',
+  'Пиши только поля, которые меняешь. "page" заменяет страницу целиком: начни с текущей (она ниже) и поменяй нужное.'
+].join('\n');
+
+// The post the folder belongs to: its name, its colours, its page and its last updates, so the AI writes an
+// update that fits the page, rewrites the page from what is there and can name the update it rewrites.
+function projectNote(project) {
+  if (!project?.title) return '';
+  const theme = project.theme || {};
+  const design = [theme.bg ? `фон ${theme.bg}` : '', theme.accent ? `акцент ${theme.accent}` : '', theme.font ? `шрифт ${theme.font}` : ''].filter(Boolean).join(', ');
+  const updates = (project.updates || []).slice(0, 8).map(update => `${update.id} · ${update.kind || 'regular'} · ${update.version || 'без версии'} · ${update.title}`).join('\n');
+  const page = Array.isArray(project.page) && project.page.length ? `\nСтраница сейчас: ${JSON.stringify(project.page)}` : '\nСтраница сейчас пустая.';
+  return `\n\nПост этой папки: «${project.title}»${project.summary ? ` — ${project.summary}` : ''}.${design ? ` Оформление: ${design}.` : ''}${updates ? `\nОбновления (id · вид · версия · заголовок):\n${updates}` : ''}${page}`;
+}
+
+// The note travels with every task: the outbox for pictures, and — when the folder has a post — how to write
+// its update and its page. A folder without a post gets no such part: the AI is not told about a place it cannot use.
+const systemNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}${projectNote(command.project)}` : ''}`;
+
 function shotType(bytes) {
   if (bytes.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -921,6 +996,418 @@ function watchOutbox(command, workspace, emitter) {
   return async () => { clearInterval(timer); await sweep(true); };
 }
 
+const UPDATE_FILE = 'update.json';
+const POST_FILE = 'post.json';
+const UPDATE_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const UPDATE_IMAGE_LIMIT = 8 * 1024 * 1024;
+
+// A file the AI left in .prostim: read it as JSON, and move it aside either way, so the next task does not
+// publish it again. Returns { spec } or { error }, or null when there is no such file.
+async function takeAiFile(workspace, name) {
+  const file = path.join(workspace.dir, '.prostim', name);
+  const raw = await fs.readFile(file, 'utf8').catch(() => null);
+  if (raw === null) return null;
+  const dir = path.join(workspace.dir, '.prostim', name === POST_FILE ? 'posts' : 'updates');
+  await fs.mkdir(dir, { recursive: true }).catch(() => {});
+  await fs.rename(file, path.join(dir, `${Date.now().toString(36)}.json`)).catch(() => fs.rm(file, { force: true }));
+  try {
+    const spec = JSON.parse(raw);
+    return spec && typeof spec === 'object' && !Array.isArray(spec) ? { spec } : { error: `.prostim/${name} — не объект JSON` };
+  } catch { return { error: `.prostim/${name} — не JSON` }; }
+}
+
+// Pictures of blocks named by a file of the folder go up as the task's pictures and become their url.
+// Returns '' when all went up, or what went wrong.
+async function uploadBlockImages(command, workspace, blocks) {
+  for (const block of blocks) {
+    if (block.type !== 'image' || typeof block.file !== 'string' || block.url) continue;
+    const full = path.resolve(workspace.dir, block.file);
+    if (!full.startsWith(`${workspace.dir}${path.sep}`)) return `картинка ${block.file} лежит вне папки проекта`;
+    const bytes = await fs.readFile(full).catch(() => null);
+    if (!bytes) return `нет файла ${block.file}`;
+    if (bytes.length > UPDATE_IMAGE_LIMIT) return `картинка ${block.file} больше 8 МБ`;
+    const type = UPDATE_IMAGE_TYPES[path.extname(full).slice(1).toLowerCase()];
+    if (!type) return `${block.file} — не PNG, JPEG, WebP или GIF`;
+    const response = await fetch(`${config.server}/api/agent/tasks/${encodeURIComponent(command.taskId)}/images`, { method: 'POST', headers: { ...authHeaders, 'Content-Type': type, 'X-File-Name': encodeURIComponent(path.basename(full)) }, body: bytes }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.url) return data.error || `не удалось загрузить ${block.file}`;
+    delete block.file;
+    block.url = data.url;
+  }
+  return '';
+}
+
+const blockList = (value, limit) => (Array.isArray(value) ? value : []).slice(0, limit).filter(block => block && typeof block === 'object');
+
+// The AI left .prostim/update.json: upload its pictures from the folder and publish the update.
+async function publishAiUpdate(command, workspace, emitter) {
+  const taken = await takeAiFile(workspace, UPDATE_FILE);
+  if (!taken) return;
+  const refuse = text => emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${text}` });
+  if (taken.error) return refuse(taken.error);
+  const { spec } = taken;
+  if (typeof spec.title !== 'string' || !spec.title.trim()) return refuse('в update.json нет заголовка');
+  const blocks = blockList(spec.blocks, 20);
+  const failed = await uploadBlockImages(command, workspace, blocks);
+  if (failed) return refuse(failed);
+  const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, blocks }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.update?.id) return refuse(data.error || 'сайт не ответил');
+  emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited) });
+}
+
+// The AI left .prostim/post.json: the post itself changes — its name, colours, font and page.
+async function publishAiPost(command, workspace, emitter) {
+  const taken = await takeAiFile(workspace, POST_FILE);
+  if (!taken) return;
+  const refuse = text => emitter.push({ kind: 'notice', text: `Пост не изменён: ${text}` });
+  if (taken.error) return refuse(taken.error);
+  const { spec } = taken;
+  const body = { taskId: command.taskId };
+  for (const key of ['title', 'summary', 'description']) if (typeof spec[key] === 'string') body[key] = spec[key];
+  if (spec.theme && typeof spec.theme === 'object') body.theme = spec.theme;
+  if (Array.isArray(spec.page)) {
+    body.page = blockList(spec.page, 30);
+    const failed = await uploadBlockImages(command, workspace, body.page);
+    if (failed) return refuse(failed);
+  }
+  if (Object.keys(body).length === 1) return refuse('в post.json нет полей, которые можно поменять');
+  const response = await fetch(`${config.server}/api/agent/post`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.project?.id) return refuse(data.error || 'сайт не ответил');
+  emitter.push({ kind: 'update', post: true, title: data.project.title || '', projectId: data.project.id, edited: true });
+}
+
+/* The agent's own loop: a chat model through the OpenAI Chat Completions API — DeepSeek, Gemini, a model of
+   one's own or one running on this computer (Ollama, LM Studio) — reads, searches and edits the project with
+   tools the agent runs here. Nothing has to be installed: the agent is the program. The conversation of a chat
+   is kept in .prostim/chats, so the next task of the same chat goes on from it. */
+
+
+// Models on this computer: Ollama and LM Studio answer on their usual ports; an address given with
+// --model-api is asked the same way. Each one is an engine of its own.
+async function localModels(base, key = '') {
+  try {
+    const answer = await fetch(`${base}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(2500) });
+    if (!answer.ok) return null;
+    const data = await answer.json();
+    return (Array.isArray(data?.data) ? data.data : []).map(item => String(item?.id || '')).filter(id => API_MODEL.test(id) && !/embed/i.test(id)).slice(0, 24).map(id => ({ id, name: id, note: '' }));
+  } catch { return null; }
+}
+
+async function apiEngines() {
+  const list = [];
+  // The cloud of dotop: the site decides per person whether each one works (its key or one's own).
+  for (const provider of Object.keys(CHAT_PROVIDER_NAMES)) list.push({ id: `cloud-${provider}`, label: `Облако dotop · ${CHAT_PROVIDER_NAMES[provider]}`, bin: '', version: VERSION, ok: true, note: '' });
+  if (IS_BOX) return list;
+  const local = [
+    { id: 'ollama', label: 'Ollama · на этом компьютере', base: process.env.OLLAMA_HOST ? `${String(process.env.OLLAMA_HOST).replace(/\/+$/, '').replace(/^(?!https?:)/, 'http://')}/v1` : 'http://127.0.0.1:11434/v1' },
+    { id: 'lmstudio', label: 'LM Studio · на этом компьютере', base: 'http://127.0.0.1:1234/v1' }
+  ];
+  for (const item of local) {
+    const models = await localModels(item.base);
+    if (models?.length) list.push({ ...item, version: '', ok: true, note: '', models, model: models[0].id });
+  }
+  if (config.api?.base) {
+    const models = await localModels(config.api.base, config.api.key);
+    const named = config.api.model && !models?.some(item => item.id === config.api.model) ? [{ id: config.api.model, name: config.api.model, note: '' }] : [];
+    const all = [...named, ...(models || [])];
+    list.push({ id: 'api', label: `${config.api.name || hostName(config.api.base)} · своя модель`, base: config.api.base, key: config.api.key || '', version: '', ok: all.length > 0, note: all.length ? '' : `Модель по адресу ${config.api.base} не ответила — запущена ли она?`, models: all, model: config.api.model || all[0]?.id || '' });
+  }
+  return list;
+}
+
+function hostName(base) { try { return new URL(base).host; } catch { return 'API'; } }
+
+// The tools the model may call. Which of them it gets depends on the mode of the task.
+function apiTools(mode) {
+  const tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
+  const tools = [
+    tool('list_files', 'Список файлов и папок проекта (без node_modules, .git и сборок). path — папка внутри проекта, по умолчанию корень.', { path: { type: 'string' } }),
+    tool('read_file', 'Прочитать текстовый файл проекта с номерами строк. offset — с какой строки (с 1), limit — сколько строк (до 2000).', { path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } }, ['path']),
+    tool('search', 'Найти строки по регулярному выражению во всех текстовых файлах проекта. path — папка, glob — например *.js.', { pattern: { type: 'string' }, path: { type: 'string' }, glob: { type: 'string' } }, ['pattern'])
+  ];
+  if (mode !== 'read') {
+    tools.push(tool('write_file', 'Создать файл или переписать его целиком.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']));
+    tools.push(tool('edit_file', 'Заменить в файле точный фрагмент old_text на new_text. old_text должен встречаться в файле один раз (или задай replace_all).', { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } }, ['path', 'old_text', 'new_text']));
+  }
+  if (mode === 'full') tools.push(tool('run_command', 'Выполнить команду в терминале в папке проекта (сборка, тесты, git, установка пакетов). timeout_seconds — до 600.', { command: { type: 'string' }, timeout_seconds: { type: 'integer' } }, ['command']));
+  return tools;
+}
+
+function apiSystem(command, workspace, mode) {
+  const rules = {
+    read: 'Режим «Анализ»: только читай и объясняй, ничего не меняй — инструментов правки у тебя нет. Предложи план правок.',
+    edit: 'Режим «Правки»: можно читать и менять файлы, команды запускать нельзя.',
+    full: 'Режим «Полный доступ»: можно менять файлы и запускать команды.'
+  }[mode];
+  return [
+    `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' ? ', run_command' : ''}. Пути — относительно корня проекта.`,
+    rules,
+    'Сначала разберись в проекте (list_files, search, read_file), потом делай. Правь точечно через edit_file, файл целиком переписывай только когда он новый или маленький. Не выдумывай содержимое файлов — читай их. В конце коротко напиши, что сделал и что проверить. Отвечай на языке пользователя.',
+    systemNote(command)
+  ].join('\n\n');
+}
+
+// A path of the project for the model's tools: inside the folder, never into .git; a new file's folders are
+// made when it is written.
+async function toolPath(root, relative, forWrite = false) {
+  if (typeof relative !== 'string' || relative.includes('\0')) throw new Error('Неверный путь');
+  const realRoot = await fs.realpath(root);
+  const target = path.resolve(realRoot, relative || '.');
+  if (!isInside(realRoot, target)) throw new Error('Путь вне папки проекта');
+  if (path.relative(realRoot, target).split(path.sep)[0] === '.git') throw new Error('Папка .git закрыта');
+  // The nearest folder that exists must be inside too: a link must not lead out.
+  let probe = target;
+  while (!existsSync(probe) && probe !== realRoot) probe = path.dirname(probe);
+  const real = await fs.realpath(probe);
+  if (!isInside(realRoot, real)) throw new Error('Ссылка ведёт вне папки проекта');
+  if (forWrite) await fs.mkdir(path.dirname(target), { recursive: true });
+  return target;
+}
+
+const globRegex = glob => new RegExp(`^${String(glob).split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
+
+async function runApiTool(call, workspace, mode, emitter, command) {
+  let args = {};
+  try { args = JSON.parse(call.function?.arguments || '{}') || {}; } catch { return { ok: false, output: 'Аргументы инструмента — не JSON' }; }
+  const name = call.function?.name;
+  const root = workspace.dir;
+  const id = call.id;
+  // Each call shows as one step of the chat; a call that failed before it showed still gets its line.
+  let shown = false;
+  const show = event => { shown = true; emitter.push(event); };
+  try {
+    if (name === 'list_files') {
+      const dir = await toolPath(root, args.path || '.');
+      show({ kind: 'tool', id, tool: 'read', path: relativeTo(root, dir) });
+      const { entries, truncated } = await walk(dir);
+      const lines = entries.slice(0, 400).map(entry => `${entry.path}${entry.dir ? '/' : ''}`);
+      return { ok: true, output: `${lines.join('\n') || '(пусто)'}${truncated || entries.length > 400 ? '\n… список обрезан' : ''}` };
+    }
+    if (name === 'read_file') {
+      const file = await toolPath(root, String(args.path || ''));
+      show({ kind: 'tool', id, tool: 'read', path: relativeTo(root, file) });
+      const stats = await fs.stat(file);
+      if (!stats.isFile()) return { ok: false, output: 'Это не файл' };
+      if (stats.size > 2 * 1024 * 1024) return { ok: false, output: `Файл ${Math.round(stats.size / 1024)} КБ — слишком большой, ищи в нём через search` };
+      const buffer = await fs.readFile(file);
+      if (buffer.subarray(0, 8000).includes(0)) return { ok: false, output: 'Двоичный файл — прочитать как текст нельзя' };
+      const lines = buffer.toString('utf8').split('\n');
+      const start = Math.max(1, Number(args.offset) || 1);
+      const count = Math.min(2000, Math.max(1, Number(args.limit) || 2000));
+      const slice = lines.slice(start - 1, start - 1 + count).map((line, index) => `${start + index}\t${line.length > 2000 ? `${line.slice(0, 2000)}…` : line}`);
+      return { ok: true, output: `${slice.join('\n')}${start - 1 + count < lines.length ? `\n… ещё ${lines.length - (start - 1 + count)} строк (offset=${start + count})` : ''}` };
+    }
+    if (name === 'search') {
+      const dir = await toolPath(root, args.path || '.');
+      show({ kind: 'tool', id, tool: 'search', text: String(args.pattern || ''), path: relativeTo(root, dir) });
+      let pattern;
+      try { pattern = new RegExp(String(args.pattern || ''), 'i'); } catch (error) { return { ok: false, output: `Неверное выражение: ${error.message}` }; }
+      const only = args.glob ? globRegex(args.glob) : null;
+      const { entries } = await walk(dir);
+      const found = [];
+      for (const entry of entries) {
+        if (entry.dir || entry.size > 1024 * 1024 || (only && !only.test(path.basename(entry.path)))) continue;
+        const buffer = await fs.readFile(path.join(dir, entry.path)).catch(() => null);
+        if (!buffer || buffer.subarray(0, 8000).includes(0)) continue;
+        const lines = buffer.toString('utf8').split('\n');
+        for (let index = 0; index < lines.length && found.length < 100; index += 1) if (pattern.test(lines[index])) found.push(`${path.join(relativeTo(root, dir) === '.' ? '' : relativeTo(root, dir), entry.path)}:${index + 1}: ${lines[index].trim().slice(0, 300)}`);
+        if (found.length >= 100) break;
+      }
+      return { ok: true, output: found.length ? `${found.join('\n')}${found.length >= 100 ? '\n… показаны первые 100' : ''}` : 'Ничего не найдено' };
+    }
+    if (name === 'write_file' && mode !== 'read') {
+      const file = await toolPath(root, String(args.path || ''), true);
+      const content = String(args.content ?? '');
+      const before = await fs.readFile(file, 'utf8').catch(() => null);
+      show({ kind: 'tool', id, tool: before === null ? 'write' : 'edit', path: relativeTo(root, file), diff: before === null ? content.split('\n').slice(0, 40).map(text => ({ type: '+', text: clip(text, 300) })) : lineDiff(before, content) });
+      await fs.writeFile(file, content);
+      return { ok: true, output: `${before === null ? 'Создан' : 'Переписан'} ${relativeTo(root, file)} (${content.split('\n').length} строк)` };
+    }
+    if (name === 'edit_file' && mode !== 'read') {
+      const file = await toolPath(root, String(args.path || ''));
+      const text = await fs.readFile(file, 'utf8');
+      const oldText = String(args.old_text ?? '');
+      const newText = String(args.new_text ?? '');
+      if (!oldText) return { ok: false, output: 'old_text пустой — чтобы создать файл, используй write_file' };
+      const count = text.split(oldText).length - 1;
+      if (!count) return { ok: false, output: 'old_text не найден в файле — прочитай файл и скопируй фрагмент точно, с отступами' };
+      if (count > 1 && !args.replace_all) return { ok: false, output: `old_text встречается ${count} раз — добавь строки вокруг, чтобы он стал уникальным, или задай replace_all` };
+      show({ kind: 'tool', id, tool: 'edit', path: relativeTo(root, file), diff: lineDiff(oldText, newText) });
+      await fs.writeFile(file, args.replace_all ? text.split(oldText).join(newText) : text.replace(oldText, () => newText));
+      return { ok: true, output: `Изменён ${relativeTo(root, file)}${count > 1 ? ` (${count} мест)` : ''}` };
+    }
+    if (name === 'run_command' && mode === 'full') {
+      const line = String(args.command || '').trim();
+      if (!line) return { ok: false, output: 'Пустая команда' };
+      show({ kind: 'tool', id, tool: 'bash', command: clip(line, 1500) });
+      return await shellRun(line, root, Math.min(600, Math.max(5, Number(args.timeout_seconds) || 120)) * 1000, command.taskId);
+    }
+    return { ok: false, output: `Инструмент ${name} недоступен в режиме «${mode}»` };
+  } catch (error) {
+    if (!shown) show({ kind: 'tool', id, tool: 'other', name: name || 'tool', text: clip(JSON.stringify(args), 300) });
+    return { ok: false, output: error.message };
+  }
+}
+
+// A command of the model in the shell of this system, in the project folder; stopping the task stops it too.
+function shellRun(line, cwd, timeout, taskId) {
+  return new Promise(resolve => {
+    const windows = process.platform === 'win32';
+    const shell = windows ? (process.env.ComSpec || 'cmd.exe') : existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh';
+    const child = spawn(shell, windows ? ['/d', '/s', '/c', line] : ['-lc', line], { cwd, env: { ...process.env, PROSTIM_AGENT: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let output = '';
+    const add = chunk => { output = (output + chunk.toString('utf8')).slice(-40000); };
+    child.stdout.on('data', add);
+    child.stderr.on('data', add);
+    const timer = setTimeout(() => { output += `\n… команда шла дольше ${Math.round(timeout / 1000)} с и остановлена`; child.kill('SIGTERM'); }, timeout);
+    const entry = tasks.get(taskId);
+    const previous = entry?.cancel;
+    if (entry) entry.cancel = () => { previous?.(); child.kill('SIGTERM'); };
+    child.on('error', error => { clearTimeout(timer); resolve({ ok: false, output: error.message }); });
+    child.on('close', code => { clearTimeout(timer); if (entry) entry.cancel = previous; resolve({ ok: code === 0, output: `${clip(output.trim(), API_OUTPUT) || '(нет вывода)'}\n[код выхода ${code}]` }); });
+  });
+}
+
+// One answer of the model, streamed: its text, its reasoning and its tool calls put together from the pieces.
+async function apiTurn(target, body, signal, onText) {
+  const response = await fetch(target.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(target.key ? { Authorization: `Bearer ${target.key}` } : {}), 'User-Agent': `prostim-agent/${VERSION}` }, body: JSON.stringify(body), signal });
+  if (!response.ok) {
+    const raw = await response.text().catch(() => '');
+    let message = raw;
+    try { const data = JSON.parse(raw); message = data?.error?.message || data?.message || (Array.isArray(data) ? data[0]?.error?.message : '') || raw; } catch {}
+    throw Object.assign(new Error(clip(message || `HTTP ${response.status}`, 2000)), { status: response.status });
+  }
+  const message = { role: 'assistant', content: '', tool_calls: [] };
+  let reasoning = '';
+  let usage = null;
+  let finish = '';
+  const take = chunk => {
+    if (chunk.usage) usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (!choice) return;
+    if (choice.finish_reason) finish = choice.finish_reason;
+    const delta = choice.delta || choice.message || {};
+    if (typeof delta.content === 'string') { message.content += delta.content; onText?.(); }
+    if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
+    else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
+    for (const part of delta.tool_calls || []) {
+      const at = Number.isInteger(part.index) ? part.index : message.tool_calls.length;
+      const call = message.tool_calls[at] ||= { id: '', type: 'function', function: { name: '', arguments: '' } };
+      if (part.id) call.id = part.id;
+      if (part.function?.name) call.function.name += part.function.name;
+      if (part.function?.arguments) call.function.arguments += part.function.arguments;
+      // Gemini signs its thoughts in tool calls and wants the signature back: other fields go along as they came.
+      for (const [key, value] of Object.entries(part)) if (!['index', 'id', 'type', 'function'].includes(key)) call[key] = value;
+    }
+  };
+  const type = response.headers.get('content-type') || '';
+  if (!type.includes('text/event-stream')) take(await response.json());
+  else {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for await (const chunk of response.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try { take(JSON.parse(data)); } catch {}
+      }
+    }
+  }
+  message.tool_calls = message.tool_calls.filter(call => call.function.name).map((call, index) => ({ ...call, id: call.id || `call_${Date.now().toString(36)}_${index}` }));
+  if (!message.tool_calls.length) delete message.tool_calls;
+  if (!message.content) message.content = message.tool_calls ? null : '';
+  return { message, reasoning, usage, finish };
+}
+
+const chatFile = (workspace, id) => path.join(workspace.dir, '.prostim', 'chats', `${id.replace(/[^\w-]/g, '')}.json`);
+
+// Old tool outputs make way when the conversation grows too long: the model keeps the steps, not every byte.
+function trimHistory(messages) {
+  let size = JSON.stringify(messages).length;
+  for (const message of messages) {
+    if (size <= API_HISTORY) break;
+    if (message.role === 'tool' && typeof message.content === 'string' && message.content.length > 400) {
+      size -= message.content.length - 60;
+      message.content = '[старый вывод инструмента скрыт, чтобы беседа поместилась — повтори вызов, если он нужен]';
+    }
+  }
+  return messages;
+}
+
+async function runApi(command, workspace, mode, engine, emitter) {
+  const provider = /^cloud-(deepseek|gemini|custom)$/.exec(engine.id)?.[1] || '';
+  if (provider && !cloudAccess?.token) {
+    emitter.push({ kind: 'error', text: `${CHAT_PROVIDER_NAMES[provider]} сейчас недоступна для этого компьютера`, hint: 'Добавь свой ключ в «ИИ-мир → Подключить» → «Свой ключ API» или выбери другой движок.' });
+    return 'error';
+  }
+  // In the cloud the site picks the model and counts the cost; on this computer the agent asks the model itself.
+  const model = API_MODEL.test(command.model || '') ? command.model : provider ? '' : engine.model || engine.models?.[0]?.id || '';
+  const target = provider
+    ? { url: `${new URL(cloudAccess.chat?.base || '/llm/chat', config.server).href.replace(/\/$/, '')}/${provider}/v1/chat/completions`, key: cloudToken(command.taskId) }
+    : { url: `${engine.base}/chat/completions`, key: engine.key || '' };
+  const abort = new AbortController();
+  const entry = tasks.get(command.taskId);
+  if (entry) entry.cancel = () => { emitter.cancelled = true; abort.abort(); };
+  const limit = setTimeout(() => { emitter.push({ kind: 'error', text: 'Задача шла дольше 45 минут и остановлена' }); emitter.cancelled = true; abort.abort(); }, 45 * 60 * 1000);
+  const started = Date.now();
+  const sessionId = command.sessionId && /^api-[\w-]+$/.test(command.sessionId) ? command.sessionId : `api-${randomUUID().slice(0, 18)}`;
+  const saved = command.sessionId ? await readJson(chatFile(workspace, sessionId)) : null;
+  const history = Array.isArray(saved?.messages) ? saved.messages : [];
+  const messages = [{ role: 'system', content: apiSystem(command, workspace, mode) }, ...history, { role: 'user', content: command.prompt }];
+  const tools = apiTools(mode);
+  emitter.push({ kind: 'start', engine: engine.id, model: model || (provider ? CHAT_PROVIDER_NAMES[provider] : ''), sessionId, version: VERSION, mode });
+  let last = '';
+  let turns = 0;
+  let tokens = 0;
+  let status = 'done';
+  try {
+    for (; turns < API_STEPS; turns += 1) {
+      if (emitter.cancelled) break;
+      const body = { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
+      const { message, reasoning, usage } = await apiTurn(target, body, abort.signal);
+      tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
+      if (reasoning.trim()) emitter.push({ kind: 'thinking', text: clip(reasoning, 12000) });
+      if (message.content?.trim()) { last = message.content; emitter.push({ kind: 'text', text: clip(message.content, 12000) }); }
+      messages.push(message);
+      if (!message.tool_calls) break;
+      for (const call of message.tool_calls) {
+        if (emitter.cancelled) break;
+        const result = await runApiTool(call, workspace, mode, emitter, command);
+        emitter.push({ kind: 'tool_result', id: call.id, ok: result.ok, output: clip(result.output, 4000) });
+        messages.push({ role: 'tool', tool_call_id: call.id, content: clip(result.output, API_OUTPUT) });
+      }
+    }
+    if (turns >= API_STEPS) emitter.push({ kind: 'notice', text: `Модель сделала ${API_STEPS} шагов — задача остановлена, продолжи её следующим сообщением` });
+  } catch (error) {
+    if (emitter.cancelled || abort.signal.aborted) status = 'cancelled';
+    else {
+      status = 'error';
+      const text = error.message || 'Модель не ответила';
+      const hint = error.status === 401 ? (provider ? 'Ключ не подошёл — проверь его в «ИИ-мир → Подключить» → «Свой ключ API».' : 'Модель не приняла ключ: перезапусти агент с --model-key.')
+        : error.status === 402 || /balance|quota|credit/i.test(text) ? 'На ключе закончились деньги или квота.'
+        : /tool|function/i.test(text) && !provider ? 'Эта модель, похоже, не умеет вызывать инструменты — выбери модель с поддержкой tools (например qwen3-coder или llama3.1).'
+        : error.cause?.code === 'ECONNREFUSED' ? 'Модель не запущена: включи Ollama или LM Studio.' : '';
+      emitter.push({ kind: 'error', text: clip(text, 3000), hint });
+    }
+  } finally {
+    clearTimeout(limit);
+  }
+  // The chat is kept without its system part, so the next task gets the notes of its own time.
+  await fs.mkdir(path.dirname(chatFile(workspace, sessionId)), { recursive: true }).catch(() => {});
+  await fs.writeFile(chatFile(workspace, sessionId), JSON.stringify({ engine: engine.id, model, at: Date.now(), messages: messages.slice(1) })).catch(() => {});
+  if (status === 'cancelled' || emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
+  if (status === 'error') return 'error';
+  emitter.push({ kind: 'done', ok: true, text: clip(last, 12000), durationMs: Date.now() - started, turns: turns + 1, tokens, sessionId });
+  return 'done';
+}
+
 function engineFor(id) {
   const available = orderedEngines();
   return available.find(engine => engine.id === id && engine.ok) || available.find(engine => engine.ok) || available.find(engine => engine.id === 'demo');
@@ -950,9 +1437,15 @@ async function runTask(command, workspace, emitter) {
       if (cloudAccess?.openai) status = await runCodex(command, workspace, mode, engine, emitter, cloudAccess);
       else { emitter.push({ kind: 'error', text: 'Облако GPT сейчас недоступно для этого компьютера', hint: 'Перезапусти агент или выбери другой движок.' }); status = 'error'; }
     }
+    else if (/^cloud-(deepseek|gemini|custom)$/.test(engine.id) || ['ollama', 'lmstudio', 'api'].includes(engine.id)) status = await runApi(command, workspace, mode, engine, emitter);
     else status = await runDemo(command, workspace, emitter);
   } finally {
     await stopOutbox();
+  }
+  // The AI may have rewritten the post or written an update: they go out when the task is done, before the answer.
+  if (status === 'done') {
+    await publishAiPost(command, workspace, emitter).catch(error => emitter.push({ kind: 'notice', text: `Пост не изменён: ${error.message}` }));
+    await publishAiUpdate(command, workspace, emitter).catch(error => emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${error.message}` }));
   }
   const after = await folderSnapshot(workspace.dir);
   const changed = after ? [...after.entries()].filter(([file, entry]) => before?.get(file)?.key !== entry.key).map(([file, entry]) => ({ path: file, status: entry.status })) : [];
@@ -1051,7 +1544,7 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // On the person's own account the model and the level of reasoning chosen on the site go to Claude Code;
   // without them it runs what its settings say. In the cloud the site applies them itself.
   const choice = env ? [] : [...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) && engine.efforts?.length ? ['--effort', command.effort] : [])];
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, '--append-system-prompt', OUTBOX_NOTE, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   bindCancel(command.taskId, emitter);
   let finished = null;
   // Tool names by call: a picture in the answer of a browser or screen tool is a screenshot for the person;
@@ -1112,7 +1605,7 @@ function codexCloudArgs(access) {
 }
 
 async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
-  const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${OUTBOX_NOTE}`;
+  const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${systemNote(command)}`;
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
   // Codex has three levels of reasoning: the top two of the site's become its highest.
   const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];

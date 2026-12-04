@@ -69,10 +69,33 @@ export const CLOUD_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-hai
 export const CLOUD_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Codex speaks the Responses API, whose reasoning has three levels: the top two of ours become its highest.
 const GPT_EFFORT = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' };
-const PROVIDERS = ['claude', 'gpt'];
+// Chat models through the OpenAI Chat Completions API: DeepSeek, Gemini and any compatible service (a person's
+// own address). With them the agent runs its own loop of tools (agent 0.15.0): nothing has to be installed on
+// the computer. Our keys for them come from the environment; until they are set, only own keys work.
+// Prices are list prices per million tokens; the cached input of DeepSeek and Gemini is cheaper.
+export const CHAT_PROVIDERS = {
+  deepseek: {
+    name: 'DeepSeek', base: 'https://api.deepseek.com/v1', env: 'CLOUD_DEEPSEEK_API_KEY', efforts: [],
+    models: [{ id: 'deepseek-chat', name: 'DeepSeek V3', note: 'быстрая, для обычных задач' }, { id: 'deepseek-reasoner', name: 'DeepSeek R', note: 'думает перед ответом' }],
+    price: () => ({ input: 0.28, cached: 0.028, output: 0.42 })
+  },
+  gemini: {
+    name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', env: 'CLOUD_GEMINI_API_KEY', efforts: ['low', 'medium', 'high'],
+    models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', note: 'сильная, для сложных задач' }, { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', note: 'быстрая и дешёвая' }, { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite', note: 'для простых задач' }],
+    price: model => (/flash-lite/.test(model) ? { input: 0.1, cached: 0.025, output: 0.4 } : /flash/.test(model) ? { input: 0.3, cached: 0.075, output: 2.5 } : /2\.5-pro/.test(model) ? { input: 1.25, cached: 0.31, output: 10 } : { input: 2, cached: 0.2, output: 12 })
+  },
+  custom: { name: 'Своя модель', base: '', env: '', efforts: [], models: [], price: () => ({ input: 0, cached: 0, output: 0 }) }
+};
+export const CHAT_IDS = Object.keys(CHAT_PROVIDERS);
+// The engine of each chat provider on the site, and back.
+export const chatEngine = provider => `cloud-${provider}`;
+export const chatProviderOf = engine => (/^cloud-(deepseek|gemini|custom)$/.exec(String(engine || '')) || [])[1] || '';
+const PROVIDERS = ['claude', 'gpt', ...CHAT_IDS];
 // What a key of each provider looks like, so a typo is caught before the provider is asked.
-const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/ };
-const PROVIDER_NAMES = { claude: 'Anthropic', gpt: 'OpenAI' };
+const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/, deepseek: /^sk-[\w-]{16,200}$/, gemini: /^[\w-]{30,80}$/ };
+const PROVIDER_NAMES = { claude: 'Anthropic', gpt: 'OpenAI', deepseek: 'DeepSeek', gemini: 'Google AI Studio', custom: 'сервис' };
+// A provider of the agent's own loop goes through the chat route; Claude and GPT through the programs.
+const isChat = provider => CHAT_IDS.includes(provider);
 // Keys of other services are not shaped like the providers' own: any token without spaces.
 const OTHER_KEY_SHAPE = /^[\w.:+/=-]{16,400}$/;
 const MODEL_SHAPE = /^[\w.:/@-]{1,100}$/;
@@ -99,7 +122,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   const key = () => env.CLOUD_ANTHROPIC_API_KEY || env.ANTHROPIC_API_KEY || '';
   const openaiKey = () => env.CLOUD_OPENAI_API_KEY || env.OPENAI_API_KEY || '';
   const openaiBase = () => String(env.CLOUD_OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-  const anyKey = () => Boolean(key() || openaiKey());
+  const chatKey = provider => (CHAT_PROVIDERS[provider]?.env ? env[CHAT_PROVIDERS[provider].env] || '' : '');
+  const anyKey = () => Boolean(key() || openaiKey() || CHAT_IDS.some(chatKey));
   // Model calls per computer per minute: a busy agent loop makes one call per step, a runaway one is cut off.
   const rate = limiter(Number(env.CLOUD_RATE ?? 120), 60 * 1000);
   const model = () => env.CLOUD_MODEL || 'claude-opus-5-5';
@@ -220,9 +244,9 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
 
   // When Anthropic or OpenAI says the service's own account has no money left, the cloud on our key is
   // off for a while for everyone, so tasks are not sent only to fail. A new key and a restart clear it.
-  const creditOut = { claude: 0, gpt: 0 };
+  const creditOut = { claude: 0, gpt: 0, deepseek: 0, gemini: 0, custom: 0 };
   const CREDIT_PAUSE = 10 * 60 * 1000;
-  const outOfCredit = provider => Date.now() - creditOut[provider] < CREDIT_PAUSE;
+  const outOfCredit = provider => Date.now() - (creditOut[provider] || 0) < CREDIT_PAUSE;
   const creditMessage = error => /credit balance|insufficient_quota|billing|quota exceeded|exceeded your current quota/i.test(JSON.stringify(error || {}));
 
   const blockedCountry = address => {
@@ -301,9 +325,71 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
       includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100,
-      models: modelList(user.id), gptModels: gptModelList(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
-      paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt') }
+      models: modelList(user.id), gptModels: gptModelList(user.id), chat: chatView(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
+      paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt'), deepseek: outOfCredit('deepseek'), gemini: outOfCredit('gemini') }
     };
+  }
+
+  /* The chat providers: which models each one has for this person — the provider's own list when a key can
+     ask for it (kept six hours), otherwise the known ones — and the price per million tokens. */
+  const modelCache = new Map();
+  const MODEL_TTL = 6 * 60 * 60 * 1000;
+  // What the cloud would call for this person: their own key first, then ours. null when neither is there.
+  function chatTarget(userId, provider) {
+    const own = ownEntry(userId, provider);
+    if (own) return { key: own.key, base: own.base || CHAT_PROVIDERS[provider].base, model: own.model || '', own: true };
+    const ours = chatKey(provider);
+    return ours && CHAT_PROVIDERS[provider].base ? { key: ours, base: CHAT_PROVIDERS[provider].base, model: '', own: false } : null;
+  }
+  const cacheKey = target => createHash('sha256').update(`${target.base}|${target.key}`).digest('hex').slice(0, 24);
+  // The models a provider lists, cut to the ones that write text: no embeddings, pictures, speech or video.
+  function listedModels(provider, data) {
+    const known = new Map(CHAT_PROVIDERS[provider].models.map(item => [item.id, item]));
+    return (Array.isArray(data?.data) ? data.data : [])
+      .map(item => String(item?.id || '').replace(/^models\//, ''))
+      .filter(id => MODEL_SHAPE.test(id))
+      .filter(id => provider !== 'gemini' || (/^gemini-/.test(id) && !/embed|image|tts|audio|live|vision|aqa|thinking-exp/.test(id)))
+      .filter((id, index, all) => all.indexOf(id) === index)
+      .sort((left, right) => (known.has(right) - known.has(left)) || right.localeCompare(left, undefined, { numeric: true }))
+      .slice(0, 24)
+      .map(id => known.get(id) || { id, name: id, note: '' });
+  }
+  async function refreshModels(provider, target) {
+    const keyId = cacheKey(target);
+    const cached = modelCache.get(keyId);
+    if (cached?.pending || (cached && Date.now() - cached.at < MODEL_TTL)) return cached?.models || null;
+    modelCache.set(keyId, { ...(cached || {}), pending: true, at: cached?.at || 0, models: cached?.models || null });
+    let models = null;
+    try {
+      if (!target.own || !target.base || (await publicHost(target.base))) {
+        const answer = await fetch(`${target.base}/models`, { headers: { Authorization: `Bearer ${target.key}` }, signal: AbortSignal.timeout(15000), redirect: 'error' });
+        if (answer.ok) models = listedModels(provider, await answer.json());
+      }
+    } catch {}
+    modelCache.set(keyId, { at: Date.now(), models: models?.length ? models : cached?.models || null });
+    return models;
+  }
+  function chatModels(userId, provider) {
+    const target = chatTarget(userId, provider);
+    const fallback = CHAT_PROVIDERS[provider].models;
+    if (!target) return fallback;
+    const cached = modelCache.get(cacheKey(target));
+    if (!cached || Date.now() - cached.at >= MODEL_TTL) refreshModels(provider, target).catch(() => {});
+    const listed = cached?.models?.length ? cached.models : fallback;
+    // The model named with an own key comes first, even when the service does not list it.
+    if (target.model && !listed.some(item => item.id === target.model)) return [{ id: target.model, name: target.model, note: 'из ключа' }, ...listed];
+    return listed.length ? listed : target.model ? [{ id: target.model, name: target.model, note: '' }] : [];
+  }
+  function chatView(userId) {
+    return Object.fromEntries(CHAT_IDS.map(provider => {
+      const target = chatTarget(userId, provider);
+      const at = value => round(target?.own ? value : ours(value), 3);
+      const models = chatModels(userId, provider).map(item => {
+        const price = CHAT_PROVIDERS[provider].price(item.id);
+        return { ...item, ...(provider === 'custom' ? {} : { input: at(price.input), output: at(price.output), cacheRead: at(price.cached) }) };
+      });
+      return [provider, { name: CHAT_PROVIDERS[provider].name, available: Boolean(target), own: Boolean(target?.own), service: Boolean(chatKey(provider)), host: target?.own && provider === 'custom' ? hostOf(target.base) : '', models, efforts: CHAT_PROVIDERS[provider].efforts }];
+    }));
   }
 
   // The Claude models a task may ask for and their price per million tokens: ours on our key, the
@@ -329,15 +415,16 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     return [{ id: 'gpt', name, input: at(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), output: at(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)), cacheRead: at(Number(env.CLOUD_OPENAI_PRICE_CACHED ?? 0.2)), cacheWrite: null, own: Boolean(own) }];
   }
 
+  const chatNames = Object.fromEntries(CHAT_IDS.flatMap(provider => CHAT_PROVIDERS[provider].models.map(item => [item.id, item.name])));
   function usageLines(entry) {
-    return Object.entries(entry.models || {}).map(([id, line]) => ({ id, name: MODEL_NAMES[id] || id, ...line, usd: round(line.usd, 4), ownUsd: round(line.ownUsd, 4) })).sort((left, right) => (right.usd + right.ownUsd) - (left.usd + left.ownUsd));
+    return Object.entries(entry.models || {}).map(([id, line]) => ({ id, name: MODEL_NAMES[id] || chatNames[id] || id, ...line, usd: round(line.usd, 4), ownUsd: round(line.ownUsd, 4) })).sort((left, right) => (right.usd + right.ownUsd) - (left.usd + left.ownUsd));
   }
 
   // The person's last tasks that used the cloud this month: what each one cost.
   function recentTasks(userId) {
     const since = Date.parse(`${month()}-01T00:00:00Z`);
     return Object.values(D.tasks || {}).filter(task => task.userId === userId && task.cloud && task.createdAt >= since).sort((left, right) => right.createdAt - left.createdAt).slice(0, 12)
-      .map(task => ({ id: task.id, workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', prompt: String(task.prompt || '').split('\n')[0].slice(0, 90), model: MODEL_NAMES[task.cloud.model] || task.cloud.model || '', effort: task.effort || '', usd: round(task.cloud.usd, 4), input: task.cloud.input, output: task.cloud.output, own: Boolean(task.cloud.own), at: task.createdAt }));
+      .map(task => ({ id: task.id, workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', prompt: String(task.prompt || '').split('\n')[0].slice(0, 90), model: MODEL_NAMES[task.cloud.model] || chatNames[task.cloud.model] || task.cloud.model || '', effort: task.effort || '', usd: round(task.cloud.usd, 4), input: task.cloud.input, output: task.cloud.output, own: Boolean(task.cloud.own), at: task.createdAt }));
   }
 
   // Our prices per million tokens in dollars, for the models the cloud runs.
@@ -350,16 +437,24 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       }
     }
     if (openaiKey()) list.push({ name: env.CLOUD_OPENAI_MODEL || 'GPT (Codex)', input: round(ours(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), 2), output: round(ours(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)), 2) });
+    for (const provider of CHAT_IDS) {
+      if (!chatKey(provider)) continue;
+      const first = CHAT_PROVIDERS[provider].models[0];
+      const price = CHAT_PROVIDERS[provider].price(first.id);
+      list.push({ name: first.name, input: round(ours(price.input), 2), output: round(ours(price.output), 2) });
+    }
     return list;
   }
 
   // Why a cloud task cannot start for this person right now, or '' when it can.
   function refusal(user, address, provider = 'claude') {
     const own = Boolean(user && ownKey(user.id, provider));
-    if (!own && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако dotop пока не включено — можно добавить свой ключ API в ИИ-мире';
+    if (!own && provider === 'custom') return 'Добавь адрес и ключ своей модели: «ИИ-мир → Подключить» → «Свой ключ API» → «Своя модель»';
+    if (!own && isChat(provider) && !chatKey(provider)) return `${CHAT_PROVIDERS[provider].name} от dotop скоро — пока добавь свой ключ ${CHAT_PROVIDERS[provider].name}: «ИИ-мир → Подключить» → «Свой ключ API»`;
+    if (!own && !isChat(provider) && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако dotop пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
     if (own) return '';
-    if (outOfCredit(provider)) return `Облако dotop · ${provider === 'gpt' ? 'GPT' : 'Claude'} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
+    if (outOfCredit(provider)) return `Облако dotop · ${provider === 'gpt' ? 'GPT' : provider === 'claude' ? 'Claude' : CHAT_PROVIDERS[provider].name} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
     // The month's included amount first, then the balance; refused only when both are spent.
     if (user && usageOf(user.id).usd >= limitFor(user) && balanceOf(user) <= 0) {
       if (!hasPlus(user) && limits.free() <= 0) return 'Облако dotop — по балансу или в Плюсе: пополни баланс или подключи Плюс';
@@ -376,13 +471,16 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const ownGpt = Boolean(ownKey(ownerId, 'gpt'));
     const claude = ownClaude || Boolean(key());
     const gpt = ownGpt || Boolean(openaiKey());
-    if (!claude && !gpt) return null;
-    return { token: tokenFor(device), base: claude ? '/llm/anthropic' : '', model: ownClaude ? '' : model(), openai: gpt ? { base: '/llm/openai/v1', model: ownGpt ? '' : env.CLOUD_OPENAI_MODEL || '' } : null };
+    const chat = Object.fromEntries(CHAT_IDS.map(provider => [provider, Boolean(chatTarget(ownerId, provider))]));
+    if (!claude && !gpt && !Object.values(chat).some(Boolean)) return null;
+    return { token: tokenFor(device), base: claude ? '/llm/anthropic' : '', model: ownClaude ? '' : model(), openai: gpt ? { base: '/llm/openai/v1', model: ownGpt ? '' : env.CLOUD_OPENAI_MODEL || '' } : null, chat: { base: '/llm/chat', ...chat } };
   }
 
   // How a computer's cloud engines read for its owner: named after the own key when there is one, and
   // not offered when the owner cannot use them (no Plus, no key), so a task is not sent only to be refused.
   function engineView(engine, user, mine = true) {
+    const chat = chatProviderOf(engine.id);
+    if (chat) return chatEngineView(engine, user, chat, mine);
     if (engine.id !== 'cloud' && engine.id !== 'cloud-gpt') return engine;
     const provider = engine.id === 'cloud-gpt' ? 'gpt' : 'claude';
     const own = user ? ownEntry(user.id, provider) : null;
@@ -395,6 +493,19 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     return why && engine.ok ? { ...engine, ok: false, note: why } : engine;
   }
 
+  // A chat engine reads as its provider, with the models this person may ask it for (the agent cannot know them).
+  function chatEngineView(engine, user, provider, mine) {
+    const own = user ? ownEntry(user.id, provider) : null;
+    const name = CHAT_PROVIDERS[provider].name;
+    const label = own ? `${provider === 'custom' ? hostOf(own.base) || name : name} · ${mine ? 'свой ключ' : 'ключ владельца'}` : `Облако dotop · ${name}`;
+    const models = user ? chatModels(user.id, provider) : CHAT_PROVIDERS[provider].models;
+    const shaped = { ...engine, label, models: models.map(item => ({ id: item.id, name: item.name, note: item.note || '', efforts: CHAT_PROVIDERS[provider].efforts })), model: own?.model || models[0]?.id || '', efforts: CHAT_PROVIDERS[provider].efforts };
+    if (engine.outdated) return shaped;
+    if (user && D.cloudKeys[user.id]?.[provider] && !own && engine.ok) return { ...shaped, ok: false, note: `Свой ключ ${name} нужно добавить заново — сохранённый не читается. «ИИ-мир → Подключить» → «Свой ключ API»` };
+    const why = refusal(user, '', provider);
+    return why && engine.ok ? { ...shaped, ok: false, note: why } : shaped;
+  }
+
   // Asks the provider whether the key works: a list of models costs nothing. A key it refuses is not
   // kept; when the provider cannot be reached the key is kept, and the first task will tell.
   async function checkKey(provider, apiKey, base = '') {
@@ -405,7 +516,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
         await new Anthropic({ ...anthropicOptions(apiKey), ...(base ? { baseURL: base, fetchOptions: { redirect: 'error' } } : {}), timeout: 15000 }).models.list({ limit: 1 });
         return '';
       }
-      const answer = await fetch(`${base || openaiBase()}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000), redirect: 'error' });
+      const answer = await fetch(`${base || (isChat(provider) ? CHAT_PROVIDERS[provider].base : openaiBase())}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000), redirect: 'error' });
       if (answer.ok) return '';
       throw Object.assign(new Error('refused'), { status: answer.status });
     } catch (error) {
@@ -421,9 +532,12 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   async function saveKey(user, provider, value, address, options = {}) {
     if (!PROVIDERS.includes(provider)) refuse(404, 'Нет такого провайдера');
     const apiKey = String(value || '').trim();
-    const base = String(options.base || '').trim() ? normalizeBase(provider, options.base) : '';
+    // DeepSeek and Gemini have their own address; a model of one's own needs one.
+    if (provider === 'custom' && !String(options.base || '').trim()) refuse(400, 'Нужен адрес API своей модели — например https://сервис/v1');
+    const base = String(options.base || '').trim() && provider !== 'deepseek' && provider !== 'gemini' ? normalizeBase(provider, options.base) : '';
     const modelName = String(options.model || '').trim();
-    if (base ? !OTHER_KEY_SHAPE.test(apiKey) : !KEY_SHAPE[provider].test(apiKey)) refuse(400, base ? 'Ключ — строка без пробелов, как её выдал сервис' : provider === 'claude' ? 'Ключ Anthropic начинается с sk-ant-' : 'Ключ OpenAI начинается с sk-');
+    const keyHint = { claude: 'Ключ Anthropic начинается с sk-ant-', gpt: 'Ключ OpenAI начинается с sk-', deepseek: 'Ключ DeepSeek начинается с sk-', gemini: 'Ключ Gemini — строка из Google AI Studio, обычно начинается с AIza' }[provider];
+    if (base ? !OTHER_KEY_SHAPE.test(apiKey) : !KEY_SHAPE[provider].test(apiKey)) refuse(400, base ? 'Ключ — строка без пробелов, как её выдал сервис' : keyHint);
     if (modelName && !MODEL_SHAPE.test(modelName)) refuse(400, 'Название модели — без пробелов, как в документации сервиса');
     if (blockedCountry(address)) refuse(403, 'Облачный режим недоступен в твоём регионе — ключ не сохранён');
     if (base && !(await publicHost(base))) refuse(400, 'Этот адрес API недоступен с сервера — нужен публичный адрес https');
@@ -432,6 +546,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (why) refuse(400, why);
     D.cloudKeys[user.id] = { ...(D.cloudKeys[user.id] || {}), [provider]: { ...seal(apiKey), hint: apiKey.slice(-4), at: Date.now(), ...(base ? { base } : {}), ...(modelName ? { model: modelName } : {}) } };
     save();
+    // The provider's list of models is asked right away, so the picker shows them with the first task.
+    if (isChat(provider)) await refreshModels(provider, chatTarget(user.id, provider)).catch(() => {});
     return view(user, address);
   }
 
@@ -497,7 +613,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
 
   // Who is calling and whether they may: the same checks for Claude and for GPT.
   function admit(request, response, provider) {
-    const fail = provider === 'gpt' ? (status, type, message) => openaiError(response, status, type, message) : (status, type, message) => anthropicError(response, status, type, message);
+    const fail = provider !== 'claude' ? (status, type, message) => openaiError(response, status, type, message) : (status, type, message) => anthropicError(response, status, type, message);
     const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.authorization || '')?.[1];
     const device = deviceOf(request.headers['x-api-key'] || bearer);
     if (!device) { fail(401, 'authentication_error', 'Компьютер не подключён к dotop'); return null; }
@@ -578,14 +694,84 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
   // either way the task learns whose balance it was, so the person is told what to do.
   function noteCredit(provider, own, task) {
     if (!own) {
-      if (!outOfCredit(provider)) console.error(`cloud: на ключе ${PROVIDER_NAMES[provider]} у сервиса закончились деньги — пополни счёт или замени ключ (SSM /prostim/env/${provider === 'gpt' ? 'CLOUD_OPENAI_API_KEY' : 'CLOUD_ANTHROPIC_API_KEY'})`);
+      if (!outOfCredit(provider)) console.error(`cloud: на ключе ${PROVIDER_NAMES[provider]} у сервиса закончились деньги — пополни счёт или замени ключ (SSM /prostim/env/${provider === 'gpt' ? 'CLOUD_OPENAI_API_KEY' : provider === 'claude' ? 'CLOUD_ANTHROPIC_API_KEY' : CHAT_PROVIDERS[provider]?.env})`);
       creditOut[provider] = Date.now();
     }
     if (task) { task.cloudIssue = own ? 'own-credit' : 'credit'; save(); }
   }
 
+  // The agent's own loop → a chat model (DeepSeek, Gemini, a model of one's own) through the Chat Completions API.
+  // The model is the task's when the provider has it (any, on one's own key), otherwise the first one.
+  async function handleChat(request, response, pathname) {
+    const match = /^\/llm\/chat\/(deepseek|gemini|custom)\/v1\/chat\/completions$/.exec(pathname);
+    if (!match || request.method !== 'POST') return openaiError(response, 404, 'not_found', 'Не найдено');
+    const provider = match[1];
+    const who = admit(request, response, provider);
+    if (!who) return;
+    const target = chatTarget(who.user?.id, provider);
+    if (!target) return openaiError(response, 403, 'permission_error', refusal(who.user, '', provider) || 'Модель недоступна');
+    let body;
+    try { body = JSON.parse(await readBody(request)); } catch (error) { return openaiError(response, error.status || 400, 'invalid_request_error', error.status ? error.message : 'Нужен JSON'); }
+    const models = chatModels(who.user.id, provider);
+    const asked = String(who.task?.model || body.model || '');
+    body.model = models.some(item => item.id === asked) || (target.own && MODEL_SHAPE.test(asked)) ? asked : target.model || models[0]?.id || '';
+    if (!body.model) return openaiError(response, 400, 'invalid_request_error', 'Не задана модель — укажи её вместе с ключом');
+    const effort = GPT_EFFORT[who.task?.effort];
+    if (provider === 'gemini' && effort) body.reasoning_effort = effort;
+    if (body.stream) body.stream_options = { ...(body.stream_options || {}), include_usage: true };
+    if (target.own && provider === 'custom' && !(await publicHost(target.base))) return openaiError(response, 403, 'permission_error', 'Адрес API этого ключа недоступен с сервера');
+    const abort = new AbortController();
+    request.on('close', () => { if (!response.writableEnded) abort.abort(); });
+    let upstream;
+    try {
+      upstream = await fetch(`${target.base}/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${target.key}`, 'Content-Type': 'application/json', Accept: String(request.headers.accept || '*/*') }, body: JSON.stringify(body), signal: abort.signal, redirect: 'error' });
+    } catch (error) {
+      if (abort.signal.aborted) return response.end();
+      console.error(`cloud ${provider}:`, error?.message || error);
+      return openaiError(response, 502, 'api_error', 'Не удалось связаться с моделью — попробуй ещё раз');
+    }
+    const type = upstream.headers.get('content-type') || 'application/json';
+    response.writeHead(upstream.status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    const streamed = type.includes('text/event-stream');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let usage = null;
+    const chunks = [];
+    try {
+      for await (const chunk of upstream.body) {
+        response.write(chunk);
+        if (!streamed) { chunks.push(Buffer.from(chunk)); continue; }
+        buffer += decoder.decode(chunk, { stream: true });
+        let index;
+        while ((index = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line.startsWith('data:') || line === 'data: [DONE]') continue;
+          try { const event = JSON.parse(line.slice(5)); if (event.usage) usage = event.usage; } catch {}
+        }
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) console.error(`cloud ${provider} stream:`, error?.message || error);
+    }
+    response.end();
+    if (upstream.status >= 400) {
+      if (creditMessage(Buffer.concat(chunks).toString('utf8')) || upstream.status === 402) noteCredit(provider, target.own ? target : null, who.task);
+      return;
+    }
+    if (!streamed) { try { usage = JSON.parse(Buffer.concat(chunks).toString('utf8')).usage || null; } catch {} }
+    if (!usage) return;
+    // Chat usage in the shape the counter keeps: input without the cached part, the cached part, output.
+    const prompt = Number(usage.prompt_tokens) || 0;
+    const cached = Math.min(prompt, Number(usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens) || 0);
+    const output = Number(usage.completion_tokens) || 0;
+    const price = CHAT_PROVIDERS[provider].price(body.model);
+    const cost = ((prompt - cached) * price.input + cached * price.cached + output * price.output) / 1e6;
+    record(who.user.id, body.model, { input_tokens: prompt - cached, cache_read_input_tokens: cached, output_tokens: output }, cost, target.own, who.task);
+  }
+
   async function handle(request, response, pathname) {
     if (pathname.startsWith('/llm/openai/')) return handleOpenai(request, response, pathname);
+    if (pathname.startsWith('/llm/chat/')) return handleChat(request, response, pathname);
     const route = pathname === '/llm/anthropic/v1/messages' ? 'messages' : pathname === '/llm/anthropic/v1/messages/count_tokens' ? 'count' : '';
     if (request.method !== 'POST' || !route) return anthropicError(response, 404, 'not_found_error', 'Не найдено');
     const who = admit(request, response, 'claude');

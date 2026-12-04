@@ -13,7 +13,7 @@ import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
-import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml } from './page.js';
+import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, updateHasPage, updateCover, UPDATE_BLOCK_LIMIT } from './page.js';
 
 const main = document.querySelector('main');
 const topbar = document.querySelector('#topbar');
@@ -481,7 +481,7 @@ function unreadCount() {
 function render(force = true) {
   const current = route();
   if (current.section === 'project' && renderedView) {
-    if (projectById(current.page)) openProject(current.page);
+    openProjectRoute(current);
     return;
   }
   const section = current.section === 'project' ? 'feed' : current.section;
@@ -520,7 +520,14 @@ function render(force = true) {
     renderedView = key;
     afterRender(view, changedPage, current);
   }
-  if (current.section === 'project' && projectById(current.page)) openProject(current.page);
+  if (current.section === 'project') openProjectRoute(current);
+}
+
+// #/project/<id> opens the post; #/project/<id>/update/<uid> — the page of one of its updates.
+function openProjectRoute(current = route()) {
+  if (!projectById(current.page)) return;
+  if (current.extra === 'update' && current.more) openUpdatePage(current.page, current.more);
+  else openProject(current.page);
 }
 
 function markRead(id) {
@@ -3614,7 +3621,8 @@ function adminPublisherHtml(data) {
 // An update of the post as a Steam news post (Steamworks → «События и объявления»): a heading, the text with
 // list lines as a list, the version and a link back to the post.
 function steamNewsText(update, project) {
-  const lines = String(update.text || '').split('\n').map(line => line.trim()).filter(Boolean);
+  const source = update.blocks?.length ? updateTextFromBlocks(update.blocks, 3000) : update.text;
+  const lines = String(source || '').split('\n').map(line => line.trim()).filter(Boolean);
   const list = lines.filter(line => /^[-•—*]\s+/.test(line));
   const text = lines.filter(line => !/^[-•—*]\s+/.test(line));
   const origin = globalThis.location?.origin && globalThis.location.origin !== 'null' ? globalThis.location.origin : '';
@@ -3774,7 +3782,8 @@ async function openCloudUsage() {
   ].map(([mark, label, value, hint]) => `<div class="usage-card">${mark}<small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
   const rows = usage.length ? `<table class="usage-table"><thead><tr><th>Модель</th><th>Запросов</th><th>Вход</th><th>Выход</th><th>Из кэша</th><th>Стоимость</th></tr></thead><tbody>${usage.map(line => `<tr><td>${escapeHtml(shortModel(line.name))}</td><td>${line.requests}</td><td>${tokensText(line.input + line.cacheWrite)}</td><td>${tokensText(line.output)}</td><td>${tokensText(line.cacheRead)}</td><td>${moneyText(line.usd + line.ownUsd)}${line.ownUsd && !line.usd ? '<small> свой ключ</small>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td>Всего</td><td>${total.requests}</td><td>${tokensText(total.input)}</td><td>${tokensText(total.output)}</td><td>${tokensText(total.cacheRead)}</td><td>${moneyText(ours + own)}</td></tr></tfoot></table>` : '<p class="muted-line">В этом месяце облако ещё не работало.</p>';
   // Claude's models and GPT in one table; a row on a person's own key shows the provider's price.
-  const priced = [...(cloud?.models || []), ...(cloud?.gptModels || [])];
+  const chatPriced = Object.values(cloud?.chat || {}).filter(item => item.available).flatMap(item => (item.models || []).filter(model => model.input !== undefined).slice(0, 3).map(model => ({ name: model.name, input: model.input, output: model.output, cacheRead: model.cacheRead, cacheWrite: null, own: item.own })));
+  const priced = [...(cloud?.models || []), ...(cloud?.gptModels || []), ...chatPriced];
   const ownKey = priced.some(item => item.own);
   const cell = value => (value === null || value === undefined ? '—' : `$${value}`);
   const prices = priced.length ? `<table class="usage-table prices"><thead><tr><th>Модель</th><th>Вход</th><th>Выход</th><th>Чтение кэша</th><th>Запись в кэш</th></tr></thead><tbody>${priced.map(item => `<tr><td>${escapeHtml(shortModel(item.name))}${item.own ? ' <small>свой ключ</small>' : ''}</td><td>${cell(item.input)}</td><td>${cell(item.output)}</td><td>${cell(item.cacheRead)}</td><td>${cell(item.cacheWrite)}</td></tr>`).join('')}</tbody></table><p class="hub-hint">Цены за миллион токенов${ownKey ? '. Строки «свой ключ» — цены провайдера: деньги списывает он, а не облако.' : ', с наценкой облака.'} Повторно прочитанный контекст (кэш) стоит в разы дешевле обычного входа; у GPT запись в кэш бесплатна. Чем выше уровень рассуждений, тем больше выходных токенов и выше цена задачи.</p>` : '';
@@ -4040,7 +4049,8 @@ function renderConnect(method = '') {
       : `<div class="pair-status"><span class="dots"><i></i><i></i><i></i></span><div><b>Ждём устройство</b></div></div>`;
     body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : computerSetupHtml(expired, minutes, status);
   }
-  const models = active === 'pc' || active === 'phone' ? `${cloudCardHtml()}${active === 'pc' ? ownKeysHtml() : ''}` : '';
+  // Own keys work from any device and from the cloud PC: DeepSeek, Gemini and a model of one's own need no program.
+  const models = active === 'pc' || active === 'phone' ? `${cloudCardHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
   return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${picker}${body}${models}</div>`;
 }
 
@@ -4238,7 +4248,13 @@ function accessHtml(detail) {
 
 /* The engine of a task: where it runs and, in the cloud, which model and how hard it thinks */
 
-const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt';
+// DeepSeek, Gemini and a model of one's own in the cloud of dotop, and models on the computer itself (Ollama,
+// LM Studio, an address given to the agent): the agent runs them in its own loop of tools (agent 0.15.0).
+const chatProviderOf = id => (/^cloud-(deepseek|gemini|custom)$/.exec(String(id || '')) || [])[1] || '';
+const LOCAL_API_ENGINES = ['ollama', 'lmstudio', 'api'];
+const isApiEngine = id => Boolean(chatProviderOf(id)) || LOCAL_API_ENGINES.includes(id);
+const apiEngineNames = { 'cloud-deepseek': 'DeepSeek', 'cloud-gemini': 'Gemini', 'cloud-custom': 'Своя модель', ollama: 'Ollama', lmstudio: 'LM Studio', api: 'Своя модель' };
+const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt' || Boolean(chatProviderOf(id));
 const CLOUD_CHOICE_AGENT = '0.7.0';
 const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
 const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
@@ -4289,13 +4305,14 @@ function cloudChoiceOf(detail, engine) {
 // the levels each one has), and the task asks the program for the chosen ones. «Как в Claude Code» leaves the
 // model to the program's own settings. The choice is kept per folder and engine.
 const LOCAL_TUNE_AGENT = '0.9.0';
-const isLocalTunable = id => id === 'claude' || id === 'codex';
+const isLocalTunable = id => id === 'claude' || id === 'codex' || isApiEngine(id);
 const tuneKey = (workspaceId, engine) => isLocalTunable(engine) ? `${workspaceId}|${engine}` : workspaceId;
 const reportedEngine = (detail, engine) => (detail.device?.engines || []).find(item => item.id === engine);
-const programName = engine => engine === 'codex' ? 'Codex' : 'Claude Code';
+const programName = engine => engine === 'codex' ? 'Codex' : apiEngineNames[engine] || 'Claude Code';
 const onCloudPc = detail => detail.device?.platform === 'dotop-cloud';
 
 function tunable(detail, engine) {
+  if (isApiEngine(engine)) return (reportedEngine(detail, engine)?.models || []).length > 0;
   if (isCloudEngine(engine)) return agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
   return isLocalTunable(engine) && Array.isArray(reportedEngine(detail, engine)?.models);
 }
@@ -4305,10 +4322,12 @@ function localChoiceOf(detail, engine) {
   const key = tuneKey(detail.id, engine);
   const listed = reported.models || [];
   const current = listed.find(item => item.id === reported.model);
-  const models = [{ id: '', name: `Как в ${programName(engine)}`, note: reported.model ? `сейчас ${current?.name || reported.model}` : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
-  const model = models.some(item => item.id === ai.model?.[key]) ? ai.model[key] : '';
+  // A model of the agent's own loop has no «program settings» to fall back on: its first model is the default.
+  const api = isApiEngine(engine);
+  const models = api ? listed : [{ id: '', name: `Как в ${programName(engine)}`, note: reported.model ? `сейчас ${current?.name || reported.model}` : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
+  const model = models.some(item => item.id === ai.model?.[key]) ? ai.model[key] : api ? (models.some(item => item.id === reported.model) ? reported.model : models[0]?.id || '') : '';
   const picked = models.find(item => item.id === model);
-  const levels = engine === 'claude' ? reported.efforts || [] : picked?.efforts?.length ? picked.efforts : reported.efforts?.length ? reported.efforts : ['low', 'medium', 'high'];
+  const levels = engine === 'claude' ? reported.efforts || [] : api ? (picked?.efforts?.length ? picked.efforts : reported.efforts || []) : picked?.efforts?.length ? picked.efforts : reported.efforts?.length ? reported.efforts : ['low', 'medium', 'high'];
   const chosen = ai.effort?.[key];
   // A level the model does not have becomes the strongest one below it; nothing chosen — what the program runs.
   const below = effortNames[chosen] ? levels.filter(level => Object.keys(effortNames).indexOf(level) <= Object.keys(effortNames).indexOf(chosen)).pop() : '';
@@ -4370,8 +4389,8 @@ function tunePopHtml(detail, engine) {
   const close = `<button type="button" class="icon-btn tune-close" data-action="tune-close" aria-label="Закрыть">${icon('close')}</button>`;
   if (isLocalTunable(engine)) {
     const choice = localChoiceOf(detail, engine);
-    const models = `<div class="tune-models list" role="radiogroup" aria-label="Модель ${programName(engine)}">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-engine="${escapeHtml(engine)}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(item.name)}</b>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Расход — по подписке или ключу, с которым ${programName(engine)} вошёл ${onCloudPc(detail) ? 'на облачном ПК' : 'на компьютере'}</small>`;
-    return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'codex' ? 'code' : 'sparkle')}<b>${programName(engine)}</b><small>${onCloudPc(detail) ? 'облачный ПК · твой аккаунт' : `на компьютере «${escapeHtml(detail.device?.name || '')}»`}</small>${close}</div>${models}${tuneEffortHtml(id, engine, choice.levels, choice.effort)}</div>`;
+    const models = `<div class="tune-models list" role="radiogroup" aria-label="Модель ${programName(engine)}">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-engine="${escapeHtml(engine)}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(item.name)}</b>${item.note ? `<small>${escapeHtml(item.note)}</small>` : ''}${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">${chatProviderOf(engine) ? (/свой ключ|ключ владельца/.test(reportedEngine(detail, engine)?.label || '') ? 'Расход — по твоему ключу, по ценам провайдера' : 'Расход — из облака dotop: Плюс, потом баланс') : isApiEngine(engine) ? 'Модель работает на этом компьютере — бесплатно, без облака' : `Расход — по подписке или ключу, с которым ${programName(engine)} вошёл ${onCloudPc(detail) ? 'на облачном ПК' : 'на компьютере'}`}</small>`;
+    return `<div class="tune-pop" role="dialog" aria-label="Модель и рассуждения"><div class="tune-head">${icon(engine === 'codex' ? 'code' : 'sparkle')}<b>${programName(engine)}</b><small>${chatProviderOf(engine) ? 'облако dotop' : onCloudPc(detail) ? 'облачный ПК · твой аккаунт' : `на компьютере «${escapeHtml(detail.device?.name || '')}»`}</small>${close}</div>${models}${tuneEffortHtml(id, engine, choice.levels, choice.effort)}</div>`;
   }
   const choice = cloudChoiceOf(detail, engine);
   const kind = model => model.includes('opus') ? 'самая сильная' : model.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
@@ -4436,13 +4455,18 @@ function openEnginePicker(workspaceId) {
   const engine = ready.some(item => item.id === ai.engine[detail.id]) ? ai.engine[detail.id] : ready[0]?.id || 'demo';
   const choice = cloudChoiceOf(detail, 'cloud');
   const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
-  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(item.id === 'claude' ? 'sparkle' : item.id === 'codex' ? 'code' : item.id === 'demo' ? 'play' : 'cloud')}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? (item.id === 'demo' ? 'показывает шаги без модели' : isCloudEngine(item.id) ? 'через облако dotop' : 'на этом компьютере') : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
+  const rowIcon = id => id === 'claude' ? 'sparkle' : id === 'codex' ? 'code' : id === 'demo' ? 'play' : LOCAL_API_ENGINES.includes(id) ? 'box' : id === 'cloud-deepseek' ? 'wand' : id === 'cloud-gemini' ? 'star' : id === 'cloud-custom' ? 'key' : 'cloud';
+  const rowNote = item => item.id === 'demo' ? 'показывает шаги без модели' : chatProviderOf(item.id) ? `${(item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · ` : ''}через облако dotop` : isCloudEngine(item.id) ? 'через облако dotop' : LOCAL_API_ENGINES.includes(item.id) ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · бесплатно` : 'на этом компьютере';
+  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(rowIcon(item.id))}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? escapeHtml(rowNote(item)) : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
   const local = all.filter(item => !isCloudEngine(item.id));
   const claude = all.find(item => item.id === 'cloud');
   const gpt = all.find(item => item.id === 'cloud-gpt');
   let cloudPart = '';
   if (claude) cloudPart += row(claude);
   if (gpt) cloudPart += row(gpt);
+  const chats = all.filter(item => chatProviderOf(item.id));
+  cloudPart += chats.map(row).join('');
+  const keyLink = chats.some(item => !item.ok && !item.outdated) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}" data-action="close-modal">Добавить свой ключ DeepSeek, Gemini или своей модели</a> — платишь провайдеру сам</small>` : '';
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   // Claude Code and Codex of the computer: the second button holds their model too (agent 0.9.0); on a cloud
   // computer a program without a sign-in leads to «Свои аккаунты».
@@ -4450,7 +4474,7 @@ function openEnginePicker(workspaceId) {
   const signIn = programs.some(item => item.login && !item.ok) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/box" data-action="close-modal">Войти своим аккаунтом Claude или ChatGPT</a> — задачи пойдут по твоей подписке</small>` : '';
   const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}${keyLink}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
@@ -4508,7 +4532,8 @@ function turnExtrasHtml(task, detail) {
 function taskCostHtml(task) {
   // Whose money ran out, at which provider: Claude in the cloud is Anthropic, GPT is OpenAI.
   const gpt = task.engine === 'cloud-gpt';
-  const [provider, console_, other] = gpt ? ['OpenAI', 'platform.openai.com', 'Claude'] : ['Anthropic', 'console.anthropic.com', 'Codex'];
+  const chat = chatProviderOf(task.engine);
+  const [provider, console_, other] = chat === 'deepseek' ? ['DeepSeek', 'platform.deepseek.com', 'Claude'] : chat === 'gemini' ? ['Google', 'aistudio.google.com', 'Claude'] : chat ? ['сервиса своей модели', 'сайте сервиса', 'Claude'] : gpt ? ['OpenAI', 'platform.openai.com', 'Claude'] : ['Anthropic', 'console.anthropic.com', 'Codex'];
   const issue = task.cloudIssue === 'credit'
     ? `<p class="run-issue">${icon('coins')}<span><b>У облака dotop закончились деньги у ${provider}.</b> Это не твой баланс и не твой Плюс — счёт сервиса. Пока выбери ${other} или добавь свой ключ API, задача не списала ничего.</span></p>`
     : task.cloudIssue === 'own-credit' ? `<p class="run-issue">${icon('coins')}<span><b>На твоём ключе ${provider} закончились деньги.</b> Пополни баланс на ${console_} или убери ключ в «ИИ-мир → Подключить», чтобы работать через облако dotop.</span></p>` : '';
@@ -4775,7 +4800,7 @@ if (typeof window.addEventListener === 'function') window.addEventListener('pops
 
 /* Chats of a folder: the bar above the runs says which one is open and opens the others; «+» starts a new one.
    Between two turns where the program or the model changed, a quiet line says what the next one ran on. */
-const chatEngineNames = { claude: 'Claude Code', codex: 'Codex', cloud: 'Облако · Claude', 'cloud-gpt': 'Облако · GPT', demo: 'Демо' };
+const chatEngineNames = { claude: 'Claude Code', codex: 'Codex', cloud: 'Облако · Claude', 'cloud-gpt': 'Облако · GPT', 'cloud-deepseek': 'Облако · DeepSeek', 'cloud-gemini': 'Облако · Gemini', 'cloud-custom': 'Своя модель', ollama: 'Ollama', lmstudio: 'LM Studio', api: 'Своя модель', demo: 'Демо' };
 const turnModel = task => task.model || task.cloud?.model || (task.events || []).find(event => event.kind === 'start')?.model || '';
 
 function chatSwitchHtml(before, task) {
@@ -5036,8 +5061,13 @@ const cloudOpen = () => cloudFor('claude') || cloudFor('gpt');
 
 const ownKeyProviders = [
   ['claude', 'Claude', 'Anthropic · для Claude Code', 'sk-ant-…', 'https://console.anthropic.com/settings/keys', 'console.anthropic.com'],
-  ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com']
+  ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com'],
+  ['deepseek', 'DeepSeek', 'V3 и R — дёшево, без установки программ', 'sk-…', 'https://platform.deepseek.com/api_keys', 'platform.deepseek.com'],
+  ['gemini', 'Gemini', 'Google · Pro и Flash, без установки программ', 'AIza…', 'https://aistudio.google.com/apikey', 'aistudio.google.com'],
+  ['custom', 'Своя модель', 'Любой API, совместимый с OpenAI: OpenRouter, Together, vLLM на своём сервере', 'Ключ API', '', '']
 ];
+const ownKeyNames = { claude: 'Anthropic', gpt: 'OpenAI', deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'своей модели' };
+const ownEngineNames = { claude: 'Claude', gpt: 'GPT', deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'Своя модель' };
 
 // Own API keys: tasks go through dotop on the person's key. The key is never shown again, only its end.
 function ownKeysHtml() {
@@ -5046,8 +5076,11 @@ function ownKeysHtml() {
   const rows = ownKeyProviders.map(([provider, name, sub, placeholder, link, host]) => {
     const saved = cloud.own?.[provider];
     let state;
-    if (ai.ownKeyOpen === provider) {
-      const other = `<details class="own-key-other"><summary>Ключ другого сервиса (AgentRouter и похожие)</summary><input name="base-${provider}" type="url" inputmode="url" placeholder="${provider === 'gpt' ? 'Адрес API, например https://сервис/v1' : 'Адрес API, например https://сервис'}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API сервиса для ${name}"><input name="model-${provider}" placeholder="Модель — если сервис называет их по-своему" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><small>Сервис должен понимать API ${provider === 'gpt' ? 'OpenAI Responses — его использует Codex' : 'Anthropic Messages — его использует Claude Code'}. Запросы к нему идут с сервера dotop: если ключ привязан к IP, добавь в белый список исходящие IP сервера.</small></details>`;
+    if (ai.ownKeyOpen === provider && provider === 'custom') {
+      // A model of one's own: the address is required and the model is named; the key goes with them.
+      state = `<form id="own-key-${provider}" class="own-key-form custom" data-provider="${provider}"><input name="base-${provider}" type="url" inputmode="url" placeholder="Адрес API, например https://openrouter.ai/api/v1" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API своей модели" required><input name="model-${provider}" placeholder="Модель, например qwen/qwen3-coder" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><input name="key-${provider}" type="password" placeholder="Ключ API" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API своей модели" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button><small>Сервис должен понимать API OpenAI Chat Completions с инструментами (tools). Запросы идут с сервера dotop, поэтому адрес — публичный https. Модель на своём компьютере (Ollama, LM Studio, localhost) подключается в агенте: она появится сама, или запусти агент с --model-api.</small></form>`;
+    } else if (ai.ownKeyOpen === provider) {
+      const other = ['deepseek', 'gemini'].includes(provider) ? '' : `<details class="own-key-other"><summary>Ключ другого сервиса (AgentRouter и похожие)</summary><input name="base-${provider}" type="url" inputmode="url" placeholder="${provider === 'gpt' ? 'Адрес API, например https://сервис/v1' : 'Адрес API, например https://сервис'}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Адрес API сервиса для ${name}"><input name="model-${provider}" placeholder="Модель — если сервис называет их по-своему" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Модель"><small>Сервис должен понимать API ${provider === 'gpt' ? 'OpenAI Responses — его использует Codex' : 'Anthropic Messages — его использует Claude Code'}. Запросы к нему идут с сервера dotop: если ключ привязан к IP, добавь в белый список исходящие IP сервера.</small></details>`;
       state = `<form id="own-key-${provider}" class="own-key-form" data-provider="${provider}"><input name="key-${provider}" type="password" placeholder="${placeholder}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Ключ API ${name}" required><button class="btn btn-primary btn-sm" type="submit" ${ai.ownKeySaving ? 'disabled' : ''}>${ai.ownKeySaving ? 'Проверяем…' : 'Сохранить'}</button><button class="btn btn-ghost btn-sm" type="button" data-action="own-key-cancel">Отмена</button>${other}<small>Ключ создаётся на <a class="text-link inline" href="${link}" target="_blank" rel="noopener noreferrer">${host}</a> или в сервисе, который его выдал. Перед сохранением проверим, что ключ работает.</small></form>`;
     } else if (saved && saved.readable) {
       state = `<span class="own-key-act"><span class="own-key-state">${icon('check')} ключ …${escapeHtml(saved.hint || '')}</span><button class="btn btn-ghost btn-xs" data-action="own-key-remove" data-provider="${provider}">Убрать</button></span>`;
@@ -5057,12 +5090,12 @@ function ownKeysHtml() {
       state = `<button class="btn btn-ghost btn-xs" data-action="own-key-add" data-provider="${provider}">${icon('plus')} Добавить ключ</button>`;
     }
     // A key of another service is signed with that service (and the model asked of it) under the name.
-    const via = saved?.host && ai.ownKeyOpen !== provider ? `${escapeHtml(saved.host)}${saved.model ? ` · ${escapeHtml(saved.model)}` : ''} · ${provider === 'gpt' ? 'для Codex' : 'для Claude Code'}` : sub;
+    const via = saved?.host && ai.ownKeyOpen !== provider ? `${escapeHtml(saved.host)}${saved.model ? ` · ${escapeHtml(saved.model)}` : ''}${provider === 'gpt' ? ' · для Codex' : provider === 'claude' ? ' · для Claude Code' : ''}` : sub;
     return `<div class="own-key-row ${ai.ownKeyOpen === provider ? 'editing' : ''}"><span class="own-key-name"><b>${name}</b><small>${via}</small></span>${state}</div>`;
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
   const saved = Object.values(cloud.own || {}).some(Boolean);
-  return `<details class="own-keys" ${ai.ownKeyOpen ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b>Свой ключ API</b><small>${saved ? 'Подключён' : 'Anthropic или OpenAI — платишь провайдеру сам'}</small></div>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
+  return `<details class="own-keys" ${ai.ownKeyOpen ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b>Свой ключ API</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
 }
 
 function cloudCardHtml() {
@@ -6201,9 +6234,11 @@ function pageEditorHtml() {
   const title = form?.elements?.title?.value || 'Название проекта';
   const summary = form?.elements?.summary?.value || '';
   const blocks = postDraft.blocks.map(editBlockHtml).join('');
-  const add = Object.entries(pageBlockTypes).filter(([, type]) => online || !type.media).map(([key, type]) => type.media
+  // An update has no video and no design of its own: it takes the post's colours.
+  const add = Object.entries(pageBlockTypes).filter(([key, type]) => (online || !type.media) && !(postDraft.update && key === 'video')).map(([key, type]) => type.media
     ? `<label class="pe-add-btn">${icon(type.icon)}<span>${type.label}</span><input class="file-cover" type="file" data-pe-file="${key}" accept="${key === 'video' ? 'video/mp4,video/quicktime,video/webm' : 'image/*'}"></label>`
     : `<button type="button" class="pe-add-btn" data-action="pe-add" data-type="${key}">${icon(type.icon)}<span>${type.label}</span></button>`).join('');
+  if (postDraft.update) return `<div class="pe-canvas pe-update ${themeClass(postDraft.theme)}" style="${themeVars(postDraft.theme)}"><div class="pe-blocks">${blocks || `<div class="pe-empty">${icon('sparkle')}<b>Расскажи, что нового</b><span>Заголовки, текст, картинки, списки изменений и кнопки — в цветах поста</span></div>`}</div></div><p class="pe-add-title">Добавить блок</p><div class="pe-add">${add}</div>`;
   return `<div class="pe-theme"><div class="pe-row"><span>${icon('palette')} Фон</span>${themeSwatches('bg', pageBackgrounds)}</div><div class="pe-row"><span>${icon('sparkle')} Акцент</span>${themeSwatches('accent', pageColors)}</div><div class="pe-row"><span>${icon('text')} Шрифт</span>${fontChips(postDraft.theme.font, 'pe-theme')}</div></div><div class="pe-canvas ${themeClass(postDraft.theme)}" style="${themeVars(postDraft.theme)}"><div class="pe-preview-head"><b class="store-title">${escapeHtml(title)}</b>${summary ? `<p class="store-summary">${escapeHtml(summary)}</p>` : ''}<span class="pe-fake-cta">${icon('external')} Кнопка ссылки</span></div><div class="pe-blocks">${blocks || `<div class="pe-empty">${icon('sparkle')}<b>Собери страницу проекта</b><span>Добавь текст, фото, GIF, видео и кнопки. Каждый блок можно покрасить, выбрать шрифт и размер</span></div>`}</div></div><p class="pe-add-title">Добавить блок</p><div class="pe-add">${add}</div>`;
 }
 
@@ -6238,7 +6273,8 @@ function autosize(field) {
 }
 
 function addBlock(type) {
-  if (postDraft.blocks.length >= PAGE_BLOCK_LIMIT) { toast(`Не больше ${PAGE_BLOCK_LIMIT} блоков`); return null; }
+  const limit = postDraft.update ? UPDATE_BLOCK_LIMIT : PAGE_BLOCK_LIMIT;
+  if (postDraft.blocks.length >= limit) { toast(`Не больше ${limit} блоков`); return null; }
   const block = type === 'list' ? { type, items: [] } : { type };
   postDraft.blocks.push(block);
   postDraft.selected = postDraft.blocks.length - 1;
@@ -6645,6 +6681,7 @@ document.addEventListener('click', async event => {
   else if (action === 'tune-effort') setTuneEffort(id, target.dataset.engine, target.dataset.effort);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
+  else if (action === 'open-update') navigateToUpdate(id, target.dataset.update);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
   else if (action === 'media') {
     // One tap opens the post, two support it, three switch the sound. The second tap waits a moment
@@ -6764,6 +6801,10 @@ document.addEventListener('click', async event => {
   else if (action === 'ask-push-yes') { document.querySelector('.push-ask')?.remove?.(); enablePush(); }
   else if (action === 'ask-push-no') document.querySelector('.push-ask')?.remove?.();
   else if (action === 'new-update') openUpdateForm(id);
+  else if (action === 'edit-update') {
+    const update = projectById(id)?.updates?.find(item => item.id === target.dataset.update);
+    if (update) openUpdateForm(id, update);
+  }
   else if (action === 'delete-update') deleteUpdate(id, target.dataset.update);
   else if (action === 'play-demo') openPlayer(id);
   else if (action === 'player-full') { const frame = modal.querySelector?.('.player-frame'); (frame?.requestFullscreen || frame?.webkitRequestFullscreen)?.call(frame); }
@@ -7106,7 +7147,7 @@ document.addEventListener('click', async event => {
     render();
   } else if (action === 'own-key-remove') {
     const provider = target.dataset.provider;
-    if (!askConfirm(`Убрать ключ ${provider === 'gpt' ? 'OpenAI' : 'Anthropic'}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
+    if (!askConfirm(`Убрать ключ ${ownKeyNames[provider] || provider}? Задачи на нём остановятся; сам ключ у провайдера останется — отозвать его можно там.`)) return;
     try {
       const { cloud } = await apiCall('DELETE', `/api/cloud/keys/${provider}`);
       remote.cloud = { ...remote.cloud, ...cloud };
@@ -7318,12 +7359,25 @@ document.addEventListener('submit', async event => {
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'update-form') {
     if (!value('title')) { formError(form, 'Напиши, что нового'); return; }
+    if (postDraft?.blocks.some(block => block.uploading)) { formError(form, 'Подожди, картинки ещё загружаются'); return; }
     if (submit) submit.disabled = true;
     try {
-      const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(form.dataset.id)}/updates`, { title: value('title'), version: value('version'), text: value('text'), image: form.dataset.image || '', taskId: form.dataset.task || '' });
-      replaceProject(project);
-      openProject(project.id);
-      toast(project.watchers ? `Обновление ушло ${project.watchers} подписчикам проекта` : 'Обновление опубликовано');
+      const id = form.dataset.id;
+      const updateId = form.dataset.updateId;
+      const payload = { kind: new FormData(form).get('kind') || 'regular', title: value('title'), version: value('version'), blocks: draftPage() };
+      if (updateId) {
+        const { project } = await apiCall('PATCH', `/api/projects/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}`, payload);
+        postDraft = null;
+        replaceProject(project);
+        if (payload.kind === 'major') navigateToUpdate(project.id, updateId); else openProject(project.id);
+        toast('Обновление сохранено');
+      } else {
+        const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/updates`, { ...payload, taskId: form.dataset.task || '' });
+        postDraft = null;
+        replaceProject(project);
+        openProject(project.id);
+        toast(project.watchers ? `Обновление ушло ${project.watchers} подписчикам проекта` : 'Обновление опубликовано');
+      }
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'comment-form') {
     if (!value('text')) return;
@@ -7412,7 +7466,7 @@ document.addEventListener('submit', async event => {
       remote.cloud = { ...remote.cloud, ...cloud };
       ai.ownKeyOpen = '';
       const service = cloud.own?.[provider]?.host || '';
-      toast(`Ключ сохранён — движок «${provider === 'gpt' ? 'GPT' : 'Claude'} · ${service || 'свой ключ'}» появится в задачах`);
+      toast(`Ключ сохранён — движок «${provider === 'custom' ? service || 'Своя модель' : ownEngineNames[provider] || provider} · свой ключ» появится в задачах`);
     } catch (error) { toast(error.message); }
     finally { ai.ownKeySaving = false; render(); }
   } else if (form.id === 'github-form') await openGitHub(form);
@@ -7568,7 +7622,6 @@ document.addEventListener('change', async event => {
   if (changed?.dataset?.adminToggle) { adminSwitch(changed); return; }
   if (changed?.dataset?.steamDate) { hubCall(changed.dataset.steamDate, 'steam', { releaseAt: changed.value ? new Date(`${changed.value}T12:00:00`).getTime() : 0 }, 'Дата выхода сохранена'); return; }
   if (changed?.dataset?.demoInput !== undefined) { checkDemoField(changed); return; }
-  if (changed?.dataset?.updateImage !== undefined) { attachUpdateImage(changed); return; }
   const target = event.target;
   if (target.name === 'pair-allow') { ai.pairAllow = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-os') { ai.pairOs = target.value; renderKeepingInput(); }
@@ -10425,19 +10478,90 @@ function repostMap() {
 
 /* Project updates and following one project */
 
+// The mark of an update's kind: an icon and a word in the kind's colour, like the tags of Steam's news.
+function updateKindHtml(update, long = false) {
+  const kind = updateKinds[cleanUpdateKind(update?.kind)];
+  return `<span class="update-kind" style="--kind:${kind.color}">${icon(kind.icon)}<span>${long ? kind.label : kind.short}</span></span>`;
+}
+
+// The body of an update: the blocks it was written in (in the post's colours and fonts) or, for an old one,
+// its text and picture. `limit` cuts a long update short in the list; the rest is on its page.
+function updateBodyHtml(update, theme, limit = 0) {
+  const fontClass = pageFonts[theme.font] ? `pf-${theme.font}` : '';
+  if (update.blocks?.length) {
+    const blocks = limit ? update.blocks.slice(0, limit) : update.blocks;
+    return `<div class="update-page ${fontClass}" style="${themeVars(theme)}">${pageHtml(blocks)}</div>`;
+  }
+  return `${update.text ? `<p>${escapeHtml(update.text).replace(/\n/g, '<br>')}</p>` : ''}${uploadUrl(update.image) ? `<img src="${uploadUrl(update.image)}" alt="" loading="lazy">` : ''}`;
+}
+
+// What the author can do with an update: edit it, copy it as Steam news, delete it.
+function updateToolsHtml(project, update) {
+  if (!isMine(project.handle)) return '';
+  const pid = escapeHtml(project.id);
+  const uid = escapeHtml(update.id);
+  return `<span class="update-tools">${online ? `<button class="icon-btn" data-action="edit-update" data-id="${pid}" data-update="${uid}" aria-label="Править обновление" title="Править обновление">${icon('pen')}</button>` : ''}${project.steam?.status && project.steam.status !== 'none' ? `<button class="icon-btn" data-action="copy" data-copy="${escapeHtml(steamNewsText(update, project))}" aria-label="Скопировать как новость Steam" title="Скопировать как новость Steam">${icon('steam')}</button>` : ''}${online ? `<button class="icon-btn" data-action="delete-update" data-id="${pid}" data-update="${uid}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</span>`;
+}
+
+function updateMetaHtml(update) {
+  return `<small>${escapeHtml(timeAgo(update.createdAt) || '')}${update.editedAt ? ' · исправлено' : ''}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}`;
+}
+
+// The updates of a post, newest first. A major update is a card with its cover that opens its own page; a
+// long one shows its start and «Читать полностью»; the rest read whole in place.
 function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
   if (!list.length && !(mine && online)) return '';
-  const rows = list.slice(0, 12).map(update => `<article class="update">${update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`}<div class="update-body"><b>${escapeHtml(update.title)}</b><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.text ? `<p>${escapeHtml(update.text).replace(/\n/g, '<br>')}</p>` : ''}${uploadUrl(update.image) ? `<img src="${uploadUrl(update.image)}" alt="" loading="lazy">` : ''}</div>${mine ? `<span class="update-tools">${project.steam?.status && project.steam.status !== 'none' ? `<button class="icon-btn" data-action="copy" data-copy="${escapeHtml(steamNewsText(update, project))}" aria-label="Скопировать как новость Steam" title="Скопировать как новость Steam">${icon('steam')}</button>` : ''}${online ? `<button class="icon-btn" data-action="delete-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</span>` : ''}</article>`).join('');
-  const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${escapeHtml(project.id)}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
-  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: версия, фичи, исправления. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
+  const theme = cleanTheme(project.theme || {});
+  const pid = escapeHtml(project.id);
+  const rows = list.slice(0, 12).map(update => {
+    const uid = escapeHtml(update.id);
+    const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
+    if (update.kind === 'major') {
+      const cover = uploadUrl(update.image) || uploadUrl(updateCover(update.blocks));
+      const lead = updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '';
+      return `<article class="update major">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
+    }
+    const long = updateHasPage(update);
+    const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
+    return `<article class="update">${version}<div class="update-body"><div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
+  }).join('');
+  const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
+  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
+}
+
+// The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,
+// the whole update in the post's colours and fonts, and the way to the post and to the next update.
+function openUpdatePage(projectId, updateId) {
+  const project = projectById(projectId);
+  const list = project?.updates || [];
+  const index = list.findIndex(item => item.id === updateId);
+  if (!project || index < 0) { if (project) openProject(projectId); return; }
+  const update = list[index];
+  const theme = cleanTheme(project.theme);
+  ensureFonts(fontFamiliesFor({ theme, page: update.blocks || [] }));
+  const cover = uploadUrl(update.image) || uploadUrl(updateCover(update.blocks));
+  // The cover is drawn across the top: the same picture is not repeated as the first block.
+  const blocks = (update.blocks || []).filter((block, at) => !(at === 0 && block.type === 'image' && block.url === cover));
+  const body = update.blocks?.length ? updateBodyHtml({ ...update, blocks }, theme) : updateBodyHtml({ ...update, image: update.image === cover ? '' : update.image }, theme);
+  const pid = escapeHtml(project.id);
+  const step = (other, label, iconName, first) => other ? `<button class="update-step" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(other.id)}">${first ? icon(iconName) : ''}<span><small>${label}</small><b>${escapeHtml(other.title)}</b></span>${first ? '' : icon(iconName)}</button>` : '<span></span>';
+  const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  showDialog(`<article class="store update-full ${themeClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="open-project" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="open-project" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
+}
+
+function navigateToUpdate(projectId, updateId) {
+  projectOpenedFromApp = true;
+  location.hash = `#/project/${encodeURIComponent(projectId)}/update/${encodeURIComponent(updateId)}`;
 }
 
 function cardUpdateHtml(project) {
   const update = project.updates?.[0];
   if (!update || Date.now() - update.createdAt > 14 * 864e5) return '';
-  return `<button class="card-update" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('sparkle')}<span>${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${escapeHtml(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
+  const major = update.kind === 'major';
+  const kind = updateKinds[cleanUpdateKind(update.kind)];
+  return `<button class="card-update ${major ? 'major' : ''}" style="--kind:${kind.color}" ${major ? `data-action="open-update" data-update="${escapeHtml(update.id)}"` : 'data-action="open-project"'} data-id="${escapeHtml(project.id)}">${icon(kind.icon)}<span>${major ? `<b>${kind.label}</b> · ` : ''}${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${escapeHtml(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
 }
 
 /* The open post: what it is, then what you can do with it — every action signed, the ones you have
@@ -10631,26 +10755,21 @@ async function toggleWatch(id, button) {
   }
 }
 
+// The author's update: its kind, version and title, and the body in the same blocks as the page of the post —
+// headings, text, pictures, lists, quotes, buttons — in the post's colours, so it reads like the AI's.
 function openUpdateForm(id, draft = null) {
   const project = projectById(id);
   if (!project) return;
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Обновление «${escapeHtml(project.title)}»</h2>${draft?.taskId ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-task="${escapeHtml(draft?.taskId || '')}"><div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><textarea class="field" name="text" rows="7" maxlength="2000" placeholder="Подробнее: новые уровни, исправления, планы" aria-label="Подробнее">${escapeHtml(draft?.text || '')}</textarea><label class="update-image">${icon('image')}<span>Картинка · необязательно</span><input class="file-cover" type="file" accept="image/*" data-update-image></label><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon('send')} Опубликовать обновление</button><p class="fine">Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.</p></form></div>`, { kind: 'update', id });
-}
-
-async function attachUpdateImage(input) {
-  const file = input.files?.[0];
-  const form = input.closest?.('form');
-  const label = input.closest?.('.update-image')?.querySelector?.('span');
-  if (!file || !form) return;
-  if (label) label.textContent = 'Загружаем…';
-  try {
-    // Like every photo: shrunk on the device; a small picture (a logo, a short GIF) goes as it is.
-    const blob = file.type === 'image/gif' || file.size < 300 * 1024 ? file : await imageToBlob(file);
-    form.dataset.image = await uploadBlob(blob, 'image');
-    if (label) label.textContent = `${file.name} ✓`;
-  } catch (error) {
-    if (label) label.textContent = error.message;
-  }
+  const edit = Boolean(draft?.id);
+  // An old update without blocks becomes blocks: its text and its picture.
+  const blocks = draft?.blocks?.length
+    ? draft.blocks.map(block => ({ ...block, ...(block.items ? { items: [...block.items] } : {}) }))
+    : [{ type: 'text', text: draft?.text || '' }, ...(uploadUrl(draft?.image) ? [{ type: 'image', url: draft.image }] : [])];
+  postDraft = { update: true, blocks, theme: cleanTheme(project.theme || {}), selected: -1, links: [] };
+  const kind = cleanUpdateKind(draft?.kind || (draft?.taskId ? 'small' : 'regular'));
+  const kinds = Object.entries(updateKinds).map(([key, item]) => `<label class="kind-pick" style="--kind:${item.color}"><input type="radio" name="kind" value="${key}" ${key === kind ? 'checked' : ''}><span>${icon(item.icon)}${item.label}</span></label>`).join('');
+  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${escapeHtml(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление получает свою страницу с обложкой — как в Steam.</p><div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
+  renderPageEditor();
 }
 
 async function deleteUpdate(id, updateId) {

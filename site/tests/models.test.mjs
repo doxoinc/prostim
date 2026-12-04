@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createCloud } from '../server/cloud.mjs';
+
+// Models beyond Claude Code and Codex: DeepSeek, Gemini and a model of one's own go through the cloud of dotop
+// (our key later, the person's own key now), and models on the computer (Ollama, LM Studio, --model-api) are
+// asked by the agent itself. Either way the agent runs its own loop of tools: read, search, edit, run.
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+// A stand-in for an OpenAI-compatible service: it lists models and answers chat calls from a script.
+function fakeProvider(answer) {
+  const calls = [];
+  const server = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+    calls.push({ url: request.url, auth: request.headers.authorization || '', body });
+    if (request.url.endsWith('/models')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'mock-coder' }, { id: 'mock-embed' }, { id: 'other-model' }] }));
+      return;
+    }
+    const events = answer(body, calls);
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const event of events) response.write(`data: ${JSON.stringify(event)}\n\n`);
+    response.end('data: [DONE]\n\n');
+  });
+  return { server, calls };
+}
+
+const listen = async server => { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return server.address().port; };
+
+test('a model of one\'s own goes through the cloud on the person\'s key: its models, the task\'s model and the cost', async () => {
+  const provider = fakeProvider(() => [{ choices: [{ index: 0, delta: { content: 'При' } }] }, { choices: [{ index: 0, delta: { content: 'вет' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 50 } }]);
+  const providerPort = await listen(provider.server);
+  const D = { users: { u1: { id: 'u1' } }, devices: { d1: { id: 'd1', ownerId: 'u1' } }, workspaces: { w1: { id: 'w1', deviceId: 'd1' } }, tasks: { t1: { id: 't1', workspaceId: 'w1', userId: 'u1', model: 'other-model', createdAt: Date.now() } } };
+  const cloud = createCloud({ D, save() {}, env: { CLOUD_CUSTOM_BASE_LOCAL: '1' }, clientIp: () => '', hasPlus: () => false });
+  const proxy = http.createServer((request, response) => cloud.handle(request, response, new URL(request.url, 'http://x').pathname));
+  const proxyPort = await listen(proxy);
+  try {
+    const user = D.users.u1;
+    // Without a key: DeepSeek and Gemini wait for dotop's own accounts, a model of one's own for its address.
+    assert.match(cloud.engineView({ id: 'cloud-deepseek', ok: true }, user).note, /DeepSeek от dotop скоро/);
+    assert.equal(cloud.engineView({ id: 'cloud-deepseek', ok: true }, user).ok, false);
+    assert.match(cloud.engineView({ id: 'cloud-custom', ok: true }, user).note, /Своя модель/);
+    assert.equal(cloud.access(D.devices.d1), null, 'nothing to call yet');
+
+    await assert.rejects(cloud.saveKey(user, 'custom', 'my-key-1234567890abcdef', '', {}), /адрес API/);
+    const view = await cloud.saveKey(user, 'custom', 'my-key-1234567890abcdef', '', { base: `http://127.0.0.1:${providerPort}/v1` });
+    assert.equal(view.chat.custom.available, true);
+    assert.equal(view.chat.custom.own, true);
+    assert.deepEqual(view.chat.custom.models.map(item => item.id), ['other-model', 'mock-coder', 'mock-embed'].sort((a, b) => b.localeCompare(a)), 'the service\'s own list, asked when the key is saved');
+    assert.equal(view.own.custom.hint, 'cdef', 'only the end of the key is shown');
+
+    const engine = cloud.engineView({ id: 'cloud-custom', ok: true }, user);
+    assert.equal(engine.ok, true);
+    assert.match(engine.label, /^127\.0\.0\.1:\d+ · свой ключ$/);
+    assert.ok(engine.models.some(item => item.id === 'mock-coder'));
+    const access = cloud.access(D.devices.d1);
+    assert.equal(access.chat.custom, true);
+    assert.equal(access.chat.deepseek, false);
+
+    const answer = await fetch(`http://127.0.0.1:${proxyPort}/llm/chat/custom/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${access.token}~t1`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'whatever', stream: true, messages: [{ role: 'user', content: 'привет' }] }) });
+    assert.equal(answer.status, 200);
+    const text = await answer.text();
+    assert.match(text, /При/);
+    const call = provider.calls.find(item => item.url === '/v1/chat/completions');
+    assert.equal(call.auth, 'Bearer my-key-1234567890abcdef', 'the person\'s key goes to the service, not the computer\'s token');
+    assert.equal(call.body.model, 'other-model', 'the task\'s model wins over what the client asked');
+    assert.equal(call.body.stream_options.include_usage, true);
+    assert.equal(D.tasks.t1.cloud.input, 1000);
+    assert.equal(D.tasks.t1.cloud.own, true);
+    assert.equal(D.cloudUsage.u1.ownRequests, 1);
+
+    const stranger = await fetch(`http://127.0.0.1:${proxyPort}/llm/chat/custom/v1/chat/completions`, { method: 'POST', headers: { Authorization: 'Bearer pc_d1.wrong', 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(stranger.status, 401);
+  } finally {
+    proxy.close();
+    provider.server.close();
+  }
+});
+
+test('DeepSeek and Gemini on dotop\'s key are part of the cloud budget, with the levels of reasoning Gemini has', () => {
+  const D = { users: { paid: { id: 'paid', plus: { until: Date.now() + 864e5 } }, free: { id: 'free' } }, devices: { d1: { id: 'd1', ownerId: 'paid' } } };
+  const cloud = createCloud({ D, save() {}, env: { CLOUD_DEEPSEEK_API_KEY: 'sk-service-0000000000000000' }, clientIp: () => '', hasPlus: user => Boolean(user?.plus?.until > Date.now()) });
+  assert.equal(cloud.refusal(D.users.paid, '', 'deepseek'), '', 'Plus pays for it');
+  assert.match(cloud.refusal(D.users.free, '', 'deepseek'), /Плюс/);
+  assert.match(cloud.refusal(D.users.paid, '', 'gemini'), /Gemini от dotop скоро/, 'no Gemini key on the server yet');
+  assert.equal(cloud.access(D.devices.d1).chat.deepseek, true);
+  assert.ok(cloud.view(D.users.paid, '').prices.some(line => /DeepSeek/.test(line.name)));
+});
+
+/* The agent's own loop end to end: a model on «this computer» (--model-api) writes a file, publishes an update
+   of the post in blocks and answers; the site sees each step and the update. */
+const port = 5880 + Math.floor(Math.random() * 40);
+const base = `http://127.0.0.1:${port}`;
+
+function client() {
+  let cookie = '';
+  return async (method, url, body) => {
+    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+}
+
+const until = async (check, label, tries = 160) => {
+  for (let attempt = 0; attempt < tries; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
+  throw new Error(`timed out: ${label}`);
+};
+
+test('the agent runs a model of its own: tools edit the folder, an update goes to the post, the steps reach the chat', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-models-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dotop-models-home-'));
+  const folder = path.join(home, 'game');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'README.md'), '# Игра\n');
+  // The model's script: write a file (its arguments come in two pieces), write the update, then answer.
+  const update = JSON.stringify({ kind: 'patch', title: 'Исправлен прыжок', version: '0.2.1', blocks: [{ type: 'heading', text: 'Что исправили' }, { type: 'list', items: ['Прыжок', 'Камера'] }] });
+  const provider = fakeProvider(body => {
+    const tools = body.messages.filter(message => message.role === 'tool').length;
+    if (tools === 0) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'write_file', arguments: '{"path":"src/jump.js",' } }] } }] }, { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"content":"export const jump = 2;\\n"}' } }] }, finish_reason: 'tool_calls' }] }];
+    if (tools === 1) return [{ choices: [{ index: 0, delta: { content: 'Пишу обновление.', tool_calls: [{ index: 0, id: 'c2', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: '.prostim/update.json', content: update }) } }] }, finish_reason: 'tool_calls' }] }];
+    return [{ choices: [{ index: 0, delta: { content: 'Готово: прыжок исправлен.' }, finish_reason: 'stop' }] }];
+  });
+  const providerPort = await listen(provider.server);
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
+  let agent;
+  try {
+    await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
+    const author = client();
+    assert.equal((await author('POST', '/api/auth/register', { handle: 'modelist', name: 'Автор', password: 'secret12' })).status, 200);
+    const project = (await author('POST', '/api/projects', { title: 'Прыгалка', summary: 'Тест', category: 'games' })).body.project;
+    const { code } = (await author('POST', '/api/devices/pair-code')).body;
+    const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
+    const configFile = path.join(home, '.prostim', 'agent.json');
+    await mkdir(path.dirname(configFile), { recursive: true });
+    await writeFile(configFile, JSON.stringify({ server: base, token: claim.token, deviceId: claim.deviceId, owner: claim.owner, workspaces: [] }));
+    agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--dir', folder, '--allow', 'edit', '--model-api', `http://127.0.0.1:${providerPort}/v1`, '--model-key', 'local-secret', '--model', 'mock-coder', '--model-name', 'Мой сервер'], { env: { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: configFile, PROSTIM_NO_UPDATE: '1', OLLAMA_HOST: 'http://127.0.0.1:9' }, stdio: 'ignore' });
+
+    const workspace = await until(async () => (await author('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'game'), 'agent online');
+    const engine = workspace.device.engines.find(item => item.id === 'api');
+    assert.ok(engine?.ok, JSON.stringify(workspace.device.engines));
+    assert.equal(engine.label, 'Мой сервер · своя модель');
+    assert.equal(engine.model, 'mock-coder');
+    assert.ok(engine.models.some(item => item.id === 'other-model'));
+    assert.equal(JSON.stringify(workspace.device.engines).includes('local-secret'), false, 'the key stays on the computer');
+    assert.equal((await readFile(configFile, 'utf8')).includes('local-secret'), true, 'it is kept in the agent\'s own settings');
+    assert.equal((await author('POST', `/api/projects/${project.id}/link`, { workspaceId: workspace.id })).status, 200);
+
+    const task = await author('POST', `/api/workspaces/${workspace.id}/tasks`, { prompt: 'Исправь прыжок и опубликуй патч', mode: 'edit', engine: 'api', model: 'mock-coder' });
+    assert.equal(task.status, 200, JSON.stringify(task.body));
+    const done = await until(async () => {
+      const view = (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace;
+      const found = view?.tasks?.find(item => item.id === task.body.task.id);
+      return ['done', 'error'].includes(found?.status) ? found : null;
+    }, 'task finished');
+    assert.equal(done.status, 'done', JSON.stringify(done.events?.slice(-4)));
+    assert.equal(await readFile(path.join(folder, 'src/jump.js'), 'utf8'), 'export const jump = 2;\n', 'the tool wrote the file the model asked for');
+
+    const chat = provider.calls.filter(item => item.url === '/v1/chat/completions');
+    assert.equal(chat.length, 3);
+    assert.equal(chat[0].auth, 'Bearer local-secret');
+    assert.equal(chat[0].body.model, 'mock-coder');
+    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file'], 'no commands in the «Правки» mode');
+    assert.match(chat[0].body.messages[0].content, /\.prostim\/update\.json/, 'the model is told how to publish an update');
+    assert.match(chat[0].body.messages[0].content, /«Прыгалка»/, 'and which post the folder belongs to');
+    assert.equal(chat[1].body.messages.at(-1).role, 'tool');
+
+    const steps = done.events || (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace.tasks.find(item => item.id === task.body.task.id).events;
+    assert.ok(steps.some(step => step.kind === 'tool' && step.tool === 'write' && step.path === 'src/jump.js'), 'the write shows as a step');
+    assert.ok(steps.some(step => step.kind === 'update' && step.updateKind === 'patch'), 'and the published update as a card');
+
+    const post = (await author('GET', '/api/bootstrap')).body.projects.find(item => item.id === project.id);
+    const published = post.updates.find(item => item.title === 'Исправлен прыжок');
+    assert.ok(published, 'the update is in the post');
+    assert.equal(published.kind, 'patch');
+    assert.equal(published.fromAi, true);
+    assert.deepEqual(published.blocks[1], { type: 'list', items: ['Прыжок', 'Камера'] });
+  } finally {
+    agent?.kill('SIGTERM');
+    server.kill();
+    provider.server.close();
+    await once(server, 'exit').catch(() => {});
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  }
+});

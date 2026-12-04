@@ -170,6 +170,16 @@ function fixButton(hint = '') {
   return '';
 }
 
+// What the AI changed in the post from the chat: an update (with its kind) or the post itself, and the way there.
+const postedKinds = { patch: 'Исправления', small: 'Небольшое обновление', regular: 'Обновление', major: 'Крупное обновление', news: 'Новости' };
+function postedStep(step) {
+  const head = step.post ? 'Пост изменён' : step.edited ? 'Обновление исправлено' : 'Опубликовано обновление поста';
+  const kind = !step.post && postedKinds[step.updateKind] ? `<small class="tstep-kind">${postedKinds[step.updateKind]}</small>` : '';
+  const page = !step.post && step.updateKind === 'major' && step.id && step.projectId;
+  const link = step.projectId ? `<button type="button" class="fix-link" data-action="${page ? 'open-update' : 'open-project'}" data-id="${escapeHtml(step.projectId)}"${page ? ` data-update="${escapeHtml(step.id)}"` : ''}>${page ? 'Открыть обновление' : 'Открыть пост'}</button>` : '';
+  return `<div class="tstep posted">${icon(step.post ? 'pen' : 'send')}<div class="tstep-main"><p>${head}</p><b>${escapeHtml(step.title || '')}</b>${kind}${link}</div></div>`;
+}
+
 function stepHtml(step, key = '', open = false) {
   if (step.kind === 'start') return keyed(`<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`, key);
   if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
@@ -177,6 +187,7 @@ function stepHtml(step, key = '', open = false) {
   if (step.kind === 'tool') return step.tool === 'plan' ? keyed(planStep(step), key) : toolRow(step, key, open);
   if (step.kind === 'notice') return keyed(`<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`, key);
   if (step.kind === 'image') return shotsHtml([step], '', key);
+  if (step.kind === 'update') return keyed(postedStep(step), key);
   if (step.kind === 'changes') return keyed(`<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`, key);
   if (step.kind === 'error') return keyed(`<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}${fixButton(step.hint)}</div></div>`, key);
   return '';

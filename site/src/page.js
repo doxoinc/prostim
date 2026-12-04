@@ -195,6 +195,52 @@ export function cleanPage(blocks, checkMedia) {
   return (Array.isArray(blocks) ? blocks : []).slice(0, PAGE_BLOCK_LIMIT).map(block => cleanBlock(block, checkMedia)).filter(Boolean);
 }
 
+/* Updates of a post: the devlog in the same blocks as the page, so the author and the AI in ИИ-мир style
+   them with one set of tools. Only the blocks that make a short story — no video — and twenty of them. */
+export const UPDATE_BLOCK_LIMIT = 20;
+const updateBlockTypes = new Set(['heading', 'text', 'image', 'list', 'quote', 'button', 'divider']);
+
+export function cleanUpdateBlocks(blocks, checkMedia = () => null) {
+  const list = (Array.isArray(blocks) ? blocks : []).filter(block => block && updateBlockTypes.has(block.type));
+  return cleanPage(list, checkMedia).slice(0, UPDATE_BLOCK_LIMIT);
+}
+
+// What reads an update without drawing it: notifications, search and the copy for Steam news.
+export function updateTextFromBlocks(blocks, limit = 2000) {
+  const flat = value => String(value || '')
+    .replace(/\[([^\]\n]{1,80})\]\((https?:\/\/[^\s)]+)\)/g, '$1')
+    .replace(/\*\*|__/g, '')
+    .replace(/(^|[\s(«"])_([^_\n]+)_(?=$|[\s.,!?:;)»"])/g, '$1$2');
+  const parts = [];
+  for (const block of Array.isArray(blocks) ? blocks : []) {
+    if (!block || typeof block !== 'object') continue;
+    if (block.type === 'heading' || block.type === 'text' || block.type === 'quote') parts.push(flat(block.text));
+    else if (block.type === 'list') parts.push((block.items || []).map(item => `• ${flat(item)}`).join('\n'));
+    else if (block.type === 'button') parts.push(block.label ? `${flat(block.label)}: ${block.url}` : block.url);
+    else if (block.type === 'image' && block.caption) parts.push(flat(block.caption));
+  }
+  return parts.filter(Boolean).join('\n\n').slice(0, limit);
+}
+
+/* Kinds of updates, as Steam has them: a bug fix, a small update, a regular one, a major one with a page of
+   its own, and news. The kind gives the update its mark and its colour; a major update opens as a page. */
+export const updateKinds = {
+  patch: { label: 'Исправления', short: 'Фикс', icon: 'bug', color: '#ff8a5b' },
+  small: { label: 'Небольшое обновление', short: 'Мелкое', icon: 'sparkle', color: '#7cc7ff' },
+  regular: { label: 'Обновление', short: 'Обновление', icon: 'refresh', color: '#c4f56f' },
+  major: { label: 'Крупное обновление', short: 'Крупное', icon: 'rocket', color: '#ffd23f', page: true },
+  news: { label: 'Новости', short: 'Новости', icon: 'megaphone', color: '#c9a7ff' }
+};
+export const cleanUpdateKind = value => (Object.hasOwn(updateKinds, value) ? value : 'regular');
+// An update reads on its own page when it is major or too long to show whole in the list of updates.
+export const UPDATE_INLINE_BLOCKS = 6;
+export const updateHasPage = update => Boolean(update) && (update.kind === 'major' || (update.blocks?.length || 0) > UPDATE_INLINE_BLOCKS);
+
+// The first picture of an update is its cover in the feed and in the list of updates.
+export function updateCover(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).find(block => block?.type === 'image' && /^\/uploads\/[\w.-]+$/.test(block.url || ''))?.url || '';
+}
+
 export function cleanLinks(values) {
   const links = [];
   for (const value of Array.isArray(values) ? values : []) {
