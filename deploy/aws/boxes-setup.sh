@@ -23,7 +23,7 @@ LOGS=/dotop/boxes
 EXEC_ROLE=dotop-box-execution
 SG_NAME=dotop-box
 IMAGE=public.ecr.aws/docker/library/node:22
-SITE=https://d2pkpkgmgzhbfy.cloudfront.net
+SITE=https://dotop.app
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 say() { printf '\n▸ %s\n' "$*"; }

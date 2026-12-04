@@ -16,7 +16,7 @@
 set -euo pipefail
 export AWS_PROFILE="${AWS_PROFILE:-prostim}" AWS_REGION=eu-north-1 AWS_DEFAULT_REGION=eu-north-1 AWS_PAGER=""
 INSTANCE="${INSTANCE:-i-00bebee882840e850}"   # the web server
-SITE=https://d2pkpkgmgzhbfy.cloudfront.net
+SITE=https://dotop.app
 IMAGE_PARAM=/aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-22.04/latest/ami-id
 TYPES='["g4dn.xlarge","g6.xlarge"]'
 QUOTA=L-DB2E81BA

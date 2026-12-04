@@ -51,7 +51,7 @@ const deployedCommit = () => String(process.env.GIT_COMMIT || process.env.RENDER
 
 // dotop moved from Render to AWS. A copy still deployed on Render only sends everyone to the new address
 // and never opens the old database, so nobody signs up or posts on the old site by mistake.
-const MOVED_TO = String(process.env.MOVED_TO ?? (process.env.RENDER ? 'https://d2pkpkgmgzhbfy.cloudfront.net' : '')).replace(/\/$/, '');
+const MOVED_TO = String(process.env.MOVED_TO ?? (process.env.RENDER ? 'https://dotop.app' : '')).replace(/\/$/, '');
 if (MOVED_TO) {
   http.createServer((request, response) => {
     if (request.url === '/healthz') {
