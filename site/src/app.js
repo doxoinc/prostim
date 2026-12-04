@@ -179,13 +179,16 @@ function applyBootstrap(data) {
   state.votes = data.votes;
   state.saved = data.saved;
   state.follows = data.follows;
-  ai.workspaces = data.workspaces || [];
+  // A list asked for after this bootstrap was sent is newer: an older answer does not put it back.
+  if (!data.workspacesStale) { ai.workspaces = data.workspaces || []; ai.workspacesAt = Date.now(); }
   remote.feedPrefs = cleanFeedPrefs(data.feedPrefs);
   remote.activity ||= { unread: 0 };
 }
 
 async function loadBootstrap() {
-  applyBootstrap(await apiCall('GET', '/api/bootstrap'));
+  const asked = workspacesAsked;
+  const data = await apiCall('GET', '/api/bootstrap');
+  applyBootstrap({ ...data, workspacesStale: workspacesAsked !== asked });
   watchPlusEnd();
 }
 
@@ -205,6 +208,13 @@ function connectEvents() {
   if (!online || !me || typeof EventSource !== 'function') return;
   liveEvents = new EventSource('/api/events');
   const parse = event => { try { return JSON.parse(event.data); } catch { return {}; } };
+  // The channel drops (a proxy, a phone that slept) and comes back by itself; what happened in between is not
+  // sent again, so the projects and the cloud computer are asked for anew.
+  let opened = false;
+  liveEvents.addEventListener('open', () => {
+    if (opened) { refreshWorkspaces(); if (ai.box) loadBox(true, true); }
+    opened = true;
+  });
   liveEvents.addEventListener('task', event => onTaskEvent(parse(event)));
   liveEvents.addEventListener('workspaces', () => refreshWorkspaces());
   liveEvents.addEventListener('paired', event => { ai.paired = parse(event); toast(`Компьютер «${ai.paired.name}» подключён`); refreshWorkspaces(); });
@@ -3729,8 +3739,22 @@ function aiNav(active) {
   return subnav('ai', [['', 'Проекты'], ['connect', 'Подключить'], ...(online ? [] : [['editor', 'Редактор']])], active);
 }
 
+// Coming back to ИИ-мир from the feed or Steam: what changed meanwhile (a cloud computer that came up, a
+// folder added) is asked for again instead of trusting live events that may have been missed.
+const WORKSPACES_FRESH = 10000;
+function freshenAi(page) {
+  if (!online || !me) return;
+  if (!ai.workspacesLoading && Date.now() - (ai.workspacesAt || 0) > WORKSPACES_FRESH) setTimeout(() => refreshWorkspaces(), 0);
+  // The hub shows the cloud computer too: its state is known while it starts, and asked for again when old.
+  if (page === '' || page === undefined) {
+    if (!ai.box && !ai.boxLoading && !failedLately('box')) { noteFailure('box', true); setTimeout(() => loadBox(true, true), 0); }
+    else if (ai.box?.box) watchBox();
+  }
+}
+
 function renderAi(current) {
   const page = current.page === 'connections' ? 'connect' : current.page;
+  if (page !== 'editor') freshenAi(page || '');
   const pull = `<div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div>`;
   if (page === 'editor') return renderEditor();
   if (page === 'connect') return pull + renderConnect(current.extra);
@@ -3835,8 +3859,12 @@ function renderAiHub() {
   if (!me) return `<div class="page">${aiNav('')}${hero}${aiHowHtml()}<div class="narrow-block">${loginCard('Войди, чтобы подключить свой компьютер и проекты')}</div></div>`;
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
   const shared = ai.workspaces.filter(workspace => workspace.role !== 'owner' && workspace.present);
-  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
-  return `<div class="page">${aiNav('')}${mine.length ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length ? '' : aiHowHtml()}</div>`;
+  // A cloud computer that is starting (or has just started) will bring its folders: the hub says so instead of
+  // offering to connect a device.
+  const boxNow = ai.box?.box;
+  const boxWaiting = !mine.length && ['starting', 'running'].includes(boxNow?.status);
+  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${icon('cloud')}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК работает'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
+  return `<div class="page">${aiNav('')}${mine.length || boxWaiting ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length ? '' : aiHowHtml()}</div>`;
 }
 
 // My computers, from the projects they carry: each can be unlinked right here.
@@ -3886,16 +3914,22 @@ function connectStep(iconName, title, body, help = '') {
 async function loadBox(quiet = false, anyPage = false) {
   if (!online || !me || ai.boxLoading) return;
   ai.boxLoading = true;
+  const before = ai.box?.box?.status || '';
   try { ai.box = await apiCall('GET', '/api/box'); ai.boxError = ''; } catch (error) { if (!quiet) ai.boxError = error.message; }
   ai.boxLoading = false;
   ai.boxAt = Date.now();
+  // The computer came up or went down: its projects and their presence are asked for again.
+  const moved = Boolean(before) && before !== (ai.box?.box?.status || '');
+  if (moved) refreshWorkspaces();
   // The sign-in that was waiting has come through: the steps give way to «Вход выполнен».
   const waited = ai.signIn && (ai.box?.accounts || []).find(item => item.engine === ai.signIn.engine);
   if (waited?.signedIn) { toast(`Вход в ${accountNames[waited.engine]} выполнен`); ai.signIn = null; }
   if (ai.box?.box?.status !== 'running') ai.signIn = null;
   const current = route();
   if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') renderKeepingInput();
-  else if (anyPage && current.section === 'ai' && !current.page) renderKeepingInput();
+  else if (current.section === 'ai' && !current.page) {
+    if (anyPage || moved) renderKeepingInput(); else watchBox();
+  }
 }
 
 // Every time the page is drawn: the state is asked again when it is older than 15 seconds, and every 4 seconds
@@ -4079,11 +4113,15 @@ async function ensurePairCode(force = false) {
 
 const engineSignature = device => device ? `${device.online}|${device.version}|${(device.engines || []).map(engine => `${engine.id}:${engine.ok}`).join(',')}` : '';
 
+let workspacesAsked = 0;
 async function refreshWorkspaces() {
   if (!online || !me) return;
+  workspacesAsked += 1;
+  ai.workspacesLoading = true;
   try {
     const { workspaces } = await apiCall('GET', '/api/workspaces');
     ai.workspaces = workspaces;
+    ai.workspacesAt = Date.now();
     for (const workspace of workspaces) {
       const detail = ai.details.get(workspace.id);
       if (!detail) continue;
@@ -4092,7 +4130,11 @@ async function refreshWorkspaces() {
       Object.assign(detail, { device: workspace.device, branch: workspace.branch, dirty: workspace.dirty, present: workspace.present, name: workspace.name, isGit: workspace.isGit, remote: workspace.remote, role: workspace.role });
       if (before !== engineSignature(detail.device)) detail.engineChanged = true;
     }
-  } catch {}
+  } catch {
+    // A failed list waits like any failed request before the next render asks again.
+    ai.workspacesAt = Date.now();
+  }
+  ai.workspacesLoading = false;
   const current = route();
   // The open project is gone (its computer was unlinked, access was closed): its page says so instead of the old copy.
   if (current.section === 'ai' && current.page === 'w' && current.extra && ai.workspaces.length >= 0 && !ai.workspaces.some(workspace => workspace.id === current.extra) && ai.details.has(current.extra)) {
@@ -6684,6 +6726,12 @@ document.addEventListener('click', async event => {
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
   else if (action === 'open-update') navigateToUpdate(id, target.dataset.update);
+  else if (action === 'updates-more') {
+    const project = projectById(id);
+    const section = target.closest('.updates');
+    openUpdateLists.add(id);
+    if (project && section) section.outerHTML = updatesHtml(project);
+  }
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
   else if (action === 'media') {
     // One tap opens the post, two support it, three switch the sound. The second tap waits a moment
@@ -10675,13 +10723,19 @@ function capsuleHtml(project, update) {
 
 // The updates of a post, newest first. A major update is a card that opens its own page (with the capsule
 // the author picked, if any); a long one shows its start and «Читать полностью»; the rest read whole in place.
+// A long list folds: the first UPDATES_FOLD updates read whole, the next one shows under fog with «Ещё N»,
+// and the button opens the whole list in place (kept open for this post until the page reloads).
+const UPDATES_FOLD = 3;
+const openUpdateLists = new Set();
+
 function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
+  const folded = list.length > UPDATES_FOLD && !openUpdateLists.has(project.id);
   if (!list.length && !(mine && online)) return '';
   const theme = cleanTheme(project.theme || {});
   const pid = escapeHtml(project.id);
-  const rows = list.slice(0, 12).map(update => {
+  const rows = (folded ? list.slice(0, UPDATES_FOLD + 1) : list).map(update => {
     const uid = escapeHtml(update.id);
     const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
     if (update.kind === 'major') {
@@ -10692,9 +10746,11 @@ function updatesHtml(project) {
     const long = updateHasPage(update);
     const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
     return `<article class="update ${update.capsule ? 'with-art' : ''}">${version}<div class="update-body">${capsuleHtml(project, update)}<div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
-  }).join('');
+  });
+  const hidden = list.length - UPDATES_FOLD;
+  const fold = folded ? `<div class="updates-fold" data-action="updates-more" data-id="${pid}"><div class="updates-peek" inert aria-hidden="true">${rows.pop()}</div><span class="updates-fog"></span><button class="btn btn-ghost updates-more" data-action="updates-more" data-id="${pid}">Ещё ${hidden} ${plural(hidden, 'обновление', 'обновления', 'обновлений')} ${icon('chevronDown')}</button></div>` : '';
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
-  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
+  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${rows.length ? `<div class="update-list">${rows.join('')}</div>${fold}` : '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
 }
 
 // The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,

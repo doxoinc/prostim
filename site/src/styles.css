@@ -2169,6 +2169,12 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 .updates { padding: 0 24px; }
 .updates-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .updates-head .sheet-sub span { color: var(--dim); }
+/* A long list folds: the next update fades into fog and blur, «Ещё N» opens the rest. */
+.updates-fold { position: relative; height: 150px; overflow: hidden; cursor: pointer; }
+.updates-peek { pointer-events: none; user-select: none; -webkit-mask-image: linear-gradient(#000 0, rgba(0,0,0,.55) 45%, transparent 100%); mask-image: linear-gradient(#000 0, rgba(0,0,0,.55) 45%, transparent 100%); }
+.updates-fog { position: absolute; inset: 0; pointer-events: none; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); -webkit-mask-image: linear-gradient(transparent 0, #000 70%); mask-image: linear-gradient(transparent 0, #000 70%); }
+.updates-more { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); gap: 6px; white-space: nowrap; background: color-mix(in srgb, var(--surface-2) 82%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.updates-more .i { width: 16px; height: 16px; }
 .update { position: relative; display: flex; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .update:last-child { border-bottom: 0; }
 .update-version { flex: none; align-self: flex-start; min-width: 44px; padding: 4px 8px; border-radius: 8px; background: var(--grad); color: #fff; font-size: 12px; font-weight: 800; text-align: center; }
