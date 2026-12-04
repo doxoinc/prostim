@@ -349,6 +349,48 @@ test('feed events build post stats for everyone and a taste for the signed-in vi
   assert.deepEqual(reset.body.taste.weights, {});
 });
 
+test('the author sees the statistics of a post and of the account; 100 views bring a note that opens them', async () => {
+  const author = client();
+  const fan = client();
+  const stranger = client();
+  await author('POST', '/api/auth/register', { handle: 'statauthor', name: 'Автор', password: 'secret12' }, { 'X-Forwarded-For': '10.9.0.1' });
+  await fan('POST', '/api/auth/register', { handle: 'statfan', name: 'Фанат', password: 'secret12' }, { 'X-Forwarded-For': '10.9.0.2' });
+  await stranger('POST', '/api/auth/register', { handle: 'statother', name: 'Чужой', password: 'secret12' }, { 'X-Forwarded-For': '10.9.0.3' });
+  const created = await author('POST', '/api/projects', { title: 'Счётчик', summary: 'Пост для статистики', category: 'games' });
+  const id = created.body.project.id;
+  const browser = { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', 'CloudFront-Viewer-Country': 'DE', 'CloudFront-Is-Mobile-Viewer': 'true' };
+  const views = count => Array.from({ length: count }, () => ({ id, type: 'view', dwell: 5000, expected: 4000, source: 'following' }));
+  await fan('POST', '/api/feed/events', { events: [...views(39), { id, type: 'open', source: 'search' }], visitor: 'visitor-fan-000000001' }, browser);
+  await fan('POST', '/api/feed/events', { events: [...views(40)], visitor: 'visitor-fan-000000001' }, browser);
+  await author('POST', '/api/feed/events', { events: views(40) }, browser);
+  await client()('POST', '/api/feed/events', { events: views(40) }, { 'User-Agent': 'curl/8.4.0' });
+  await fan('POST', `/api/projects/${id}/vote`);
+  await fan('POST', '/api/users/statauthor/follow', { from: id });
+  await stranger('POST', '/api/feed/events', { events: [{ type: 'profile', handle: 'statauthor' }] }, browser);
+  const own = await author('GET', `/api/projects/${id}/stats?days=7`);
+  assert.equal(own.status, 200);
+  const stats = own.body.stats;
+  assert.equal(stats.days, 7);
+  assert.deepEqual([stats.total.views, stats.total.viewers, stats.total.opens, stats.total.likes, stats.total.follows], [79, 1, 1, 1, 1], 'the author and bots are not counted');
+  assert.deepEqual(stats.regions, [{ key: 'DE', count: 1 }]);
+  assert.deepEqual(stats.devices, [{ key: 'phone', count: 1 }]);
+  assert.deepEqual(stats.sources, [{ key: 'following', count: 1 }]);
+  assert.equal(stats.retention[0], 100);
+  assert.equal(stats.counts.likes, 1);
+  assert.equal(stats.lifetime.views, 119, 'feed stats count guests, bots by name are left to the visitors page');
+  assert.equal((await stranger('GET', `/api/projects/${id}/stats`)).status, 403);
+  assert.equal((await client()('GET', '/api/me/stats')).status, 401);
+  const account = (await author('GET', '/api/me/stats?days=28')).body.stats;
+  assert.deepEqual([account.total.views, account.total.followers, account.total.followersGained, account.total.profileViews], [79, 1, 1, 1]);
+  assert.equal(account.posts.find(item => item.id === id).title, 'Счётчик');
+  assert.equal(account.series.length, 28);
+  const notes = (await author('GET', '/api/notifications')).body;
+  const note = (notes.items || notes.notifications || []).find(item => item.type === 'views');
+  assert.ok(note, 'a note when the post passes 100 views');
+  assert.equal(note.url, `/#/project/${id}/stats`);
+  assert.match(note.text, /^«Счётчик» набрал 100 просмотров/);
+});
+
 test('a post page keeps facts, links, theme and blocks; only the author edits it', async () => {
   const author = client();
   const other = client();

@@ -55,6 +55,8 @@ test('notification texts group people and keep the right words', () => {
   assert.equal(text({ type: 'follow', actors: ['b'] }), 'Новый подписчик: Боря');
   assert.match(text({ type: 'plus-ending', snippet: 'через 3 часа' }), /^Плюс закончится через 3 часа\. Продли/);
   assert.match(text({ type: 'plus-ended' }), /^Плюс закончился/);
-  assert.deepEqual(notifyPrefs({}), { messages: true, comments: true, likes: true, follows: true, updates: true, account: true, quiet: false });
-  assert.deepEqual(cleanNotifyPrefs({ likes: false, quiet: true, admin: true, follows: 'no' }, notifyPrefs({})), { messages: true, comments: true, likes: false, follows: true, updates: true, account: true, quiet: true });
+  assert.equal(text({ type: 'views', snippet: '1000' }), '«Пульс» набрал 1 000 просмотров — посмотри статистику поста');
+  assert.equal(text({ type: 'followers', snippet: '100' }), 'У тебя уже 100 подписчиков — посмотри статистику аккаунта');
+  assert.deepEqual(notifyPrefs({}), { messages: true, comments: true, likes: true, follows: true, updates: true, stats: true, account: true, quiet: false });
+  assert.deepEqual(cleanNotifyPrefs({ likes: false, quiet: true, admin: true, follows: 'no' }, notifyPrefs({})), { messages: true, comments: true, likes: false, follows: true, updates: true, stats: true, account: true, quiet: true });
 });

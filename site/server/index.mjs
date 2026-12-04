@@ -26,7 +26,9 @@ import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, de
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
-import { createVisits } from './visits.mjs';
+import { createVisits, isBotAgent } from './visits.mjs';
+import { cleanSource, createAnalytics, statPeriod, viewerPlace } from './analytics.mjs';
+import { countryOf } from './geo.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
@@ -76,6 +78,7 @@ const admin = createAdmin({ D, save: () => db.save(), grant: (user, reward, labe
 admin.apply();
 // Who comes to the site, without bots, for the admin page (server/visits.mjs).
 const visits = createVisits({ D, save: () => db.save() });
+const analytics = createAnalytics({ D });
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
@@ -2276,6 +2279,7 @@ on('DELETE', '/api/projects/:id', async ({ user, params }) => {
   if (project.ownerId !== user.id) fail(403, 'Удалить может только автор');
   D.projects.splice(D.projects.indexOf(project), 1);
   delete D.feedStats[project.id];
+  analytics.forget(project.id);
   forkIndex = null;
   db.save();
   return { ok: true };
@@ -2286,6 +2290,7 @@ on('POST', '/api/projects/:id/vote', async ({ user, params }) => {
   const project = requireProject(params.id);
   const voted = !project.votes.includes(user.id);
   project.votes = voted ? [...project.votes, user.id] : project.votes.filter(id => id !== user.id);
+  if (project.ownerId !== user.id) analytics.bump(project.id, 'likes', voted ? 1 : -1);
   db.save();
   if (voted) notifier.notify(project.ownerId, { type: 'like', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
   return { voted };
@@ -2296,6 +2301,7 @@ on('POST', '/api/projects/:id/save', async ({ user, params }) => {
   const project = requireProject(params.id);
   const saved = !project.saves.includes(user.id);
   project.saves = saved ? [...project.saves, user.id] : project.saves.filter(id => id !== user.id);
+  if (project.ownerId !== user.id) analytics.bump(project.id, 'saves', saved ? 1 : -1);
   db.save();
   return { saved };
 });
@@ -2427,6 +2433,7 @@ on('POST', '/api/projects/:id/comments', async ({ user, params, body }) => {
   const mentionId = parent && parent.id !== root?.id && parent.userId !== user.id ? parent.userId : '';
   const comment = { id: randomUUID(), userId: user.id, text, createdAt: Date.now(), likes: [], ...(cleanLabel(body.label) ? { label: cleanLabel(body.label) } : {}), ...(review ? { review } : {}), ...(root ? { replyTo: root.id } : {}), ...(mentionId ? { mentionId } : {}), ...(voice ? { voice, duration: Math.max(1, Math.min(120, Math.round(Number(body.duration) || 0))) } : {}) };
   project.comments.push(comment);
+  if (project.ownerId !== user.id) analytics.bump(project.id, 'comments');
   db.save();
   const url = `/#/project/${project.id}`;
   const snippet = text || 'Голосовой комментарий';
@@ -3153,6 +3160,7 @@ on('POST', '/api/projects/:id/watch', async ({ user, params }) => {
   project.watchers ||= [];
   const watching = !project.watchers.includes(user.id);
   project.watchers = watching ? [...project.watchers, user.id] : project.watchers.filter(id => id !== user.id);
+  analytics.bump(project.id, 'watchers', watching ? 1 : -1);
   db.save();
   return { watching, watchers: project.watchers.length };
 });
@@ -3165,6 +3173,7 @@ on('POST', '/api/projects/:id/repost', async ({ user, params }) => {
   project.reposts ||= [];
   const reposted = !project.reposts.includes(user.id);
   project.reposts = reposted ? [...project.reposts, user.id] : project.reposts.filter(id => id !== user.id);
+  analytics.bump(project.id, 'reposts', reposted ? 1 : -1);
   db.save();
   if (reposted) notifier.notify(project.ownerId, { type: 'repost', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
   return { reposted, project: projectView(project, user.id) };
@@ -3338,13 +3347,23 @@ on('POST', '/api/feed/events', async ({ user, request, body }) => {
   const events = Array.isArray(body.events) ? body.events.slice(0, 40) : [];
   const byId = new Map(D.projects.map(project => [project.id, project]));
   const taste = user ? cleanTaste(D.tastes[user.id]) : null;
+  const visitor = /^[\w-]{16,64}$/.test(String(body.visitor || '')) ? String(body.visitor) : '';
+  const who = isBotAgent(request.headers['user-agent']) ? null : { viewer: user ? `u:${user.id}` : visitor ? `v:${visitor}` : `a:${clientIp(request)}`, ...viewerPlace(request.headers, countryOf(clientIp(request))) };
   let accepted = 0;
   for (const event of events) {
-    const project = byId.get(String(event?.id || ''));
     const type = String(event?.type || '');
+    if (type === 'profile') {
+      const owner = userByHandle(String(event.handle || ''));
+      if (owner && who && owner.id !== user?.id) { analytics.profileView(owner.id, who); accepted += 1; }
+      continue;
+    }
+    const project = byId.get(String(event?.id || ''));
     if (!project || !(type === 'view' || Object.hasOwn(tasteSignals, type))) continue;
     const signal = { type, dwell: Math.max(0, Math.min(600000, Number(event.dwell) || 0)), expected: Math.max(1500, Math.min(60000, Number(event.expected) || 4000)) };
-    if (statSignals.includes(type) && project.ownerId !== user?.id) D.feedStats[project.id] = recordStat(cleanStats(D.feedStats[project.id]), signal);
+    if (statSignals.includes(type) && project.ownerId !== user?.id) {
+      D.feedStats[project.id] = recordStat(cleanStats(D.feedStats[project.id]), signal);
+      if (who) analytics.record(project, { ...signal, source: cleanSource(String(event.source || '')) }, who);
+    }
     if (taste) recordSignal(taste, rankingProject(project), signal);
     accepted += 1;
   }
@@ -3355,9 +3374,38 @@ on('POST', '/api/feed/events', async ({ user, request, body }) => {
       project.publisherNoticed = Date.now();
       notifier.notify(project.ownerId, { type: 'publisher', actorId: 'prostim', projectId: project.id, url: `/#/project/${project.id}` });
     }
+    const mark = analytics.viewMilestone(project.id, cleanStats(D.feedStats[project.id]).views);
+    if (mark) notifier.notify(project.ownerId, { type: 'views', actorId: 'prostim', projectId: project.id, snippet: String(mark), url: `/#/project/${project.id}/stats` });
   }
   if (accepted) db.save();
   return { accepted };
+});
+
+/* Statistics: a post's and the account's, for the author */
+
+const postCounts = project => ({ likes: (project.seedVotes || 0) + project.votes.length, saves: project.saves.length, comments: project.comments.filter(comment => !comment.hidden).length, reposts: (project.reposts || []).length, watchers: (project.watchers || []).length });
+
+on('GET', '/api/projects/:id/stats', async ({ user, params, query }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (project.ownerId !== user.id && !admin.isAdmin(user)) fail(403, 'Статистику поста видит только автор');
+  const report = analytics.postReport(project, statPeriod(query.get('days')));
+  return { stats: { ...report, id: project.id, createdAt: project.createdAt || 0, lifetime: cleanStats(D.feedStats[project.id]), counts: postCounts(project) } };
+});
+
+on('GET', '/api/me/stats', async ({ user, query }) => {
+  needUser(user);
+  const mine = D.projects.filter(project => project.ownerId === user.id);
+  const followers = Object.values(D.follows).filter(ids => ids.includes(user.id)).length;
+  const report = analytics.accountReport(user.id, mine, statPeriod(query.get('days')), followers);
+  const byId = new Map(mine.map(project => [project.id, project]));
+  report.posts = report.posts.map(item => {
+    const project = byId.get(item.id);
+    return { ...item, title: project.title, createdAt: project.createdAt || 0, lifetime: cleanStats(D.feedStats[project.id]), counts: postCounts(project) };
+  });
+  const lifetime = mine.reduce((sum, project) => { const stats = cleanStats(D.feedStats[project.id]); for (const key of Object.keys(sum)) sum[key] += stats[key]; return sum; }, { impressions: 0, views: 0, completes: 0, dwellMs: 0, opens: 0, shares: 0 });
+  const counts = mine.reduce((sum, project) => { const each = postCounts(project); for (const key of Object.keys(sum)) sum[key] += each[key]; return sum; }, { likes: 0, saves: 0, comments: 0, reposts: 0, watchers: 0 });
+  return { stats: { ...report, lifetime, counts } };
 });
 
 on('DELETE', '/api/me/taste', async ({ user }) => {
@@ -3369,7 +3417,7 @@ on('DELETE', '/api/me/taste', async ({ user }) => {
 
 /* People: follows and ratings */
 
-on('POST', '/api/users/:handle/follow', async ({ user, params }) => {
+on('POST', '/api/users/:handle/follow', async ({ user, params, body }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Автор не найден');
   if (target.id === user.id) fail(400, 'Нельзя подписаться на себя');
@@ -3377,8 +3425,15 @@ on('POST', '/api/users/:handle/follow', async ({ user, params }) => {
   const following = !list.includes(target.id);
   if (following && blockedEither(user.id, target.id)) fail(403, 'Подписка недоступна: один из вас заблокировал другого');
   D.follows[user.id] = following ? [...list, target.id] : list.filter(id => id !== target.id);
+  const from = D.projects.find(project => project.id === String(body?.from || '') && project.ownerId === target.id);
+  analytics.follow(target.id, from?.id || '', following);
   db.save();
-  if (following) notifier.notify(target.id, { type: 'follow', actorId: user.id, url: `/#/u/${user.handle}` });
+  if (following) {
+    notifier.notify(target.id, { type: 'follow', actorId: user.id, url: `/#/u/${user.handle}` });
+    const followers = Object.values(D.follows).filter(ids => ids.includes(target.id)).length;
+    const mark = analytics.followerMilestone(target.id, followers);
+    if (mark) notifier.notify(target.id, { type: 'followers', actorId: 'prostim', snippet: String(mark), url: '/#/me/stats' });
+  }
   return { following, user: publicUser(target) };
 });
 

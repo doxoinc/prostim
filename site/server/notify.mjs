@@ -12,6 +12,7 @@ export const noticeGroups = {
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready'] },
+  stats: { label: 'Статистика', hint: 'Когда пост набирает просмотры, а у тебя становится больше подписчиков', types: ['views', 'followers'] },
   account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
@@ -36,6 +37,9 @@ export function isQuietHour(timeZone, now = Date.now()) {
   try { hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: timeZone || 'UTC' }).format(now)); } catch { hour = new Date(now).getUTCHours(); }
   return hour >= 23 || hour < 8;
 }
+
+// 1000 → «1 000», as the page writes numbers.
+const bigNumber = value => String(Math.round(Number(value) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 const clipText = (text, max) => {
   const value = String(text || '').replace(/\s+/g, ' ').trim();
@@ -63,6 +67,8 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'accepted': return `Автор «${title}» принял твой отчёт — +20 искр${quote}`;
     case 'tasked': return `Автор «${title}» взял твой отзыв в работу ИИ — +10 искр${quote}`;
     case 'publisher': return `Издатель заметил «${title}»: людям интересно. Подай заявку в Steam — её посмотрят первой`;
+    case 'views': return `«${title}» набрал ${bigNumber(item.snippet)} просмотров — посмотри статистику поста`;
+    case 'followers': return `У тебя уже ${bigNumber(item.snippet)} подписчиков — посмотри статистику аккаунта`;
     case 'steam': return item.snippet ? `«${title}»: ${item.snippet}` : `«${title}» в Steam`;
     case 'fixed': return `«${title}»: твой отзыв учли в обновлении — +15 искр${quote}`;
     case 'review': return more ? `${who} и ещё ${more} оценили демо «${title}»` : `${who} оценивает демо «${title}»${quote}`;

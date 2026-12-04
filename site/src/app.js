@@ -494,10 +494,12 @@ function unreadCount() {
 
 function render(force = true) {
   const current = route();
+  const landing = !renderedView;
   if (current.section === 'project' && renderedView) {
     openProjectRoute(current);
     return;
   }
+  if (current.section !== 'project') routeProject = '';
   const section = current.section === 'project' ? 'feed' : current.section;
   const view = Object.hasOwn(sectionTitles, section) ? section : 'feed';
   if (services.some(([id]) => id === view)) lastService = view;
@@ -533,16 +535,23 @@ function render(force = true) {
     else main.innerHTML = renderFeed();
     renderedView = key;
     afterRender(view, changedPage, current);
+    // A look at someone's profile counts in their statistics.
+    if (changedPage && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
   }
-  if (current.section === 'project') openProjectRoute(current);
+  if (current.section === 'project') openProjectRoute(current, landing);
 }
 
 // #/project/<id> opens the post; #/project/<id>/updates — all its updates; #/project/<id>/update/<uid> — the
-// page of one of them.
-function openProjectRoute(current = route()) {
-  if (!projectById(current.page)) return;
+// page of one of them; #/project/<id>/stats — its statistics, for the author.
+let routeProject = '';
+function openProjectRoute(current = route(), landing = false) {
+  const project = projectById(current.page);
+  if (!project) return;
+  if (routeProject !== project.id && !(lastOpen.id === project.id && Date.now() - lastOpen.at < 4000)) trackSignal(project, 'open', landing ? { source: 'link' } : {});
+  routeProject = project.id;
   if (current.extra === 'update' && current.more) openUpdatePage(current.page, current.more);
   else if (current.extra === 'updates') openUpdatesPage(current.page);
+  else if (current.extra === 'stats') openPostStats(current.page);
   else openProject(current.page);
 }
 
@@ -2340,17 +2349,27 @@ function flushFeedEvents(keepalive = false) {
   clearTimeout(feedFlushTimer);
   if (!online || !feedEvents.length || typeof fetch !== 'function') return Promise.resolve();
   const events = feedEvents.splice(0, 40);
-  return fetch('/api/feed/events', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) }).catch(() => {});
+  return fetch('/api/feed/events', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events, visitor: visitorId() }) }).catch(() => {});
 }
 
+// The page a post was seen or opened on, for the author's statistics: the feed (or the feed of follows), the
+// overview, a profile, the notifications or a chat. A post opened straight from a link says so itself.
+function signalSource() {
+  const section = document.body.dataset.section;
+  if (section === 'feed') return feedMode === 'following' ? 'following' : 'feed';
+  return { search: 'search', u: 'profile', me: 'profile', activity: 'notice', inbox: 'messages' }[section] || 'other';
+}
+
+let lastOpen = { id: '', at: 0 };
 function trackSignal(project, type, extra = {}) {
   if (!project) return;
   const signal = { type, ...extra };
   recordSignal(currentTaste(), project, signal);
   const counted = statSignals.includes(type) && !isMine(project.handle) && project.id;
+  if (type === 'open' && project.id) lastOpen = { id: project.id, at: Date.now() };
   if (online) {
     if (counted && project.stats) recordStat(project.stats, signal);
-    if (project.id) queueFeedEvent({ id: project.id, type, dwell: Math.round(extra.dwell || 0), expected: Math.round(extra.expected || 0) });
+    if (project.id) queueFeedEvent({ id: project.id, type, dwell: Math.round(extra.dwell || 0), expected: Math.round(extra.expected || 0), source: extra.source || signalSource() });
   } else if (counted) localStats[project.id] = recordStat(localStats[project.id] || emptyStats(), signal);
   if (!online || !me) saveTaste();
 }
@@ -2359,7 +2378,7 @@ function beginView(item) {
   const id = item?.dataset?.project;
   if (!id || activeView?.item === item) return;
   endView();
-  activeView = { item, id, start: Date.now(), slides: 0, rewatches: 0 };
+  activeView = { item, id, start: Date.now(), slides: 0, rewatches: 0, source: signalSource() };
 }
 
 function endView() {
@@ -2368,7 +2387,7 @@ function endView() {
   const project = view && projectById(view.id);
   if (!project) return;
   const video = view.item.querySelector?.('video[data-feed-video]');
-  trackSignal(project, 'view', { dwell: Date.now() - view.start, expected: expectedDwell(project, Number(video?.duration) || 0) });
+  trackSignal(project, 'view', { dwell: Date.now() - view.start, expected: expectedDwell(project, Number(video?.duration) || 0), source: view.source });
 }
 
 /* Pull to refresh: drag down at the top on a phone, scroll up past the top with a wheel or trackpad */
@@ -2613,7 +2632,8 @@ async function toggleFollow(handle, target) {
   refresh();
   if (!online) return;
   try {
-    const result = await apiCall('POST', `/api/users/${encodeURIComponent(handle)}/follow`);
+    const onScreen = route().section === 'project' ? route().page : activeView?.id || '';
+    const result = await apiCall('POST', `/api/users/${encodeURIComponent(handle)}/follow`, { from: projectById(onScreen)?.handle === handle ? onScreen : '' });
     updateUser(result.user);
     if (state.follows.includes(handle) !== result.following) state.follows = toggleMembership(state.follows, handle);
     refresh();
@@ -3008,12 +3028,14 @@ function renderProfile(handle, tab) {
     ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
-    ? [['', 'grid', 'Проекты'], ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
+    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
     : online ? [['', 'grid', 'Проекты'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
   const activeTab = tabs.some(([id]) => id === tab) ? tab : '';
   let content;
   if (activeTab === 'desk') {
     content = deskHtml(owned);
+  } else if (activeTab === 'stats') {
+    content = accountStatsHtml();
   } else if (activeTab === 'saved') {
     const saved = projects().filter(project => state.saved.includes(project.id));
     content = saved.length ? thumbsHtml(saved) : emptyState('bookmark', 'Сохраняй проекты из ленты', '<a class="btn btn-ghost" href="#/feed">В ленту</a>');
@@ -5480,7 +5502,7 @@ function interestHtml(project) {
     stats.impressions ? `${Math.round(quality.retention * 100)}% досмотрели` : '',
     `${number.format(stats.impressions)} ${plural(stats.impressions, 'показ', 'показа', 'показов')}`
   ].filter(Boolean).join(' · ');
-  return `<details class="interest"><summary><span class="interest-ring" style="--p:${score}" aria-hidden="true"><b>${score}</b></span><span class="interest-text"><b>Интерес <em>${word}</em></b><small>${facts}</small></span><i class="interest-more" aria-hidden="true">${icon('chevronDown')}</i></summary><p class="interest-explain">Оценка от 0 до 100: насколько пост досматривают, как редко пролистывают, как часто поддерживают, сохраняют, комментируют и открывают. Чем она выше, тем чаще лента показывает пост новым людям.</p></details>`;
+  return `<details class="interest"><summary><span class="interest-ring" style="--p:${score}" aria-hidden="true"><b>${score}</b></span><span class="interest-text"><b>Интерес <em>${word}</em></b><small>${facts}</small></span><i class="interest-more" aria-hidden="true">${icon('chevronDown')}</i></summary><p class="interest-explain">Оценка от 0 до 100: насколько пост досматривают, как редко пролистывают, как часто поддерживают, сохраняют, комментируют и открывают. Чем она выше, тем чаще лента показывает пост новым людям.</p>${isMine(project.handle) && online && me ? `<button class="text-link interest-stats" data-action="post-stats" data-id="${escapeHtml(project.id)}">${icon('chart')} Вся статистика поста ${icon('chevronRight')}</button>` : ''}</details>`;
 }
 
 const linkCta = { steam: 'В Steam', vkplay: 'В VK Play', itch: 'На itch.io', gog: 'В GOG', github: 'Код на GitHub', gitlab: 'Код на GitLab', appstore: 'В App Store', gplay: 'В Google Play', rustore: 'В RuStore', telegram: 'В Telegram', discord: 'В Discord', youtube: 'На YouTube', vk: 'Во VK', figma: 'В Figma' };
@@ -6852,6 +6874,10 @@ document.addEventListener('click', async event => {
   else if (action === 'open-project') navigateToProject(id);
   else if (action === 'open-update') navigateToUpdate(id, target.dataset.update, Boolean(target.dataset.replace));
   else if (action === 'updates-more') navigateToUpdates(id);
+  else if (action === 'post-stats' || action === 'open-stats') stepInto(`#/project/${encodeURIComponent(id)}/stats`);
+  else if (action === 'stat-days') { statView.days = Number(target.dataset.days) || 28; drawStats(target.dataset.kind, target.dataset.id || ''); }
+  else if (action === 'stat-metric') { statView[target.dataset.kind === 'post' ? 'post' : 'account'] = target.dataset.metric; drawStats(target.dataset.kind, target.dataset.id || route().page || ''); }
+  else if (action === 'stat-retry') drawStats(target.dataset.kind, target.dataset.id || '');
   else if (action === 'post-back') postBack(id);
   else if (action === 'to-post') backToPost(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
@@ -10686,7 +10712,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell' };
+const noticeIcons = { views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -10893,7 +10919,7 @@ function openInstall() {
 function openNotifySettings() {
   if (needLogin('Чтобы настроить уведомления, войди в аккаунт') || !me) return;
   const prefs = remote?.account?.notify || {};
-  const groups = [['messages', 'inbox', 'Сообщения', 'Новые сообщения в чатах'], ['comments', 'comment', 'Комментарии', 'Комментарии, ответы, ♥ и закрепы'], ['likes', 'up', 'Поддержка и репосты', 'Кто поддержал и поделился'], ['follows', 'user', 'Подписчики', 'Новые подписчики'], ['updates', 'bell', 'Обновления', 'Новые проекты авторов и обновления тех проектов, за которыми следишь']];
+  const groups = [['messages', 'inbox', 'Сообщения', 'Новые сообщения в чатах'], ['comments', 'comment', 'Комментарии', 'Комментарии, ответы, ♥ и закрепы'], ['likes', 'up', 'Поддержка и репосты', 'Кто поддержал и поделился'], ['follows', 'user', 'Подписчики', 'Новые подписчики'], ['updates', 'bell', 'Обновления', 'Новые проекты авторов и обновления тех проектов, за которыми следишь'], ['stats', 'chart', 'Статистика', 'Когда пост набирает 100, 1 000, 10 000 просмотров и растут подписчики']];
   const toggle = (key, iconName, label, hint, on) => `<label class="toggle-row"><input type="checkbox" data-notify="${key}" ${on ? 'checked' : ''}><span>${icon(iconName)}<b>${label}</b><small>${hint}</small></span><i class="toggle" aria-hidden="true"></i></label>`;
   const toggles = groups.map(([key, iconName, label, hint]) => toggle(key, iconName, label, hint, prefs[key] !== false)).join('') + toggle('quiet', 'clock', 'Тихие часы', 'С 23:00 до 8:00 без push — всё дождётся в списке', prefs.quiet === true);
   let device;
@@ -11052,6 +11078,369 @@ function openUpdatePage(projectId, updateId) {
   showDialog(`<article class="store update-full ${themeClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="to-post" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
 }
 
+/* Statistics: a post's (#/project/<id>/stats) and the whole account's (#/me/stats), for the author.
+   The server counts them (server/analytics.mjs) and gives 7, 28 or 90 days with the period before for the
+   arrows. Daily numbers are bars, as on the admin page; retention and followers are smooth curves; where
+   viewers are, where they came from, their devices and what they did are rings. Pointing at a bar or a curve
+   (or touching it) shows that day in the card's head. */
+
+const statPeriods = [[7, '7 дней'], [28, '28 дней'], [90, '90 дней']];
+const statView = { days: 28, post: 'views', account: 'views', data: new Map(), wait: new Map() };
+const statCharts = new Map();
+let statChartId = 0;
+
+const postStatMetrics = [['views', 'Просмотры'], ['viewers', 'Новые зрители'], ['returns', 'Возвращения'], ['opens', 'Раскрытия'], ['likes', 'Лайки'], ['comments', 'Комментарии'], ['shares', 'Поделились'], ['follows', 'Подписки']];
+const accountStatMetrics = [['views', 'Просмотры'], ['viewers', 'Зрители'], ['returns', 'Возвращения'], ['profileViews', 'Просмотры профиля'], ['followersGained', 'Новые подписчики'], ['likes', 'Лайки'], ['comments', 'Комментарии'], ['shares', 'Поделились']];
+const statSourceNames = { feed: 'Лента', following: 'Подписки', search: 'Обзор и поиск', profile: 'Профиль', link: 'Ссылки', notice: 'Уведомления', messages: 'Сообщения', other: 'Другое' };
+const statSourceOrder = ['feed', 'following', 'search', 'profile', 'link', 'notice', 'messages', 'other'];
+const statDeviceNames = { phone: 'Телефон', desktop: 'Компьютер', tablet: 'Планшет' };
+const statDeviceOrder = ['phone', 'desktop', 'tablet'];
+
+const statPath = (kind, id) => (kind === 'post' ? `/api/projects/${encodeURIComponent(id)}/stats` : '/api/me/stats');
+const statCached = path => statView.data.get(`${path}?days=${statView.days}`)?.stats || null;
+
+function loadStats(path) {
+  const key = `${path}?days=${statView.days}`;
+  const cached = statView.data.get(key);
+  if (cached && Date.now() - cached.at < 60000) return Promise.resolve(cached.stats);
+  if (!statView.wait.has(key)) {
+    statView.wait.set(key, apiCall('GET', key).then(result => {
+      statView.data.set(key, { at: Date.now(), stats: result.stats });
+      return result.stats;
+    }).finally(() => statView.wait.delete(key)));
+  }
+  return statView.wait.get(key);
+}
+
+function openPostStats(projectId) {
+  const project = projectById(projectId);
+  if (!project) return;
+  if (!online || !me || !(isMine(project.handle) || remote?.account?.admin)) { openProject(projectId); return; }
+  const pid = escapeHtml(project.id);
+  showDialog(`<article class="store stats-page"><div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Статистика</h2></div><div class="st-page" data-stats-body></div></article>`, { kind: 'post-stats', id: project.id });
+  drawStats('post', project.id);
+}
+
+function accountStatsHtml() {
+  queueMicrotask(() => drawStats('account'));
+  return `<div class="st-page" data-account-stats>${statWaitHtml('account', '')}</div>`;
+}
+
+// Draws what is cached, or waits for the server and draws again; only while that page is still open.
+function drawStats(kind, id = '') {
+  const host = kind === 'post'
+    ? (modal.open && dialogContext?.kind === 'post-stats' && dialogContext.id === id ? modal.querySelector?.('[data-stats-body]') : null)
+    : main.querySelector?.('[data-account-stats]');
+  if (!host) return;
+  const path = statPath(kind, id);
+  const stats = statCached(path);
+  if (statCharts.size > 400) statCharts.clear();
+  if (stats) {
+    host.innerHTML = kind === 'post' ? postStatsBody(projectById(id), stats) : accountStatsBody(stats);
+    return;
+  }
+  host.innerHTML = statWaitHtml(kind, id);
+  loadStats(path).then(() => drawStats(kind, id)).catch(error => {
+    if (host.isConnected) host.innerHTML = `${statPeriodsHtml(kind, id)}${emptyState('chart', 'Статистика не загрузилась', `<button class="btn btn-ghost" data-action="stat-retry" data-kind="${kind}" data-id="${escapeHtml(id)}">${icon('refresh')} Ещё раз</button>`, error.message)}`;
+  });
+}
+
+function statWaitHtml(kind, id) {
+  return `${statPeriodsHtml(kind, id)}<div class="st-wait">${logoLoaderHtml('Считаем статистику')}</div>`;
+}
+
+function statPeriodsHtml(kind, id) {
+  return `<div class="st-periods" role="tablist" aria-label="Период">${statPeriods.map(([days, label]) => `<button role="tab" aria-selected="${days === statView.days}" class="${days === statView.days ? 'on' : ''}" data-action="stat-days" data-days="${days}" data-kind="${kind}" data-id="${escapeHtml(id)}">${label}</button>`).join('')}</div>`;
+}
+
+/* Numbers */
+
+const statCount = value => number.format(Math.round(Number(value) || 0));
+const statShare = (part, whole) => (whole > 0 ? part / whole * 100 : 0);
+const statPercent = value => `${(Math.round(value * 10) / 10).toLocaleString(uiLocale())}%`;
+function statSeconds(ms) {
+  const seconds = (Number(ms) || 0) / 1000;
+  if (seconds < 60) return `${(Math.round(seconds * 10) / 10).toLocaleString(uiLocale())} с`;
+  return `${Math.floor(seconds / 60)} мин ${Math.round(seconds % 60)} с`;
+}
+const statDay = key => new Date(`${key}T12:00:00Z`).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
+
+// The change against the period before: an arrow and how much, in percent, or in points for a share.
+function statDelta(value, before, rate = false) {
+  if (!value && !before) return '';
+  if (rate) {
+    const points = Math.round((value - before) * 10) / 10;
+    if (!points) return '<em class="st-delta">без изменений</em>';
+    return `<em class="st-delta ${points > 0 ? 'up' : 'down'}">${icon(points > 0 ? 'up' : 'chevronDown')}${points > 0 ? '+' : '−'}${Math.abs(points).toLocaleString(uiLocale())} п.п.</em>`;
+  }
+  if (!before) return '<em class="st-delta up">новое</em>';
+  const change = Math.round((value - before) / before * 100);
+  if (!change) return '<em class="st-delta">без изменений</em>';
+  return `<em class="st-delta ${change > 0 ? 'up' : 'down'}">${icon(change > 0 ? 'up' : 'chevronDown')}${change > 0 ? '+' : '−'}${number.format(Math.abs(change))}%</em>`;
+}
+
+function statTile(iconName, label, value, before, format = statCount, rate = false) {
+  return `<div class="st-tile">${icon(iconName)}<small>${label}</small><b>${format(value)}</b>${statDelta(value, before, rate)}</div>`;
+}
+
+/* Charts */
+
+// Bars, a day each, like the visitors on the admin page.
+function statBarsHtml(series, metric, label) {
+  const id = `c${statChartId += 1}`;
+  const values = series.map(item => Number(item[metric]) || 0);
+  const top = Math.max(1, ...values);
+  const sum = values.reduce((total, value) => total + value, 0);
+  statCharts.set(id, { rest: [statCount(sum), `${label} за ${statView.days} ${plural(statView.days, 'день', 'дня', 'дней')}`], points: series.map((item, index) => [statCount(values[index]), `${statDay(item.day)} · ${label}`]) });
+  const bars = values.map((value, index) => `<span class="st-bar ${value ? '' : 'none'}" data-i="${index}" style="--h:${value ? Math.max(4, Math.round(value / top * 100)) : 0}%"><i></i></span>`).join('');
+  const first = series[0]?.day;
+  const last = series.at(-1)?.day;
+  return `${statHeadHtml(id)}<div class="st-plot st-bars ${series.length > 40 ? 'dense' : ''}" data-chart="${id}" style="--n:${series.length}" role="img" aria-label="${escapeHtml(`${label}: ${statCount(sum)}, больше всего за день — ${statCount(sum ? top : 0)}`)}"><i class="st-top" aria-hidden="true">${statCount(sum ? top : 0)}</i>${bars}</div><div class="st-axis"><span>${first ? statDay(first) : ''}</span><span>${last ? statDay(last) : ''}</span></div>`;
+}
+
+function statHeadHtml(id) {
+  const [value, label] = statCharts.get(id).rest;
+  return `<div class="st-readout" data-readout="${id}"><b>${value}</b><small>${escapeHtml(label)}</small></div>`;
+}
+
+// A smooth line through the points that never overshoots them (monotone cubic, Fritsch–Carlson).
+function smoothPath(points) {
+  const count = points.length;
+  const at = value => Math.round(value * 100) / 100;
+  if (count < 2) return count ? `M${at(points[0][0])} ${at(points[0][1])}` : '';
+  const width = [];
+  const slope = [];
+  for (let index = 0; index < count - 1; index += 1) {
+    width[index] = points[index + 1][0] - points[index][0];
+    slope[index] = (points[index + 1][1] - points[index][1]) / width[index];
+  }
+  const tangent = [slope[0]];
+  for (let index = 1; index < count - 1; index += 1) tangent[index] = slope[index - 1] * slope[index] <= 0 ? 0 : (slope[index - 1] + slope[index]) / 2;
+  tangent[count - 1] = slope[count - 2];
+  for (let index = 0; index < count - 1; index += 1) {
+    if (!slope[index]) { tangent[index] = 0; tangent[index + 1] = 0; continue; }
+    const left = tangent[index] / slope[index];
+    const right = tangent[index + 1] / slope[index];
+    const size = left * left + right * right;
+    if (size > 9) {
+      const scale = 3 / Math.sqrt(size);
+      tangent[index] = scale * left * slope[index];
+      tangent[index + 1] = scale * right * slope[index];
+    }
+  }
+  let path = `M${at(points[0][0])} ${at(points[0][1])}`;
+  for (let index = 0; index < count - 1; index += 1) {
+    const step = width[index] / 3;
+    path += `C${at(points[index][0] + step)} ${at(points[index][1] + tangent[index] * step)} ${at(points[index + 1][0] - step)} ${at(points[index + 1][1] - tangent[index + 1] * step)} ${at(points[index + 1][0])} ${at(points[index + 1][1])}`;
+  }
+  return path;
+}
+
+// A curve with the area under it. values: numbers; tips: [value, label] for each point; rest: the head's default.
+function statCurveHtml(values, tips, rest, { max, floor = 0, axis = [], grid = [] } = {}) {
+  const id = `c${statChartId += 1}`;
+  statCharts.set(id, { rest, points: tips, curve: true });
+  const top = max ?? Math.max(1, ...values);
+  const bottom = Math.min(floor, ...values);
+  const span = Math.max(1e-9, top - bottom);
+  const points = values.map((value, index) => [values.length > 1 ? index / (values.length - 1) * 100 : 50, 4 + (1 - (value - bottom) / span) * 52]);
+  const line = smoothPath(points);
+  const area = points.length > 1 ? `${line}L100 60L0 60Z` : '';
+  const lines = grid.map(([value, label]) => { const y = 4 + (1 - (value - bottom) / span) * 52; return `<i class="st-grid" style="top:${(y / 60 * 100).toFixed(2)}%"><span>${escapeHtml(label)}</span></i>`; }).join('');
+  const marks = points.map(([x, y]) => `${x.toFixed(2)},${(y / 60 * 100).toFixed(2)}`).join(' ');
+  return `${statHeadHtml(id)}<div class="st-plot st-curve" data-chart="${id}" data-points="${marks}" role="img" aria-label="${escapeHtml(`${rest[1]}: ${rest[0]}`)}">${lines}<svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--viz-1)" stop-opacity=".32"/><stop offset="1" stop-color="var(--viz-1)" stop-opacity="0"/></linearGradient></defs>${area ? `<path class="st-area" d="${area}" fill="url(#${id}-fill)"/>` : ''}<path class="st-line" d="${line}"/></svg><i class="st-cross" aria-hidden="true"></i><i class="st-dot" aria-hidden="true"></i></div>${axis.length ? `<div class="st-axis">${axis.map(label => `<span>${escapeHtml(label)}</span>`).join('')}</div>` : ''}`;
+}
+
+// A ring of shares with the list beside it. slices: [{ key, name, count, slot }]; past six the rest is «Другое».
+function statRingHtml(title, slices, center) {
+  const total = slices.reduce((sum, slice) => sum + slice.count, 0);
+  if (!total) return `<div class="st-ring-card"><h4>${title}</h4><p class="st-none">Появится с первыми зрителями</p></div>`;
+  const sorted = slices.filter(slice => slice.count > 0);
+  const shown = sorted.slice(0, 6);
+  const rest = sorted.slice(6).reduce((sum, slice) => sum + slice.count, 0);
+  if (rest) shown.push({ key: 'rest', name: 'Другое', count: rest, slot: 'other' });
+  const gap = shown.length > 1 ? 1.4 : 0;
+  let offset = 0;
+  const arcs = shown.map(slice => {
+    const length = slice.count / total * 100;
+    const arc = `<circle cx="21" cy="21" r="15.915" stroke="var(--viz-${slice.slot})" stroke-dasharray="${Math.max(0.01, length - gap).toFixed(2)} ${(100 - Math.max(0.01, length - gap)).toFixed(2)}" stroke-dashoffset="${(-offset - gap / 2).toFixed(2)}"/>`;
+    offset += length;
+    return arc;
+  }).join('');
+  const legend = shown.map(slice => `<li><i style="background:var(--viz-${slice.slot})"></i><span>${escapeHtml(slice.name)}</span><b>${statPercent(slice.count / total * 100)}</b><small>${statCount(slice.count)}</small></li>`).join('');
+  return `<div class="st-ring-card"><h4>${title}</h4><div class="st-ring"><span class="st-ring-pic"><svg viewBox="0 0 42 42" aria-hidden="true"><g transform="rotate(-90 21 21)">${arcs}</g></svg><span><b>${escapeHtml(center[0])}</b>${center[1] ? `<small>${escapeHtml(center[1])}</small>` : ''}</span></span><ul class="st-legend">${legend}</ul></div></div>`;
+}
+
+function regionName(code) {
+  if (!code) return 'Не определено';
+  try { return new Intl.DisplayNames([uiLocale()], { type: 'region' }).of(code) || code; } catch { return code; }
+}
+const regionFlag = code => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(letter => 0x1f1a5 + letter.charCodeAt(0))) : '🌐');
+
+function statAudienceHtml(stats, total) {
+  const regions = stats.regions.map((item, index) => ({ key: item.key, name: `${regionFlag(item.key)} ${regionName(item.key)}`, count: item.count, slot: index + 1 }));
+  const sources = statSourceOrder.map((key, index) => ({ key, name: statSourceNames[key], count: stats.sources.find(item => item.key === key)?.count || 0, slot: index + 1 })).sort((left, right) => right.count - left.count);
+  const devices = statDeviceOrder.map((key, index) => ({ key, name: statDeviceNames[key], count: stats.devices.find(item => item.key === key)?.count || 0, slot: index + 1 }));
+  const fresh = [{ key: 'new', name: 'Новые зрители', count: total.viewers, slot: 1 }, { key: 'back', name: 'Вернулись', count: total.returns, slot: 2 }];
+  const sessions = stats.sources.reduce((sum, item) => sum + item.count, 0);
+  const visits = count => [statCount(count), plural(count, 'заход', 'захода', 'заходов')];
+  const countries = stats.regions.filter(item => item.key).length;
+  return `<section class="st-card"><h3>Зрители</h3><div class="st-rings">${statRingHtml('Новые и вернувшиеся', fresh, visits(total.viewers + total.returns))}${statRingHtml('Регионы', regions, [String(countries), plural(countries, 'страна', 'страны', 'стран')])}${statRingHtml('Откуда пришли', sources, visits(sessions))}${statRingHtml('Устройства', devices, visits(sessions))}</div></section>`;
+}
+
+// When viewers come, by the hour of this device's clock.
+function statHoursHtml(hours) {
+  const shift = Math.round(-new Date().getTimezoneOffset() / 60);
+  const local = Array.from({ length: 24 }, (_, hour) => Number(hours[((hour - shift) % 24 + 24) % 24]) || 0);
+  const sum = local.reduce((total, value) => total + value, 0);
+  if (!sum) return '';
+  const peak = local.indexOf(Math.max(...local));
+  const span = hour => `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
+  const id = `c${statChartId += 1}`;
+  const top = Math.max(1, ...local);
+  statCharts.set(id, { rest: [span(peak), 'Чаще всего зрители здесь'], points: local.map((value, hour) => [statCount(value), `Заходы в ${span(hour)}`]) });
+  const bars = local.map((value, hour) => `<span class="st-bar ${value ? '' : 'none'} ${hour === peak ? 'peak' : ''}" data-i="${hour}" style="--h:${value ? Math.max(4, Math.round(value / top * 100)) : 0}%"><i></i></span>`).join('');
+  return `<section class="st-card"><h3>Когда смотрят</h3>${statHeadHtml(id)}<div class="st-plot st-bars hours" data-chart="${id}" style="--n:24" role="img" aria-label="Чаще всего зрители здесь: ${span(peak)}">${bars}</div><div class="st-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><p class="st-note">По времени этого устройства</p></section>`;
+}
+
+function statChartCardHtml(kind, series, metrics) {
+  const current = metrics.some(([key]) => key === statView[kind]) ? statView[kind] : metrics[0][0];
+  const label = metrics.find(([key]) => key === current)[1];
+  const chips = metrics.map(([key, name]) => `<button class="${key === current ? 'on' : ''}" aria-pressed="${key === current}" data-action="stat-metric" data-kind="${kind}" data-metric="${key}">${name}</button>`).join('');
+  return `<section class="st-card"><div class="st-metrics">${chips}</div>${statBarsHtml(series, current, label)}</section>`;
+}
+
+function statRowsHtml(rows) {
+  return `<ul class="st-rows">${rows.filter(Boolean).map(([iconName, label, value, hint]) => `<li>${icon(iconName)}<span>${label}${hint ? `<small>${hint}</small>` : ''}</span><b>${value}</b></li>`).join('')}</ul>`;
+}
+
+function statSinceHtml(since) {
+  return `<p class="st-note">${since ? `Считаем с ${statDay(since)} · ` : ''}Свои просмотры и боты не считаются, дни — по всемирному времени (UTC)</p>`;
+}
+
+/* The post */
+
+function postStatsBody(project, stats) {
+  if (!project) return '';
+  const total = stats.total;
+  const before = stats.prev;
+  const watch = data => (data.views ? data.watchMs / data.views : 0);
+  const done = data => statShare(data.completes, data.views);
+  const skipped = data => statShare(data.skips, data.impressions);
+  const engaged = data => data.likes + data.comments + data.saves + data.shares + data.reposts + data.follows;
+  const tiles = [
+    statTile('eye', 'Просмотры', total.views, before.views),
+    statTile('users', 'Новые зрители', total.viewers, before.viewers),
+    statTile('clock', 'Среднее время', watch(total), watch(before), statSeconds),
+    statTile('check', 'Досмотрели', done(total), done(before), statPercent, true),
+    statTile('refresh', 'Возвращения', total.returns, before.returns),
+    statTile('doc', 'Раскрытия поста', total.opens, before.opens),
+    statTile('up', 'Лайки', total.likes, before.likes),
+    statTile('comment', 'Комментарии', total.comments, before.comments)
+  ].join('');
+  const retention = stats.retention.length
+    ? statCurveHtml(stats.retention, stats.retention.map((value, index) => [statPercent(value), `смотрят на ${index * 10}% поста`]), [statPercent(done(total)), 'досмотрели до конца'], { max: 100, floor: 0, axis: ['начало', 'середина', 'конец'], grid: [[100, '100%'], [50, '50%']] })
+    : '<p class="st-none">Кривая появится с первыми просмотрами</p>';
+  const attention = statRowsHtml([
+    ['eye', 'Показы в ленте', statCount(total.impressions), 'пост был на экране'],
+    ['skip', 'Пролистали сразу', statPercent(skipped(total)), `${statCount(total.skips)} — быстрее 1,2 с`],
+    ['doc', 'Раскрыли пост', statCount(total.opens), 'открыли целиком'],
+    ['refresh', 'Раскрыли ещё раз', statCount(total.reopens), 'те же люди снова'],
+    ['repost', 'Вернулись к посту', statCount(total.returns), 'через полчаса и позже'],
+    ['play', 'Пересмотрели видео', statCount(total.rewatches), ''],
+    ['external', 'Перешли по ссылкам', statCount(total.plays), 'демо, игра, сайт'],
+    project.category === 'games' || total.wishlists ? ['steam', 'Добавили в вишлист Steam', statCount(total.wishlists), ''] : null,
+    ['eyeOff', 'Скрыли из ленты', statCount(total.hides), '']
+  ]);
+  const actions = [['likes', 'Лайки', 'up'], ['comments', 'Комментарии', 'comment'], ['saves', 'Сохранения', 'bookmark'], ['shares', 'Поделились', 'share'], ['reposts', 'Репосты', 'repost'], ['follows', 'Подписались', 'user']];
+  const ring = statRingHtml('Что делали', actions.map(([key, name], index) => ({ key, name, count: total[key], slot: index + 1 })), [statPercent(statShare(engaged(total), total.views)), '']);
+  const life = stats.lifetime;
+  const counts = stats.counts;
+  const allTime = `<section class="st-card st-life"><h3>За всё время</h3>${statRowsHtml([
+    ['eye', 'Просмотры', statCount(life.views), `${statCount(life.impressions)} показов`],
+    ['up', 'Лайки', statCount(counts.likes), ''],
+    ['bookmark', 'Сохранения', statCount(counts.saves), ''],
+    ['comment', 'Комментарии', statCount(counts.comments), ''],
+    ['repost', 'Репосты', statCount(counts.reposts), ''],
+    ['bell', 'Следят за проектом', statCount(counts.watchers), 'получают обновления']
+  ])}</section>`;
+  return `${statPeriodsHtml('post', project.id)}<div class="st-tiles">${tiles}</div>${statChartCardHtml('post', stats.series, postStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Удержание</h3>${retention}<div class="st-facts"><span><b>${statSeconds(watch(total))}</b><small>средний просмотр</small></span><span><b>${statPercent(skipped(total))}</b><small>пролистали сразу</small></span></div></section><section class="st-card"><h3>Вовлечённость</h3>${ring}<p class="st-note">Лайки, комментарии, сохранения, репосты и подписки на 100 просмотров</p></section></div><section class="st-card"><h3>Внимание к посту</h3>${attention}</section>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}${allTime}${statSinceHtml(stats.since)}`;
+}
+
+/* The account */
+
+function accountStatsBody(stats) {
+  const total = stats.total;
+  const before = stats.prev;
+  const engaged = data => data.likes + data.comments + data.saves + data.shares + data.reposts;
+  const rate = data => statShare(engaged(data), data.views);
+  const net = total.followersGained - total.followersLost;
+  const tiles = [
+    statTile('eye', 'Просмотры', total.views, before.views),
+    statTile('users', 'Зрители', total.viewers, before.viewers),
+    `<div class="st-tile">${icon('user')}<small>Подписчики</small><b>${statCount(total.followers)}</b><em class="st-delta ${net > 0 ? 'up' : net < 0 ? 'down' : ''}">${net ? `${net > 0 ? '+' : '−'}${statCount(Math.abs(net))} за период` : 'без изменений'}</em></div>`,
+    statTile('heart', 'Вовлечённость', rate(total), rate(before), statPercent, true),
+    statTile('refresh', 'Возвращения', total.returns, before.returns),
+    statTile('user', 'Просмотры профиля', total.profileViews, before.profileViews),
+    statTile('up', 'Лайки', total.likes, before.likes),
+    statTile('comment', 'Комментарии', total.comments, before.comments)
+  ].join('');
+  const followers = stats.series.map(item => item.followers);
+  const curve = statCurveHtml(followers, stats.series.map(item => [statCount(item.followers), `Подписчики на ${statDay(item.day)}${item.followersGained || item.followersLost ? ` · +${item.followersGained} / −${item.followersLost}` : ''}`]), [statCount(total.followers), 'подписчиков сейчас'], { axis: [statDay(stats.series[0].day), statDay(stats.series.at(-1).day)], floor: Math.max(0, Math.min(...followers) - 1) });
+  const posts = stats.posts.slice().sort((left, right) => right.views - left.views || right.impressions - left.impressions || (right.createdAt || 0) - (left.createdAt || 0));
+  const top = Math.max(1, ...posts.map(item => item.views));
+  const rows = posts.map(item => {
+    const project = projectById(item.id);
+    const done = statShare(item.completes, item.views);
+    return `<button class="st-post" data-action="open-stats" data-id="${escapeHtml(item.id)}"><span class="search-thumb">${project ? scene(project, 0, 'still') : ''}</span><span class="st-post-text"><b>${escapeHtml(item.title)}</b><small>${statCount(item.likes)} ${plural(item.likes, 'лайк', 'лайка', 'лайков')} · ${statCount(item.comments)} ${plural(item.comments, 'комментарий', 'комментария', 'комментариев')} · досмотрели ${statPercent(done)}</small><i class="st-post-bar" style="--w:${Math.round(item.views / top * 100)}%"></i></span><em><b>${statCount(item.views)}</b><small>${plural(item.views, 'просмотр', 'просмотра', 'просмотров')}</small></em>${icon('chevronRight')}</button>`;
+  }).join('');
+  return `${statPeriodsHtml('account', '')}<div class="st-tiles">${tiles}</div>${statChartCardHtml('account', stats.series, accountStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Подписчики</h3>${curve}<div class="st-facts"><span><b>+${statCount(total.followersGained)}</b><small>подписались</small></span><span><b>−${statCount(total.followersLost)}</b><small>отписались</small></span></div></section><section class="st-card"><h3>Вовлечённость</h3>${statRingHtml('Что делали', [['likes', 'Лайки'], ['comments', 'Комментарии'], ['saves', 'Сохранения'], ['shares', 'Поделились'], ['reposts', 'Репосты']].map(([key, name], index) => ({ key, name, count: total[key], slot: index + 1 })), [statPercent(rate(total)), ''])}<p class="st-note">Лайки, комментарии, сохранения и репосты на 100 просмотров</p></section></div>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}<section class="st-card"><h3>Посты за ${statView.days} ${plural(statView.days, 'день', 'дня', 'дней')}</h3>${rows || '<p class="st-none">Опубликуй первый пост — здесь будет видно, как его смотрят</p>'}</section>${statSinceHtml(stats.since)}`;
+}
+
+/* Pointing at a chart */
+
+function statPoint(plot, index) {
+  const chart = statCharts.get(plot.dataset.chart);
+  const head = plot.parentElement?.querySelector?.(`[data-readout="${plot.dataset.chart}"]`);
+  if (!chart || !head) return;
+  const [value, label] = index === null || !chart.points[index] ? chart.rest : chart.points[index];
+  head.querySelector('b').textContent = value;
+  head.querySelector('small').textContent = label;
+  head.classList.toggle('pointing', index !== null);
+  plot.querySelectorAll('.st-bar.on').forEach(bar => bar.classList.remove('on'));
+  if (index === null) { plot.classList.remove('pointing'); return; }
+  plot.classList.add('pointing');
+  if (chart.curve) {
+    const [x, y] = (plot.dataset.points || '').split(' ')[index]?.split(',') || [];
+    plot.style.setProperty('--x', `${x}%`);
+    plot.style.setProperty('--y', `${y}%`);
+  } else plot.querySelector(`.st-bar[data-i="${index}"]`)?.classList.add('on');
+}
+
+let statPlot = null;
+function statPointer(event) {
+  const plot = event.target.closest?.('.st-plot');
+  if (statPlot && statPlot !== plot) { statPoint(statPlot, null); statPlot = null; }
+  if (!plot) return;
+  statPlot = plot;
+  const chart = statCharts.get(plot.dataset.chart);
+  if (!chart) return;
+  let index;
+  if (chart.curve) {
+    const box = plot.getBoundingClientRect();
+    const count = chart.points.length;
+    index = Math.max(0, Math.min(count - 1, Math.round((event.clientX - box.left) / Math.max(1, box.width) * (count - 1))));
+  } else {
+    const bar = event.target.closest('.st-bar') || [...plot.querySelectorAll('.st-bar')].find(item => { const box = item.getBoundingClientRect(); return event.clientX >= box.left - 1 && event.clientX <= box.right + 1; });
+    if (!bar) return;
+    index = Number(bar.dataset.i);
+  }
+  statPoint(plot, index);
+}
+document.addEventListener('pointermove', statPointer, { passive: true });
+document.addEventListener('pointerdown', statPointer, { passive: true });
+document.addEventListener('pointerleave', () => { if (statPlot) { statPoint(statPlot, null); statPlot = null; } });
+
 // «Раньше» and «Позже» on an update's page take the place of the page they were on, so «back» does not walk
 // through every update read.
 function navigateToUpdate(projectId, updateId, replace = false) {
@@ -11083,6 +11472,7 @@ function postActionsHtml(project) {
   if (isMine(project.handle)) {
     items = [
       online || project.handle === 'me' ? act(`data-action="edit-project" data-id="${id}"`, 'pen', 'Изменить') : '',
+      online && me ? act(`data-action="post-stats" data-id="${id}"`, 'chart', 'Статистика') : '',
       act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
       online ? act(`data-action="delete-project" data-id="${id}" aria-label="Удалить проект"`, 'trash', 'Удалить', 'danger') : ''
     ];
@@ -12422,15 +12812,20 @@ async function boot() {
    tap, key, wheel or mouse move and 1.5 s with the page in front, or 10 s in front. A crawler that never runs this,
    a page that is never looked at, a browser driven by a program (navigator.webdriver) send nothing; the server
    checks the rest (server/visits.mjs). The id is random and stays in this browser. */
+function visitorId() {
+  try {
+    let id = localStorage.getItem('dotop-visitor') || '';
+    if (!/^[\w-]{16,64}$/.test(id)) { id = crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`; localStorage.setItem('dotop-visitor', id); }
+    return id;
+  } catch {
+    return '';
+  }
+}
+
 function countVisit() {
   if (navigator.webdriver || typeof fetch !== 'function') return;
-  let id = '';
-  try {
-    id = localStorage.getItem('dotop-visitor') || '';
-    if (!/^[\w-]{16,64}$/.test(id)) { id = crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`; localStorage.setItem('dotop-visitor', id); }
-  } catch {
-    return;
-  }
+  const id = visitorId();
+  if (!id) return;
   let shown = 0;
   let since = document.visibilityState === 'visible' ? performance.now() : 0;
   let moved = false;

@@ -354,6 +354,8 @@ test('the admin page counts visitors who did something on the page, not admins, 
   });
   const browser = { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'ru-RU', 'Sec-Fetch-Site': 'same-origin', Origin: base };
   const proof = id => ({ id, moved: true, shown: 2000, langs: 1, screen: [393, 852] });
+  // The days follow the admin's time zone: set it first, or between 22:00 and 24:00 UTC the visits land on another day.
+  await boss('GET', `/api/admin?zone=${encodeURIComponent('Europe/Kyiv')}`);
   assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
   assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
   assert.equal(await visit({ ...browser, 'User-Agent': 'curl/8.4.0' }, proof('visitor-bbbbbbbbbbbb')), 200);
