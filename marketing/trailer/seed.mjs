@@ -10,8 +10,9 @@ import { join } from 'node:path';
 import { launch, herePath, here, sleep } from './chrome.mjs';
 
 const BASE = process.env.TRAILER_URL || 'http://127.0.0.1:4197';
+const SHOTS = process.env.SHOTS || 'shots'; // shots2 for the second cut (seed2.mjs, capture2.mjs)
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) throw new Error('seed.mjs only fills a local server');
-await mkdir(herePath('shots/'), { recursive: true });
+await mkdir(herePath(`${SHOTS}/`), { recursive: true });
 
 // 1. Covers, drawn in Chrome
 const arts = ['aurora', 'drift', 'rhythm', 'pixel', 'termy', 'flowboard', 'palette', 'commitly'];
@@ -22,7 +23,7 @@ const covers = {};
 for (const art of arts) {
   await page.goto(`${here('art.html').href}?art=${art}`);
   await page.waitForSelector('body[data-ready="1"]');
-  const file = herePath(`shots/cover-${art}.jpg`);
+  const file = herePath(`${SHOTS}/cover-${art}.jpg`);
   await page.screenshot({ path: file, type: 'jpeg', quality: 90 });
   covers[art] = `data:image/jpeg;base64,${(await readFile(file)).toString('base64')}`;
 }
@@ -150,5 +151,5 @@ agent.kill();
 if (!workspace) throw new Error('the agent did not come online');
 await call(people.polaris, 'POST', `/api/projects/${ids.aurora}/link`, { workspaceId: workspace.id });
 
-await writeFile(herePath('shots/seed.json'), JSON.stringify({ ...ids, workspace: workspace.id }, null, 2));
+await writeFile(herePath(`${SHOTS}/seed.json`), JSON.stringify({ ...ids, workspace: workspace.id }, null, 2));
 console.log('seeded', ids, 'workspace', workspace.id);
