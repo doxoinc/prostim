@@ -1917,15 +1917,6 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 .kb-brand .svc-mark { width: 40px; height: 40px; border-radius: 11px; }
 .kb-brand span { display: grid; gap: 2px; }
 .kb-brand small { color: var(--muted); font-size: 13px; line-height: 1.4; }
-.topup-custom { display: flex; gap: 8px; margin: -4px 0 14px; }
-.topup-custom .field { flex: 1; min-width: 0; }
-.topup-uses { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
-.topup-uses li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
-.topup-uses li > .i, .topup-uses li > .svc-mark { flex: none; width: 26px; height: 26px; font-size: 20px; color: var(--muted); }
-.topup-uses span { display: grid; min-width: 0; text-align: left; }
-.topup-uses small { color: var(--dim); font-size: 12px; }
-.topup-more { margin: 0 0 12px; font-size: 13px; }
-.topup-more summary { cursor: pointer; color: var(--muted); font-weight: 650; }
 .svc-mark.github { color: var(--text); }
 .cmenu-group button > .svc-mark { width: 24px; height: 24px; }
 .adm-card-head h2 .svc-mark, .adm-line b .svc-mark { margin-right: 8px; }
@@ -3986,16 +3977,48 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .cloud-mark.big { width: 56px; height: 56px; margin: 0 auto 10px; border-radius: 18px; font-size: 26px; }
 .topup-sheet { text-align: center; }
 .topup-sheet .lead { margin-bottom: 14px; }
-.topup-packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
-.topup-pack { min-height: 56px; border-radius: 16px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-size: 16px; transition: background-color .15s, transform .12s; }
+/* The amounts: $1, $3, $10 and one's own, four equal tiles; the sums in Unbounded, big enough for the tile. */
+.topup-amounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.topup-pack { display: grid; place-items: center; min-width: 0; height: 64px; padding: 0 6px; border-radius: 18px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text); font-family: Unbounded, Inter, sans-serif; font-size: 21px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; transition: background-color .15s, box-shadow .15s, transform .12s; }
 .topup-pack:hover { background: var(--surface-3); }
 .topup-pack:active { transform: scale(.97); }
 .topup-pack:disabled { opacity: .5; }
-.topup-prices { width: 100%; margin: 0 0 12px; border-collapse: collapse; font-size: 13px; text-align: left; }
-.topup-prices th, .topup-prices td { padding: 7px 4px; border-bottom: 1px solid var(--line); }
-.topup-prices thead th, .topup-prices thead td { color: var(--dim); font-weight: 600; font-size: 12px; }
-.topup-prices td { text-align: right; white-space: nowrap; color: var(--muted); }
-.topup-prices th { font-weight: 650; }
+.topup-own { display: flex; align-items: center; justify-content: center; gap: 1px; cursor: text; }
+.topup-own-sign { flex: none; color: var(--dim); font-size: 17px; }
+.topup-own input { width: 100%; min-width: 0; max-width: 3.4em; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 17px; text-align: left; }
+.topup-own input::placeholder { color: var(--dim); font-family: Inter, sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0; }
+.topup-own:has(input:focus) { box-shadow: inset 0 0 0 2px var(--accent); }
+.topup-own:has(input:placeholder-shown) .topup-own-sign { display: none; }
+/* Where the balance goes: two lines that open the prices. */
+.topup-uses { display: grid; gap: 8px; margin: 0 0 12px; }
+.topup-use { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border-radius: 16px; background: var(--surface-2); color: var(--text); text-align: left; transition: background-color .15s; }
+.topup-use:hover { background: var(--surface-3); }
+.topup-use > .svc-mark, .topup-use > .i:first-child { flex: none; width: 32px; height: 32px; border-radius: 9px; font-size: 22px; color: var(--accent); }
+.topup-use > span { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.topup-use b { font-size: 15px; }
+.topup-use small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.topup-use > .i:last-child { flex: none; color: var(--dim); font-size: 18px; }
+.topup-sheet .topup-go { margin-top: 14px; min-height: 54px; font-size: 16px; }
+/* The price views: back to the amounts on top, a list, the same wide button at the bottom. */
+.topup-sub { text-align: left; }
+.topup-sub h2 { margin-top: 6px; }
+.topup-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.topup-family { margin-top: 14px; }
+.topup-family h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 16px; }
+.topup-family h3 small { color: var(--dim); font-size: 12px; font-weight: 650; }
+.topup-family h3 .box-soon { margin-left: auto; align-self: center; white-space: nowrap; }
+.topup-sub .fine { margin-top: 12px; }
+.topup-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.topup-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.topup-list li:not(:has(> .svc-mark)) { grid-template-columns: minmax(0, 1fr) auto; }
+.topup-list li.soon { opacity: .7; }
+.topup-list li > .svc-mark { width: 32px; height: 32px; border-radius: 9px; }
+.topup-list li > span { display: grid; gap: 2px; min-width: 0; }
+.topup-list li b { font-size: 14.5px; }
+.topup-list li small { color: var(--dim); font-size: 12px; line-height: 1.3; }
+.topup-list em { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-style: normal; text-align: right; white-space: nowrap; }
+.topup-list em b { font-family: Unbounded, Inter, sans-serif; font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+.topup-list em small { font-size: 11.5px; }
 .topup-sheet .fine { text-align: left; }
 
 /* Plus about to end: the row in the profile turns amber */
@@ -4346,7 +4369,7 @@ details.interest { margin-top: 14px; padding: 0; border: 0; border-radius: 16px;
 .plan input:not(:checked) + .plan-card { opacity: .78; }
 .topup-pack { position: relative; }
 .topup-pack.on, .topup-pack.on:disabled { opacity: 1; background: color-mix(in srgb, var(--accent) 15%, var(--surface-2)); box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 850; }
-.topup-pack.on::after { content: "✓"; position: absolute; top: 6px; right: 7px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 900; }
+.topup-pack.on::after { content: "✓"; position: absolute; top: 5px; right: 5px; width: 15px; height: 15px; font-family: Inter, sans-serif; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 900; }
 .gift-pick button { transition: box-shadow .15s, background-color .15s, transform .15s var(--ease); }
 .gift-pick button.on { background: rgba(255, 176, 59, .16); color: var(--text); box-shadow: inset 0 0 0 2px var(--amber), 0 0 0 4px rgba(255, 176, 59, .16); transform: translateY(-2px); }
 /* Segmented switches and tabs */

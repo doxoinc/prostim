@@ -5189,18 +5189,81 @@ const dollars = value => {
   return `$${amount >= 100 && Number.isInteger(Math.round(amount)) ? Math.round(amount) : amount.toFixed(2)}`;
 };
 
-// Top-up of the cloud balance: the amounts, our prices per million tokens and how it is spent.
-function openCloudTopup() {
+// Top-up of the cloud balance. One sheet, three views: the amounts ($1, $3, $10 or one's own) with the button
+// at the bottom; the cloud PCs and their prices an hour; the models and their prices per million tokens. A swipe,
+// the X or Esc on a price view goes back to the amounts, which stay as they were.
+const topup = { amount: 3, own: '', view: 'main' };
+const topupAmount = () => (topup.own ? Math.round(Number(String(topup.own).replace(',', '.')) * 100) / 100 : topup.amount);
+const usdShort = value => `$${Number.isInteger(value) ? value : Number(value || 0).toFixed(2)}`;
+const priceHour = value => `$${Number(value).toFixed(2)}/ч`;
+const pricePer = value => `$${Number(value) < 1 ? Number(value).toFixed(2) : Number(value) % 1 ? Number(value).toFixed(2) : Number(value)}`;
+
+function topupGoLabel() {
+  const amount = topupAmount();
+  return amount >= 1 && amount <= 500 ? `Пополнить на ${usdShort(amount)}` : 'Пополнить';
+}
+
+// The cheapest model with dotop's own key (or of all, when none runs yet): «from» on the models line.
+function cheapestModel(catalog) {
+  const ready = catalog.filter(family => family.ready);
+  const models = (ready.length ? ready : catalog).flatMap(family => family.models);
+  return models.reduce((best, item) => (!best || item.input < best.input ? item : best), null);
+}
+
+function topupMainHtml(cloud, mode) {
+  const off = mode ? '' : 'disabled';
+  const pcs = cloud.pcs || [];
+  const first = pcs[0];
+  const cheap = cheapestModel(cloud.catalog || []);
+  const packs = cloudPacks.map(amount => `<button type="button" class="topup-pack ${!topup.own && topup.amount === amount ? 'on' : ''}" data-action="topup-amount" data-amount="${amount}" aria-pressed="${!topup.own && topup.amount === amount}" ${off}>${usdShort(amount)}</button>`).join('');
+  const own = `<label class="topup-pack topup-own ${topup.own ? 'on' : ''}"><span class="topup-own-sign" aria-hidden="true">$</span><input name="topup-own" type="text" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="Своя" aria-label="Своя сумма в долларах, от $1 до $500" value="${escapeHtml(topup.own)}" ${off}></label>`;
+  const pcLine = first ? `<button type="button" class="topup-use" data-action="topup-view" data-view="pcs">${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от ${priceHour(first.priceUsdHour)} — минимальный «${escapeHtml(first.label)}», ${first.cpu} ядра · ${first.memory} ГБ</small></span>${icon('chevronRight')}</button>` : '';
+  const modelLine = cheap ? `<button type="button" class="topup-use" data-action="topup-view" data-view="models">${icon('sparkle')}<span><b>Модели ИИ</b><small>от ${pricePer(cheap.input)} за 1 млн токенов — ${escapeHtml(cheap.name)}</small></span>${icon('chevronRight')}</button>` : '';
+  return `<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК и модели ИИ, не сгорает.</p><div class="topup-amounts" role="group" aria-label="Сумма">${packs}${own}</div><div class="topup-uses">${pcLine}${modelLine}</div><p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}<button type="button" class="btn btn-grad btn-block topup-go" data-action="topup-go" ${off}>${icon('coins')} <span>${topupGoLabel()}</span></button></div>`;
+}
+
+function topupSubHtml(title, lead, body, foot = '') {
+  return `<div class="sheet-body topup-sheet topup-sub"><button type="button" class="topup-back" data-action="topup-view" data-view="main">${icon('chevronLeft')} К оплате</button><h2 id="modal-title">${title}</h2><p class="lead">${lead}</p>${body}${foot}<button type="button" class="btn btn-primary btn-block topup-go" data-action="topup-view" data-view="main">К оплате</button></div>`;
+}
+
+function topupPcsHtml(cloud) {
+  const rows = (cloud.pcs || []).map(size => `<li class="${size.ready ? '' : 'soon'}">${brandMark('aws', icon('cloud'))}<span><b>${escapeHtml(size.label)}</b><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small></span><em>${size.ready ? '' : '<i class="box-soon">скоро</i>'}<b>${priceHour(size.priceUsdHour)}</b></em></li>`).join('');
+  return topupSubHtml('Облачные ПК', 'Мощности Amazon Web Services. Деньги списываются по минутам и только пока ПК включён — от самого простого до самого мощного.', `<ul class="topup-list">${rows}</ul>`, `<p class="fine">В Плюсе 10 часов «Стандарта» в месяц уже включены. Для запуска на балансе нужно хотя бы на час выбранного ПК.</p>`);
+}
+
+function topupModelsHtml(cloud) {
+  const families = (cloud.catalog || []).map(family => `<section class="topup-family"><h3>${escapeHtml(family.name)}${family.by && family.by !== family.name ? ` <small>${escapeHtml(family.by)}</small>` : ''}${family.ready ? '' : '<i class="box-soon">скоро · пока со своим ключом</i>'}</h3><ul class="topup-list">${family.models.map(item => `<li class="${family.ready ? '' : 'soon'}"><span><b>${escapeHtml(item.name)}</b><small>${escapeHtml(item.note || '')}</small></span><em><b>${pricePer(item.input)}</b><small>/ ${pricePer(item.output)}</small></em></li>`).join('')}</ul></section>`).join('');
+  return topupSubHtml('Цены моделей', 'За 1 млн токенов: ввод / ответ. Цены dotop — их списывают с баланса по факту, за каждый ответ.', families, '<p class="fine">Одна задача ИИ обычно тратит от нескольких тысяч до сотни тысяч токенов — центы, а не доллары.</p>');
+}
+
+function openCloudTopup(view = 'main') {
   const cloud = remote?.cloud;
   if (!cloud) return;
   const mode = cloud.topup ? remote?.config?.payments : '';
-  const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${dollars(price.input)}</td><td>${dollars(price.output)}</td></tr>`).join('');
-  const family = name => { const word = String(name).split(/[\s·(]/)[0].split('-')[0]; return /^gpt$/i.test(word) ? 'GPT' : word; };
-  const names = [...new Set((cloud.prices || []).map(price => family(price.name)).filter(Boolean))].slice(0, 4).join(', ');
-  const uses = `<ul class="topup-uses"><li>${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от $0.15 в час, считается по минутам</small></span></li><li>${icon('sparkle')}<span><b>Модели ИИ</b><small>${names ? `${escapeHtml(names)} — ` : ''}по факту, за каждый ответ</small></span></li></ul>`;
-  const more = prices ? `<details class="topup-more"><summary>Цены моделей за 1 млн токенов</summary><table class="topup-prices"><thead><tr><th>Модель</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table></details>` : '';
-  const custom = `<form class="topup-custom" data-cloud-custom="1" novalidate><input class="field" name="amount" type="number" inputmode="decimal" min="1" max="500" step="0.01" placeholder="Своя сумма, от $1" aria-label="Своя сумма в долларах" ${mode ? '' : 'disabled'}><button class="btn btn-primary" type="submit" ${mode ? '' : 'disabled'}>Пополнить</button></form>`;
-  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК и модели ИИ, не сгорает.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${dollars(amount)}</b></button>`).join('')}</div>${custom}${uses}${more}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}</div>`, { kind: 'payment' });
+  if (view === 'main' && modal.dataset?.topupView !== 'pcs' && modal.dataset?.topupView !== 'models') { topup.amount = 3; topup.own = ''; }
+  ensureFonts(['display']);
+  const content = view === 'pcs' ? topupPcsHtml(cloud) : view === 'models' ? topupModelsHtml(cloud) : topupMainHtml(cloud, mode);
+  showDialog(content, { kind: 'payment' });
+  topup.view = view;
+  if (modal.dataset) modal.dataset.topupView = view;
+  modal.querySelector?.('.sheet-body')?.scrollTo?.(0, 0);
+}
+
+// A swipe, the X or Esc on a price view: back to the amounts instead of closing.
+function topupStepBack() {
+  if (!modal.open || modal.dataset?.kind !== 'payment' || !['pcs', 'models'].includes(modal.dataset?.topupView)) return false;
+  modal.classList?.remove?.('sheet-closing');
+  resetSheet();
+  openCloudTopup('main');
+  return true;
+}
+
+// The chosen amount, the own-sum field and the bottom button, kept in step without redrawing the sheet.
+function syncTopup() {
+  modal.querySelectorAll?.('.topup-pack[data-amount]').forEach(pack => { const on = !topup.own && Number(pack.dataset.amount) === topup.amount; pack.classList.toggle('on', on); pack.setAttribute('aria-pressed', String(on)); });
+  modal.querySelector?.('.topup-own')?.classList.toggle('on', Boolean(topup.own));
+  const label = modal.querySelector?.('.topup-go span');
+  if (label) label.textContent = topupGoLabel();
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.
@@ -5319,6 +5382,7 @@ function showDialog(content, context = null) {
   if (modal.dataset.kind === 'publish' && context?.kind !== 'publish') forgetPublishDraft();
   dialogContext = context;
   modal.dataset.kind = context?.kind || '';
+  delete modal.dataset.topupView;
   modal.innerHTML = `<div class="grabber" aria-hidden="true"></div><button class="modal-close" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>${content}`;
   // A post opens at full height. On a phone a swipe down drops it to 70%, the next one closes it; a post
   // that re-renders while open keeps where it was.
@@ -5343,7 +5407,7 @@ function isPhone() {
 }
 
 function closeDialog() {
-  if (swapPlayerForReview()) return;
+  if (swapPlayerForReview() || topupStepBack()) return;
   connectionVersion += 1;
   if (dialogContext?.kind === 'publish' && dialogContext.id && projectById(dialogContext.id)) {
     const id = dialogContext.id;
@@ -7249,11 +7313,18 @@ document.addEventListener('click', async event => {
       render();
     } catch (error) { toast(error.message); }
   } else if (action === 'cloud-topup') openCloudTopup();
-  else if (action === 'cloud-pack') {
-    // The chosen amount stays marked while the payment method is picked and the payment opens.
-    target.parentElement?.querySelectorAll?.('.topup-pack').forEach(pack => { pack.classList?.toggle('on', pack === target); pack.setAttribute?.('aria-pressed', String(pack === target)); });
+  else if (action === 'topup-amount') {
+    topup.amount = Number(target.dataset.amount);
+    topup.own = '';
+    const field = modal.querySelector?.('.topup-own input');
+    if (field) field.value = '';
+    syncTopup();
+  } else if (action === 'topup-view') openCloudTopup(target.dataset.view || 'main');
+  else if (action === 'topup-go') {
+    const amount = topupAmount();
+    if (!(amount >= 1 && amount <= 500)) { toast('Сумма — от $1 до $500'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
     target.disabled = true;
-    buy(target, '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/cloud/topup', { amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -7311,14 +7382,6 @@ document.addEventListener('submit', async event => {
   const data = new FormData(form);
   const value = name => String(data.get(name) || '').trim();
   const submit = form.querySelector?.('button[type="submit"]');
-  if (form.dataset?.cloudCustom) {
-    const field = form.querySelector?.('input');
-    const amount = Math.round(Number(String(field?.value || '').replace(',', '.')) * 100) / 100;
-    if (!(amount >= 1 && amount <= 500)) { toast('Сумма — от $1 до $500'); field?.focus?.(); return; }
-    if (submit) submit.disabled = true;
-    try { await buy(submit, '/api/cloud/topup', { amount }); } catch (error) { toast(error.message); } finally { if (submit) submit.disabled = false; }
-    return;
-  }
   if (form.id === 'auth-form') {
     const mode = form.dataset.mode;
     const register = mode === 'register';
@@ -7658,6 +7721,13 @@ document.addEventListener('submit', async event => {
 
 document.addEventListener('input', event => {
   if (event.target.name === 'kb-search') { filterHelp(event.target.value); return; }
+  if (event.target.name === 'topup-own') {
+    const clean = String(event.target.value).replace(',', '.').replace(/[^\d.]/g, '').replace(/(\.\d{0,2}).*$/, '$1');
+    if (clean !== event.target.value) event.target.value = clean;
+    topup.own = clean;
+    syncTopup();
+    return;
+  }
   if (event.target.name === 'tune-effort') {
     const engine = event.target.dataset.engine;
     setTuneEffort(event.target.dataset.id, engine, tuneLevels(event.target.dataset.id, engine)[Number(event.target.value)]);
@@ -7967,6 +8037,11 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   const target = event.target;
   if (event.key === 'Escape') { toggleModeMenu(false); if (ai.tuneOpen) toggleTune(ai.tuneOpen, false); }
+  if (target?.name === 'topup-own' && event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    modal.querySelector?.('[data-action="topup-go"]')?.click?.();
+    return;
+  }
   if (target?.name === 'importUrl' && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault();
     const button = modal.querySelector?.('[data-action="import-link"]');
@@ -8072,7 +8147,7 @@ function dismissSheet() {
 
 // The X, the backdrop and swipes close with motion: the sheet slides down on phones, the card fades on computers.
 function closeAnimated() {
-  if (swapPlayerForReview()) return;
+  if (swapPlayerForReview() || topupStepBack()) return;
   const backToPost = dialogContext?.kind === 'publish' && dialogContext.id;
   if (!modal.open || backToPost || modal.classList.contains('sheet-closing') || !modal.style) { if (!modal.classList?.contains('sheet-closing')) closeDialog(); return; }
   modal.classList.add('sheet-closing');

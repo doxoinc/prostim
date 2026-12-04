@@ -996,6 +996,12 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   assert.equal(cloud.usedUsd, 0.02);
   assert.equal(cloud.needsPay, false);
   assert.equal(cloud.topup, true);
+  // The top-up sheet's prices: every family of models at our prices, the cheapest Claude for «from».
+  assert.deepEqual(cloud.catalog.map(family => family.id), ['claude', 'gpt', 'gemini', 'deepseek']);
+  const haiku = cloud.catalog[0].models.find(item => item.name === 'Claude Haiku 5.5');
+  assert.deepEqual([haiku.input, haiku.output], [0.12, 0.6], 'list price × 1.2');
+  assert.equal(cloud.catalog.find(family => family.id === 'deepseek').ready, false, 'no DeepSeek key of dotop here');
+  assert.ok(Array.isArray(cloud.pcs));
 
   // A trial day is Plus everywhere, the cloud included, but with the small trial amount of it.
   await owner('POST', '/api/plus/trial');

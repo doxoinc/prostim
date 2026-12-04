@@ -309,5 +309,7 @@ export function createBoxes({ D, save, env, dataDir, hasPlus, newDevice, online,
   const touch = deviceId => { const box = Object.values(D.boxes).find(item => item.deviceId === deviceId); if (box) box.lastActiveAt = now(); };
   const byDevice = deviceId => Object.values(D.boxes).find(item => item.deviceId === deviceId) || null;
 
-  return { enabled: Boolean(runner), view, start, stop, tick, touch, byDevice, store, runner };
+  // The sizes and their prices for the top-up sheet, cheapest first; «ready» — this kind can start here now.
+  const sizes = () => Object.entries(boxSizes).map(([key, size]) => ({ key, kind: size.kind, label: size.label, cpu: size.cpu, memory: size.memory, gpu: size.gpu || '', priceUsdHour: size.priceUsdHour, what: size.what, ready: Boolean(runnerFor(key)) })).sort((left, right) => left.priceUsdHour - right.priceUsdHour);
+  return { enabled: Boolean(runner), view, sizes, start, stop, tick, touch, byDevice, store, runner };
 }

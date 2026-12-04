@@ -1211,7 +1211,7 @@ on('POST', '/api/plus', async ({ request, user, body }) => {
 // The cloud as the usage sheet shows it, fresh: the month by model, prices and the last tasks.
 on('GET', '/api/cloud', async ({ request, user }) => {
   needUser(user);
-  return { cloud: { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } };
+  return { cloud: { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen(), pcs: boxes.enabled ? boxes.sizes() : [] } };
 });
 
 on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
@@ -1745,7 +1745,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     blocked: meId ? (D.blocks[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     feedPrefs: meId ? cleanFeedPrefs(D.feedPrefs[meId]) : null,
     ads: adsFor(user),
-    cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen() } : null,
+    cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen(), pcs: boxes.enabled ? boxes.sizes() : [] } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
     config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), offers: offersWith(D.offerSettings), sparksBuy: cloudTopupOpen(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
   };

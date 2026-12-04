@@ -13,7 +13,7 @@ export const boostPlans = [
 export const PLUS_DISCOUNT = 0.2;
 
 // Top-ups of the ИИ-мир cloud balance, in US dollars (all prices are).
-export const cloudPacks = [3, 10, 30];
+export const cloudPacks = [1, 3, 10];
 
 export const plusPlan = {
   id: 'plus', title: 'dotop Плюс', price: 2.99, firstPrice: 0.99, trialHours: 24, days: 30,

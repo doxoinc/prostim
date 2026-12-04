@@ -76,13 +76,29 @@ const GPT_EFFORT = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', 
 export const CHAT_PROVIDERS = {
   deepseek: {
     name: 'DeepSeek', base: 'https://api.deepseek.com/v1', env: 'CLOUD_DEEPSEEK_API_KEY', efforts: [],
-    models: [{ id: 'deepseek-chat', name: 'DeepSeek V3', note: 'быстрая, для обычных задач' }, { id: 'deepseek-reasoner', name: 'DeepSeek R', note: 'думает перед ответом' }],
-    price: () => ({ input: 0.28, cached: 0.028, output: 0.42 })
+    // api-docs.deepseek.com, 2026-12-04: deepseek-flash is V4.1 Flash, deepseek-v4-pro is V4 Pro. Peak-hour prices
+    // (off-peak ones are half): the older deepseek-chat and deepseek-reasoner are counted as Flash.
+    models: [{ id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash', note: 'быстрая и дешёвая' }, { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', note: 'сильная, думает дольше' }],
+    price: model => (/pro/.test(String(model)) ? { input: 1.32, cached: 0.044, output: 3.96 } : { input: 0.3, cached: 0.006, output: 1.2 })
   },
   gemini: {
     name: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', env: 'CLOUD_GEMINI_API_KEY', efforts: ['low', 'medium', 'high'],
-    models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', note: 'сильная, для сложных задач' }, { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', note: 'быстрая и дешёвая' }, { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite', note: 'для простых задач' }],
-    price: model => (/flash-lite/.test(model) ? { input: 0.1, cached: 0.025, output: 0.4 } : /flash/.test(model) ? { input: 0.3, cached: 0.075, output: 2.5 } : /2\.5-pro/.test(model) ? { input: 1.25, cached: 0.31, output: 10 } : { input: 2, cached: 0.2, output: 12 })
+    // aistudio.google.com/docs/pricing, 2026-12-04, prompts up to 200K. 3.8 Flash is at half price until 2027.
+    models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', note: 'самая сильная' }, { id: 'gemini-4-neon', name: 'Gemini 4 Neon', note: 'сильная' }, { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', note: 'быстрая, на каждый день' }, { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', note: 'быстрая и дешёвая' }, { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', note: 'для простых задач' }],
+    price: model => {
+      const id = String(model);
+      if (/carbon|argon/.test(id)) return { input: 4, cached: 0.2, output: 20 };
+      if (/neon/.test(id)) return { input: 3, cached: 0.15, output: 15 };
+      if (/hydrogen/.test(id)) return { input: 1.5, cached: 0.075, output: 7.5 };
+      if (/2\.5-flash-lite/.test(id)) return { input: 0.1, cached: 0.01, output: 0.4 };
+      if (/flash-lite/.test(id)) return { input: 0.3, cached: 0.03, output: 2.5 };
+      if (/3\.[68]-flash/.test(id)) return Date.now() < Date.UTC(2027, 0, 1) ? { input: 0.75, cached: 0.075, output: 3.75 } : { input: 1.5, cached: 0.15, output: 7.5 };
+      if (/2\.5-flash/.test(id)) return { input: 0.3, cached: 0.075, output: 2.5 };
+      if (/flash/.test(id)) return { input: 0.5, cached: 0.05, output: 3 };
+      if (/2\.5-pro/.test(id)) return { input: 1.25, cached: 0.31, output: 10 };
+      if (/3\.\d-pro/.test(id)) return { input: 2, cached: 0.2, output: 12 };
+      return { input: 4, cached: 0.2, output: 20 };
+    }
   },
   custom: { name: 'Своя модель', base: '', env: '', efforts: [], models: [], price: () => ({ input: 0, cached: 0, output: 0 }) }
 };
@@ -325,7 +341,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       // Nothing to pay with: no Plus, no free amount, no money on the balance.
       needsPay: included - entry.usd <= 0 && balanceOf(user) <= 0,
       balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
-      includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(),
+      includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(), catalog: catalog(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100,
       models: modelList(user.id), gptModels: gptModelList(user.id), chat: chatView(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
       paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt'), deepseek: outOfCredit('deepseek'), gemini: outOfCredit('gemini') }
@@ -427,6 +443,19 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const since = Date.parse(`${month()}-01T00:00:00Z`);
     return Object.values(D.tasks || {}).filter(task => task.userId === userId && task.cloud && task.createdAt >= since).sort((left, right) => right.createdAt - left.createdAt).slice(0, 12)
       .map(task => ({ id: task.id, workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', prompt: String(task.prompt || '').split('\n')[0].slice(0, 90), model: MODEL_NAMES[task.cloud.model] || chatNames[task.cloud.model] || task.cloud.model || '', effort: task.effort || '', usd: round(task.cloud.usd, 4), input: task.cloud.input, output: task.cloud.output, own: Boolean(task.cloud.own), at: task.createdAt }));
+  }
+
+  // Every model the balance can pay for, by family, at our prices per million tokens; «ready» — dotop's own key
+  // for the family is set, so it runs on the balance now (without it, only with a person's own key).
+  const CLAUDE_NOTES = { 'claude-opus-5-5': 'самая сильная', 'claude-sonnet-5-5': 'сильная и быстрее', 'claude-haiku-5-5': 'быстрая и дешёвая' };
+  function catalog() {
+    const at = value => round(ours(value), 2);
+    const gpt = String(env.CLOUD_OPENAI_MODEL || '').replace(/^gpt-/i, 'GPT-').replace(/-codex$/i, ' Codex');
+    return [
+      { id: 'claude', name: 'Claude', by: 'Anthropic', ready: Boolean(key()), models: CLOUD_MODELS.map(id => ({ name: MODEL_NAMES[id], note: CLAUDE_NOTES[id] || '', input: at(PRICES[id].input), output: at(PRICES[id].output) })) },
+      { id: 'gpt', name: 'GPT', by: 'OpenAI', ready: Boolean(openaiKey()), models: [{ name: gpt || 'GPT в Codex', note: gpt ? 'в Codex' : 'модель выбирает Codex', input: at(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), output: at(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)) }] },
+      ...['gemini', 'deepseek'].map(provider => ({ id: provider, name: CHAT_PROVIDERS[provider].name, by: provider === 'gemini' ? 'Google' : 'DeepSeek', ready: Boolean(chatKey(provider)), models: CHAT_PROVIDERS[provider].models.map(item => { const price = CHAT_PROVIDERS[provider].price(item.id); return { name: item.name, note: item.note, input: at(price.input), output: at(price.output) }; }) }))
+    ];
   }
 
   // Our prices per million tokens in dollars, for the models the cloud runs.
