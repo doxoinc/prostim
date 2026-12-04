@@ -19,7 +19,7 @@ export const SOURCES = [
   'src/app.js', 'src/data.js', 'src/page.js', 'src/chat.js', 'src/ads.js', 'src/looks.js', 'src/social.js', 'src/ecosystem.js',
   'src/trust.js', 'src/timeline.js', 'src/publisher.js', 'src/recommend.js', 'src/compress.js', 'src/help.js', 'src/state.js',
   'server/index.mjs', 'server/admin.mjs', 'server/ai.mjs', 'server/boxes.mjs', 'server/cloud.mjs', 'server/linkpreview.mjs',
-  'server/notify.mjs', 'server/oauth.mjs', 'server/payments.mjs', 'server/mail.mjs', 'server/triage.mjs', 'agent/prostim-agent.mjs'
+  'server/notify.mjs', 'server/oauth.mjs', 'server/payments.mjs', 'server/mail.mjs', 'server/triage.mjs', 'server/visits.mjs', 'agent/prostim-agent.mjs'
 ];
 export const CYRILLIC = /[А-Яа-яЁё]/;
 

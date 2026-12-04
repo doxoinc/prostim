@@ -10105,7 +10105,9 @@ async function loadAdmin() {
   adminState.loading = true;
   adminState.at = Date.now();
   try {
-    adminState.data = await apiCall('GET', '/api/admin');
+    // The admin's time zone: the visitor counts start their days at this admin's midnight.
+    const zone = Intl.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
+    adminState.data = await apiCall('GET', `/api/admin${zone ? `?zone=${encodeURIComponent(zone)}` : ''}`);
     adminState.error = '';
   } catch (error) {
     adminState.error = error.message;
@@ -10168,7 +10170,26 @@ function adminOverviewHtml(data) {
     return `<tr><td>${adminDate(item.at)}</td><td>@${escapeHtml(item.handle)}</td><td>${escapeHtml(adminKinds[item.kind] || item.kind)}</td><td>${item.currency === 'USD' ? usd(item.amount) : `${item.amount} ₽`}</td><td>${escapeHtml(data.payments.providers.find(provider => provider.id === item.method)?.label || (item.mode === 'test' ? 'тест' : item.method || '—'))}</td><td>${adminChip(kind, text)}</td></tr>`;
   }).join('');
   const banner = mode === 'live' ? '' : `<a class="adm-banner" href="#/admin/pay">${icon('lock')}<span><b>${mode === 'test' ? 'Оплата в тестовом режиме' : 'Оплата выключена'}</b><small>Добавь ключи хотя бы одного способа — и деньги пойдут по-настоящему</small></span>${icon('chevronRight')}</a>`;
-  return `${banner}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div>${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
+  return `${banner}${adminVisitsHtml(data.visits)}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div>${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
+}
+
+// People who came to the site, without bots: today, 7 and 30 days (each person once), a bar a day for 30 days.
+function adminVisitsHtml(visits) {
+  if (!visits) return '';
+  const people = count => `${count} ${plural(count, 'человек', 'человека', 'человек')}`;
+  const views = count => `${count} ${plural(count, 'заход', 'захода', 'заходов')}`;
+  const today = visits.today;
+  const tiles = [
+    ['eye', 'Сегодня', today.people, `${views(today.views)} · новых ${today.fresh}`],
+    ['users', 'За 7 дней', visits.week, ''],
+    ['grid', 'За 30 дней', visits.month, ''],
+    ['ban', 'Отсеяно ботов', visits.bots, 'за 30 дней']
+  ];
+  const top = Math.max(1, ...visits.days.map(day => day.people));
+  const dayTime = key => new Date(`${key}T12:00:00`).getTime();
+  const bars = visits.days.map(day => `<span class="${day.people ? '' : 'none'}" style="--h:${day.people ? Math.max(4, Math.round(day.people / top * 100)) : 0}%" title="${escapeHtml(`${shortDate(dayTime(day.day))} · ${people(day.people)} · ${views(day.views)}${day.bots ? ` · ботов ${day.bots}` : ''}`)}"><i></i></span>`).join('');
+  const why = visits.why.map(item => `<div class="adm-line"><span>${escapeHtml(item.label)}</span><b>${item.count}</b></div>`).join('');
+  return `<section class="adm-card adm-visits"><div class="adm-card-head"><h2>Посетители</h2>${today.signed ? `<small>сегодня вошли в аккаунт: ${today.signed}</small>` : ''}</div><div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div><div class="vis-chart" role="img" aria-label="Люди по дням за 30 дней">${bars}</div><div class="vis-axis"><span>${shortDate(dayTime(visits.days[0].day))}</span><span>сегодня</span></div>${why ? `<details class="adm-guide"><summary>${icon('ban')} Кого не посчитали</summary>${why}</details>` : ''}<p class="fine">Считаем людей, а не загрузки страниц: один браузер — один человек в день. Заход засчитывается, когда на странице что-то сделали (тап, клавиша, прокрутка колесом) или пробыли на ней 10 секунд. Поисковые роботы, превью ссылок, скрипты и браузеры под управлением программ не считаются, свои заходы админов — тоже.</p></section>`;
 }
 
 function adminPayHtml(data) {
@@ -12153,7 +12174,7 @@ async function boot() {
     }
   }
   render();
-  if (online) connectEvents();
+  if (online) { connectEvents(); countVisit(); }
   registerWorker().then(() => checkPush());
   if (online && remote?.account?.onboarding) openOnboarding();
   else if (online && me) restorePublishDraft();
@@ -12169,6 +12190,40 @@ async function boot() {
   }
   if (online && me) openPlusFromLink();
   if (params?.has('auth_error') || params?.has('payment') || params?.has('ref')) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
+}
+
+/* Visitors for the admin page: one note per page load, sent only once a person has done something here — a real
+   tap, key, wheel or mouse move and 1.5 s with the page in front, or 10 s in front. A crawler that never runs this,
+   a page that is never looked at, a browser driven by a program (navigator.webdriver) send nothing; the server
+   checks the rest (server/visits.mjs). The id is random and stays in this browser. */
+function countVisit() {
+  if (navigator.webdriver || typeof fetch !== 'function') return;
+  let id = '';
+  try {
+    id = localStorage.getItem('dotop-visitor') || '';
+    if (!/^[\w-]{16,64}$/.test(id)) { id = crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`; localStorage.setItem('dotop-visitor', id); }
+  } catch {
+    return;
+  }
+  let shown = 0;
+  let since = document.visibilityState === 'visible' ? performance.now() : 0;
+  let moved = false;
+  const visible = () => shown + (since ? performance.now() - since : 0);
+  const events = ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel'];
+  const act = event => { if (event.isTrusted && !(event.type === 'pointermove' && !event.movementX && !event.movementY)) moved = true; };
+  const seen = () => { if (document.visibilityState === 'visible') since ||= performance.now(); else { shown = visible(); since = 0; } };
+  const stop = () => { clearInterval(timer); events.forEach(name => removeEventListener(name, act, true)); document.removeEventListener('visibilitychange', seen); };
+  const timer = setInterval(() => {
+    const time = visible();
+    if (!((moved && time >= 1500) || time >= 10000)) { if (performance.now() > 30 * 60000) stop(); return; }
+    stop();
+    fetch('/api/visit', {
+      method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, moved, shown: Math.round(time), webdriver: Boolean(navigator.webdriver), langs: navigator.languages?.length || (navigator.language ? 1 : 0), screen: [screen.width, screen.height] })
+    }).catch(() => {});
+  }, 500);
+  events.forEach(name => addEventListener(name, act, { capture: true, passive: true }));
+  document.addEventListener('visibilitychange', seen);
 }
 
 boot();

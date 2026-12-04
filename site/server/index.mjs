@@ -26,6 +26,7 @@ import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, de
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
+import { createVisits } from './visits.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
@@ -73,6 +74,8 @@ const D = db.data;
 // The admin page's settings (payment keys, switches, features) go over the environment before anything reads it.
 const admin = createAdmin({ D, save: () => db.save(), grant: (user, reward, label) => grantReward(user, reward, label) });
 admin.apply();
+// Who comes to the site, without bots, for the admin page (server/visits.mjs).
+const visits = createVisits({ D, save: () => db.save() });
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
@@ -1368,6 +1371,7 @@ function adminView(request) {
       ...admin.admins.map(id => personCard(D.users[id])).filter(Boolean).map(person => ({ ...person, locked: false }))
     ],
     log: admin.log.slice(0, 30),
+    visits: visits.view(),
     publisher: publisherDesk()
   };
 }
@@ -1456,7 +1460,20 @@ on('POST', '/api/admin/offers/:id', async ({ request, user, params, body }) => {
   return adminView(request);
 });
 
-on('GET', '/api/admin', async ({ request, user }) => { needAdmin(user); return adminView(request); });
+// The admin's own time zone sets where the days of the visitor counts begin.
+on('GET', '/api/admin', async ({ request, user, query }) => { needAdmin(user); visits.setZone(query.get('zone')); return adminView(request); });
+
+// One note per page load once a person has done something on the page; the answer is the same whether it counted
+// or not, so a bot learns nothing from it.
+on('POST', '/api/visit', async ({ request, user, body }) => {
+  visits.hit({
+    ip: clientIp(request), agent: request.headers['user-agent'], languages: request.headers['accept-language'],
+    site: request.headers['sec-fetch-site'], origin: request.headers.origin,
+    hosts: [request.headers.host, request.headers['x-forwarded-host'], process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean),
+    admin: Boolean(user && admin.isAdmin(user)), signedIn: Boolean(user)
+  }, body);
+  return { ok: true };
+});
 
 // One provider: new keys (only those typed), on or off, the sandbox, or «Убрать» the keys set on this page.
 on('POST', '/api/admin/payments', async ({ request, user, body }) => {

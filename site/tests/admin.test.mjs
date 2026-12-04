@@ -344,3 +344,21 @@ test('support with a sum of one’s own and the author’s rewards; a project re
   const forgot = await agent({ workspaces: [{ key: 'k2', name: 'notes' }] });
   assert.deepEqual(forgot.forget, [], 'once it forgot, the mark goes');
 });
+
+test('the admin page counts visitors who did something on the page, not admins, not bots', async () => {
+  const visit = (headers, body) => new Promise((resolve, reject) => {
+    const text = JSON.stringify(body);
+    const request = http.request(`${base}/api/visit`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), ...headers } }, response => { response.resume(); response.on('end', () => resolve(response.statusCode)); });
+    request.on('error', reject);
+    request.end(text);
+  });
+  const browser = { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'ru-RU', 'Sec-Fetch-Site': 'same-origin', Origin: base };
+  const proof = id => ({ id, moved: true, shown: 2000, langs: 1, screen: [393, 852] });
+  assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
+  assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
+  assert.equal(await visit({ ...browser, 'User-Agent': 'curl/8.4.0' }, proof('visitor-bbbbbbbbbbbb')), 200);
+  const page = await boss('GET', `/api/admin?zone=${encodeURIComponent('Europe/Kyiv')}`);
+  assert.equal(page.body.visits.zone, 'Europe/Kyiv');
+  assert.deepEqual([page.body.visits.today.people, page.body.visits.today.views, page.body.visits.bots], [1, 2, 1]);
+  assert.equal(page.body.visits.days.length, 30);
+});
