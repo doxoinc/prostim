@@ -86,7 +86,8 @@ test('an update keeps the blocks it is given, drops what the editor does not all
   assert.equal(update.blocks[2].url, image);
   assert.equal(update.blocks[2].caption, 'Новый уровень');
   assert.equal(update.blocks[2].ratio, '16:9');
-  assert.equal(update.image, image, 'the first picture becomes the cover');
+  assert.equal(update.capsule, '', 'a picture inside the update never becomes its capsule');
+  assert.equal(update.image, '', 'nor its old single picture');
   assert.match(update.text, /Большое обновление/);
   assert.match(update.text, /• Первый остров/);
   assert.doesNotMatch(update.text, /\*\*/, 'markdown marks are gone from the plain text');
@@ -123,7 +124,7 @@ test('the author edits an update in place: title, version and new blocks', async
   assert.equal(edited.title, 'Вышел патч');
   assert.equal(edited.version, '0.3');
   assert.equal(edited.blocks.length, 2);
-  assert.equal(edited.image, image);
+  assert.equal(edited.capsule, '');
   assert.ok(edited.editedAt > 0);
   assert.match(edited.text, /Что нового/, 'the plain text follows the blocks');
 });
@@ -162,14 +163,15 @@ test('the AI publishes an update through its task: picture upload, blocks, edit,
   assert.equal(update.fromAi, true);
   assert.equal(update.taskId, taskId);
   assert.equal(update.blocks.length, 2);
-  assert.equal(update.image, upload.body.url);
+  assert.equal(update.capsule, '', 'the AI\'s picture in the blocks is not a capsule');
 
   // Asking again with the id rewrites the same update instead of adding a second one.
-  const rewritten = await agent('/api/agent/updates', { taskId, id: update.id, title: 'Обновление от ИИ · поправлено', blocks: [{ type: 'text', text: 'Короткая версия' }] });
+  const rewritten = await agent('/api/agent/updates', { taskId, id: update.id, title: 'Обновление от ИИ · поправлено', capsule: upload.body.url, blocks: [{ type: 'text', text: 'Короткая версия' }] });
   assert.equal(rewritten.status, 200, JSON.stringify(rewritten.body));
   assert.equal(rewritten.body.update.edited, true);
   const projectAgain = await postById(author, project.id);
   assert.ok(projectAgain.updates.some(item => item.id === update.id && item.title === 'Обновление от ИИ · поправлено' && item.blocks.length === 1));
+  assert.equal(projectAgain.updates.find(item => item.id === update.id).capsule, upload.body.url, 'a capsule the person asked the AI for');
 
   // A task of a folder without the author's post has nowhere to publish.
   const loose = await author('POST', `/api/workspaces/${hello.body.workspaces.k2}/tasks`, { prompt: 'Опубликуй', mode: 'edit' });
@@ -231,4 +233,28 @@ test('the AI rewrites the post from the chat: title, colours, page with its pict
   assert.equal(post.page[1].url, upload.url);
   assert.equal((await agent('/api/agent/post', { taskId, title: '' })).status, 400, 'a post keeps a title');
   assert.equal((await agent('/api/agent/post', { taskId, summary: 'ещё раз' })).status, 429, 'two rewrites a task at most');
+});
+
+test('the capsule is the author\'s choice: a picture of its own, on or off, never one from the update', async () => {
+  const { author, project } = await authorWithPost('capsuler');
+  const capsule = await picture(author);
+  const inside = await picture(author);
+  const posted = await author('POST', `/api/projects/${project.id}/updates`, { kind: 'news', title: 'Мы на фестивале', capsule, blocks: [{ type: 'text', text: 'Стенд 12' }, { type: 'image', url: inside }] });
+  assert.equal(posted.status, 200, JSON.stringify(posted.body));
+  const update = posted.body.project.updates[0];
+  assert.equal(update.capsule, capsule, 'news can have a capsule too');
+  assert.equal(update.blocks[1].url, inside, 'the picture inside stays inside');
+
+  const stranger = client();
+  await stranger('POST', '/api/auth/register', { handle: 'capthief', name: 'Чужой', password: 'secret12' });
+  const foreign = await picture(stranger);
+  assert.equal((await author('PATCH', `/api/projects/${project.id}/updates/${update.id}`, { capsule: foreign })).status, 400, 'somebody else\'s picture is not a capsule');
+  assert.equal((await author('POST', `/api/projects/${project.id}/updates`, { title: 'Чужая капсула', capsule: foreign })).status, 400);
+
+  const off = await author('PATCH', `/api/projects/${project.id}/updates/${update.id}`, { capsule: '' });
+  assert.equal(off.body.project.updates[0].capsule, '', 'turned off');
+  const on = await author('PATCH', `/api/projects/${project.id}/updates/${update.id}`, { capsule: inside });
+  assert.equal(on.body.project.updates[0].capsule, inside, 'any own picture, picked on purpose');
+  const small = await author('POST', `/api/projects/${project.id}/updates`, { kind: 'small', title: 'Без капсулы', blocks: [{ type: 'image', url: inside }] });
+  assert.equal(small.body.project.updates[0].capsule, '', 'without the toggle there is no capsule');
 });

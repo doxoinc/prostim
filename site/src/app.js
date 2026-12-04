@@ -8,12 +8,12 @@ import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAcc
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
-import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels } from './social.js';
+import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
-import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, updateHasPage, updateCover, UPDATE_BLOCK_LIMIT } from './page.js';
+import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, updateHasPage, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
 const topbar = document.querySelector('#topbar');
@@ -215,6 +215,8 @@ function connectEvents() {
   // A payment settled (here, in Telegram or in another tab): balances, Plus and sparks come again.
   liveEvents.addEventListener('payment', () => reloadAll());
   liveEvents.addEventListener('notify', event => onNotify(parse(event)));
+  // The AI sorting a post's comments: progress, then the comments with its tags.
+  liveEvents.addEventListener('triage', event => onTriageEvent(parse(event)));
 }
 
 function needLogin(reason = '') {
@@ -6727,6 +6729,16 @@ document.addEventListener('click', async event => {
   else if (action === 'demo-dismiss') hubCall(id, 'demo', { dismiss: true });
   else if (action === 'review-demo') openReview(id);
   else if (action === 'fb-filter') { feedbackFilter = target.dataset.kind || 'all'; rerenderHub(id); }
+  else if (action === 'fb-sort') { feedbackSort = target.dataset.sort === 'new' ? 'new' : 'priority'; rerenderHub(id); }
+  else if (action === 'triage-run') runTriage(id, target.dataset.all === '1');
+  else if (action === 'triage-models') openTriageModels(id);
+  else if (action === 'triage-pick') {
+    triagePick = { provider: target.dataset.provider, model: target.dataset.model || '' };
+    try { storage.setItem(TRIAGE_PICK_KEY, JSON.stringify(triagePick)); } catch {}
+    closeLayer();
+    rerenderHub(id);
+  }
+  else if (action === 'triage-keys') { closeLayer(); closeDialog(); }
   else if (action === 'fb-open') { feedbackOpenOnly = !feedbackOpenOnly; rerenderHub(id); }
   else if (action === 'fb-helpers') { helpersAll = !helpersAll; rerenderHub(id); }
   else if (action === 'comment-menu') {
@@ -6806,6 +6818,7 @@ document.addEventListener('click', async event => {
     if (update) openUpdateForm(id, update);
   }
   else if (action === 'delete-update') deleteUpdate(id, target.dataset.update);
+  else if (action === 'pick-capsule') modal.querySelector('.capsule-file')?.click();
   else if (action === 'play-demo') openPlayer(id);
   else if (action === 'player-full') { const frame = modal.querySelector?.('.player-frame'); (frame?.requestFullscreen || frame?.webkitRequestFullscreen)?.call(frame); }
   else if (action === 'import-link') importLink(target);
@@ -7359,12 +7372,14 @@ document.addEventListener('submit', async event => {
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'update-form') {
     if (!value('title')) { formError(form, 'Напиши, что нового'); return; }
-    if (postDraft?.blocks.some(block => block.uploading)) { formError(form, 'Подожди, картинки ещё загружаются'); return; }
+    if (postDraft?.blocks.some(block => block.uploading) || updateCapsule?.uploading) { formError(form, 'Подожди, картинки ещё загружаются'); return; }
+    const capsuleOn = Boolean(form.querySelector('[name="capsule-on"]')?.checked);
+    if (capsuleOn && !updateCapsule?.url) { formError(form, 'Выбери картинку для капсулы или выключи её'); return; }
     if (submit) submit.disabled = true;
     try {
       const id = form.dataset.id;
       const updateId = form.dataset.updateId;
-      const payload = { kind: new FormData(form).get('kind') || 'regular', title: value('title'), version: value('version'), blocks: draftPage() };
+      const payload = { kind: new FormData(form).get('kind') || 'regular', title: value('title'), version: value('version'), capsule: capsuleOn ? updateCapsule.url : '', blocks: draftPage() };
       if (updateId) {
         const { project } = await apiCall('PATCH', `/api/projects/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}`, payload);
         postDraft = null;
@@ -8414,8 +8429,144 @@ function projectHelpers(project) {
 }
 
 function openFeedbackOf(project, kind) {
-  return playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked && comment.kind === kind);
+  const open = playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked);
+  // By the AI's tags: what a developer can act on (no noise, no bare praise), important first, up to 40.
+  if (kind.startsWith('ai:')) return aiShown(open, kind).filter(comment => comment.ai && !comment.ai.noise && comment.ai.tags.some(tag => workTags.includes(tag))).sort(byPriority).slice(0, 40);
+  return open.filter(comment => comment.kind === kind);
 }
+
+/* The AI's reading of the comments: a card to run it with a chosen model, then filters by its tags. */
+
+const aiTagInfo = Object.fromEntries(feedbackTags.map(([key, many, one, iconName, color]) => [key, { many, one, icon: iconName, color }]));
+const aiNoiseNames = Object.fromEntries(feedbackNoise);
+const aiPriorityNames = Object.fromEntries(feedbackPriorities);
+const priorityRank = { high: 0, medium: 1, low: 2 };
+const byPriority = (left, right) => (priorityRank[left.ai?.priority] ?? 3) - (priorityRank[right.ai?.priority] ?? 3) || (right.likes || 0) - (left.likes || 0) || (right.createdAt || 0) - (left.createdAt || 0);
+const TRIAGE_PICK_KEY = 'dotop-triage-model';
+let triageInfo = {};
+let feedbackSort = 'priority';
+let triagePick = (() => { try { return JSON.parse(storage.getItem(TRIAGE_PICK_KEY) || 'null'); } catch { return null; } })();
+
+// Comments of an AI filter: one tag, the noise, or the ones the AI has not read yet. «Все» is everything but noise.
+function aiShown(list, filter) {
+  const key = filter.slice(3);
+  if (key === 'noise') return list.filter(comment => comment.ai?.noise);
+  if (key === 'new') return list.filter(comment => !comment.ai && comment.text);
+  if (key === 'all') return list.filter(comment => !comment.ai?.noise);
+  return list.filter(comment => comment.ai?.tags?.includes(key));
+}
+
+async function loadTriage(id, quiet = false) {
+  const info = triageInfo[id] ||= {};
+  if (info.loading) return;
+  info.loading = true;
+  try {
+    Object.assign(info, await apiCall('GET', `/api/projects/${encodeURIComponent(id)}/triage`), { loaded: true, error: '' });
+  } catch (error) {
+    Object.assign(info, { loaded: true, error: error.message });
+  }
+  info.loading = false;
+  if (!quiet) rerenderHub(id);
+}
+
+// The model to sort with: the one picked before if it still works, else the cheapest that does.
+function triageChoice(info) {
+  const options = (info?.models || []).filter(option => option.ok);
+  const saved = options.find(option => option.provider === triagePick?.provider);
+  const option = saved || ['site', 'deepseek', 'gemini', 'claude', 'gpt', 'custom'].map(key => options.find(item => item.provider === key)).find(Boolean);
+  if (!option) return null;
+  const model = option.models.find(item => item.id === (saved ? triagePick.model : '')) || option.models[0];
+  return { option, model };
+}
+
+// What sorting the comments that wait would cost with this model: about a token per three characters.
+function triageEstimate(project, model, all) {
+  if (!model || model.input === undefined) return '';
+  const list = playerFeedback(project).filter(comment => comment.text && (all || !comment.ai));
+  const chars = list.reduce((sum, comment) => sum + Math.min(600, comment.text.length) + 40, 0);
+  const batches = Math.max(1, Math.ceil(list.length / 40));
+  const usd = ((chars / 3 + batches * 900) * model.input + list.length * 50 * model.output) / 1e6;
+  return usd < 0.01 ? 'меньше цента' : `≈ $${usd < 1 ? usd.toFixed(2) : usd.toFixed(1)}`;
+}
+
+function triageCardHtml(project) {
+  const pid = escapeHtml(project.id);
+  const info = triageInfo[project.id];
+  if (!info?.loaded) { if (online) loadTriage(project.id); return `<div class="fb-ai"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b><small>Загружаем…</small></span></div></div>`; }
+  if (info.error && !info.models) return `<div class="fb-ai"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b><small class="bad">${escapeHtml(info.error)}</small></span></div></div>`;
+  const job = info.job;
+  if (job?.status === 'running') {
+    const share = Math.round(job.done / Math.max(1, job.total) * 100);
+    return `<div class="fb-ai running"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбираем ${job.done} из ${job.total}…</b><small>${escapeHtml(job.model || '')} · можно закрыть — разбор идёт на сервере</small></span></div><i class="fb-ai-bar"><i style="width:${share}%"></i></i></div>`;
+  }
+  const last = info.last;
+  const choice = triageChoice(info);
+  const pending = info.pending || 0;
+  const status = job?.status === 'failed' ? `<small class="bad">${escapeHtml(job.error || 'Разбор остановился')}</small>`
+    : last ? `<small>Разобрано ${last.total} · ${escapeHtml(last.model || '')} · ${escapeHtml(timeAgo(last.at) || '')}${last.usd ? ` · $${last.usd < 0.01 ? last.usd.toFixed(4) : last.usd.toFixed(2)}` : ''}${pending ? ` · <b>новых ${pending}</b>` : ''}</small>`
+    : '<small>ИИ расставит теги — баги, рекомендации, улучшения — и уберёт мемы и просто реакции.</small>';
+  if (!info.total) return `<div class="fb-ai"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b><small>Когда появятся комментарии игроков с текстом, ИИ разложит их по тегам.</small></span></div></div>`;
+  const all = !pending;
+  const model = choice ? `<button class="fb-ai-model" data-action="triage-models" data-id="${pid}">${icon(choice.option.free ? 'gift' : choice.option.own ? 'key' : 'cloud')}<span><b>${escapeHtml(choice.model?.name || choice.option.name)}</b><small>${escapeHtml(choice.option.free ? 'бесплатно' : `${choice.option.own ? 'свой ключ' : 'облако dotop'}${triageEstimate(project, choice.model, all) ? ` · ${triageEstimate(project, choice.model, all)}` : ''}`)}</small></span>${icon('chevronDown')}</button>`
+    : `<button class="fb-ai-model none" data-action="triage-models" data-id="${pid}">${icon('key')}<span><b>Нет доступной модели</b><small>Плюс, баланс облака или свой ключ</small></span>${icon('chevronDown')}</button>`;
+  const run = choice ? `<button class="btn btn-primary btn-sm" data-action="triage-run" data-id="${pid}" ${all ? 'data-all="1"' : ''}>${icon('sparkle')} ${all ? (last ? 'Разобрать заново' : `Разобрать ${info.total}`) : `Разобрать ${pending}`}</button>` : '';
+  const again = choice && last && pending ? `<button class="text-link inline" data-action="triage-run" data-id="${pid}" data-all="1">заново все ${info.total}</button>` : '';
+  return `<div class="fb-ai ${last ? 'done' : ''}"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b>${status}</span></div><div class="fb-ai-row">${model}${run}</div>${again}</div>`;
+}
+
+// The models to sort with, as the person can use them now; the ones that cannot run say why.
+function openTriageModels(id) {
+  const info = triageInfo[id];
+  if (!info?.models) return;
+  const current = triageChoice(info);
+  const rows = info.models.map(option => {
+    const title = option.free ? option.name : option.own ? `${option.name} · ${option.host || 'свой ключ'}` : option.provider === 'custom' ? option.name : `${option.name} · облако dotop`;
+    const models = option.ok ? `<div class="tm-models">${option.models.map(model => {
+      const on = current && current.option.provider === option.provider && current.model?.id === model.id;
+      const price = model.input !== undefined ? `$${model.input} / $${model.output}` : option.free ? 'бесплатно' : '';
+      return `<button class="tm-model ${on ? 'on' : ''}" data-action="triage-pick" data-id="${escapeHtml(id)}" data-provider="${escapeHtml(option.provider)}" data-model="${escapeHtml(model.id)}" aria-pressed="${on}"><b>${escapeHtml(model.name || model.id || option.name)}</b><small>${escapeHtml([model.note, price].filter(Boolean).join(' · '))}</small></button>`;
+    }).join('')}</div>` : `<small class="tm-why">${escapeHtml(option.why || 'Сейчас недоступно')}</small>`;
+    return `<div class="tm-row ${option.ok ? '' : 'off'}"><b class="tm-title">${icon(option.free ? 'gift' : option.own || option.provider === 'custom' ? 'key' : 'cloud')}${escapeHtml(title)}</b>${models}</div>`;
+  }).join('');
+  openLayer(`<div class="crop triage-models"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Чем разбирать отзывы</b><span></span></div><p class="hub-hint">Цена — за миллион токенов: вход / ответ. Облако dotop — из Плюса и баланса, свой ключ — у провайдера.</p>${rows}<a class="text-link inline tm-keys" href="#/ai/connect/pc" data-action="triage-keys">${icon('key')} Добавить свой ключ DeepSeek, Gemini, Claude, GPT или своей модели</a></div>`, 'triage-models');
+}
+
+async function runTriage(id, all) {
+  const info = triageInfo[id];
+  const choice = triageChoice(info);
+  if (!choice) { openTriageModels(id); return; }
+  try {
+    const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/triage`, { provider: choice.option.provider, model: choice.model?.id || '', all });
+    info.job = result.job;
+    feedbackFilter = 'ai:all';
+    rerenderHub(id);
+  } catch (error) {
+    toast(error.message);
+    loadTriage(id);
+  }
+}
+
+// The server tells how a run goes; when it ends, the post comes again with the AI's tags on its comments.
+async function onTriageEvent(data) {
+  if (!data?.projectId) return;
+  const info = triageInfo[data.projectId] ||= { loaded: false };
+  info.job = { ...(info.job || {}), ...data };
+  if (data.status === 'running') { rerenderHub(data.projectId); return; }
+  await reloadAll({ rerender: false });
+  await loadTriage(data.projectId, true);
+  rerenderHub(data.projectId);
+  if (data.status === 'done') toast(data.missed ? `Разобрано, кроме ${data.missed} — их можно разобрать ещё раз` : 'Отзывы разобраны — смотри теги и фильтры');
+}
+
+function aiTagsHtml(comment) {
+  const ai = comment.ai;
+  if (!ai) return '';
+  if (ai.noise) return `<span class="ai-tag noise">${icon('ban')}${escapeHtml(aiNoiseNames[ai.noise] || 'Шум')}</span>`;
+  return `${ai.priority === 'high' ? `<span class="ai-prio high">${escapeHtml(aiPriorityNames.high)}</span>` : ''}${ai.tags.map(tag => `<span class="ai-tag" style="--tag:${aiTagInfo[tag]?.color || '#9aa'}">${icon(aiTagInfo[tag]?.icon || 'tag')}${escapeHtml(aiTagInfo[tag]?.one || tag)}</span>`).join('')}${ai.priority === 'low' ? `<span class="ai-prio low">${escapeHtml(aiPriorityNames.low)}</span>` : ''}`;
+}
+
+// The gist adds nothing when it only repeats a short comment word for word.
+const sameWords = (left, right) => { const norm = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return norm(left) === norm(right); };
 
 function hubFeedbackHtml(project) {
   const pid = escapeHtml(project.id);
@@ -8423,8 +8574,13 @@ function hubFeedbackHtml(project) {
   if (!all.length) return `<p class="hub-hint">${project.demo ? 'Отзывов пока нет. Игроки оценят демо прямо из ленты — звёзды, отметки и пара слов появятся здесь.' : 'Отзывов пока нет. Добавь веб-демо — в него сыграют прямо с телефона и оставят отзыв. Собрать его может ИИ во вкладке «Код и ИИ».'}</p>`;
   const pool = feedbackOpenOnly ? all.filter(comment => !comment.resolved) : all;
   const count = key => pool.filter(comment => comment.kind === key).length;
-  const shown = pool.filter(comment => feedbackFilter === 'all' || comment.kind === feedbackFilter)
-    .sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || (b.createdAt || 0) - (a.createdAt || 0));
+  const aiMode = all.some(comment => comment.ai);
+  if (aiMode && !feedbackFilter.startsWith('ai:')) feedbackFilter = 'ai:all';
+  if (!aiMode && feedbackFilter.startsWith('ai:')) feedbackFilter = 'all';
+  const shown = aiMode
+    ? aiShown(pool, feedbackFilter).sort(feedbackSort === 'priority' && feedbackFilter !== 'ai:new' ? byPriority : (a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    : pool.filter(comment => feedbackFilter === 'all' || comment.kind === feedbackFilter)
+      .sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || (b.createdAt || 0) - (a.createdAt || 0));
   const rating = project.demoRating;
   const latest = new Map();
   for (const comment of all.filter(item => item.review).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) latest.set(comment.handle || comment.id, comment.review);
@@ -8441,15 +8597,19 @@ function hubFeedbackHtml(project) {
     return `<button class="helper-row" ${person.handle ? `data-action="profile" data-handle="${escapeHtml(person.handle)}"` : 'disabled'}>${avatar(person)}<span><b>${escapeHtml(person.name)}${global?.level >= 2 ? `<i class="help-title">${escapeHtml(global.title)}</i>` : ''}</b><small>${escapeHtml(note)}</small></span><em>+${person.points}</em></button>`;
   }).join('');
   const helpersBlock = `<div class="hub-group"><h4>Кто помог</h4><div class="helpers">${helperRows}</div>${helpers.length > 5 ? `<button class="text-link inline" data-action="fb-helpers" data-id="${pid}">${helpersAll ? 'Свернуть' : `Все ${helpers.length}`}</button>` : ''}</div>`;
-  const filters = `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
+  const aiChip = (key, label, value, extra = '') => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} ${extra}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${value}</b></button>`;
+  const aiFilters = aiMode ? `<div class="fb-kinds ai" role="radiogroup" aria-label="Теги ИИ">${aiChip('ai:all', 'Все', aiShown(pool, 'ai:all').length)}${feedbackTags.map(([key, many, , , color]) => [key, many, color, aiShown(pool, `ai:${key}`).length]).filter(([key, , , value]) => value || feedbackFilter === `ai:${key}`).map(([key, many, color, value]) => aiChip(`ai:${key}`, `<i class="dot" style="--tag:${color}"></i>${many}`, value)).join('')}${aiShown(pool, 'ai:new').length ? aiChip('ai:new', 'Не разобраны', aiShown(pool, 'ai:new').length, 'new') : ''}${aiShown(pool, 'ai:noise').length ? aiChip('ai:noise', 'Шум', aiShown(pool, 'ai:noise').length, 'noise') : ''}</div><div class="fb-tools"><div class="seg fb-sort" role="radiogroup" aria-label="Порядок"><button role="radio" class="${feedbackSort === 'priority' ? 'on' : ''}" aria-checked="${feedbackSort === 'priority'}" data-action="fb-sort" data-id="${pid}" data-sort="priority">Сначала важные</button><button role="radio" class="${feedbackSort === 'new' ? 'on' : ''}" aria-checked="${feedbackSort === 'new'}" data-action="fb-sort" data-id="${pid}" data-sort="new">Сначала новые</button></div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button></div>` : '';
+  const filters = aiMode ? aiFilters : `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
   const rows = shown.length ? shown.map(comment => {
     const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? 'Без текста' : '');
     const flag = comment.resolved ? `<span class="comment-flag ok">${icon('check')}Учтено</span>` : comment.tasked ? `<span class="comment-flag ai">${icon('sparkle')}У ИИ</span>` : comment.accepted ? `<span class="comment-flag ok">${icon('check')}Помог</span>` : '';
-    return `<button class="fb-row" data-action="comment-menu" data-id="${escapeHtml(comment.id)}" data-project="${pid}"><span class="fb-main"><span class="fb-top"><b>${escapeHtml(comment.name)}</b>${comment.review ? starsHtml(comment.review.stars, 'small') : ''}${kindLabels[comment.kind] ? `<span class="kind-chip ${comment.label ? '' : 'auto'} ${escapeHtml(comment.kind)}">${kindLabels[comment.kind]}</span>` : ''}${flag}<small>${escapeHtml(timeAgo(comment.createdAt) || '')}</small></span><span class="fb-text">${escapeHtml(text)}</span>${comment.review?.tags?.length ? `<span class="fb-marks">${comment.review.tags.map(tag => escapeHtml(reviewTagNames[tag] || tag)).join(' · ')}</span>` : ''}</span>${icon('more')}</button>`;
+    const marks = aiMode ? (comment.ai ? '' : '<span class="ai-tag fresh">Не разобран</span>') : kindLabels[comment.kind] ? `<span class="kind-chip ${comment.label ? '' : 'auto'} ${escapeHtml(comment.kind)}">${kindLabels[comment.kind]}</span>` : '';
+    return `<button class="fb-row ${comment.ai?.noise ? 'noise' : ''}" data-action="comment-menu" data-id="${escapeHtml(comment.id)}" data-project="${pid}"><span class="fb-main"><span class="fb-top"><b>${escapeHtml(comment.name)}</b>${comment.review ? starsHtml(comment.review.stars, 'small') : ''}${marks}${flag}<small>${escapeHtml(timeAgo(comment.createdAt) || '')}</small></span>${comment.ai && !comment.ai.noise ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>${comment.ai.summary && !sameWords(comment.ai.summary, comment.text) ? `<span class="fb-gist">${escapeHtml(comment.ai.summary)}</span>` : ''}` : comment.ai ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>` : ''}<span class="fb-text">${escapeHtml(text)}</span>${comment.review?.tags?.length ? `<span class="fb-marks">${comment.review.tags.map(tag => escapeHtml(reviewTagNames[tag] || tag)).join(' · ')}</span>` : ''}</span>${icon('more')}</button>`;
   }).join('') : '<p class="hub-hint">Здесь пусто — попробуй другой фильтр.</p>';
-  const batch = feedbackFilter !== 'all' && project.workspaceId ? openFeedbackOf(project, feedbackFilter) : [];
-  const batchButton = batch.length >= 2 ? `<button class="btn btn-ghost btn-block" data-action="fb-task" data-id="${pid}" data-kind="${escapeHtml(feedbackFilter)}">${icon('sparkle')} Отдать ИИ ${batch.length} ${plural(batch.length, 'открытый', 'открытых', 'открытых')} одной задачей</button>` : '';
-  return `${summary}${helpersBlock}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div><p class="hub-hint">${icon('more')} Удерживай комментарий или нажми на отзыв: пометить, отметить «Помогло», отдать ИИ.</p>`;
+  const aiBatch = aiMode && !['ai:new', 'ai:noise'].includes(feedbackFilter);
+  const batch = (aiBatch || feedbackFilter !== 'all') && project.workspaceId && !['ai:new', 'ai:noise'].includes(feedbackFilter) ? openFeedbackOf(project, feedbackFilter) : [];
+  const batchButton = batch.length >= (aiBatch ? 1 : 2) ? `<button class="btn ${aiBatch ? 'btn-primary' : 'btn-ghost'} btn-block fb-batch" data-action="fb-task" data-id="${pid}" data-kind="${escapeHtml(feedbackFilter)}">${icon('sparkle')} ${aiBatch ? `В работу ИИ: ${batch.length} ${plural(batch.length, 'отзыв', 'отзыва', 'отзывов')}${feedbackFilter === 'ai:all' ? '' : ` · ${escapeHtml((aiTagInfo[feedbackFilter.slice(3)]?.many || '').toLowerCase())}`}` : `Отдать ИИ ${batch.length} ${plural(batch.length, 'открытый', 'открытых', 'открытых')} одной задачей`}</button>` : aiBatch && !project.workspaceId && batch.length === 0 && openFeedbackOf({ ...project, workspaceId: 'x' }, feedbackFilter).length ? '<p class="hub-hint">Чтобы отдать отзывы в работу ИИ, свяжи пост с папкой в ИИ-мире.</p>' : '';
+  return `${summary}${triageCardHtml(project)}${helpersBlock}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div><p class="hub-hint">${icon('more')} Удерживай комментарий или нажми на отзыв: пометить, отметить «Помогло», отдать ИИ.</p>`;
 }
 
 function openFeedbackTask(projectId, kind) {
@@ -10507,8 +10667,14 @@ function updateMetaHtml(update) {
   return `<small>${escapeHtml(timeAgo(update.createdAt) || '')}${update.editedAt ? ' · исправлено' : ''}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}`;
 }
 
-// The updates of a post, newest first. A major update is a card with its cover that opens its own page; a
-// long one shows its start and «Читать полностью»; the rest read whole in place.
+// The capsule of an update across the top of it, like on Steam: tapping it opens the update's page.
+function capsuleHtml(project, update) {
+  const src = uploadUrl(update.capsule);
+  return src ? `<button class="update-capsule" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Открыть обновление «${escapeHtml(update.title)}»"><img src="${src}" alt="" loading="lazy"></button>` : '';
+}
+
+// The updates of a post, newest first. A major update is a card that opens its own page (with the capsule
+// the author picked, if any); a long one shows its start and «Читать полностью»; the rest read whole in place.
 function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
@@ -10519,13 +10685,13 @@ function updatesHtml(project) {
     const uid = escapeHtml(update.id);
     const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
     if (update.kind === 'major') {
-      const cover = uploadUrl(update.image) || uploadUrl(updateCover(update.blocks));
+      const cover = uploadUrl(update.capsule);
       const lead = updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '';
-      return `<article class="update major">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
+      return `<article class="update major with-art">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
     }
     const long = updateHasPage(update);
     const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
-    return `<article class="update">${version}<div class="update-body"><div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
+    return `<article class="update ${update.capsule ? 'with-art' : ''}">${version}<div class="update-body">${capsuleHtml(project, update)}<div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
   }).join('');
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
   return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${rows || '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
@@ -10541,10 +10707,9 @@ function openUpdatePage(projectId, updateId) {
   const update = list[index];
   const theme = cleanTheme(project.theme);
   ensureFonts(fontFamiliesFor({ theme, page: update.blocks || [] }));
-  const cover = uploadUrl(update.image) || uploadUrl(updateCover(update.blocks));
-  // The cover is drawn across the top: the same picture is not repeated as the first block.
-  const blocks = (update.blocks || []).filter((block, at) => !(at === 0 && block.type === 'image' && block.url === cover));
-  const body = update.blocks?.length ? updateBodyHtml({ ...update, blocks }, theme) : updateBodyHtml({ ...update, image: update.image === cover ? '' : update.image }, theme);
+  // The capsule across the top is only the one the author picked; the pictures of the update stay where they are.
+  const cover = uploadUrl(update.capsule);
+  const body = updateBodyHtml(update, theme);
   const pid = escapeHtml(project.id);
   const step = (other, label, iconName, first) => other ? `<button class="update-step" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(other.id)}">${first ? icon(iconName) : ''}<span><small>${label}</small><b>${escapeHtml(other.title)}</b></span>${first ? '' : icon(iconName)}</button>` : '<span></span>';
   const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
@@ -10768,8 +10933,50 @@ function openUpdateForm(id, draft = null) {
   postDraft = { update: true, blocks, theme: cleanTheme(project.theme || {}), selected: -1, links: [] };
   const kind = cleanUpdateKind(draft?.kind || (draft?.taskId ? 'small' : 'regular'));
   const kinds = Object.entries(updateKinds).map(([key, item]) => `<label class="kind-pick" style="--kind:${item.color}"><input type="radio" name="kind" value="${key}" ${key === kind ? 'checked' : ''}><span>${icon(item.icon)}${item.label}</span></label>`).join('');
-  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${escapeHtml(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление получает свою страницу с обложкой — как в Steam.</p><div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
+  updateCapsule = { url: uploadUrl(draft?.capsule) ? draft.capsule : '', uploading: false };
+  const capsuleField = `<div class="capsule-field"><label class="toggle-row capsule-toggle"><input type="checkbox" name="capsule-on" ${updateCapsule.url ? 'checked' : ''}><span>${icon('image')}<b>Капсула</b><small>Своя картинка над обновлением, ${CAPSULE_WIDTH}×${CAPSULE_HEIGHT} — как в Steam</small></span><i class="toggle" aria-hidden="true"></i></label><div class="capsule-pick" ${updateCapsule.url ? '' : 'hidden'}>${capsuleBoxHtml()}<input type="file" class="capsule-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div></div>`;
+  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${escapeHtml(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление открывается своей страницей — как в Steam.</p>${capsuleField}<div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
   renderPageEditor();
+  const field = modal.querySelector('.capsule-field');
+  field.querySelector('[name="capsule-on"]').addEventListener('change', event => {
+    field.querySelector('.capsule-pick').hidden = !event.target.checked;
+    if (event.target.checked && !updateCapsule.url) field.querySelector('.capsule-file').click();
+  });
+  field.querySelector('.capsule-file').addEventListener('change', event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) pickCapsule(file);
+  });
+}
+
+// The capsule being picked in the update form: its uploaded picture and whether it is still on its way.
+let updateCapsule = null;
+
+function capsuleBoxHtml() {
+  const src = uploadUrl(updateCapsule?.url);
+  return `<button type="button" class="capsule-box ${src ? 'has' : ''}" data-action="pick-capsule" ${updateCapsule?.uploading ? 'disabled' : ''}>${src ? `<img src="${src}" alt="Капсула">` : ''}<span class="capsule-cta">${icon(updateCapsule?.uploading ? 'upload' : 'image')}<span>${updateCapsule?.uploading ? 'Загружаем…' : src ? 'Заменить' : 'Выбрать картинку'}</span></span></button>`;
+}
+
+function redrawCapsule() {
+  const box = modal.querySelector('.capsule-box');
+  if (box) box.outerHTML = capsuleBoxHtml();
+}
+
+// The picture is cut to the capsule's frame first (1232×706), then uploaded as the author's own.
+function pickCapsule(file) {
+  if (!/^image\//.test(file.type)) { toast('Нужна картинка: PNG, JPEG, WebP или GIF'); return; }
+  openCropper({ file, aspect: CAPSULE_WIDTH / CAPSULE_HEIGHT, size: CAPSULE_WIDTH, title: 'Капсула обновления', onDone: async blob => {
+    if (!updateCapsule) return;
+    updateCapsule.uploading = true;
+    redrawCapsule();
+    try {
+      updateCapsule.url = await uploadBlob(blob, 'image');
+    } catch (error) {
+      toast(error.message);
+    }
+    updateCapsule.uploading = false;
+    redrawCapsule();
+  } });
 }
 
 async function deleteUpdate(id, updateId) {

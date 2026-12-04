@@ -123,8 +123,10 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
   const folder = path.join(home, 'game');
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, 'README.md'), '# Игра\n');
+  // The capsule the person gave for the update: a picture file in the folder (the smallest PNG).
+  await writeFile(path.join(folder, 'cover.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   // The model's script: write a file (its arguments come in two pieces), write the update, then answer.
-  const update = JSON.stringify({ kind: 'patch', title: 'Исправлен прыжок', version: '0.2.1', blocks: [{ type: 'heading', text: 'Что исправили' }, { type: 'list', items: ['Прыжок', 'Камера'] }] });
+  const update = JSON.stringify({ kind: 'patch', title: 'Исправлен прыжок', version: '0.2.1', capsule: 'cover.png', blocks: [{ type: 'heading', text: 'Что исправили' }, { type: 'list', items: ['Прыжок', 'Камера'] }] });
   const provider = fakeProvider(body => {
     const tools = body.messages.filter(message => message.role === 'tool').length;
     if (tools === 0) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'write_file', arguments: '{"path":"src/jump.js",' } }] } }] }, { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"content":"export const jump = 2;\\n"}' } }] }, finish_reason: 'tool_calls' }] }];
@@ -185,6 +187,7 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     assert.equal(published.kind, 'patch');
     assert.equal(published.fromAi, true);
     assert.deepEqual(published.blocks[1], { type: 'list', items: ['Прыжок', 'Камера'] });
+    assert.match(published.capsule, /^\/uploads\/i-/, 'the agent uploaded the capsule file');
   } finally {
     agent?.kill('SIGTERM');
     server.kill();

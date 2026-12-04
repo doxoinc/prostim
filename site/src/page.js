@@ -236,10 +236,10 @@ export const cleanUpdateKind = value => (Object.hasOwn(updateKinds, value) ? val
 export const UPDATE_INLINE_BLOCKS = 6;
 export const updateHasPage = update => Boolean(update) && (update.kind === 'major' || (update.blocks?.length || 0) > UPDATE_INLINE_BLOCKS);
 
-// The first picture of an update is its cover in the feed and in the list of updates.
-export function updateCover(blocks) {
-  return (Array.isArray(blocks) ? blocks : []).find(block => block?.type === 'image' && /^\/uploads\/[\w.-]+$/.test(block.url || ''))?.url || '';
-}
+// The capsule of an update, like on Steam: a picture of its own across the top, 1232×706. The author turns
+// it on and picks it apart from the pictures inside the update — none of those becomes the capsule.
+export const CAPSULE_WIDTH = 1232;
+export const CAPSULE_HEIGHT = 706;
 
 export function cleanLinks(values) {
   const links = [];

@@ -214,8 +214,29 @@ export function updateFromTask(task, commits = []) {
 const kindTitles = { bug: 'Баги и проблемы', idea: 'Просьбы и идеи', question: 'Вопросы', solution: 'Решения от игроков', review: 'Отзывы и впечатления', other: 'Другое' };
 const tagNames = { visuals: 'графика', controls: 'управление', sound: 'звук', idea: 'идея', mood: 'атмосфера', bugs: 'баги', hard: 'сложно', unclear: 'непонятно', slow: 'тормозит', short: 'мало контента' };
 
+const aiTagTitles = { bug: 'Баги', perf: 'Производительность', ux: 'Удобство', balance: 'Баланс', idea: 'Рекомендации', improve: 'Улучшения', question: 'Вопросы', critique: 'Критика', praise: 'Похвала' };
+const aiTagOrder = ['bug', 'perf', 'ux', 'balance', 'improve', 'idea', 'critique', 'question', 'praise'];
+const aiPriorityRank = { high: 0, medium: 1, low: 2, '': 3 };
+const aiPriorityMark = { high: '❗ важно', medium: '', low: 'мелочь' };
+
 // Several pieces of feedback as one task: grouped by kind, bugs first, with the stars and marks of demo reviews.
+// Comments the AI has read go by its tags instead: important first, each with its gist and the words as written.
 export function taskFromFeedback(project, comments) {
+  const read = (comments || []).filter(comment => comment.ai?.tags?.length);
+  if (read.length && read.length === (comments || []).length) {
+    const groups = aiTagOrder.map(tag => {
+      const list = read.filter(comment => aiTagOrder.find(key => comment.ai.tags.includes(key)) === tag)
+        .sort((left, right) => aiPriorityRank[left.ai.priority || ''] - aiPriorityRank[right.ai.priority || '']);
+      if (!list.length) return '';
+      const lines = list.map((comment, index) => {
+        const who = comment.handle ? `@${comment.handle}` : comment.name || 'игрок';
+        const mark = aiPriorityMark[comment.ai.priority || ''];
+        return `${index + 1}. ${comment.ai.summary || clipText(comment.text, 160)}${mark ? ` (${mark})` : ''}\n   ${who}: «${clipText(comment.text || 'без текста', 400)}»`;
+      }).join('\n');
+      return `${aiTagTitles[tag]}:\n${lines}`;
+    }).filter(Boolean).join('\n\n');
+    return `Отзывы игроков о «${project.title}», разобранные ИИ: по темам, важное — первым.\n\n${groups}\n\nИсправь баги, оцени рекомендации и улучшения и сделай те, что подходят проекту. В конце ответа коротко перечисли, что сделано по каждому пункту, — это станет обновлением для игроков.`;
+  }
   const order = ['bug', 'idea', 'question', 'solution', 'review', 'other'];
   const groups = order.map(kind => {
     const list = (comments || []).filter(comment => (comment.kind || 'other') === kind);

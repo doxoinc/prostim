@@ -10,7 +10,7 @@ import { HttpError, fail, sha256, token, hashPassword, verifyPassword, pairingCo
 import { addHelp, emptyHelp, helpSummary, trustSummary } from '../src/trust.js';
 import { demoProjects, initialTopics } from '../src/data.js';
 import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recordStat, statSignals, tasteSignals } from '../src/recommend.js';
-import { cleanDemoUrl, cleanFocus, cleanPage, cleanPostFields, cleanTheme, cleanUpdateBlocks, cleanUpdateKind, forkSource, normalizeUrl, updateCover, updateKinds, updateTextFromBlocks } from '../src/page.js';
+import { cleanDemoUrl, cleanFocus, cleanPage, cleanPostFields, cleanTheme, cleanUpdateBlocks, cleanUpdateKind, forkSource, normalizeUrl, updateKinds, updateTextFromBlocks } from '../src/page.js';
 import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { I18N_EN } from '../src/i18n-en.js';
@@ -30,7 +30,8 @@ import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
 import { acceptWebSocket, createScreens, refuseUpgrade } from './screen.mjs';
-import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts } from './ai.mjs';
+import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
+import { createTriage, triageCandidates } from './triage.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const staticRoot = path.join(root, 'src');
@@ -76,6 +77,12 @@ seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
 const cloud = createCloud({ D, save: () => db.save(), env: process.env, clientIp, hasPlus, paidPlus: cloudPlus });
+// The AI's sorting of a post's comments for its author, in the background (server/triage.mjs).
+const triage = createTriage({
+  save: () => db.save(), push: (userId, data) => pushTo([userId], 'triage', data), complete: (...args) => cloud.complete(...args),
+  siteAsk: options => siteJson(process.env, options), siteName: () => siteModelName(process.env), siteReady: () => siteModelReady(process.env),
+  hasPlus: user => hasPlus(user), nameOf: comment => personRef(comment.userId, comment.name).name
+});
 
 // Keys and lists added after the first pilot data was written.
 function migrate() {
@@ -244,7 +251,7 @@ function projectView(project, meId) {
     playtest: project.playtest?.open !== false || project.ownerId === meId ? playtestView(project, meId) : null,
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
     lastUpdateAt: project.lastUpdateAt || 0,
-    updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', image: update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
+    updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', capsule: update.capsule || '', image: update.blocks?.length ? '' : update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
@@ -261,8 +268,10 @@ function projectView(project, meId) {
       byAuthor: comment.userId ? comment.userId === project.ownerId : comment.name === owner.name, mention: D.users[comment.mentionId]?.handle || '',
       accepted: Boolean(comment.accepted), taskId: project.ownerId === meId ? comment.taskId || '' : '', tasked: Boolean(comment.taskId),
       kind: commentKind(comment), label: comment.label || '', review: comment.review || null, resolved: comment.resolved || '',
-      test: comment.test ? { title: comment.test.title, current: comment.test.id === project.playtest?.id, results: comment.test.results, note: comment.test.note || '', platform: comment.test.platform || '', ...testTally(comment.test.results) } : null, images: comment.images || []
-    }))
+      test: comment.test ? { title: comment.test.title, current: comment.test.id === project.playtest?.id, results: comment.test.results, note: comment.test.note || '', platform: comment.test.platform || '', ...testTally(comment.test.results) } : null, images: comment.images || [],
+      ...(project.ownerId === meId && comment.ai ? { ai: { tags: comment.ai.tags, noise: comment.ai.noise, priority: comment.ai.priority, summary: comment.ai.summary } } : {})
+    })),
+    ...(project.ownerId === meId && project.triage ? { triage: project.triage } : {})
   };
 }
 
@@ -1986,12 +1995,15 @@ on('POST', '/api/agent/updates', async ({ device, body }) => {
     update.title = title;
     update.version = version;
     if (body.kind !== undefined) update.kind = cleanUpdateKind(body.kind);
+    if (body.capsule !== undefined) {
+      const capsule = agentCapsule(body.capsule, owner);
+      if (capsule) update.capsule = capsule;
+      else if (!body.capsule) delete update.capsule;
+    }
     if (body.blocks !== undefined) {
       const blocks = cleanUpdateBlocks(body.blocks, block => { try { return ownedUpload(block.url, owner, 'image'); } catch { return null; } });
-      if (blocks.length) {
-        update.blocks = blocks;
-        if (!update.image) update.image = updateCover(blocks);
-      } else delete update.blocks;
+      if (blocks.length) update.blocks = blocks;
+      else delete update.blocks;
     }
     update.text = text || (update.blocks?.length ? updateTextFromBlocks(update.blocks) : update.text || '');
     update.editedAt = Date.now();
@@ -2000,7 +2012,8 @@ on('POST', '/api/agent/updates', async ({ device, body }) => {
   }
   if (Number(task.agentUpdates || 0) >= UPDATES_PER_TASK) fail(429, `Задача уже опубликовала ${UPDATES_PER_TASK} обновления`);
   task.agentUpdates = Number(task.agentUpdates || 0) + 1;
-  const update = addProjectUpdate(project, owner, { title, version, text, kind: body.kind, blocks: body.blocks, taskId: task.id, fromAi: true });
+  const capsule = agentCapsule(body.capsule, owner);
+  const update = addProjectUpdate(project, owner, { title, version, text, kind: body.kind, capsule, blocks: body.blocks, taskId: task.id, fromAi: true });
   task.publishedUpdate ||= update.id;
   return { projectId: project.id, update: { id: update.id, title: update.title, kind: update.kind } };
 });
@@ -2728,6 +2741,31 @@ on('POST', '/api/projects/:id/feedback-task', async ({ user, params, body }) => 
   return { task, workspaceId: workspace.id, project: projectView(project, user.id) };
 });
 
+// The AI sorts the post's comments for its author: which models can do it, how far a run has got, and a new
+// run with the model the author picked (only new comments, or all of them again with `all`).
+on('GET', '/api/projects/:id/triage', async ({ request, user, params }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const free = triage.siteOption(user);
+  return {
+    models: [...(free ? [free] : []), ...cloud.siteModels(user, clientIp(request))],
+    job: triage.jobOf(project.id), last: project.triage || null,
+    pending: triageCandidates(project).length, total: triageCandidates(project, true).length
+  };
+});
+
+on('POST', '/api/projects/:id/triage', async ({ request, user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const provider = String(body.provider || '');
+  const model = /^[\w.:\/@-]{0,100}$/.test(String(body.model || '')) ? String(body.model || '') : '';
+  if (provider !== 'site') {
+    const option = cloud.siteModels(user, clientIp(request)).find(item => item.provider === provider) || fail(400, 'Такой модели нет');
+    if (!option.ok) fail(403, option.why || 'Эта модель сейчас недоступна');
+  }
+  return { job: triage.start(project, user, clientIp(request), { provider, model, all: body.all === true }) };
+});
+
 // A web build through the agent: it builds the demo and publishes it where the project is set up.
 on('POST', '/api/projects/:id/demo-task', async ({ user, params }) => {
   needUser(user);
@@ -2844,8 +2882,9 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   const title = cleanText(body.title, 100);
   if (!title) fail(400, 'Нужен заголовок обновления');
   const image = body.image ? ownedUpload(body.image, user, 'image').url : '';
+  const capsule = body.capsule ? ownedUpload(body.capsule, user, 'image').url : '';
   const taskId = typeof body.taskId === 'string' && D.tasks[body.taskId]?.workspaceId === project.workspaceId ? body.taskId : '';
-  addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, taskId, blocks: body.blocks });
+  addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, capsule, taskId, blocks: body.blocks });
   return { project: projectView(project, user.id) };
 });
 
@@ -2867,11 +2906,13 @@ on('PATCH', '/api/projects/:id/updates/:uid', async ({ user, params, body }) => 
     if (image) update.image = image;
     else delete update.image;
   }
+  if (body.capsule !== undefined) setCapsule(update, body.capsule, user);
   if (body.blocks !== undefined) {
     const blocks = cleanUpdateBlocks(body.blocks, block => { try { return ownedUpload(block.url, user, 'image'); } catch { return null; } });
     if (blocks.length) {
       update.blocks = blocks;
-      if (!update.image) update.image = updateCover(blocks);
+      // An update in blocks keeps its pictures in them: the old single picture goes.
+      delete update.image;
     } else delete update.blocks;
   }
   if (body.text !== undefined) update.text = cleanText(body.text, 2000);
@@ -2882,14 +2923,27 @@ on('PATCH', '/api/projects/:id/updates/:uid', async ({ user, params, body }) => 
   return { project: projectView(project, user.id) };
 });
 
+// The capsule of an update: the author's own upload, or '' / null to take it off.
+function setCapsule(update, value, owner) {
+  const url = value ? ownedUpload(String(value), owner, 'image').url : '';
+  if (url) update.capsule = url;
+  else delete update.capsule;
+}
+
+// The AI names the capsule the agent uploaded; a picture that is not the author's is left out, not refused.
+function agentCapsule(value, owner) {
+  if (!value) return '';
+  try { return ownedUpload(String(value), owner, 'image').url; } catch { return ''; }
+}
+
 // One update of a post: from the author's form or from a finished AI task. Feedback the task worked on is
 // closed (+15 sparks to its authors) and everyone who follows the project hears about it. The AI writes an
 // update in blocks — headings, text, pictures, lists, quotes, buttons — cleaned exactly like the page.
-function addProjectUpdate(project, user, { title, text = '', version = '', kind = '', image = '', taskId = '', blocks = [], fromAi = false }) {
+function addProjectUpdate(project, user, { title, text = '', version = '', kind = '', image = '', capsule = '', taskId = '', blocks = [], fromAi = false }) {
   const clean = cleanUpdateBlocks(blocks, block => { try { return ownedUpload(block.url, user, 'image'); } catch { return null; } });
   const plain = cleanText(text, 2000) || (clean.length ? updateTextFromBlocks(clean) : '');
-  const cover = image || updateCover(clean);
-  const update = { id: randomUUID().slice(0, 12), kind: cleanUpdateKind(kind), title: cleanText(title, 100) || 'Обновление', text: plain, version: cleanText(version, 24), ...(cover ? { image: cover } : {}), ...(clean.length ? { blocks: clean } : {}), ...(taskId ? { taskId } : {}), ...(fromAi ? { fromAi: true } : {}), createdAt: Date.now() };
+  // The capsule is only the one the author picked; a picture inside the update never becomes it.
+  const update = { id: randomUUID().slice(0, 12), kind: cleanUpdateKind(kind), title: cleanText(title, 100) || 'Обновление', text: plain, version: cleanText(version, 24), ...(capsule ? { capsule } : {}), ...(image && !clean.length ? { image } : {}), ...(clean.length ? { blocks: clean } : {}), ...(taskId ? { taskId } : {}), ...(fromAi ? { fromAi: true } : {}), createdAt: Date.now() };
   project.updates = [update, ...(project.updates || [])].slice(0, 50);
   project.lastUpdateAt = update.createdAt;
   // A version shows in the feed once it has something of its own.

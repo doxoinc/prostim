@@ -769,6 +769,139 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     record(who.user.id, body.model, { input_tokens: prompt - cached, cache_read_input_tokens: cached, output_tokens: output }, cost, target.own, who.task);
   }
 
+  /* The site itself asks a model (sorting a post's comments, for one): the person picks the model from the ones
+     they can use — dotop's cloud or their own key — with the same checks of country, money and pauses as a
+     task, and the cost goes to their account like any cloud call. */
+  const siteRate = limiter(Number(env.CLOUD_SITE_RATE ?? 60), 60 * 1000);
+  const SITE_PROVIDERS = ['deepseek', 'gemini', 'claude', 'gpt', 'custom'];
+  const providerName = provider => (provider === 'claude' ? 'Claude' : provider === 'gpt' ? 'GPT' : CHAT_PROVIDERS[provider]?.name || provider);
+
+  function siteModels(user, address) {
+    if (!user) return [];
+    return SITE_PROVIDERS.map(provider => {
+      const why = refusal(user, address, provider);
+      const own = ownEntry(user.id, provider);
+      const at = value => round(own ? value : ours(value), 3);
+      let models = [];
+      if (isChat(provider)) {
+        models = chatModels(user.id, provider).map(item => {
+          const price = CHAT_PROVIDERS[provider].price(item.id);
+          return { id: item.id, name: item.name, note: item.note || '', ...(provider === 'custom' ? {} : { input: at(price.input), output: at(price.output) }) };
+        });
+      } else if (provider === 'claude') {
+        models = own?.base ? [{ id: own.model || '', name: own.model || hostOf(own.base), note: hostOf(own.base) }]
+          : [...CLOUD_MODELS].reverse().map(id => ({ id, name: MODEL_NAMES[id], note: '', input: at(PRICES[id].input), output: at(PRICES[id].output) }));
+      } else {
+        const id = own?.model || (!own ? env.CLOUD_OPENAI_MODEL || '' : '');
+        models = [{ id, name: String(id || 'GPT').replace(/^gpt-/i, 'GPT-'), note: own?.base ? hostOf(own.base) : '', ...(own?.base ? {} : { input: at(Number(env.CLOUD_OPENAI_PRICE_IN ?? 2)), output: at(Number(env.CLOUD_OPENAI_PRICE_OUT ?? 10)) }) }];
+      }
+      return { provider, name: providerName(provider), own: Boolean(own), host: own?.base ? hostOf(own.base) : '', ok: !why && models.length > 0, why, models };
+    });
+  }
+
+  const jsonText = text => String(text || '').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '');
+  const keyRefused = (provider, own) => refuse(400, own ? `Свой ключ ${PROVIDER_NAMES[provider]} не подошёл — проверь его в «ИИ-мир → Подключить → Свой ключ API»` : `Облако dotop · ${providerName(provider)} сейчас не принимает запросы — выбери другую модель`);
+  const creditRefused = (provider, own) => refuse(402, own ? `На твоём ключе ${PROVIDER_NAMES[provider]} закончились деньги или квота` : `У облака dotop · ${providerName(provider)} закончились деньги у ${PROVIDER_NAMES[provider]} — выбери другую модель`);
+
+  // One answer as text (a JSON object when `json`): { text, model, usd, own }. Refusals come as errors with a status.
+  async function complete(user, address, { provider, model = '', system, prompt, maxTokens = 6000, json = true, schema = null }) {
+    if (!user) refuse(401, 'Войди в аккаунт');
+    if (!SITE_PROVIDERS.includes(provider)) refuse(400, 'Такой модели нет');
+    const why = refusal(user, address, provider);
+    if (why) refuse(403, why);
+    if (!siteRate(user.id)) refuse(429, 'Слишком много запросов к модели — подожди минуту');
+    if (provider === 'claude') return completeClaude(user, { model, system, prompt, maxTokens, schema });
+    if (provider === 'gpt') return completeGpt(user, { model, system, prompt, maxTokens, json });
+    return completeChat(user, provider, { model, system, prompt, maxTokens, json });
+  }
+
+  async function completeClaude(user, { model, system, prompt, maxTokens, schema }) {
+    const own = ownEntry(user.id, 'claude');
+    const chosen = own?.base ? own.model || model : CLOUD_MODELS.includes(model) ? model : 'claude-haiku-5-5';
+    if (!chosen) refuse(400, 'Не задана модель — укажи её вместе с ключом');
+    if (own?.base && !(await publicHost(own.base))) refuse(403, 'Адрес API этого ключа недоступен с сервера');
+    const api = await clientFor(own);
+    let answer;
+    try {
+      answer = await api.messages.create({
+        model: chosen, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }],
+        ...(own?.base ? {} : { metadata: { user_id: userTag(user.id) }, ...(schema ? { output_config: { format: { type: 'json_schema', schema } } } : {}) })
+      });
+    } catch (error) {
+      const status = Number(error?.status) || 0;
+      if (creditMessage(error?.error || error?.message)) { noteCredit('claude', own, null); creditRefused('claude', Boolean(own)); }
+      if (status === 401 || status === 403) keyRefused('claude', Boolean(own));
+      console.error('cloud site claude:', status, error?.message || error);
+      refuse(502, 'Модель не ответила — попробуй ещё раз или выбери другую');
+    }
+    const text = (answer.content || []).filter(block => block.type === 'text').map(block => block.text).join('');
+    const cost = cloudCost(chosen, answer.usage);
+    record(user.id, chosen, answer.usage, cost, Boolean(own), null);
+    return { text: jsonText(text), model: chosen, usd: round(own ? cost : ours(cost), 6), own: Boolean(own), stop: answer.stop_reason };
+  }
+
+  async function completeGpt(user, { model, system, prompt, maxTokens, json }) {
+    const own = ownEntry(user.id, 'gpt');
+    const chosen = own?.model || (!own ? env.CLOUD_OPENAI_MODEL : '') || model;
+    if (!chosen) refuse(400, 'Не задана модель — укажи её вместе с ключом');
+    if (!own?.base && !/^(gpt|o\d|codex)/i.test(chosen)) refuse(400, 'Облако dotop работает только с моделями GPT');
+    if (own?.base && !(await publicHost(own.base))) refuse(403, 'Адрес API этого ключа недоступен с сервера');
+    const body = { model: chosen, instructions: system, input: prompt, max_output_tokens: maxTokens, ...(json ? { text: { format: { type: 'json_object' } } } : {}), ...(own?.base ? {} : { safety_identifier: userTag(user.id) }) };
+    let upstream;
+    try {
+      upstream = await fetch(`${own?.base || openaiBase()}/responses`, { method: 'POST', headers: { Authorization: `Bearer ${own?.key || openaiKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(180000), redirect: 'error' });
+    } catch (error) {
+      console.error('cloud site gpt:', error?.message || error);
+      refuse(502, 'Не удалось связаться с моделью — попробуй ещё раз');
+    }
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      if (creditMessage(data) || upstream.status === 402) { noteCredit('gpt', own, null); creditRefused('gpt', Boolean(own)); }
+      if (upstream.status === 401 || upstream.status === 403) keyRefused('gpt', Boolean(own));
+      refuse(502, `Модель не ответила (${upstream.status}) — попробуй ещё раз или выбери другую`);
+    }
+    const text = (data.output || []).flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text).join('');
+    const cost = data.usage ? openaiCost(env, data.usage) : 0;
+    if (data.usage) record(user.id, chosen, data.usage, cost, Boolean(own), null);
+    return { text: jsonText(text), model: chosen, usd: round(own ? cost : ours(cost), 6), own: Boolean(own) };
+  }
+
+  async function completeChat(user, provider, { model, system, prompt, maxTokens, json }) {
+    const target = chatTarget(user.id, provider) || refuse(403, refusal(user, '', provider) || 'Модель недоступна');
+    const models = chatModels(user.id, provider);
+    const chosen = models.some(item => item.id === model) || (target.own && MODEL_SHAPE.test(model)) ? model : target.model || models[0]?.id || '';
+    if (!chosen) refuse(400, 'Не задана модель — укажи её вместе с ключом');
+    if (target.own && provider === 'custom' && !(await publicHost(target.base))) refuse(403, 'Адрес API этого ключа недоступен с сервера');
+    const ask = withFormat => fetch(`${target.base}/chat/completions`, {
+      method: 'POST', headers: { Authorization: `Bearer ${target.key}`, 'Content-Type': 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(180000),
+      body: JSON.stringify({ model: chosen, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], ...(withFormat ? { response_format: { type: 'json_object' } } : {}), ...(provider === 'gemini' ? { reasoning_effort: 'low' } : {}) })
+    });
+    let upstream;
+    try {
+      upstream = await ask(json);
+      // Not every model knows the JSON mode: asked plainly, the answer is still told to be JSON.
+      if (json && upstream.status === 400) upstream = await ask(false);
+    } catch (error) {
+      console.error(`cloud site ${provider}:`, error?.message || error);
+      refuse(502, 'Не удалось связаться с моделью — попробуй ещё раз');
+    }
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      if (creditMessage(data) || upstream.status === 402) { noteCredit(provider, target.own ? target : null, null); creditRefused(provider, target.own); }
+      if (upstream.status === 401 || upstream.status === 403) keyRefused(provider, target.own);
+      refuse(502, `Модель не ответила (${upstream.status}) — попробуй ещё раз или выбери другую`);
+    }
+    const text = String(data.choices?.[0]?.message?.content || '');
+    const usage = data.usage || {};
+    const promptTokens = Number(usage.prompt_tokens) || 0;
+    const cached = Math.min(promptTokens, Number(usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens) || 0);
+    const output = Number(usage.completion_tokens) || 0;
+    const price = CHAT_PROVIDERS[provider].price(chosen);
+    const cost = ((promptTokens - cached) * price.input + cached * price.cached + output * price.output) / 1e6;
+    if (data.usage) record(user.id, chosen, { input_tokens: promptTokens - cached, cache_read_input_tokens: cached, output_tokens: output }, cost, target.own, null);
+    return { text: jsonText(text), model: chosen, usd: round(target.own ? cost : ours(cost), 6), own: target.own };
+  }
+
   async function handle(request, response, pathname) {
     if (pathname.startsWith('/llm/openai/')) return handleOpenai(request, response, pathname);
     if (pathname.startsWith('/llm/chat/')) return handleChat(request, response, pathname);
@@ -840,5 +973,5 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     }
   }
 
-  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey };
+  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey, complete, siteModels };
 }

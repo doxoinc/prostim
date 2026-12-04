@@ -27,7 +27,7 @@ async function compatJson(settings, { system, prompt, schema }) {
       body: JSON.stringify({
         model: settings.model,
         temperature: 0.3,
-        max_tokens: 3000,
+        max_tokens: 8000,
         response_format: { type: 'json_object' },
         messages: [{ role: 'system', content: `${system}\n\nAnswer with one JSON object only, matching this JSON Schema: ${JSON.stringify(schema)}` }, { role: 'user', content: prompt }]
       }),
@@ -43,6 +43,15 @@ async function compatJson(settings, { system, prompt, schema }) {
     return null;
   }
 }
+
+// The site's own cheap model only (DeepSeek or another compatible API), never Claude: for work that may be
+// long, like sorting all the comments of a post, offered free in small amounts.
+export const siteModelReady = env => Boolean(compatSettings(env));
+export async function siteJson(env, { system, prompt, schema }) {
+  const settings = compatSettings(env);
+  return settings ? compatJson(settings, { system, prompt, schema }) : null;
+}
+export const siteModelName = env => compatSettings(env)?.model || '';
 
 async function aiClient() {
   clientPromise ||= import('@anthropic-ai/sdk').then(module => ({ Anthropic: module.default, client: new module.default() }));

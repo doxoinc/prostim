@@ -2197,7 +2197,16 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 .update-card { display: grid; width: 100%; overflow: hidden; padding: 0; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--kind) 38%, var(--line)); background: color-mix(in srgb, var(--kind) 7%, var(--surface-2)); color: inherit; text-align: left; cursor: pointer; transition: transform .2s var(--ease), border-color .2s; }
 .update-card:hover { border-color: var(--kind); }
 .update-card:active { transform: scale(.99); }
-.update-body .update-card img { width: 100%; max-height: none; margin: 0; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0; }
+.update-body .update-card img { width: 100%; max-height: none; margin: 0; aspect-ratio: 1232 / 706; object-fit: cover; border-radius: 0; }
+/* The capsule of an update, like on Steam: its own picture, 1232×706, across the whole width. */
+/* On a phone the capsule and the major card take the whole width: the version and the author's tools go on a line above. */
+@media (max-width: 640px) {
+  .update.with-art { flex-wrap: wrap; row-gap: 10px; }
+  .update.with-art .update-body { order: 3; flex: 0 0 100%; }
+  .update.with-art .update-tools { margin-left: auto; }
+}
+.update-capsule { display: block; width: 100%; margin: 0 0 10px; padding: 0; overflow: hidden; border-radius: 14px; background: var(--surface-3); cursor: pointer; }
+.update-body .update-capsule img { display: block; width: 100%; max-height: none; margin: 0; aspect-ratio: 1232 / 706; object-fit: cover; border-radius: 0; }
 .update-card-art { display: grid; place-items: center; aspect-ratio: 32 / 9; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--kind) 45%, transparent), transparent 60%), color-mix(in srgb, var(--kind) 12%, var(--surface-3)); color: var(--kind); }
 .update-card-art .i { width: 40px; height: 40px; }
 .update-card-text { display: grid; justify-items: start; gap: 6px; padding: 14px 16px 16px; }
@@ -2209,7 +2218,7 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 .card-update { --kind: #ffb03b; }
 .card-update.major { background: color-mix(in srgb, var(--kind) 26%, rgba(0, 0, 0, .3)); }
 /* The page of one update: the cover across the top, then the update in the post's colours and fonts. */
-.update-hero img { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 440px; object-fit: cover; }
+.update-hero img { display: block; width: 100%; aspect-ratio: 1232 / 706; max-height: 56vh; object-fit: cover; }
 .update-full-head { display: grid; justify-items: start; gap: 10px; max-width: 760px; margin: 0 auto; padding: 22px 24px 8px; }
 .update-back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--page-ink, var(--text)) 8%, transparent); color: inherit; font-size: 13.5px; font-weight: 700; }
 .update-back span { max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2236,6 +2245,14 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 }
 /* The kind of the update the author writes: one chip each, the chosen one filled with its colour. */
 .kind-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.capsule-field { display: grid; gap: 8px; }
+.capsule-field .capsule-toggle { margin-top: 0; }
+.capsule-box { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1232 / 706; padding: 0; overflow: hidden; border-radius: 16px; border: 1.5px dashed var(--line-strong); background: var(--surface-2); color: var(--muted); cursor: pointer; }
+.capsule-box.has { border-style: solid; border-color: var(--line); }
+.capsule-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.capsule-cta { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px; font-size: 14px; font-weight: 750; }
+.capsule-cta .i { width: 18px; height: 18px; }
+.capsule-box.has .capsule-cta { position: absolute; right: 10px; bottom: 10px; background: rgba(0, 0, 0, .62); color: #fff; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .kind-pick { position: relative; cursor: pointer; }
 .kind-pick input { position: absolute; opacity: 0; pointer-events: none; }
 .kind-pick span { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px 0 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: 13.5px; font-weight: 700; }
@@ -2816,6 +2833,55 @@ button.ready-tile:active { transform: scale(.95); }
 .fb-top small { margin-left: auto; color: var(--dim); font-size: 11.5px; }
 .fb-text { display: -webkit-box; overflow: hidden; color: var(--text); font-size: 14px; line-height: 1.4; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .fb-marks { color: var(--dim); font-size: 11.5px; font-weight: 650; }
+/* The AI's sorting of the comments: the card that runs it, its tags and filters. */
+.fb-ai { display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--violet, #a78bfa) 18%, transparent), transparent 70%), var(--surface); border: 1px solid color-mix(in srgb, var(--violet, #a78bfa) 26%, var(--line)); }
+.fb-ai-head { display: flex; align-items: flex-start; gap: 10px; }
+.fb-ai-head > .i { flex: none; width: 22px; height: 22px; margin-top: 1px; color: var(--violet, #a78bfa); }
+.fb-ai-head > span { display: grid; gap: 2px; min-width: 0; }
+.fb-ai-head b { font-size: 14.5px; }
+.fb-ai-head small { color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+.fb-ai-head small b { color: var(--text); font-size: inherit; }
+.fb-ai-head small.bad { color: var(--danger, #ff6b7d); }
+.fb-ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fb-ai-row .btn { flex: none; }
+.fb-ai-model { flex: 1 1 200px; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 6px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); text-align: left; }
+.fb-ai-model > .i:first-child { flex: none; width: 18px; height: 18px; color: var(--violet, #a78bfa); }
+.fb-ai-model > span { flex: 1; display: grid; min-width: 0; }
+.fb-ai-model b { overflow: hidden; font-size: 13.5px; white-space: nowrap; text-overflow: ellipsis; }
+.fb-ai-model small { color: var(--dim); font-size: 11.5px; }
+.fb-ai-model > .i:last-child { flex: none; width: 16px; height: 16px; color: var(--dim); }
+.fb-ai-model.none > .i:first-child { color: var(--dim); }
+.fb-ai > .text-link { justify-self: start; font-size: 12.5px; }
+.fb-ai-bar { display: block; height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.fb-ai-bar > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--violet, #a78bfa), var(--brand)); transition: width .4s var(--ease); }
+.fb-kinds.ai .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tag); vertical-align: 1px; }
+.fb-kinds.ai button.on .dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-ink) 40%, transparent); }
+.fb-kinds.ai button.noise:not(.on), .fb-kinds.ai button.new:not(.on) { background: transparent; border: 1px dashed var(--line-strong); }
+.fb-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.fb-tools .fb-sort { flex: 0 1 300px; }
+.fb-ai-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.ai-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 7px; background: color-mix(in srgb, var(--tag, #9aa) 16%, transparent); color: color-mix(in srgb, var(--tag, #9aa) 75%, var(--text)); font-size: 11.5px; font-weight: 750; }
+.ai-tag .i { width: 13px; height: 13px; color: var(--tag, currentColor); }
+.ai-tag.noise { --tag: #8a8f98; }
+.ai-tag.fresh { padding: 1px 7px; border: 1px dashed var(--line-strong); background: transparent; color: var(--dim); }
+.ai-prio { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 7px; font-size: 11px; font-weight: 800; letter-spacing: .02em; }
+.ai-prio.high { background: rgba(255, 107, 125, .18); color: #ff8a96; }
+.ai-prio.low { background: var(--surface-3); color: var(--dim); }
+.fb-gist { color: var(--text); font-size: 13.5px; font-weight: 650; line-height: 1.35; }
+.fb-gist + .fb-text { color: var(--muted); font-size: 13px; -webkit-line-clamp: 2; }
+.fb-row.noise { opacity: .62; }
+.fb-batch { margin-top: 4px; }
+.triage-models .tm-row { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
+.triage-models .tm-row.off { opacity: .62; }
+.tm-title { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.tm-title .i { width: 17px; height: 17px; color: var(--violet, #a78bfa); }
+.tm-models { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.tm-model { display: grid; gap: 2px; padding: 9px 11px; border-radius: 12px; background: var(--surface); border: 1.5px solid transparent; text-align: left; }
+.tm-model b { font-size: 13.5px; overflow-wrap: anywhere; }
+.tm-model small { color: var(--dim); font-size: 11.5px; }
+.tm-model.on { border-color: var(--brand); }
+.tm-why { color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+.tm-keys { justify-self: start; font-size: 13px; }
 .fb-bar { position: sticky; bottom: calc(8px + var(--safe-b, 0px)); z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 16px; background: var(--surface); box-shadow: 0 6px 22px rgba(0, 0, 0, .28); }
 .fb-bar > span { flex: 1; min-width: 0; color: var(--dim); font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fb-bar .text-link { flex: none; font-size: 13px; }

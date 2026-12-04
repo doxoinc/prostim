@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.15.0';
+const VERSION = '0.16.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -918,8 +918,9 @@ const BLOCKS_NOTE = [
 
 const UPDATE_NOTE = [
   'Обновление поста. Когда человек просит опубликовать или поправить обновление проекта — напиши файл .prostim/update.json в корне папки, и dotop опубликует его сразу после задачи; подписчики получат уведомление. Ответ в чате в пост не попадает.',
-  '{"kind":"regular","title":"до 100 знаков, обязательно","version":"0.4.1","text":"необязательно: короткий текст для уведомлений","id":"id старого обновления, если правишь его","blocks":[ … до 20 блоков ]}',
-  'kind — вид, как в Steam: patch — исправления багов, small — небольшое обновление, regular — обычное, major — крупное (у него своя страница: обложка-картинка первой, разделы с заголовками, списки изменений, кнопка), news — новости. Выбирай по сути изменений, если человек не сказал сам.',
+  '{"kind":"regular","title":"до 100 знаков, обязательно","version":"0.4.1","text":"необязательно: короткий текст для уведомлений","id":"id старого обновления, если правишь его","capsule":"необязательно: путь/к/капсуле.png","blocks":[ … до 20 блоков ]}',
+  'kind — вид, как в Steam: patch — исправления багов, small — небольшое обновление, regular — обычное, major — крупное (у него своя страница: разделы с заголовками, списки изменений, кнопка), news — новости. Выбирай по сути изменений, если человек не сказал сам.',
+  'capsule — капсула, как в Steam: отдельная картинка 1232×706 над обновлением. Ставь её, только когда человек попросил капсулу или дал для неё картинку; картинку из блоков капсулой не делай. Убрать капсулу при правке — "capsule":"".',
   'Оформляй под дизайн поста: крупный заголовок, короткие абзацы, картинка после вступления, списки для изменений, разделители между разделами — не одна колонка сплошного текста.'
 ].join('\n');
 
@@ -1050,7 +1051,18 @@ async function publishAiUpdate(command, workspace, emitter) {
   const blocks = blockList(spec.blocks, 20);
   const failed = await uploadBlockImages(command, workspace, blocks);
   if (failed) return refuse(failed);
-  const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, blocks }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  // The capsule is a file of its own (or an uploaded one kept by its url); "" takes it off an old update.
+  let capsule;
+  if (typeof spec.capsule === 'string' && spec.capsule.trim()) {
+    if (spec.capsule.startsWith('/uploads/')) capsule = spec.capsule;
+    else {
+      const picture = [{ type: 'image', file: spec.capsule.trim() }];
+      const missed = await uploadBlockImages(command, workspace, picture);
+      if (missed) return refuse(`капсула: ${missed}`);
+      capsule = picture[0].url;
+    }
+  } else if (spec.capsule === '' || spec.capsule === null) capsule = '';
+  const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, capsule, blocks }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.update?.id) return refuse(data.error || 'сайт не ответил');
   emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited) });

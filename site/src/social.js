@@ -197,6 +197,38 @@ export function feedbackKind(text, review = null) {
   return 'other';
 }
 
+/* The AI's reading of the comments for the author: tags a developer works by, and the noise put aside —
+   memes, jokes, bare reactions and spam. Each tag: key, plural for a filter, one for a comment, icon, colour. */
+export const feedbackTags = [
+  ['bug', 'Баги', 'Баг', 'bug', '#ff6b7d'],
+  ['perf', 'Производительность', 'Тормозит', 'clock', '#ffb547'],
+  ['ux', 'Удобство', 'Удобство', 'smile', '#7cc7ff'],
+  ['balance', 'Баланс', 'Баланс', 'percent', '#c9a7ff'],
+  ['idea', 'Рекомендации', 'Рекомендация', 'bulb', '#ffd23f'],
+  ['improve', 'Улучшения', 'Улучшение', 'wand', '#c4f56f'],
+  ['question', 'Вопросы', 'Вопрос', 'question', '#9fcaff'],
+  ['praise', 'Похвала', 'Похвала', 'heart', '#ff8fc7'],
+  ['critique', 'Критика', 'Критика', 'flag', '#ff8a5b']
+];
+export const feedbackNoise = [['joke', 'Мем или шутка'], ['reaction', 'Просто реакция'], ['spam', 'Спам']];
+export const feedbackPriorities = [['high', 'Важно'], ['medium', 'Средне'], ['low', 'Мелочь']];
+const tagKeys = feedbackTags.map(([key]) => key);
+const noiseKeys = feedbackNoise.map(([key]) => key);
+const priorityKeys = feedbackPriorities.map(([key]) => key);
+// Tags a developer acts on: these go to work; praise is read, not fixed.
+export const workTags = ['bug', 'perf', 'ux', 'balance', 'idea', 'improve', 'question', 'critique'];
+
+// One comment as the AI read it, cleaned: known tags only (up to three), noise has no tags or priority.
+export function cleanFeedbackAi(value) {
+  if (!value || typeof value !== 'object') return null;
+  const noise = noiseKeys.includes(value.noise) ? value.noise : '';
+  const tags = noise ? [] : [...new Set((Array.isArray(value.tags) ? value.tags : []).map(String).filter(tag => tagKeys.includes(tag)))].slice(0, 3);
+  const priority = !noise && tags.some(tag => workTags.includes(tag)) && priorityKeys.includes(value.priority) ? value.priority : '';
+  const summary = noise ? '' : String(value.summary || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!noise && !tags.length) return null;
+  return { tags, noise, priority, summary };
+}
+
 export function cleanLabel(value) {
   return commentLabels.some(([key]) => key === value) ? value : '';
 }
