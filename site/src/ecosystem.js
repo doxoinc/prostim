@@ -332,7 +332,7 @@ export function cleanRewards(list) {
 }
 export const GIFT_CUSTOM_MAX = 100000;
 
-/* «Новый проект» in ИИ-мир: a short guide becomes the first task in an empty folder on the computer. */
+/* «Новый проект» in ИИ-мир: what the project is and what it is built with — they go into the new folder's README. */
 
 export const guideKinds = [['games', 'Игра', 'gamepad'], ['apps', 'Приложение', 'phone'], ['tools', 'Инструмент', 'code']];
 export const guideStacks = {
@@ -341,19 +341,3 @@ export const guideStacks = {
   tools: ['Node.js', 'Python', 'Расширение браузера', 'Telegram-бот']
 };
 
-export function guidePrompt({ name, category, idea, stack }) {
-  const kind = { games: 'игру', apps: 'приложение', tools: 'инструмент' }[category] || 'проект';
-  const web = !stack || /html|javascript|phaser|react|vue/i.test(stack);
-  return [
-    `Создай с нуля ${kind} «${clipText(name, 80)}» в этой папке (сейчас в ней только README).`,
-    `Идея: ${clipText(idea, 1200)}`,
-    stack ? `На чём: ${clipText(stack, 60)}.` : 'Стек выбери сам — самый простой, чтобы проект открывался в браузере без сборки (HTML5 + JavaScript).',
-    'Что сделать:',
-    '1. Структура проекта и .gitignore.',
-    `2. Первая рабочая версия — небольшая, но законченная: ${category === 'games' ? 'в неё можно сыграть от начала до конца' : 'главная функция работает'}.`,
-    '3. README: что это, как запустить, что дальше.',
-    web ? '4. Сделай так, чтобы index.html открывался в браузере на телефоне и компьютере — тогда в проект можно будет поиграть прямо из поста в ленте.' : '4. Опиши в README, как собрать и запустить проект.',
-    '5. Сделай коммит «Первая версия».',
-    'В конце коротко перечисли, что сделано и как запустить.'
-  ].join('\n');
-}

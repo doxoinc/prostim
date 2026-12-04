@@ -3875,7 +3875,9 @@ function renderAiHub() {
   // Running with its agent online, and the projects list is fresh after that: the computer has no folder to
   // show (all removed, or none made yet) — offer to make one there instead of waiting forever.
   const boxEmpty = boxWaiting && boxNow.status === 'running' && boxNow.online && Boolean(boxNow.device?.id) && !ai.workspacesLoading && (ai.workspacesListedAt || 0) > (ai.boxOnlineAt || Infinity);
-  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${icon('cloud')}<span><b>Облачный ПК работает</b><small>Проектов на нём пока нет — создай первый, и ИИ соберёт его с нуля</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('sparkle')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${icon('cloud')}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК работает'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
+  // A running computer wears the green tick of the cloud PC page: it is up, not still on its way.
+  const bootMark = boxNow?.status === 'running' ? `<i class="boot-ok">${icon('check')}</i>` : icon('cloud');
+  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
   return `<div class="page">${aiNav('')}${mine.length || boxWaiting ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length ? '' : aiHowHtml()}</div>`;
 }
 
@@ -3965,7 +3967,7 @@ function watchBox() {
   ai.boxTimer = setTimeout(() => { ai.boxTimer = null; loadBox(true); }, wait);
 }
 
-const boxStatusText = { starting: 'Запускается · 1–2 мин', running: 'Работает', stopping: 'Сохраняет файлы', stopped: 'Остановлен' };
+const boxStatusText = { starting: 'Запускается · 1–2 мин', running: 'Запущен', stopping: 'Сохраняет файлы', stopped: 'Остановлен' };
 // A computer with a card boots longer: the NVIDIA machine, then the desktop is set up on it.
 const boxStatusFor = box => box.status === 'starting' && box.kind === 'gpu' ? 'Запускается · 5–8 мин' : boxStatusText[box.status] || box.status;
 // The two kinds side by side: on the processor (no screen, the AI works in it) and with a card (a desktop in the browser).
@@ -9231,12 +9233,13 @@ function openFundingRequest(projectId) {
   });
 }
 
-/* «Новый проект» in ИИ-мир: a short guide makes an empty folder on the computer and gives the AI the first
-   task — build the idea. When the first version is ready, «Выставить в ленту» turns the folder into a post. */
+/* «Новый проект» in ИИ-мир: a short guide makes a folder on the computer with a README of the name, the
+   description and the engine. Nothing goes to the AI until the person writes the first task on the project's page.
+   When there is a version to show, «Выставить в ленту» turns the folder into a post. */
 
 const GUIDE_AGENT = '0.6.0';
 let guideDraft = null;
-// What the sheet last showed of the computers, and whether «Создать и начать» is waiting for the folder: a list
+// What the sheet last showed of the computers, and whether «Создать проект» is waiting for the folder: a list
 // refresh (every few seconds while a cloud PC has no projects) redraws the sheet only when a computer changed and
 // never mid-creation — a redraw drops the phone keyboard, turns the button back on and loses the request's error.
 let guideShown = '';
@@ -9257,7 +9260,6 @@ function guideHtml() {
   const devices = myDevices().map(entry => entry.device).sort((a, b) => Number(b.online) - Number(a.online));
   const device = devices.find(item => item.id === draft.deviceId) || devices[0];
   if (device && draft.deviceId !== device.id) draft.deviceId = device.id;
-  const engines = (device?.engines || []).filter(engine => engine.ok && engine.id !== 'demo');
   const stacks = guideStacks[draft.category] || [];
   const old = device && !agentAtLeast(device.version, GUIDE_AGENT);
   const kinds = `<div class="guide-kinds" role="radiogroup" aria-label="Что делаем">${guideKinds.map(([key, label, iconName]) => `<button type="button" role="radio" aria-checked="${draft.category === key}" class="${draft.category === key ? 'on' : ''}" data-guide-kind="${key}">${icon(iconName)}<span>${label}</span></button>`).join('')}</div>`;
@@ -9265,8 +9267,7 @@ function guideHtml() {
   const computer = devices.length
     ? `<div class="guide-devices">${devices.map(item => `<button type="button" class="${item.id === device.id ? 'on' : ''}" data-guide-device="${escapeHtml(item.id)}" aria-pressed="${item.id === device.id}">${icon('monitor')}<span><b>${escapeHtml(item.name || 'Компьютер')}</b><small>${item.online ? 'в сети' : 'не в сети'}${item.version ? ` · агент ${escapeHtml(item.version)}` : ''}</small></span><i class="presence ${item.online ? 'on' : ''}"></i></button>`).join('')}</div>${old ? `<p class="guide-warn">${icon('refresh')}<span>Агенту на этом компьютере нужна версия ${GUIDE_AGENT}: он создаст папку проекта сам. Запусти команду подключения ещё раз — <a class="text-link inline" href="#/ai/connect">она здесь</a>.</span></p>` : device && !device.online ? `<p class="guide-warn">${icon('monitor')}<span>Компьютер не в сети. Запусти на нём агент — <code>node ~/prostim-agent.mjs</code> — и выбери его снова.</span></p>` : ''}`
     : `<p class="guide-warn">${icon('monitor')}<span>Сначала подключи компьютер — проект будет жить в папке на нём. <a class="text-link inline" href="#/ai/connect">Подключить</a></span></p>`;
-  const engine = engines.length > 1 ? `<label class="pt-label">Кто пишет код<select class="field" name="engine">${engines.map(item => `<option value="${escapeHtml(item.id)}" ${item.id === draft.engine ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}</select></label>` : '';
-  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Опиши идею — ИИ создаст папку на компьютере и соберёт первую версию. Потом проект можно выставить в ленту.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Идея в паре предложений<textarea class="field" name="idea" rows="4" maxlength="1200" required placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}${engine}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old || !device.online ? 'disabled' : ''}>${icon('sparkle')} Создать и начать</button><p class="guide-note">Папка появится рядом с другими: <code>${device?.box ? '~/projects/' : '~/prostim-projects/'}</code>. Первая задача — в режиме «Правки», шаги будут видны в реальном времени.</p></form></div>`;
+  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Дай проекту имя — dotop создаст для него папку на компьютере. ИИ сам ничего не начнёт: первую задачу напишешь, когда будешь готов.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Описание — по желанию<textarea class="field" name="idea" rows="3" maxlength="1200" placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old || !device.online ? 'disabled' : ''}>${icon('plus')} Создать проект</button><p class="guide-note">Папка появится рядом с другими: <code>${device?.box ? '~/projects/' : '~/prostim-projects/'}</code>. Описание и выбор движка попадут в README.md — ИИ прочтёт их, когда получит задачу.</p></form></div>`;
 }
 
 function openGuide(deviceId = '') {
@@ -9298,18 +9299,18 @@ function drawGuide() {
     button.innerHTML = `${icon('refresh')} Создаём папку…`;
     guideBusy = true;
     try {
-      const result = await apiCall('POST', `/api/devices/${encodeURIComponent(guideDraft.deviceId)}/projects`, { name: data.get('name'), idea: data.get('idea'), category: guideDraft.category, stack: guideDraft.stack, engine: data.get('engine') || undefined });
+      const result = await apiCall('POST', `/api/devices/${encodeURIComponent(guideDraft.deviceId)}/projects`, { name: data.get('name'), idea: data.get('idea'), category: guideDraft.category, stack: guideDraft.stack });
       guideBusy = false;
       guideDraft = null;
       closeLayer();
       haptic('success');
       await refreshWorkspaces().catch(() => {});
       go(`#/ai/w/${encodeURIComponent(result.workspaceId)}`);
-      toast('Папка создана — ИИ собирает первую версию');
+      toast('Проект создан — напиши первую задачу, когда будешь готов');
     } catch (error) {
       guideBusy = false;
       button.disabled = false;
-      button.innerHTML = `${icon('sparkle')} Создать и начать`;
+      button.innerHTML = `${icon('plus')} Создать проект`;
       formError(form, error.message);
     }
   });
@@ -9325,11 +9326,13 @@ function publishFromFolder(workspaceId) {
 }
 
 // On a folder the guide made: what happens now, and the way to the feed once the first version is there.
+// A new project starts with no task: the AI waits for the first one the person writes below.
 function guideBannerHtml(detail) {
   if (detail.role !== 'owner' || !detail.guide) return '';
   const linked = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   if (linked) return '';
   const first = (detail.tasks || []).find(task => task.purpose === 'guide') || (detail.tasks || [])[0];
+  if (!first) return `<div class="guide-banner done">${icon('check')}<span><b>Проект «${escapeHtml(detail.guide.title)}» создан</b><small>Напиши первую задачу ниже — ИИ начнёт, только когда ты её отправишь</small></span></div>`;
   const done = first?.status === 'done';
   return `<div class="guide-banner ${done ? 'done' : ''}">${icon(done ? 'check' : 'sparkle')}<span><b>${done ? 'Первая версия готова' : `ИИ собирает «${escapeHtml(detail.guide.title)}»`}</b><small>${done ? 'Выставь проект в ленту: пост сразу свяжется с этой папкой, отзывы станут задачами' : 'Шаги видны ниже. Когда закончит — проект можно выставить в ленту'}</small></span><button class="btn ${done ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="folder-publish" data-id="${escapeHtml(detail.id)}">${icon('send')} В ленту</button></div>`;
 }

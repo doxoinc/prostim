@@ -21,7 +21,7 @@ import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebho
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, guidePrompt, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
@@ -2310,7 +2310,8 @@ on('POST', '/api/projects/:id/fork/code', async ({ user, params, body }) => {
 });
 
 /* «Новый проект» in ИИ-мир: the agent makes an empty folder with a README next to the other projects
-   (~/prostim-projects/…), and the guide's answers become the first task there. */
+   (~/prostim-projects/…, ~/projects on a cloud PC). Nothing is sent to the AI: the name, the description and the
+   engine go into the README and the folder's guide, and the first task is the one the person writes. */
 const GUIDE_AGENT = '0.6.0';
 
 on('POST', '/api/devices/:id/projects', async ({ user, params, body }) => {
@@ -2321,10 +2322,11 @@ on('POST', '/api/devices/:id/projects', async ({ user, params, body }) => {
   if (!versionAtLeast(device.version, GUIDE_AGENT)) fail(426, `Обнови агент на компьютере до ${GUIDE_AGENT}: запусти команду подключения из ИИ-мира ещё раз`);
   if (device.allow === 'read') fail(403, 'На этом компьютере разрешено только чтение. Запусти агент с --allow edit');
   const name = cleanText(body.name, 60) || fail(400, 'Как назовём проект?');
-  const idea = cleanText(body.idea, 1200) || fail(400, 'Опиши идею в паре предложений');
+  const idea = cleanText(body.idea, 1200);
   const category = guideKinds.some(([key]) => key === body.category) ? body.category : 'games';
   const stack = cleanText(body.stack, 60);
-  const data = await callAgent(device, 'create', { name: folderName(name), title: name, idea }, 30000);
+  const readme = [idea, stack ? `На чём: ${stack}` : ''].filter(Boolean).join('\n\n');
+  const data = await callAgent(device, 'create', { name: folderName(name), title: name, idea: readme }, 30000);
   const key = cleanText(data?.key, 64) || fail(502, 'Компьютер не сообщил, где создал папку');
   let workspace = Object.values(D.workspaces).find(entry => entry.deviceId === device.id && entry.key === key);
   if (!workspace) {
@@ -2332,9 +2334,9 @@ on('POST', '/api/devices/:id/projects', async ({ user, params, body }) => {
     D.workspaces[workspace.id] = workspace;
   }
   workspace.guide = { title: name, category, idea: clip(idea, 300), stack };
-  const task = createTask(user, workspace.id, { prompt: guidePrompt({ name, category, idea, stack }), mode: 'edit', engine: body.engine }, { purpose: 'guide' });
+  db.save();
   notifyDevice(device);
-  return { workspaceId: workspace.id, task };
+  return { workspaceId: workspace.id, task: null };
 });
 
 function requireComment(project, id) {

@@ -164,9 +164,8 @@ test('a cloud computer never sits empty: «Новый проект» works on it
   assert.equal(back.name, folder);
   assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === deviceId && item.present && item.name === 'мой-проект'), 'the removed one stays removed');
 
-  // That one goes with its files too (its first task stopped): the next start makes a fresh «мой-проект» at the
-  // old path, and it shows.
-  await me('POST', `/api/tasks/${made.body.task.id}/cancel`, {});
+  // That one goes with its files too: the next start makes a fresh «мой-проект» at the old path, and it shows.
+  assert.equal(made.body.task, null, 'a new project starts with no task');
   const gone = await until(async () => { const result = await me('POST', `/api/workspaces/${back.id}/remove`, { files: true }); return result.status === 200 ? result : null; }, 'removed with its files', 40);
   assert.equal(gone.body.deletedFiles, true);
   await me('POST', '/api/box/stop', {});

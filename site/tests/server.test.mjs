@@ -1096,18 +1096,16 @@ test('the agent: «Новый проект» makes a folder and runs the first t
     const report = (await owner('GET', `/api/workspaces/${folder.id}/git`)).body;
     assert.equal(report.remote, 'https://github.com/qa-example/game');
     assert.ok(report.log[0].at > 1700000000, 'commits carry their time in seconds');
-    const made = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', idea: 'Марсоход собирает образцы', category: 'games', engine: 'demo' });
+    const made = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', idea: 'Марсоход собирает образцы', category: 'games', stack: 'Phaser' });
     assert.equal(made.status, 200);
+    assert.equal(made.body.task, null, 'nothing is sent to the AI: the person writes the first task');
     const dir = path.join(home, 'prostim-projects', 'Rover-na-Marse');
-    assert.match(await readFile(path.join(dir, 'README.md'), 'utf8'), /^# Ровер на Марсе\n\nМарсоход собирает образцы/);
+    assert.match(await readFile(path.join(dir, 'README.md'), 'utf8'), /^# Ровер на Марсе\n\nМарсоход собирает образцы\n\nНа чём: Phaser\n/);
     assert.ok((await stat(path.join(dir, '.git'))).isDirectory(), 'a fresh Git repository');
-    const detail = await until(async () => {
-      const view = (await owner('GET', `/api/workspaces/${made.body.workspaceId}`)).body.workspace;
-      return view?.tasks?.[0]?.status === 'done' ? view : null;
-    }, 'first task done');
-    assert.equal(detail.guide.title, 'Ровер на Марсе');
-    assert.match(detail.tasks[0].prompt, /Создай с нуля игру «Ровер на Марсе»/);
-    const again = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', idea: 'Ещё раз', category: 'games', engine: 'demo' });
+    const detail = (await owner('GET', `/api/workspaces/${made.body.workspaceId}`)).body.workspace;
+    assert.deepEqual([detail.guide.title, detail.guide.stack, detail.tasks.length], ['Ровер на Марсе', 'Phaser', 0]);
+    // Only a name: the description is optional.
+    const again = await owner('POST', `/api/devices/${folder.device.id}/projects`, { name: 'Ровер на Марсе', category: 'games' });
     assert.equal(again.status, 200);
     await stat(path.join(home, 'prostim-projects', 'Rover-na-Marse-2'));
   } finally {
