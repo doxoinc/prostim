@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Covers for the trailer's demo posts, 1080×1728 (the feed card's 10:16). Open with ?art=aurora (or drift, rhythm,
-     pixel, termy, flowboard, palette, commitly);
+     pixel, termy, flowboard, palette, commitly; for the second cut kadr, vizitka, pulse, whale, and ?art=capsule&v=fix
+     — or major, frames — for «Кадр»'s 1232×706 update capsules);
      seed.mjs screenshots each one. Everything is drawn here: no outside pictures. -->
 <html lang="ru">
 <head>
@@ -276,8 +277,222 @@ function commitly() {
 </svg>`;
 }
 
-const which = new URLSearchParams(location.search).get('art') || 'aurora';
-document.querySelector('#art').innerHTML = { aurora, drift, rhythm, pixel, termy, flowboard, palette, commitly }[which]();
+// The second cut's covers: «Кадр» (the tool the whole loop is about), two sites, «Визитка» and «Пульс», and one
+// game, «Небесный кит», drawn as a key-art capsule with its logo; plus «Кадр»'s update capsules (1232×706).
+
+const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// A tiny TypeScript colouring for the code inside the drawn windows.
+function tsLine(text) {
+  const tokens = [];
+  const pattern = /('[^']*'|\/\/.*$|\b(?:import|from|const|let|await|async|export|function|return|new|if)\b|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]+(?=\()|[{}()[\].,=:])/g;
+  let last = 0, match;
+  while ((match = pattern.exec(text))) {
+    if (match.index > last) tokens.push(['#e7e3f4', text.slice(last, match.index)]);
+    const token = match[0];
+    const color = token.startsWith("'") ? '#ffcf7a' : token.startsWith('//') ? '#6f6a86' : /^(import|from|const|let|await|async|export|function|return|new|if)$/.test(token) ? '#c792ff' : /^\d/.test(token) ? '#7fe3ff' : /^[{}()[\].,=:]$/.test(token) ? '#9a95b3' : '#ff8aa6';
+    tokens.push([color, token]);
+    last = match.index + token.length;
+  }
+  if (last < text.length) tokens.push(['#e7e3f4', text.slice(last)]);
+  return tokens.map(([color, part]) => `<tspan fill="${color}">${esc(part)}</tspan>`).join('');
+}
+
+// A window with a code screenshot in it, drawn at (0,0): the thing «Кадр» makes pretty.
+function codeWindow(w, h, file, lines, size = 30) {
+  const head = Math.round(size * 2.1);
+  return `<rect width="${w}" height="${h}" rx="${size * 0.9}" fill="#15131f"/>
+    <rect width="${w}" height="${head}" rx="${size * 0.9}" fill="#1d1a2a"/><rect y="${head - size}" width="${w}" height="${size}" fill="#1d1a2a"/>
+    <circle cx="${size * 1.3}" cy="${head / 2}" r="${size * 0.3}" fill="#ff5f57"/><circle cx="${size * 2.4}" cy="${head / 2}" r="${size * 0.3}" fill="#febc2e"/><circle cx="${size * 3.5}" cy="${head / 2}" r="${size * 0.3}" fill="#28c840"/>
+    <text x="${w / 2}" y="${head / 2 + size * 0.33}" text-anchor="middle" fill="#8f89a8" font-size="${size * 0.85}" class="mono">${esc(file)}</text>
+    ${lines.map((line, index) => `<text x="${size * 1.3}" y="${head + size * 1.6 + index * size * 1.55}" font-size="${size}" font-weight="500" class="mono" xml:space="preserve">${tsLine(line)}</text>`).join('')}
+    <rect width="${w}" height="${h}" rx="${size * 0.9}" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="2"/>`;
+}
+
+const kadrCode = ["import { kadr } from 'kadr'", '', 'const shot = await kadr.paste()', "shot.background = 'закат'", 'shot.padding = 64', 'shot.shadow = { blur: 48, y: 24 }', '', "await shot.export('png', 2)"];
+
+// The glowing gradient a screenshot sits on: three soft blobs over a base colour.
+function glowBackdrop(id, x, y, w, h, base, [a, b, c]) {
+  return `<defs>
+    <radialGradient id="${id}a" cx=".18" cy=".22" r=".75"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${a}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="${id}b" cx=".9" cy=".3" r=".7"><stop offset="0" stop-color="${b}"/><stop offset="1" stop-color="${b}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="${id}c" cx=".55" cy=".95" r=".8"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${base}"/>
+  <rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}a)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}b)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#${id}c)"/>`;
+}
+
+// «Кадр»: the editor — the top bar, the canvas with a code screenshot on a sunset gradient, selection handles,
+// and the backgrounds to pick from.
+function kadr() {
+  const swatches = [['#ff5f8f', '#ffb347'], ['#7c5cff', '#34e7ff'], ['#2dd4bf', '#a3e635'], ['#0f172a', '#475569'], ['#f472b6', '#c084fc'], ['#fde68a', '#fb923c']];
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg" class="ui">
+  <defs>
+    <clipPath id="kc"><rect x="40" y="190" width="1000" height="980" rx="40"/></clipPath>
+    <filter id="ksh" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="46" stdDeviation="42" flood-color="#3a0a26" flood-opacity=".6"/></filter>
+    ${swatches.map(([a, b], index) => `<linearGradient id="sw${index}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`).join('')}
+  </defs>
+  <rect width="1080" height="1728" fill="#100f16"/>
+  <rect width="1080" height="150" fill="#16141f"/>
+  <rect x="48" y="44" width="64" height="64" rx="18" fill="url(#sw0)"/><rect x="66" y="62" width="28" height="28" rx="6" fill="none" stroke="#fff" stroke-width="5"/>
+  <text x="134" y="92" fill="#f4f1ff" font-size="40" font-weight="900" letter-spacing="-1">Кадр</text>
+  <text x="250" y="92" fill="#7d7896" font-size="30" font-weight="600">· export.ts</text>
+  <rect x="770" y="46" width="262" height="60" rx="30" fill="#f4f1ff"/><text x="901" y="86" text-anchor="middle" fill="#16141f" font-size="28" font-weight="800">↓ Экспорт PNG</text>
+  <g clip-path="url(#kc)">${glowBackdrop('kg', 40, 190, 1000, 980, '#ff7a6b', ['#ff4f8b', '#ffc04d', '#6d4cff'])}</g>
+  <g transform="translate(540 670) rotate(-4)">
+    <g transform="translate(-410 -300)" filter="url(#ksh)">${codeWindow(820, 600, 'export.ts', kadrCode, 30)}</g>
+    <rect x="-450" y="-340" width="900" height="680" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="14 12" opacity=".85"/>
+    ${[[-450, -340], [450, -340], [-450, 340], [450, 340]].map(([x, y]) => `<rect x="${x - 13}" y="${y - 13}" width="26" height="26" rx="5" fill="#fff"/>`).join('')}
+    <rect x="300" y="352" width="150" height="46" rx="12" fill="#fff"/><text x="375" y="384" text-anchor="middle" fill="#16141f" font-size="24" font-weight="800" class="mono">2× PNG</text>
+  </g>
+  <text x="60" y="1250" fill="#7d7896" font-size="26" font-weight="800" letter-spacing="3">ФОН</text>
+  ${swatches.map((_, index) => `<circle cx="${100 + index * 120}" cy="1330" r="44" fill="url(#sw${index})"/>${index === 0 ? '<circle cx="100" cy="1330" r="56" fill="none" stroke="#f4f1ff" stroke-width="5"/>' : ''}`).join('')}
+  ${[['ОТСТУП', 64, .55], ['ТЕНЬ', 48, .4], ['СКРУГЛЕНИЕ', 18, .25]].map(([label, value, part], index) => `<g transform="translate(60 ${1440 + index * 90})"><text y="10" fill="#7d7896" font-size="24" font-weight="800" letter-spacing="2">${label}</text><rect x="250" y="-4" width="620" height="10" rx="5" fill="#2a2638"/><rect x="250" y="-4" width="${620 * part}" height="10" rx="5" fill="#ff7a6b"/><circle cx="${250 + 620 * part}" cy="1" r="18" fill="#f4f1ff"/><text x="960" y="12" text-anchor="end" fill="#f4f1ff" font-size="28" font-weight="700" class="mono">${value}</text></g>`).join('')}
+</svg>`;
+}
+
+// «Кадр»'s update capsules, 1232×706 like a Steam event capsule: the screenshot on its gradient and the update's name.
+function kadrCapsule(variant) {
+  const v = {
+    fix: { kicker: 'ИСПРАВЛЕНИЯ 2.0.1', title: ['Экспорт', 'без обрезки'], color: '#ffb38a', base: '#ff7a6b', blobs: ['#ff4f8b', '#ffc04d', '#6d4cff'] },
+    major: { kicker: 'КРУПНОЕ ОБНОВЛЕНИЕ 2.0', title: ['Живые', 'фоны'], color: '#ffe07a', base: '#5b3cff', blobs: ['#ff5fd2', '#34e7ff', '#2b1a8f'] },
+    frames: { kicker: 'ОБНОВЛЕНИЕ 1.3', title: ['Рамки', 'устройств'], color: '#d9ff8a', base: '#14b8a6', blobs: ['#a3e635', '#22d3ee', '#1e3a8a'] }
+  }[variant];
+  const lines = variant === 'fix' ? ['const pad = shot.padding', '  + shot.shadow.blur * 2', 'render(box.grow(pad))'] : variant === 'major' ? ["shot.background = 'волны'", 'shot.animate({ loop: 6 })', "await shot.export('gif')"] : ["shot.frame = 'iphone'", 'shot.tilt = 8', "await shot.export('png')"];
+  return `<svg viewBox="0 0 1232 706" xmlns="http://www.w3.org/2000/svg" class="ui" style="width:1232px;height:706px">
+  <defs>
+    <filter id="csh" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="34" stdDeviation="30" flood-color="#14051c" flood-opacity=".6"/></filter>
+    <linearGradient id="cfade" x1="0" y1="1" x2=".6" y2="0"><stop offset="0" stop-color="#0d0a14" stop-opacity=".88"/><stop offset=".45" stop-color="#0d0a14" stop-opacity=".4"/><stop offset=".8" stop-color="#0d0a14" stop-opacity="0"/></linearGradient>
+  </defs>
+  ${glowBackdrop('cg', 0, 0, 1232, 706, v.base, v.blobs)}
+  <g transform="translate(905 205) rotate(-6)"><g transform="translate(-300 -150)" filter="url(#csh)">${codeWindow(600, 300, 'export.ts', lines, 28)}</g></g>
+  <rect width="1232" height="706" fill="url(#cfade)"/>
+  <rect x="70" y="58" width="56" height="56" rx="16" fill="#fff"/><rect x="85" y="73" width="26" height="26" rx="6" fill="none" stroke="${v.base}" stroke-width="5"/>
+  <text x="144" y="99" fill="#fff" font-size="38" font-weight="900" letter-spacing="-1">Кадр</text>
+  <text x="70" y="440" fill="${v.color}" font-size="30" font-weight="800" letter-spacing="5">${v.kicker}</text>
+  <text x="64" y="545" fill="#fff" font-size="104" font-weight="900" letter-spacing="-4">${v.title[0]}</text>
+  <text x="64" y="650" fill="#fff" font-size="104" font-weight="900" letter-spacing="-4">${v.title[1]}</text>
+</svg>`;
+}
+
+// «Визитка»: a one-page site for an illustrator — avatar, name, links, a few works — in a light browser frame.
+function vizitka() {
+  const button = (y, label, fill, ink, outline = false) => `<rect x="190" y="${y}" width="700" height="104" rx="52" fill="${outline ? '#fff' : fill}" ${outline ? `stroke="${fill}" stroke-width="4"` : ''}/><text x="540" y="${y + 66}" text-anchor="middle" fill="${outline ? fill : ink}" font-size="36" font-weight="800">${label}</text>`;
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg" class="ui">
+  <defs>
+    <linearGradient id="vbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe3ec"/><stop offset=".5" stop-color="#efe4ff"/><stop offset="1" stop-color="#dff4ff"/></linearGradient>
+    <linearGradient id="vav" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7aa8"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
+    <filter id="vsh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="30" stdDeviation="34" flood-color="#5b3c8c" flood-opacity=".22"/></filter>
+  </defs>
+  <rect width="1080" height="1728" fill="url(#vbg)"/>
+  <rect x="140" y="70" width="800" height="76" rx="38" fill="#fff" opacity=".85"/>
+  <g transform="translate(300 92)" fill="none" stroke="#3b2a5c" stroke-width="4"><rect x="0" y="12" width="24" height="20" rx="4" fill="#3b2a5c"/><path d="M5 12V7a7 7 0 0 1 14 0v5"/></g>
+  <text x="344" y="121" fill="#3b2a5c" font-size="32" font-weight="700">anya.vizitka.site</text>
+  <g filter="url(#vsh)"><rect x="110" y="210" width="860" height="1180" rx="56" fill="#fff"/></g>
+  <circle cx="540" cy="380" r="104" fill="url(#vav)"/>
+  <path d="M478 360 q62 -78 124 0" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+  <circle cx="510" cy="390" r="10" fill="#fff"/><circle cx="570" cy="390" r="10" fill="#fff"/><path d="M512 424 q28 22 56 0" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
+  <text x="540" y="560" text-anchor="middle" fill="#1d1430" font-size="60" font-weight="900" letter-spacing="-1.5">Аня Морозова</text>
+  <text x="540" y="612" text-anchor="middle" fill="#7a6e93" font-size="32" font-weight="600">иллюстратор · комиксы и стикеры</text>
+  ${['#2aabee', '#1769ff', '#0077ff', '#ff5f8f'].map((color, index) => `<circle cx="${420 + index * 80}" cy="680" r="30" fill="${color}" opacity=".14"/><circle cx="${420 + index * 80}" cy="680" r="12" fill="${color}"/>`).join('')}
+  ${button(750, 'Портфолио', '#1d1430', '#fff')}
+  ${button(874, 'Заказать иллюстрацию', '#ff5f8f', '#fff')}
+  ${button(998, 'Telegram-канал', '#7c5cff', '#fff', true)}
+  ${button(1122, 'Магазин стикеров', '#7c5cff', '#fff', true)}
+  ${[['#ffb347', '#ff5f8f'], ['#34e7ff', '#7c5cff'], ['#a3e635', '#14b8a6']].map(([a, b], index) => `<linearGradient id="vw${index}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><rect x="${190 + index * 240}" y="1262" width="220" height="90" rx="20" fill="url(#vw${index})"/>`).join('')}
+  <text x="540" y="1470" text-anchor="middle" fill="#7a6e93" font-size="28" font-weight="700">Сделано на Визитке · 5 минут</text>
+</svg>`;
+}
+
+// «Пульс»: a status page and uptime monitor — all green, one short outage, the response time and the bot's alert.
+function pulse() {
+  seed = 5;
+  const bars = (y, bad) => Array.from({ length: 45 }, (_, index) => { const color = bad.includes(index) ? (index === bad[0] ? '#f59e0b' : '#ef4444') : '#22c55e'; return `<rect x="${80 + index * 20.2}" y="${y}" width="13" height="64" rx="4" fill="${color}" opacity="${bad.includes(index) ? 1 : (0.75 + rand() * 0.25).toFixed(2)}"/>`; }).join('');
+  const points = Array.from({ length: 24 }, (_, index) => [80 + index * 40.4, 1395 - (Math.sin(index * 0.7) * 26 + rand() * 40 + (index === 15 ? 110 : 0))]);
+  const line = points.map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg" class="ui">
+  <defs><linearGradient id="parea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22c55e" stop-opacity=".35"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></linearGradient>
+  <radialGradient id="pglow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#22c55e" stop-opacity=".5"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></radialGradient></defs>
+  <rect width="1080" height="1728" fill="#08100c"/>
+  <circle cx="900" cy="120" r="420" fill="url(#pglow)" opacity=".5"/>
+  <circle cx="96" cy="112" r="18" fill="#22c55e"/><circle cx="96" cy="112" r="32" fill="none" stroke="#22c55e" stroke-opacity=".4" stroke-width="4"/>
+  <text x="140" y="126" fill="#ecfdf3" font-size="44" font-weight="900" letter-spacing="-1">Пульс</text>
+  <text x="300" y="126" fill="#6b8f7a" font-size="30" font-weight="600">· status.myshop.ru</text>
+  <rect x="60" y="200" width="960" height="190" rx="36" fill="#0f2418" stroke="#22c55e" stroke-opacity=".45" stroke-width="3"/>
+  <circle cx="140" cy="295" r="34" fill="#22c55e"/><path d="M124 296l11 11 22-24" fill="none" stroke="#06210f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="200" y="285" fill="#ecfdf3" font-size="46" font-weight="900" letter-spacing="-1">Все системы работают</text>
+  <text x="200" y="332" fill="#7fb894" font-size="28" font-weight="600">Проверка каждые 30 секунд</text>
+  ${[['Сайт', '99,98%', [31]], ['API', '99,95%', [30, 31]], ['Оплата', '100%', []]].map(([name, value, bad], index) => `<g transform="translate(0 ${470 + index * 170})"><text x="80" y="0" fill="#ecfdf3" font-size="36" font-weight="800">${name}</text><text x="1000" y="0" text-anchor="end" fill="#22c55e" font-size="34" font-weight="800" class="mono">${value}</text>${bars(30, bad)}</g>`).join('')}
+  <text x="80" y="1100" fill="#6b8f7a" font-size="26" font-weight="800" letter-spacing="3">ВРЕМЯ ОТВЕТА</text><text x="1000" y="1100" text-anchor="end" fill="#ecfdf3" font-size="34" font-weight="800" class="mono">182 мс</text>
+  <path d="${line} L1009 1460 L80 1460Z" fill="url(#parea)"/><path d="${line}" fill="none" stroke="#22c55e" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="60" y="1510" width="960" height="130" rx="30" fill="#112a1d"/>
+  <circle cx="125" cy="1575" r="32" fill="#2aabee"/><path d="M109 1576l30-12-6 27-9-7-6 6z" fill="#fff"/>
+  <text x="180" y="1565" fill="#ecfdf3" font-size="30" font-weight="800">Сайт снова работает</text><text x="180" y="1606" fill="#7fb894" font-size="26" font-weight="600">Простой 2 минуты · бот в Telegram</text>
+</svg>`;
+}
+
+// «Небесный кит»: a gentle adventure on the back of a sky whale — key art with the logo, like a Steam capsule:
+// a sunset, a whale crossing the sun, a sea of clouds in six layers.
+function whale() {
+  seed = 21;
+  const bank = (y, color, rim, minR, maxR, step) => {
+    let mains = '', rims = '';
+    for (let x = -140; x < 1240; x += step * (0.7 + rand() * 0.6)) {
+      const r = minR + rand() * (maxR - minR);
+      const cy = y + r * 0.35 + (rand() - 0.5) * 34;
+      rims += `<circle cx="${x.toFixed(0)}" cy="${(cy - 7).toFixed(0)}" r="${r.toFixed(0)}"/>`;
+      mains += `<circle cx="${x.toFixed(0)}" cy="${cy.toFixed(0)}" r="${r.toFixed(0)}"/>`;
+    }
+    return `<g fill="${rim}">${rims}</g><g fill="${color}">${mains}<rect x="-200" y="${y + 40}" width="1480" height="1800"/></g>`;
+  };
+  const body = 'M600 60 C590 12 525 -22 430 -26 C300 -32 180 -6 92 30 C70 40 52 46 40 50 C12 40 -28 2 -62 -22 C-46 18 -26 46 -12 60 C-34 80 -56 104 -74 124 C-32 112 10 88 44 78 C150 122 330 152 472 132 C540 122 592 100 600 60Z';
+  const fin = 'M424 126 C412 162 384 192 344 208 C364 180 376 156 382 130Z';
+  return `<svg viewBox="0 0 1080 1728" xmlns="http://www.w3.org/2000/svg" class="ui">
+  <defs>
+    <linearGradient id="wsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#100b2e"/><stop offset=".26" stop-color="#341c63"/><stop offset=".44" stop-color="#7d2d78"/><stop offset=".56" stop-color="#d4506e"/><stop offset=".64" stop-color="#ff8a5a"/><stop offset=".7" stop-color="#ffc27a"/></linearGradient>
+    <radialGradient id="wsun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fffbe6"/><stop offset=".55" stop-color="#ffe2a0"/><stop offset="1" stop-color="#ffb066"/></radialGradient>
+    <radialGradient id="wglow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffc27a" stop-opacity=".75"/><stop offset=".45" stop-color="#ff8a5a" stop-opacity=".3"/><stop offset="1" stop-color="#ff5f6d" stop-opacity="0"/></radialGradient>
+    <linearGradient id="wbody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22123a"/><stop offset=".7" stop-color="#3b1a52"/><stop offset="1" stop-color="#5a2660"/></linearGradient>
+    <linearGradient id="wlogo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffaf2"/><stop offset="1" stop-color="#ffc79c"/></linearGradient>
+    <filter id="wblur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="wsoft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+    <filter id="wlogoGlow" x="-20%" y="-40%" width="140%" height="180%"><feDropShadow dx="0" dy="0" stdDeviation="22" flood-color="#ff7a5a" flood-opacity=".75"/></filter>
+  </defs>
+  <rect width="1080" height="1728" fill="url(#wsky)"/>
+  <g>${stars(150, 0, 760).replace(/opacity="([\d.]+)"/g, (_, value) => `opacity="${(Number(value) * 0.8).toFixed(2)}"`)}</g>
+  <circle cx="560" cy="900" r="560" fill="url(#wglow)"/>
+  <g opacity=".07" filter="url(#wblur)">${Array.from({ length: 14 }, (_, index) => { const angle = -Math.PI + index / 13 * Math.PI; return `<path d="M560 900 L${(560 + Math.cos(angle - 0.03) * 1200).toFixed(0)} ${(900 + Math.sin(angle - 0.03) * 1200).toFixed(0)} L${(560 + Math.cos(angle + 0.03) * 1200).toFixed(0)} ${(900 + Math.sin(angle + 0.03) * 1200).toFixed(0)}Z" fill="#ffe7c2"/>`; }).join('')}</g>
+  <circle cx="560" cy="900" r="215" fill="url(#wsun)"/>
+  ${bank(1000, '#ffb48c', '#ffe1c4', 70, 140, 120)}
+  <g transform="translate(236 735) rotate(-7) scale(1.12)">
+    <g opacity=".7">${Array.from({ length: 16 }, (_, index) => `<circle cx="${(-90 - index * 26 + rand() * 20).toFixed(0)}" cy="${(40 + Math.sin(index * 0.8) * 30 + rand() * 20).toFixed(0)}" r="${(2 + rand() * 4).toFixed(1)}" fill="#ffe9cc" opacity="${(1 - index / 17).toFixed(2)}"/>`).join('')}</g>
+    <path d="${body}" fill="#ffc890" transform="translate(0 -5)"/>
+    <path d="${fin}" fill="#ffc890" transform="translate(0 -4)"/>
+    <path d="${body}" fill="url(#wbody)"/>
+    <path d="${fin}" fill="#2c1544"/>
+    <g fill="none" stroke="#7a3a7a" stroke-width="4" stroke-linecap="round" opacity=".7"><path d="M470 118 C400 132 300 128 210 104"/><path d="M462 104 C396 116 310 114 230 94"/><path d="M450 90 C392 100 320 100 252 84"/></g>
+    <circle cx="532" cy="62" r="6" fill="#ffd9a8"/>
+    <g transform="translate(318 -30)"><path d="M-14 4 C-14 -16 2 -24 12 -16 L16 6 Z" fill="#1a0d2b"/><circle cx="2" cy="-26" r="9" fill="#1a0d2b"/><path d="M6 -18 C-20 -24 -50 -10 -82 -22 C-62 -6 -40 -8 -18 -10 C-36 -2 -58 6 -76 4 C-50 14 -24 2 6 -12Z" fill="#ff6a4d"/></g>
+  </g>
+  <g fill="none" stroke="#2a1640" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">${[[150, 690, 1], [205, 650, .7], [890, 640, .9], [940, 690, .6], [830, 600, .5]].map(([x, y, s]) => `<path transform="translate(${x} ${y}) scale(${s})" d="M-22 0 Q-11 -12 0 0 Q11 -12 22 0"/>`).join('')}</g>
+  <g opacity=".45" filter="url(#wsoft)"><ellipse cx="300" cy="960" rx="300" ry="14" fill="#ffe3cc"/><ellipse cx="880" cy="930" rx="240" ry="10" fill="#ffe3cc"/></g>
+  ${bank(1110, '#f08a86', '#ffc2a8', 80, 160, 140)}
+  ${bank(1240, '#cc5c86', '#f49aa9', 90, 180, 150)}
+  ${bank(1380, '#943d7b', '#cf6c9c', 100, 190, 160)}
+  ${bank(1530, '#5c2a67', '#954c8a', 110, 200, 170)}
+  ${bank(1660, '#311848', '#5a2e6c', 120, 200, 170)}
+  <g text-anchor="middle">
+    <path d="M140 232 H262 M818 232 H940" stroke="#ffe3cf" stroke-opacity=".6" stroke-width="3"/>
+    <text x="540" y="252" fill="#ffe8d6" font-size="60" font-weight="800" letter-spacing="20">НЕБЕСНЫЙ</text>
+    <text x="540" y="520" fill="url(#wlogo)" font-size="300" font-weight="900" letter-spacing="-8" filter="url(#wlogoGlow)">КИТ</text>
+    <text x="540" y="580" fill="#ffe3cf" fill-opacity=".75" font-size="28" font-weight="700" letter-spacing="9">ПРИКЛЮЧЕНИЕ НАД ОБЛАКАМИ</text>
+  </g>
+</svg>`;
+}
+
+const params = new URLSearchParams(location.search);
+const which = params.get('art') || 'aurora';
+document.querySelector('#art').innerHTML = which === 'capsule' ? kadrCapsule(params.get('v') || 'fix') : { aurora, drift, rhythm, pixel, termy, flowboard, palette, commitly, kadr, vizitka, pulse, whale }[which]();
 document.fonts.ready.then(() => { document.body.dataset.ready = '1'; });
 </script>
 </body>

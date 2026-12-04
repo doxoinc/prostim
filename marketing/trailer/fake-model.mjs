@@ -1,28 +1,27 @@
 // A local stand-in for the site's cheap OpenAI-compatible model, so «Разбор с ИИ» can run in the trailer without
 // a key or the network. It answers /v1/chat/completions the way the triage asks: one JSON object with a reading
-// for every numbered comment. The readings are written here for the demo comments of seed2.mjs (by words in
-// them), with a short pause like a real model. Listens on 127.0.0.1 only.
+// for every numbered comment. The readings are written here for the comments under «Кадр» in seed2.mjs (by words
+// in them), with a short pause like a real model. Listens on 127.0.0.1 only.
 //   node fake-model.mjs 4209
 import http from 'node:http';
 
 const port = Number(process.argv[2] || 4209);
 const readings = [
-  [/фонарь гаснет после сохранения/iu, ['bug'], 'high', 'Фонарь гаснет после загрузки сохранения на втором острове'],
-  [/у меня тоже фонарь/iu, ['bug'], 'high', 'Подтверждают: фонарь гаснет после загрузки'],
-  [/вылетает.*меню/iu, ['bug'], 'high', 'Вылет при выходе в меню во время катсцены'],
-  [/зависает лодка/iu, ['bug'], 'high', 'Лодка застревает у маяка — дальше не пройти'],
-  [/пропадает текст/iu, ['bug'], 'medium', 'Пропадает текст в диалогах'],
-  [/тормозит в метель/iu, ['perf'], 'medium', 'FPS падает до 20 в метель на ноутбуке'],
-  [/инверси/iu, ['ux'], 'medium', 'Нужна инверсия управления лодкой на геймпаде'],
-  [/фоторежим/iu, ['idea'], 'medium', 'Просят фоторежим'],
-  [/собаку/iu, ['idea'], 'low', 'Спутник-собака, которая находит тропинки'],
-  [/кооп/iu, ['idea'], 'low', 'Кооператив на двоих'],
-  [/звук ветра/iu, ['improve'], 'low', 'Объёмнее звук ветра в наушниках'],
-  [/зеркал/iu, ['balance'], 'medium', 'Загадка с зеркалами слишком сложная без подсказок'],
-  [/на телефонах\?/iu, ['question'], 'low', 'Когда выйдет на телефонах'],
-  [/музыка нереально/iu, ['praise'], '', 'Хвалят музыку на третьем маяке'],
-  [/свет и музыка/iu, ['praise'], '', 'Прошёл пролог за вечер, ждёт полную версию'],
-  [/пингвин|мем:/iu, 'joke'],
+  [/у меня тоже тень/iu, ['bug'], 'high', 'Подтверждают: тень обрезается при экспорте'],
+  [/обрезает тень|тень обрезается/iu, ['bug'], 'high', 'Экспорт в PNG обрезает тень'],
+  [/вставка из буфера/iu, ['bug'], 'high', 'Не работает вставка из буфера на Windows'],
+  [/размыт/iu, ['bug'], 'high', 'На ретине скриншоты размытые'],
+  [/подпись пропадает/iu, ['bug'], 'medium', 'Подпись пропадает после смены фона'],
+  [/подтормаживает/iu, ['perf'], 'medium', 'Редактор тормозит на 4K-скриншотах'],
+  [/слайдер/iu, ['ux'], 'medium', 'Отступ хотят вводить числом, а не слайдером'],
+  [/gif/iu, ['idea'], 'medium', 'Экспорт сразу в GIF'],
+  [/пресеты размеров/iu, ['idea'], 'medium', 'Пресеты размеров под Telegram и VK'],
+  [/пресеты фонов/iu, ['idea'], 'low', 'Свои пресеты фонов'],
+  [/мягче/iu, ['improve'], 'low', 'Мягче тень, как в macOS'],
+  [/linux/iu, ['question'], 'low', 'Будет ли версия для Linux'],
+  [/каждый день/iu, ['praise'], '', 'Пользуются каждый день для постов'],
+  [/dribbble/iu, ['praise'], '', 'Скриншот за 10 секунд выглядит как с Dribbble'],
+  [/фича|мем:/iu, 'joke'],
   [/подпишись|раздаю/iu, 'spam']
 ];
 

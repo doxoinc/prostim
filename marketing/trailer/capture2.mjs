@@ -1,5 +1,5 @@
-// Films the second cut (trailer2.html) into shots2/: a phone-sized dotop (390×797 points at 3×), signed in as the
-// demo author of seed.mjs + seed2.mjs. The feed card by card and as a grid; then the whole loop for real:
+// Films the second cut (trailer2.html) into shots2/: a phone-sized dotop (390×797 points at 3×), signed in as
+// «Кадр»'s author from seed2.mjs. The feed card by card and as a grid; then the whole loop for real:
 // «Разбор с ИИ» sorts the players' comments (the server's cheap model is fake-model.mjs), the «Баги» filter, the
 // bugs go to the AI as one task, the task's steps arrive the way the agent sends them (with its token) and the
 // files change in the demo folder, «Опубликовать как обновление» opens the form — «Исправления», a capsule picked
@@ -21,8 +21,22 @@ const phone = {
 };
 
 const browser = await launch();
+// The site shows its own sample posts after the real ones (demoProjects in site/src/data.js), two of them games;
+// the cut's feed is only the demo of seed2.mjs, so the tabs get data.js with that list empty.
+async function withoutSamples(tab) {
+  await tab.setBypassServiceWorker(true); // the site's service worker would hand out its cached data.js
+  await tab.setRequestInterception(true);
+  tab.on('request', async request => {
+    if (new URL(request.url()).pathname !== '/data.js') { request.continue(); return; }
+    const source = await (await fetch(request.url())).text();
+    const body = source.replace(/export const demoProjects = \[[\s\S]*?\n\];\n/, 'export const demoProjects = [];\n');
+    if (body === source) throw new Error('data.js: no demoProjects to empty');
+    request.respond({ status: 200, contentType: 'text/javascript; charset=utf-8', body });
+  });
+}
 async function signedIn(handle, context = browser) {
   const tab = await context.newPage();
+  await withoutSamples(tab);
   await tab.emulate(phone);
   await tab.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
   await tab.goto(BASE + '/', { waitUntil: 'networkidle2' });
@@ -33,7 +47,7 @@ async function signedIn(handle, context = browser) {
   await tab.reload({ waitUntil: 'networkidle2' });
   return tab;
 }
-const page = await signedIn('polaris');
+const page = await signedIn('kirill');
 const api = (method, path, body) => page.evaluate(async (m, p, b) => { const response = await fetch(p, { method: m, headers: { 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }); return { status: response.status, body: await response.json().catch(() => ({})) }; }, method, path, body);
 
 const settle = async (ms = 900, tab = page) => { await tab.waitForNetworkIdle({ idleTime: 400, timeout: 8000, concurrency: 2 }).catch(() => {}); await sleep(ms); };
@@ -61,44 +75,50 @@ const keep = () => writeFile(herePath('shots2/capture.json'), JSON.stringify({ w
 await page.goto(BASE + '/#/feed', { waitUntil: 'networkidle2' });
 await settle(1500);
 await style(calm);
+// Right after a reload the feed may still be laying out, so it scrolls again until that card is the one in view.
 async function feedTo(id) {
-  await page.evaluate(target => {
-    const feed = document.querySelector('#feed');
-    const item = [...feed.querySelectorAll('.feed-item')].find(element => element.dataset.project === target && !element.dataset.boost);
-    feed.style.scrollSnapType = 'none';
-    feed.scrollTop = item.offsetTop;
-  }, id);
-  await settle(1200);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    await page.evaluate(target => {
+      const feed = document.querySelector('#feed');
+      const item = [...feed.querySelectorAll('.feed-item')].find(element => element.dataset.project === target && !element.dataset.boost);
+      feed.style.scrollSnapType = 'none';
+      feed.scrollTop = item.offsetTop;
+      feed.dispatchEvent(new Event('scroll'));
+    }, id);
+    await settle(1200);
+    if (await page.evaluate(target => document.querySelector('#feed .feed-item.in-view')?.dataset.project === target, id)) return;
+  }
+  throw new Error(`feed: ${id} never came into view`);
 }
 const voteButton = '#feed .feed-item.in-view [data-action="vote"]';
-for (const name of ['aurora', 'termy', 'rhythm', 'pixel', 'flowboard', 'palette']) {
+for (const name of ['kadr', 'termy', 'vizitka', 'whale', 'pulse']) {
   await feedTo(ids[name]);
-  if (name === 'rhythm' && await page.evaluate(selector => document.querySelector(selector)?.getAttribute('aria-pressed') === 'true', voteButton)) {
+  if (name === 'vizitka' && await page.evaluate(selector => document.querySelector(selector)?.getAttribute('aria-pressed') === 'true', voteButton)) {
     await page.evaluate(selector => document.querySelector(selector).click(), voteButton);
     await sleep(1200);
   }
   await style(noBars);
   await shot(`card-${name}`);
-  if (name === 'aurora') { await measure('feed', { feed: '#feed', topbar: '#topbar', dock: '#dock', chip: '#feed .feed-item.in-view .card-update' }); }
-  if (name === 'rhythm') {
-    await measure('rhythm', { vote: voteButton });
+  if (name === 'kadr') { await measure('feed', { feed: '#feed', topbar: '#topbar', dock: '#dock', chip: '#feed .feed-item.in-view .card-update' }); }
+  if (name === 'vizitka') {
+    await measure('vizitka', { vote: voteButton });
     await page.evaluate(selector => document.querySelector(selector).click(), voteButton);
     await sleep(1400);
-    await shot('card-rhythm-voted');
+    await shot('card-vizitka-voted');
   }
   await style(calm);
 }
-await feedTo(ids.aurora);
+await feedTo(ids.kadr);
 await style(`${calm} #feed { visibility: hidden !important; } html, body { background: transparent !important; }`);
 await shot('chrome-feed', { omitBackground: true });
 await style(calm);
 
 /* The grid: the corner button, then a two-finger pinch for three columns */
-await feedTo(ids.flowboard);
+await feedTo(ids.pulse);
 await page.evaluate(() => document.querySelector('[aria-label="Лента сеткой"]').click());
 await settle(1600);
 await shot('grid2');
-await measure('grid2', { flowboard: `#feed-grid .grid-tile[data-id="${ids.flowboard}"]`, aurora: `#feed-grid .grid-tile[data-id="${ids.aurora}"]` });
+await measure('grid2', { pulse: `#feed-grid .grid-tile[data-id="${ids.pulse}"]`, kadr: `#feed-grid .grid-tile[data-id="${ids.kadr}"]` });
 const cdp = await page.createCDPSession();
 const pinch = async (from, to, steps = 14) => {
   const at = gap => [{ x: W / 2 - gap / 2, y: 420, id: 1 }, { x: W / 2 + gap / 2, y: 420, id: 2 }];
@@ -108,15 +128,15 @@ const pinch = async (from, to, steps = 14) => {
 };
 await pinch(240, 110);
 await settle(1600);
-await page.evaluate(id => { const grid = document.querySelector('#feed-grid'); const tile = grid.querySelector(`.grid-tile[data-id="${id}"]`); grid.scrollTop += tile.getBoundingClientRect().top - 330; }, ids.aurora);
+await page.evaluate(id => { const grid = document.querySelector('#feed-grid'); const tile = grid.querySelector(`.grid-tile[data-id="${id}"]`); grid.scrollTop += tile.getBoundingClientRect().top - 330; }, ids.kadr);
 await settle(1200);
 await shot('grid3');
-await measure('grid3', { flowboard: `#feed-grid .grid-tile[data-id="${ids.flowboard}"]`, aurora: `#feed-grid .grid-tile[data-id="${ids.aurora}"]` });
+await measure('grid3', { pulse: `#feed-grid .grid-tile[data-id="${ids.pulse}"]`, kadr: `#feed-grid .grid-tile[data-id="${ids.kadr}"]` });
 await pinch(110, 240); await settle(1200);
 await pinch(110, 260); await settle(1600);
 
 /* The post and its reviews: «Разбор с ИИ» before, while it runs, after; the «Баги» filter */
-const openPost = async () => { await page.goto(`${BASE}/#/project/${ids.aurora}`, { waitUntil: 'networkidle2' }); await settle(1600); await style(calm); };
+const openPost = async () => { await page.goto(`${BASE}/#/project/${ids.kadr}`, { waitUntil: 'networkidle2' }); await settle(1600); await style(calm); };
 const scrollModalTo = async (selector, top = 70) => { await page.evaluate((target, offset) => { const modal = document.querySelector('#modal'); const element = modal.querySelector(target); modal.scrollTop += element.getBoundingClientRect().top - offset; }, selector, top); await settle(700); };
 await openPost();
 await shot('post-top');
@@ -159,28 +179,28 @@ await settle(1500);
 const detail = (await api('GET', `/api/workspaces/${ids.workspace}`)).body.workspace;
 const task = [...(detail.tasks || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
 if (!task) throw new Error('no task from the reviews');
-const folder = join(herePath('.agent/'), 'projects', 'northern-lights', 'scripts');
+const folder = join(herePath('.agent/'), 'projects', 'kadr', 'src');
 const fix = async (name, from, to) => { const file = join(folder, name); await writeFile(file, (await readFile(file, 'utf8')).replace(from, to)); };
-await fix('lantern.gd', 'light = save.get("light")', 'light = save.get("light", 1.0)\n\tif light <= 0.0:\n\t\tlight = 1.0');
-await fix('menu.gd', '\tCutscene.current.stop()', '\tif Cutscene.current:\n\t\tCutscene.current.pause()');
-await fix('boat.gd', '\tfreeze = true', '\tfreeze = false\n\tlighthouse.release(self)');
-await fix('dialog.gd', '\ttext = tr(line)', '\ttext = tr(line) if tr(line) != "" else line');
+await fix('export.ts', '  const pad = shot.padding\n  return render(box.grow(pad))', '  const pad = shot.padding + blur * 2\n  return render(box.grow(pad, pad + y))');
+await fix('clipboard.ts', '  return items.find(i => i.type == PNG)', '  return items.find(i => isImage(i.type))');
+await fix('canvas.ts', '  canvas.width = w\n  canvas.height = h', '  const dpr = devicePixelRatio || 1\n  canvas.width = w * dpr\n  canvas.height = h * dpr\n  ctx.scale(dpr, dpr)');
+await fix('caption.ts', '    this.layers = [bg]', '    this.layers = [bg, ...this.text]');
 const token = JSON.parse(await readFile(herePath('.agent/agent.json'), 'utf8')).token;
 const send = (status, events) => fetch(`${BASE}/api/agent/events`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ taskId: task.id, status, events }) }).then(response => response.json());
 const engine = task.engine === 'cloud' ? 'claude' : task.engine === 'cloud-gpt' ? 'codex' : task.engine;
 const model = /codex|gpt/.test(engine) ? 'gpt-5.5-codex' : 'claude-sonnet-5-5';
 const steps = [
-  ['running', [{ kind: 'start', engine, model, sessionId: 'trailer2', version: '', mode: 'edit' }]],
-  ['running', [{ kind: 'thinking', text: 'Пять багов из отзывов. Начну с фонаря: его повторяют чаще всего, Саша подтвердил. Потом меню, лодка и диалоги.' }]],
-  ['running', [{ kind: 'tool', id: 's1', tool: 'search', text: 'light', path: 'scripts' }, { kind: 'tool_result', id: 's1', ok: true, output: 'scripts/lantern.gd:3  var light := 1.0\nscripts/lantern.gd:7  light = save.get("light")' }]],
-  ['running', [{ kind: 'tool', id: 'r1', tool: 'read', path: 'scripts/lantern.gd' }, { kind: 'tool_result', id: 'r1', ok: true, output: 'extends Node3D\n\nvar light := 1.0\n\nfunc _ready():\n\tvar save := SaveGame.load_slot()\n\tlight = save.get("light")\n\t$Lamp.energy = light' }]],
-  ['running', [{ kind: 'text', text: 'Нашёл: в старых сохранениях нет поля `light` — фонарь гаснет. Ставлю значение по умолчанию.' }]],
-  ['running', [{ kind: 'tool', id: 'e1', tool: 'edit', path: 'scripts/lantern.gd', diff: [{ type: '@', text: '@@ func _ready():' }, { type: ' ', text: 'var save := SaveGame.load_slot()' }, { type: '-', text: 'light = save.get("light")' }, { type: '+', text: 'light = save.get("light", 1.0)' }, { type: '+', text: 'if light <= 0.0:' }, { type: '+', text: '    light = 1.0' }, { type: ' ', text: '$Lamp.energy = light' }] }, { kind: 'tool_result', id: 'e1', ok: true, output: '' }]],
-  ['running', [{ kind: 'tool', id: 'e2', tool: 'edit', path: 'scripts/menu.gd', diff: [{ type: '@', text: '@@ func open_menu():' }, { type: ' ', text: 'get_tree().paused = true' }, { type: '-', text: 'Cutscene.current.stop()' }, { type: '+', text: 'if Cutscene.current:' }, { type: '+', text: '    Cutscene.current.pause()' }, { type: ' ', text: 'show()' }] }, { kind: 'tool_result', id: 'e2', ok: true, output: '' }]],
-  ['running', [{ kind: 'tool', id: 'e3', tool: 'edit', path: 'scripts/boat.gd', diff: [{ type: '@', text: '@@ func _on_dock(lighthouse):' }, { type: ' ', text: 'linear_velocity = Vector3.ZERO' }, { type: '-', text: 'freeze = true' }, { type: '+', text: 'freeze = false' }, { type: '+', text: 'lighthouse.release(self)' }] }, { kind: 'tool_result', id: 'e3', ok: true, output: '' }]],
-  ['running', [{ kind: 'tool', id: 'e4', tool: 'edit', path: 'scripts/dialog.gd', diff: [{ type: '@', text: '@@ func say(line: String):' }, { type: '-', text: 'text = tr(line)' }, { type: '+', text: 'text = tr(line) if tr(line) != "" else line' }, { type: ' ', text: 'visible_characters = 0' }] }, { kind: 'tool_result', id: 'e4', ok: true, output: '' }]],
-  ['running', [{ kind: 'tool', id: 'b1', tool: 'bash', text: 'Прогоняю тесты по каждому багу', command: 'godot --headless --script tests/run_all.gd' }, { kind: 'tool_result', id: 'b1', ok: true, output: '✓ фонарь горит после загрузки\n✓ меню во время катсцены\n✓ лодка отходит от маяка\n✓ текст диалогов на месте\n12/12 тестов' }]],
-  ['done', [{ kind: 'changes', files: ['lantern.gd', 'menu.gd', 'boat.gd', 'dialog.gd'].map(name => ({ path: `scripts/${name}`, status: 'M' })) }, { kind: 'done', ok: true, text: 'Готово: все пять багов из отзывов исправлены. Фонарь горит после загрузки старых сохранений, выход в меню во время катсцены больше не роняет игру, лодка отходит от маяка, текст диалогов не пропадает.', durationMs: 96000 }]]
+  ['running', [{ kind: 'start', engine, model, sessionId: 'trailer2-kadr', version: '', mode: 'edit' }]],
+  ['running', [{ kind: 'thinking', text: 'Шесть отзывов про баги, четыре разных бага. Начну с тени: о ней пишут чаще всего, Саша подтвердил. Потом вставка на Windows, ретина и подпись.' }]],
+  ['running', [{ kind: 'tool', id: 's1', tool: 'search', text: 'padding', path: 'src' }, { kind: 'tool_result', id: 's1', ok: true, output: 'src/export.ts:6  const pad = shot.padding\nsrc/export.ts:7  return render(box.grow(pad))' }]],
+  ['running', [{ kind: 'tool', id: 'r1', tool: 'read', path: 'src/export.ts' }, { kind: 'tool_result', id: 'r1', ok: true, output: "import { render } from './canvas'\n\nexport function exportPng(shot) {\n  const box = shot.bounds()\n  const { blur, y } = shot.shadow\n  const pad = shot.padding\n  return render(box.grow(pad))\n}" }]],
+  ['running', [{ kind: 'text', text: 'Нашёл: отступ при экспорте не учитывает тень — её размытие и сдвиг вниз. Добавляю их к отступу.' }]],
+  ['running', [{ kind: 'tool', id: 'e1', tool: 'edit', path: 'src/export.ts', diff: [{ type: '@', text: '@@ export function exportPng(shot) {' }, { type: ' ', text: 'const { blur, y } = shot.shadow' }, { type: '-', text: 'const pad = shot.padding' }, { type: '+', text: 'const pad = shot.padding + blur * 2' }, { type: '-', text: 'return render(box.grow(pad))' }, { type: '+', text: 'return render(box.grow(pad, pad + y))' }] }, { kind: 'tool_result', id: 'e1', ok: true, output: '' }]],
+  ['running', [{ kind: 'tool', id: 'e2', tool: 'edit', path: 'src/clipboard.ts', diff: [{ type: '@', text: '@@ export function pick(items) {' }, { type: ' ', text: '// Windows кладёт image/bmp' }, { type: '-', text: 'return items.find(i => i.type == PNG)' }, { type: '+', text: 'return items.find(i => isImage(i.type))' }] }, { kind: 'tool_result', id: 'e2', ok: true, output: '' }]],
+  ['running', [{ kind: 'tool', id: 'e3', tool: 'edit', path: 'src/canvas.ts', diff: [{ type: '@', text: '@@ export function setup(canvas, w, h) {' }, { type: '+', text: 'const dpr = devicePixelRatio || 1' }, { type: '-', text: 'canvas.width = w' }, { type: '+', text: 'canvas.width = w * dpr' }, { type: '+', text: 'ctx.scale(dpr, dpr)' }] }, { kind: 'tool_result', id: 'e3', ok: true, output: '' }]],
+  ['running', [{ kind: 'tool', id: 'e4', tool: 'edit', path: 'src/caption.ts', diff: [{ type: '@', text: '@@ setBackground(bg) {' }, { type: '-', text: 'this.layers = [bg]' }, { type: '+', text: 'this.layers = [bg, ...this.text]' }, { type: ' ', text: 'this.redraw()' }] }, { kind: 'tool_result', id: 'e4', ok: true, output: '' }]],
+  ['running', [{ kind: 'tool', id: 'b1', tool: 'bash', text: 'Прогоняю тесты по каждому багу', command: 'npm test' }, { kind: 'tool_result', id: 'b1', ok: true, output: '✓ тень не обрезается при экспорте\n✓ вставка картинки на Windows\n✓ чёткие скриншоты на ретине\n✓ подпись после смены фона\n24/24 тестов' }]],
+  ['done', [{ kind: 'changes', files: ['export.ts', 'clipboard.ts', 'canvas.ts', 'caption.ts'].map(name => ({ path: `src/${name}`, status: 'M' })) }, { kind: 'done', ok: true, text: 'Готово: все баги из отзывов исправлены. Тень больше не обрезается при экспорте, картинка вставляется из буфера на Windows, на ретине скриншоты чёткие, подпись не пропадает после смены фона.', durationMs: 84000 }]]
 ];
 for (const [status, events] of steps) { await send(status, events); await sleep(120); }
 
@@ -215,11 +235,11 @@ try {
   await page.evaluate(() => {
     const form = document.querySelector('#update-form');
     const put = (name, value) => { const input = form.querySelector(`[name="${name}"]`); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
-    put('version', '0.4.1');
-    put('title', 'Фонарь горит, лодка плывёт');
+    put('version', '2.0.1');
+    put('title', 'Экспорт без обрезки');
   });
   const [chooser] = await Promise.all([page.waitForFileChooser({ timeout: 8000 }), page.click('.capsule-toggle')]);
-  await chooser.accept([herePath('shots2/capsule-lantern.jpg')]);
+  await chooser.accept([herePath('shots2/capsule-fix.jpg')]);
   await page.waitForSelector('.crop-done', { timeout: 8000 });
   await sleep(900);
   await page.click('.crop-done');
@@ -269,9 +289,9 @@ await measure('updatePage', { hero: '#modal .update-hero', title: '#modal .store
 await page.goto(BASE + '/#/feed', { waitUntil: 'networkidle2' });
 await page.reload({ waitUntil: 'networkidle2' });
 await settle(1500);
-await feedTo(ids.aurora);
+await feedTo(ids.kadr);
 await style(noBars);
-await shot('card-aurora-updated');
+await shot('card-kadr-updated');
 await measure('updated', { chip: '#feed .feed-item.in-view .card-update' });
 await style(calm);
 
@@ -283,10 +303,14 @@ await style(calm, player);
 await shot('player-activity', {}, player);
 await playerContext.close();
 
-await page.goto(`${BASE}/#/steam`, { waitUntil: 'networkidle2' });
-await settle(1500);
-await style(calm);
-await shot('steam');
+// The way to Steam is the game studio's: «Небесный кит» with three items of its checklist done.
+const studioContext = await browser.createBrowserContext();
+const studio = await signedIn('polaris', studioContext);
+await studio.goto(`${BASE}/#/steam`, { waitUntil: 'networkidle2' });
+await settle(1500, studio);
+await style(calm, studio);
+await shot('steam', {}, studio);
+await studioContext.close();
 
 await writeFile(herePath('shots2/capture.json'), JSON.stringify({ width: W, height: H, scale: 3, at: new Date().toISOString(), rects }, null, 2));
 await browser.close();
