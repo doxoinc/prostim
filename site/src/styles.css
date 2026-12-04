@@ -1913,7 +1913,6 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
 .svc-mark { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; overflow: hidden; vertical-align: -5px; }
 .svc-mark svg, .svc-mark img { display: block; width: 100%; height: 100%; }
 .svc-mark:is(.cryptobot, .nowpayments, .aws, .creem) { border-radius: 6px; }
-.box-size-top .svc-mark.aws { width: 24px; height: 24px; border-radius: 5px; margin-left: 2px; }
 .kb-brand { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
 .kb-brand .svc-mark { width: 40px; height: 40px; border-radius: 11px; }
 .kb-brand span { display: grid; gap: 2px; }
@@ -4532,7 +4531,6 @@ body.zooming #feed { z-index: 1; background: transparent; }
 .box-size b { font-size: 15px; }
 .box-size small { color: var(--dim); font-size: 11.5px; font-weight: 650; }
 .box-size span { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
-.box-size em { margin-top: 4px; color: var(--text); font-size: 12.5px; font-style: normal; font-weight: 800; }
 .box-size.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); }
 .box-size:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .box-size:has(input:disabled) { cursor: default; }
@@ -4612,12 +4610,6 @@ button.support-open:active { transform: scale(.96); }
 .pair-code .icon-btn:first-of-type { margin-left: auto; }
 
 /* Облачный ПК: size cards with icons, the hours and the balance in one line, three facts as chips */
-.box-size .box-size-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text); }
-/* On a narrow phone the name, its icons and the «in Plus» chip wrap instead of pushing past the card. */
-@media (max-width: 360px) { .box-size .box-size-top { flex-wrap: wrap; row-gap: 4px; } }
-.box-size .box-size-icons { display: inline-flex; gap: 4px; color: var(--dim); font-size: 14px; }
-.box-size.on .box-size-icons { color: var(--accent); }
-.box-size em { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 /* Two kinds of cloud computers: on the processor and with a card; a card not yet open in AWS reads «скоро» */
 .box-kind { display: grid; gap: 2px; margin: 6px 0 -2px; }
 .box-kind h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 780; }
@@ -4628,7 +4620,7 @@ button.support-open:active { transform: scale(.96); }
 .box-size.soon { cursor: default; opacity: .62; }
 .box-soon { padding: 1px 7px; border-radius: 99px; background: var(--surface-3); color: var(--muted); font-size: 11px; font-style: normal; font-weight: 750; }
 .box-screen-open { margin-top: 2px; }
-@media (max-width: 520px) { .box-sizes, .box-sizes.gpu { grid-template-columns: minmax(0, 1fr); } .box-size { grid-template-columns: minmax(0, 1fr) auto; } .box-size .box-size-top, .box-size small, .box-size .box-size-what { grid-column: 1; } .box-size em { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; } }
+@media (max-width: 520px) { .box-sizes, .box-sizes.gpu { grid-template-columns: minmax(0, 1fr); } }
 /* The screen of a cloud computer with a card: the desktop over the whole page, a thin bar on top */
 dialog.screen { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: #fff; }
 dialog.screen::backdrop { background: #000; }
@@ -4949,12 +4941,26 @@ details.own-keys > .fine { margin: 10px 14px 0; padding-bottom: 14px; }
 .box-kind { display: flex; align-items: center; gap: 6px; }
 .box-kind .help-q { width: 26px; height: 26px; }
 .box-sizes { gap: 6px; }
-.box-size { gap: 2px; padding: 9px 11px; border-radius: 14px; }
-.box-size em { margin-top: 2px; }
+/* One card per size, the same three parts in every card: the AWS tile on the left, the name with its two
+   icons and the specs, the price. On a wide screen the price sits under the text, on a phone it sits on
+   the right, centred on the card, with its chip under it. */
+.box-size { grid-template-columns: 30px minmax(0, 1fr); grid-template-areas: "mark main" ". price"; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 14px; }
+.box-size-mark { grid-area: mark; display: grid; place-items: center; align-self: start; }
+.box-size-mark .svc-mark { width: 30px; height: 30px; border-radius: 8px; vertical-align: 0; }
+.box-size .box-size-main { grid-area: main; display: grid; gap: 2px; min-width: 0; }
+.box-size .box-size-top { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--text); }
+.box-size .box-size-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 1.2; }
+.box-size .box-size-icons { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--dim); font-size: 14px; line-height: 1; }
+.box-size.on .box-size-icons { color: var(--accent); }
+.box-size .box-size-main small { font-size: 12px; line-height: 1.3; }
+.box-size .box-size-price { grid-area: price; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--text); font-style: normal; }
+.box-size .box-size-price b { font-size: 14px; font-weight: 800; line-height: 1.2; white-space: nowrap; }
 @media (max-width: 520px) {
-  .box-size { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
-  .box-size .box-size-top, .box-size small { grid-column: 1; }
-  .box-size em { grid-column: 2; grid-row: 1 / span 2; }
+  .box-size { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "mark main price"; column-gap: 12px; padding: 12px 14px; }
+  .box-size-mark { align-self: center; }
+  .box-size-mark .svc-mark { width: 36px; height: 36px; border-radius: 10px; }
+  .box-size .box-size-price { flex-direction: column; align-items: flex-end; justify-content: center; gap: 5px; }
+  .box-size .box-size-price b { font-size: 16px; }
 }
 @media (max-width: 760px) {
   /* The line fits the field: the model's name gives way first, the send button never leaves */

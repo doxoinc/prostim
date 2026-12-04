@@ -1520,3 +1520,41 @@ test('Creem: the webhook signature is the raw body\'s HMAC-SHA256 with the webho
   assert.ok(!creemWebhookOk(env, raw, 'bad'));
   assert.ok(!creemWebhookOk({}, raw, createHmac('sha256', '').update(raw).digest('hex')), 'no secret, nothing passes');
 });
+
+test('Creem: a checkout at the custom price, back through the server, paid only when Creem says so in US dollars', async () => {
+  const http = await import('node:http');
+  const { createProviderPayment, providerStatus } = await import('../server/payments.mjs');
+  let asked = null;
+  let order = { status: 'paid', currency: 'USD', sub_total: 250, amount: 250 };
+  const mock = http.createServer(async (request, response) => {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    response.setHeader('Content-Type', 'application/json');
+    if (request.method === 'POST' && request.url === '/v1/checkouts') {
+      asked = { key: request.headers['x-api-key'], body: JSON.parse(raw) };
+      return response.end(JSON.stringify({ id: 'ch_1', checkout_url: 'https://checkout.creem.test/ch_1', status: 'pending' }));
+    }
+    if (request.method === 'GET' && request.url === '/v1/checkouts?checkout_id=ch_1') return response.end(JSON.stringify({ id: 'ch_1', request_id: 'pay-1', status: 'completed', order }));
+    response.statusCode = 404;
+    response.end('{}');
+  });
+  await new Promise(resolve => mock.listen(0, '127.0.0.1', resolve));
+  const env = { CREEM_API_KEY: 'creem_test_key', CREEM_PRODUCT_ID: 'prod_1', CREEM_API_URL: `http://127.0.0.1:${mock.address().port}` };
+  try {
+    const payment = { id: 'pay-1', amount: 2.5, description: 'Баланс' };
+    const made = await createProviderPayment('creem', payment, { returnUrl: 'https://dotop.app/?payment=pay-1#/ai/connect', origin: 'https://dotop.app', env });
+    assert.equal(asked.key, 'creem_test_key');
+    assert.equal(asked.body.custom_price, 250, 'the price in cents');
+    assert.equal(asked.body.request_id, 'pay-1');
+    assert.equal(asked.body.success_url, 'https://dotop.app/api/payments/back/pay-1', 'Creem adds its own parameters; the server sends the buyer on');
+    assert.equal(made.returnTo, 'https://dotop.app/?payment=pay-1#/ai/connect');
+    const stored = { ...payment, method: 'creem', providerId: made.providerId };
+    assert.deepEqual(await providerStatus(stored, env), { paid: true, canceled: false });
+    order = { status: 'paid', currency: 'EUR', sub_total: 250, amount: 250 };
+    assert.equal((await providerStatus(stored, env)).paid, false, 'not in dollars');
+    order = { status: 'paid', currency: 'USD', sub_total: 100, amount: 100 };
+    assert.equal((await providerStatus(stored, env)).paid, false, 'less than asked');
+  } finally {
+    mock.close();
+  }
+});

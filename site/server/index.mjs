@@ -1222,7 +1222,8 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   // A test payment would hand out real model calls for nothing.
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
-  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${amount}`, title: `Облако ИИ-мира · $${amount}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
+  const sum = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${sum}`, title: `Облако ИИ-мира · $${sum}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
   return { payment: paymentView(payment) };
 });
 
@@ -1286,6 +1287,15 @@ on('POST', '/api/payments/nowpayments', async ({ request }) => {
     await refreshPayment(payment);
   }
   return { ok: true };
+});
+
+// Back from a provider's page (Creem): on to the page the payment was started from, whatever the provider
+// added to the address.
+on('GET', '/api/payments/back/:id', async ({ request, response, params }) => {
+  const payment = D.payments[params.id];
+  const origin = siteOrigin(request);
+  const to = payment?.returnTo && String(payment.returnTo).startsWith(`${origin}/`) ? payment.returnTo : `${origin}/${payment ? `?payment=${encodeURIComponent(payment.id)}` : ''}`;
+  return redirect(response, to);
 });
 
 // Creem: the webhook says a checkout changed; the server then asks Creem itself.

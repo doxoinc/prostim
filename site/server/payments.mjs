@@ -155,9 +155,15 @@ async function askProvider(method, env) {
     return { text: 'Приложение PayPal работает' };
   }
   if (method === 'creem') {
-    const product = await call(`${base.creem(env)}/v1/products?product_id=${encodeURIComponent(env.CREEM_PRODUCT_ID)}`, { headers: creemHeaders(env) }, 'Creem');
-    const once = !product.billing_type || product.billing_type === 'onetime';
-    return { text: `Товар «${product.name || '?'}»${once ? '' : ' — подписка, а нужен разовый товар (One-time)'}${env.CREEM_WEBHOOK_SECRET ? '' : '. Нет webhook secret — без него оплата засчитается только через пару минут'}` };
+    const id = encodeURIComponent(env.CREEM_PRODUCT_ID);
+    const product = await call(`${base.creem(env)}/v1/products/${id}`, { headers: creemHeaders(env) }, 'Creem')
+      .catch(error => (error.status === 404 ? call(`${base.creem(env)}/v1/products?product_id=${id}`, { headers: creemHeaders(env) }, 'Creem') : Promise.reject(error)));
+    const problems = [
+      product.billing_type && product.billing_type !== 'onetime' ? 'это подписка, а нужен разовый товар (One-time)' : '',
+      product.currency && String(product.currency).toUpperCase() !== 'USD' ? `валюта ${product.currency}, а нужна USD` : ''
+    ].filter(Boolean);
+    if (problems.length) throw Object.assign(new Error(`Товар «${product.name || '?'}»: ${problems.join('; ')}`), { status: 422 });
+    return { text: `Товар «${product.name || '?'}», $${((Number(product.price) || 0) / 100).toFixed(2)}${env.CREEM_WEBHOOK_SECRET ? '' : '. Нет webhook secret — без него оплата засчитается только через пару минут'}` };
   }
   throw new Error('Нет такого способа');
 }
@@ -213,9 +219,9 @@ export async function createProviderPayment(method, payment, { returnUrl, origin
     return { providerId: data.id, confirmationUrl: link.href };
   }
   if (method === 'creem') {
-    const data = await call(`${base.creem(env)}/v1/checkouts`, { method: 'POST', headers: creemHeaders(env), body: JSON.stringify({ product_id: env.CREEM_PRODUCT_ID, request_id: payment.id, units: 1, custom_price: Math.round(payment.amount * 100), success_url: returnUrl, metadata: { payment: payment.id } }) }, 'Creem');
+    const data = await call(`${base.creem(env)}/v1/checkouts`, { method: 'POST', headers: creemHeaders(env), body: JSON.stringify({ product_id: env.CREEM_PRODUCT_ID, request_id: payment.id, units: 1, custom_price: Math.round(payment.amount * 100), success_url: `${origin}/api/payments/back/${encodeURIComponent(payment.id)}`, metadata: { payment: payment.id } }) }, 'Creem');
     if (!data.id || !data.checkout_url) throw new Error('Creem не создал оплату');
-    return { providerId: String(data.id), confirmationUrl: data.checkout_url };
+    return { providerId: String(data.id), confirmationUrl: data.checkout_url, returnTo: returnUrl };
   }
   throw new Error('Такой способ оплаты не подключён');
 }
@@ -248,8 +254,9 @@ export async function providerStatus(payment, env = process.env) {
     const data = await call(`${base.creem(env)}/v1/checkouts?checkout_id=${encodeURIComponent(payment.providerId)}`, { headers: creemHeaders(env) }, 'Creem');
     const ours = data.request_id === payment.id || data.metadata?.payment === payment.id;
     const order = data.order || {};
-    // Tax comes on top, so the order's sub_total is what was asked: cents of USD.
-    const paid = ours && data.status === 'completed' && order.status === 'paid' && String(order.currency || '').toUpperCase() === 'USD' && enough((Number(order.sub_total ?? order.amount) || 0) / 100, payment.amount);
+    // Tax on top: sub_total is the price; tax inside: amount is. In cents of USD.
+    const cents = Math.max(Number(order.sub_total) || 0, Number(order.amount) || 0);
+    const paid = ours && data.status === 'completed' && order.status === 'paid' && String(order.currency || '').toUpperCase() === 'USD' && enough(cents / 100, payment.amount);
     return { paid, canceled: ours && data.status === 'expired' };
   }
   return { paid: false, canceled: false };

@@ -189,7 +189,7 @@ export const helpArticles = [
   },
   {
     id: 'ai-cloud', section: 'ai', icon: 'cloud', title: 'Облачный ПК',
-    lead: 'Свой Linux на сервере dotop — для iPhone и без своего ПК.',
+    lead: 'Свой Linux на сервере Amazon (AWS) — для iPhone и без своего ПК.',
     blocks: [
       ['p', 'Два вида. На процессоре — без экрана: ИИ работает в нём по задачам, Blender рендерит без окна. С видеокартой — рабочий стол прямо в браузере: Blender, Godot и Unity с окном, рендер на видеокарте.'],
       ['brand', 'aws', 'Мощности Amazon Web Services', 'Облачные ПК работают на серверах Amazon (AWS) — тех же, что у Netflix и Epic Games. dotop арендует их у Amazon и выдаёт тебе отдельную машину.'],
