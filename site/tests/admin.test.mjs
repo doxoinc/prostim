@@ -103,7 +103,7 @@ test('only admins open the admin page; ADMIN_HANDLES are admins', async () => {
   const page = await boss('GET', '/api/admin');
   assert.equal(page.status, 200);
   assert.equal(page.body.payments.mode, 'test');
-  assert.deepEqual(page.body.payments.providers.map(item => item.id), ['stars', 'cryptobot', 'nowpayments', 'paypal']);
+  assert.deepEqual(page.body.payments.providers.map(item => item.id), ['stars', 'cryptobot', 'nowpayments', 'paypal', 'creem']);
   assert.deepEqual(page.body.admins.map(item => [item.handle, item.locked]), [['boss', true]]);
   assert.equal((await boss('GET', '/api/bootstrap')).body.account.admin, true);
   assert.equal((await other('GET', '/api/bootstrap')).body.account.admin, false);

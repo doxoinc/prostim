@@ -10,6 +10,9 @@
 //                   IPN goes to <site>/api/payments/nowpayments, set per invoice.
 //   PayPal          PAYPAL_CLIENT_ID + PAYPAL_CLIENT_SECRET (PAYPAL_SANDBOX=1: the sandbox).
 //                   No webhook: the buyer comes back and the server captures the approved order.
+//   Creem           CREEM_API_KEY + CREEM_PRODUCT_ID (a one-time product; each checkout sets its own price)
+//                   + CREEM_WEBHOOK_SECRET (CREEM_SANDBOX=1: test-api.creem.io). Cards, Apple Pay, Google Pay;
+//                   Creem is the merchant of record, so no company is needed. Webhook: <site>/api/payments/creem.
 //
 // A payment counts only when the provider says so itself: a notification is checked by its signature,
 // and then the status is asked from the provider (for PayPal, the server's own capture).
@@ -19,8 +22,12 @@ const METHODS = {
   stars: { label: 'Telegram Stars', hint: 'звёздами в Telegram', icon: 'star', ready: env => Boolean(env.TELEGRAM_BOT_TOKEN) },
   cryptobot: { label: 'Криптовалюта · CryptoBot', hint: 'USDT, TON и другие монеты в Telegram', icon: 'send', ready: env => Boolean(env.CRYPTOPAY_TOKEN) },
   nowpayments: { label: 'Криптовалюта · NOWPayments', hint: 'BTC, ETH, USDT и ещё сотни монет', icon: 'coins', ready: env => Boolean(env.NOWPAYMENTS_API_KEY && env.NOWPAYMENTS_IPN_SECRET) },
-  paypal: { label: 'PayPal', hint: 'карта или аккаунт PayPal', icon: 'globe', ready: env => Boolean(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET) }
+  paypal: { label: 'PayPal', hint: 'карта или аккаунт PayPal', icon: 'globe', ready: env => Boolean(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET) },
+  creem: { label: 'Карта · Creem', hint: 'Visa, Mastercard, Apple Pay, Google Pay', icon: 'coins', ready: env => Boolean(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID) }
 };
+
+// The smallest payment every method can carry: Creem's custom price starts at $1.
+export const MIN_PAYMENT_USD = 1;
 
 // A method is offered when its keys are set and an admin has not switched it off (PAY_METHODS_OFF, see admin.mjs).
 const switchedOff = env => String(env.PAY_METHODS_OFF || '').split(',').map(item => item.trim()).filter(Boolean);
@@ -36,7 +43,8 @@ const base = {
   telegram: env => String(env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, ''),
   cryptobot: env => String(env.CRYPTOPAY_API_URL || (env.CRYPTOPAY_TESTNET === '1' ? 'https://testnet-pay.crypt.bot/api' : 'https://pay.crypt.bot/api')).replace(/\/$/, ''),
   nowpayments: env => String(env.NOWPAYMENTS_API_URL || (env.NOWPAYMENTS_SANDBOX === '1' ? 'https://api-sandbox.nowpayments.io/v1' : 'https://api.nowpayments.io/v1')).replace(/\/$/, ''),
-  paypal: env => String(env.PAYPAL_API_URL || (env.PAYPAL_SANDBOX === '1' ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com')).replace(/\/$/, '')
+  paypal: env => String(env.PAYPAL_API_URL || (env.PAYPAL_SANDBOX === '1' ? 'https://api-m.sandbox.paypal.com' : 'https://api-m.paypal.com')).replace(/\/$/, ''),
+  creem: env => String(env.CREEM_API_URL || (env.CREEM_SANDBOX === '1' ? 'https://test-api.creem.io' : 'https://api.creem.io')).replace(/\/$/, '')
 };
 
 const cents = amount => (Math.round(amount * 100) / 100).toFixed(2);
@@ -96,6 +104,15 @@ export function nowPaymentsWebhookOk(env, body, signature) {
   return sameText(String(signature || '').toLowerCase(), createHmac('sha512', env.NOWPAYMENTS_IPN_SECRET).update(JSON.stringify(sortDeep(body))).digest('hex'));
 }
 
+/* Creem */
+
+const creemHeaders = env => ({ 'x-api-key': env.CREEM_API_KEY, 'Content-Type': 'application/json' });
+// The raw body's HMAC-SHA256 with the webhook secret, in hex («creem-signature»).
+export function creemWebhookOk(env, rawBody, signature) {
+  if (!env.CREEM_WEBHOOK_SECRET) return false;
+  return sameText(String(signature || '').toLowerCase(), createHmac('sha256', env.CREEM_WEBHOOK_SECRET).update(rawBody).digest('hex'));
+}
+
 /* PayPal: Orders v2 */
 
 let paypalToken = { value: '', until: 0 };
@@ -115,7 +132,7 @@ export function resetPaymentCaches() {
 
 // The admin page's «Проверить»: the provider itself says whether the keys work. A key that fails may be from the
 // other network (a sandbox key with real money switched on, or the other way round): that is asked too.
-const SANDBOX = { cryptobot: 'CRYPTOPAY_TESTNET', nowpayments: 'NOWPAYMENTS_SANDBOX', paypal: 'PAYPAL_SANDBOX' };
+const SANDBOX = { cryptobot: 'CRYPTOPAY_TESTNET', nowpayments: 'NOWPAYMENTS_SANDBOX', paypal: 'PAYPAL_SANDBOX', creem: 'CREEM_SANDBOX' };
 async function askProvider(method, env) {
   if (method === 'stars') {
     const me = await telegram(env, 'getMe', {});
@@ -136,6 +153,11 @@ async function askProvider(method, env) {
   if (method === 'paypal') {
     await call(`${base.paypal(env)}/v1/oauth2/token`, { method: 'POST', headers: { Authorization: `Basic ${Buffer.from(`${env.PAYPAL_CLIENT_ID}:${env.PAYPAL_CLIENT_SECRET}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials' }, 'PayPal');
     return { text: 'Приложение PayPal работает' };
+  }
+  if (method === 'creem') {
+    const product = await call(`${base.creem(env)}/v1/products?product_id=${encodeURIComponent(env.CREEM_PRODUCT_ID)}`, { headers: creemHeaders(env) }, 'Creem');
+    const once = !product.billing_type || product.billing_type === 'onetime';
+    return { text: `Товар «${product.name || '?'}»${once ? '' : ' — подписка, а нужен разовый товар (One-time)'}${env.CREEM_WEBHOOK_SECRET ? '' : '. Нет webhook secret — без него оплата засчитается только через пару минут'}` };
   }
   throw new Error('Нет такого способа');
 }
@@ -190,6 +212,11 @@ export async function createProviderPayment(method, payment, { returnUrl, origin
     if (!data.id || !link) throw new Error('PayPal не создал заказ');
     return { providerId: data.id, confirmationUrl: link.href };
   }
+  if (method === 'creem') {
+    const data = await call(`${base.creem(env)}/v1/checkouts`, { method: 'POST', headers: creemHeaders(env), body: JSON.stringify({ product_id: env.CREEM_PRODUCT_ID, request_id: payment.id, units: 1, custom_price: Math.round(payment.amount * 100), success_url: returnUrl, metadata: { payment: payment.id } }) }, 'Creem');
+    if (!data.id || !data.checkout_url) throw new Error('Creem не создал оплату');
+    return { providerId: String(data.id), confirmationUrl: data.checkout_url };
+  }
   throw new Error('Такой способ оплаты не подключён');
 }
 
@@ -216,6 +243,14 @@ export async function providerStatus(payment, env = process.env) {
     const capture = unit.payments?.captures?.[0];
     const ours = (unit.custom_id || unit.reference_id) === payment.id;
     return { paid: ours && order.status === 'COMPLETED' && capture?.status === 'COMPLETED' && capture.amount?.currency_code === 'USD' && enough(capture.amount?.value, payment.amount), canceled: order.status === 'VOIDED' };
+  }
+  if (payment.method === 'creem') {
+    const data = await call(`${base.creem(env)}/v1/checkouts?checkout_id=${encodeURIComponent(payment.providerId)}`, { headers: creemHeaders(env) }, 'Creem');
+    const ours = data.request_id === payment.id || data.metadata?.payment === payment.id;
+    const order = data.order || {};
+    // Tax comes on top, so the order's sub_total is what was asked: cents of USD.
+    const paid = ours && data.status === 'completed' && order.status === 'paid' && String(order.currency || '').toUpperCase() === 'USD' && enough((Number(order.sub_total ?? order.amount) || 0) / 100, payment.amount);
+    return { paid, canceled: ours && data.status === 'expired' };
   }
   return { paid: false, canceled: false };
 }

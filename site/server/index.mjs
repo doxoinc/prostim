@@ -17,7 +17,7 @@ import { I18N_EN } from '../src/i18n-en.js';
 import { translateFor, useDictionary } from '../src/i18n.js';
 import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
 import { appleName, authorizeUrl, checkClient, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
-import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebhookOk, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
+import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk, cryptoPayWebhookOk, MIN_PAYMENT_USD, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
@@ -1216,8 +1216,9 @@ on('GET', '/api/cloud', async ({ request, user }) => {
 
 on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   needUser(user);
-  const amount = Number(body.amount);
-  if (!cloudPacks.includes(amount)) fail(400, 'Нет такой суммы пополнения');
+  // A pack or any sum from $1 to $500, in cents.
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!(cloudPacks.includes(amount) || (amount >= MIN_PAYMENT_USD && amount <= 500))) fail(400, `Сумма — от $${MIN_PAYMENT_USD} до $500`);
   // A test payment would hand out real model calls for nothing.
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
@@ -1284,6 +1285,17 @@ on('POST', '/api/payments/nowpayments', async ({ request }) => {
     payment.providerPaymentId = String(body.payment_id);
     await refreshPayment(payment);
   }
+  return { ok: true };
+});
+
+// Creem: the webhook says a checkout changed; the server then asks Creem itself.
+on('POST', '/api/payments/creem', async ({ request }) => {
+  const raw = await rawBody(request);
+  if (!creemWebhookOk(process.env, raw, request.headers['creem-signature'])) fail(401, 'Подпись не сошлась');
+  const event = parseOr(raw) || {};
+  const checkout = event.object?.object === 'checkout' ? event.object : event.object?.checkout || {};
+  const payment = D.payments[String(checkout.request_id || checkout.metadata?.payment || '')];
+  if (payment?.method === 'creem') await refreshPayment(payment);
   return { ok: true };
 });
 
@@ -1355,7 +1367,7 @@ function adminView(request) {
         sandbox: provider.sandbox ? process.env[provider.sandbox] === '1' : null,
         keys: provider.keys.map(([name, label]) => ({ ...admin.keyView(name), label }))
       })),
-      hooks: { cryptobot: `${origin}/api/payments/cryptobot`, nowpayments: `${origin}/api/payments/nowpayments`, stars: `${origin}/api/payments/telegram` }
+      hooks: { cryptobot: `${origin}/api/payments/cryptobot`, nowpayments: `${origin}/api/payments/nowpayments`, creem: `${origin}/api/payments/creem`, stars: `${origin}/api/payments/telegram` }
     },
     // Sign-in with Google, Yandex ID and GitHub: the keys of each app and the address to register with it.
     signIn: {
@@ -4177,7 +4189,7 @@ const server = http.createServer(async (request, response) => {
       const formPost = request.method === 'POST' && /^\/api\/auth\/oauth\/[^/]+\/callback$/.test(pathname);
       if (!isAgent && !formPost && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
-      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
+      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
       // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
       const wideBody = pathname === '/api/agent/updates' || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request, wideBody ? 256 * 1024 : 64 * 1024) : {};

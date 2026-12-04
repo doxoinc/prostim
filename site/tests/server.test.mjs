@@ -967,7 +967,8 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   const owner = client();
   const ip = { 'X-Forwarded-For': '10.9.6.1' };
   await owner('POST', '/api/auth/register', { handle: 'balanceuser', name: 'Баланс', password: 'secret12' }, ip);
-  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 123 })).status, 400, 'only the offered amounts');
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 0.5 })).status, 400, 'not below $1');
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 501 })).status, 400, 'not above $500');
   assert.equal((await owner('POST', '/api/cloud/topup', { amount: 10 }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not from a region the cloud does not serve');
   const { payment } = (await owner('POST', '/api/cloud/topup', { amount: 10 }, ip)).body;
   assert.equal(payment.kind, 'cloud');
@@ -1508,4 +1509,14 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   assert.equal((await owner('GET', '/api/cloud')).body.cloud.paused.gpt, true);
   const refusedGpt = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'ещё', mode: 'edit', engine: 'cloud-gpt' });
   assert.match(refusedGpt.body.error, /GPT на паузе.*OpenAI.*не твой баланс/);
+});
+
+test('Creem: the webhook signature is the raw body\'s HMAC-SHA256 with the webhook secret', async () => {
+  const { createHmac } = await import('node:crypto');
+  const { creemWebhookOk } = await import('../server/payments.mjs');
+  const env = { CREEM_WEBHOOK_SECRET: 'whsec_test' };
+  const raw = '{"eventType":"checkout.completed","object":{"object":"checkout","request_id":"p1"}}';
+  assert.ok(creemWebhookOk(env, raw, createHmac('sha256', 'whsec_test').update(raw).digest('hex')));
+  assert.ok(!creemWebhookOk(env, raw, 'bad'));
+  assert.ok(!creemWebhookOk({}, raw, createHmac('sha256', '').update(raw).digest('hex')), 'no secret, nothing passes');
 });

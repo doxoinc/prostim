@@ -3990,7 +3990,7 @@ function boxPageHtml() {
     ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusFor(box))}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))}</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>${box.status === 'running' && box.kind === 'gpu' ? (box.screen ? `<button class="btn btn-grad btn-block box-screen-open" data-action="box-screen" data-id="${escapeHtml(box.deviceId)}">${icon('monitor')} Открыть экран</button>` : `<p class="fine box-note"><span class="dots"><i></i><i></i><i></i></span> Рабочий стол готовится — экран откроется здесь</p>`) : ''}`
     : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
   const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'code'], gpu: ['monitor', 'gamepad'], gpuPro: ['monitor', 'film'] };
-  const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`;
+  const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}<span title="Мощности Amazon Web Services">${brandMark('aws')}</span></span></span><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`;
   const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3 title="${escapeHtml(text)}">${icon(iconName)}${title}</h3></div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
   const soon = view.sizes.find(size => size.key === chosen)?.ready === false;
   // With Plus or without: Plus hours of «Стандарт» go first, then the balance — at least an hour of it to start.
@@ -5195,7 +5195,11 @@ function openCloudTopup() {
   if (!cloud) return;
   const mode = cloud.topup ? remote?.config?.payments : '';
   const prices = (cloud.prices || []).map(price => `<tr><th>${escapeHtml(price.name)}</th><td>${dollars(price.input)}</td><td>${dollars(price.output)}</td></tr>`).join('');
-  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Деньги списываются по мере работы ИИ и не сгорают.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${dollars(amount)}</b></button>`).join('')}</div>${prices ? `<table class="topup-prices"><thead><tr><th>За 1 млн токенов</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table>` : ''}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}</div>`, { kind: 'payment' });
+  const names = [...new Set((cloud.prices || []).map(price => String(price.name).split(/[ ·]/)[0]).filter(Boolean))].slice(0, 4).join(', ');
+  const uses = `<ul class="topup-uses"><li>${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от $0.15 в час · 1 час «Стандарта» = $0.15</small></span></li><li>${icon('sparkle')}<span><b>Модели ИИ</b><small>${names ? `${escapeHtml(names)} — ` : ''}по факту, за каждый ответ</small></span></li></ul>`;
+  const more = prices ? `<details class="topup-more"><summary>Цены моделей за 1 млн токенов</summary><table class="topup-prices"><thead><tr><th>Модель</th><td>ввод</td><td>ответ</td></tr></thead><tbody>${prices}</tbody></table></details>` : '';
+  const custom = `<div class="topup-custom"><input class="field" type="number" inputmode="decimal" min="1" max="500" step="0.01" placeholder="Своя сумма, от $1" aria-label="Своя сумма в долларах" ${mode ? '' : 'disabled'}><button class="btn btn-primary" data-action="cloud-custom" ${mode ? '' : 'disabled'}>Пополнить</button></div>`;
+  showDialog(`<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК и модели ИИ, не сгорает.</p><div class="topup-packs">${cloudPacks.map(amount => `<button class="topup-pack" data-action="cloud-pack" data-amount="${amount}" ${mode ? '' : 'disabled'}><b>${dollars(amount)}</b></button>`).join('')}</div>${custom}${uses}${more}<p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}</div>`, { kind: 'payment' });
 }
 
 // Compares dotted versions as numbers, so 0.10.0 counts as newer than 0.3.0.
@@ -7249,6 +7253,12 @@ document.addEventListener('click', async event => {
     target.parentElement?.querySelectorAll?.('.topup-pack').forEach(pack => { pack.classList?.toggle('on', pack === target); pack.setAttribute?.('aria-pressed', String(pack === target)); });
     target.disabled = true;
     buy(target, '/api/cloud/topup', { amount: Number(target.dataset.amount) }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
+  } else if (action === 'cloud-custom') {
+    const field = target.parentElement?.querySelector?.('input');
+    const amount = Math.round(Number(String(field?.value || '').replace(',', '.')) * 100) / 100;
+    if (!(amount >= 1 && amount <= 500)) { toast('Сумма — от $1 до $500'); field?.focus?.(); return; }
+    target.disabled = true;
+    buy(target, '/api/cloud/topup', { amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -9910,6 +9920,7 @@ function helpBlockHtml(block) {
   if (kind === 'tiles') return `<div class="kb-tiles">${list(rest[0]).map(([mark, title, text]) => `<div class="kb-tile">${mark}<b>${title}</b>${text ? `<small>${text}</small>` : ''}</div>`).join('')}</div>`;
   if (kind === 'flow') return `<div class="kb-flow">${list(rest[0]).map(([mark, title, text]) => `<div class="kb-node">${mark}<b>${title}</b>${text ? `<small>${text}</small>` : ''}</div>`).join(`<i class="kb-arrow">${icon('chevronRight')}</i>`)}</div>`;
   if (kind === 'table') return `<div class="kb-table"><table><thead><tr>${rest[0].map(cell => `<th>${escapeHtml(cell)}</th>`).join('')}</tr></thead><tbody>${rest[1].map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if (kind === 'brand') return `<p class="kb-brand">${brandMark(rest[0])}<span><b>${escapeHtml(rest[1])}</b><small>${escapeHtml(rest[2])}</small></span></p>`;
   if (kind === 'tip') return `<p class="kb-tip">${icon('bulb')}<span>${escapeHtml(rest[0])}</span></p>`;
   if (kind === 'code') return codeBlock(rest[0]);
   if (kind === 'cta') {
@@ -10127,6 +10138,13 @@ const adminGuides = {
     steps: [['Зайди в developer.paypal.com своим PayPal', 'https://developer.paypal.com/dashboard/applications/live', 'PayPal Developer'], ['Apps & Credentials → переключатель сверху на Live'], ['Открой своё приложение (нет его — Create App, тип Merchant)'], ['Скопируй Client ID → первое поле; у Secret значок копирования → второе поле'], ['Нажми «Сохранить» здесь']],
     keys: { PAYPAL_CLIENT_ID: 'Apps & Credentials → Live → приложение → Client ID', PAYPAL_CLIENT_SECRET: 'Там же → Secret' },
     after: 'Webhook не нужен. Ключи вкладки Sandbox — только для проверки, деньги с ними не приходят.'
+  },
+  creem: {
+    intro: 'Оплата картой, Apple Pay и Google Pay через Creem. Creem сам продавец и платит налоги — компания не нужна, хватит паспорта. Нужны три ключа.',
+    steps: [['Зарегистрируйся на creem.io и пройди проверку магазина (Store → Verification)', 'https://www.creem.io/dashboard', 'Creem'], ['Products → Create product: название «Баланс dotop», цена $1, тип One-time — сумму каждой оплаты сервер подставит сам'], ['Скопируй Product ID товара (prod_…) во второе поле'], ['Developers → API Keys → скопируй ключ в первое поле'], ['Developers → Webhooks → Add webhook: адрес ниже → скопируй Webhook secret в третье поле']],
+    keys: { CREEM_API_KEY: 'Developers → API Keys', CREEM_PRODUCT_ID: 'Products → товар → Product ID (prod_…)', CREEM_WEBHOOK_SECRET: 'Developers → Webhooks → Webhook secret' },
+    hook: 'creem',
+    after: 'Ключи из Test mode — только для проверки: включи для них «Песочница». Сумма от $1.'
   }
 };
 

@@ -11,7 +11,8 @@ export const PROVIDERS = {
   stars: { label: 'Telegram Stars', keys: [['TELEGRAM_BOT_TOKEN', 'Токен бота']], sandbox: '' },
   cryptobot: { label: 'CryptoBot', keys: [['CRYPTOPAY_TOKEN', 'API Token']], sandbox: 'CRYPTOPAY_TESTNET' },
   nowpayments: { label: 'NOWPayments', keys: [['NOWPAYMENTS_API_KEY', 'API key'], ['NOWPAYMENTS_IPN_SECRET', 'IPN secret']], sandbox: 'NOWPAYMENTS_SANDBOX' },
-  paypal: { label: 'PayPal', keys: [['PAYPAL_CLIENT_ID', 'Client ID'], ['PAYPAL_CLIENT_SECRET', 'Secret']], sandbox: 'PAYPAL_SANDBOX' }
+  paypal: { label: 'PayPal', keys: [['PAYPAL_CLIENT_ID', 'Client ID'], ['PAYPAL_CLIENT_SECRET', 'Secret']], sandbox: 'PAYPAL_SANDBOX' },
+  creem: { label: 'Creem', keys: [['CREEM_API_KEY', 'API key'], ['CREEM_PRODUCT_ID', 'Product ID'], ['CREEM_WEBHOOK_SECRET', 'Webhook secret']], sandbox: 'CREEM_SANDBOX' }
 };
 
 // Sign-in with a service: the Client ID and secret of the app made in the service's developer console. Kept
