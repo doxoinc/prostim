@@ -1,11 +1,14 @@
 <!doctype html>
-<!-- The second dotop trailer, 1080×1920, 87 s, cut to a song. Like trailer.html, everything is a function of time:
-     renderAt(t) puts every layer where it is at second t, so render.mjs (CUT=2) can step through it frame by frame.
-     Footage comes from shots2/ (seed2.mjs, capture2.mjs, capture2-comment.mjs), the clock from timeline2.js. Built
-     around a tool, «Кадр»: a feed of tools, sites and one game; a player types the bug she found under the post and
-     its author gets it as a notification; «Разбор с ИИ» sorting the comments into bins; the AI fixing four bugs as a
-     stack of code; every kind of update with its capsule; and the loop — one phone in the middle, a ribbon running
-     round it through five capsules, faster each round.
+<!-- The second dotop trailer, 1080×1920, 79 s, with no music: only the sounds of the interface. Like trailer.html,
+     everything is a function of time: renderAt(t) puts every layer where it is at second t, so render.mjs (CUT=2) can
+     step through it frame by frame. Footage comes from shots2/ (seed2.mjs, capture2.mjs, capture2-comment.mjs,
+     capture2-reviews.mjs, capture2-publish.mjs), the clock from timeline2.js. Built around a tool, «Кадр»: a feed of
+     tools, sites and one game; a player types the bug she found under the post and sends it; her comment, highlighted,
+     lifts off and slowly comes down into the «Отзывы» of its author's ИИ-мир; one tap on «Разобрать» and, close up, a
+     wave runs down the list and tags every comment while the filters count them, a second one gathers them under their
+     kinds and lets the noise go; the six bugs fly into one AI task, the AI fixes them as a stack of code, and the fix
+     goes out at once as update 2.0.1; then the loop — one phone in the middle, a ribbon running round it through five
+     capsules, faster each round.
      The vector layer: the mark drawn stroke by stroke, ribbons that wipe between worlds, outlined words running
      behind the phone, icons drawing themselves at its sides, focus brackets and caption underlines.
      ?t=17 shows one moment, ?play plays it. -->
@@ -108,9 +111,8 @@
   #strip { position: absolute; left: 0; top: 0; width: 640px; }
   .card { position: relative; width: 640px; height: 1212.8px; overflow: hidden; }
   .card img { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; }
-  #morph, #hero, #pageMorph { position: absolute; overflow: hidden; background-repeat: no-repeat; }
-  #dim, #sheetDim { position: absolute; inset: 0; background: #000; opacity: 0; }
-  #runBar { position: absolute; height: 10px; border-radius: 5px; background: linear-gradient(90deg, #a78bfa, #67e8f9); box-shadow: 0 0 18px rgba(167, 139, 250, .8); }
+  #morph, #hero { position: absolute; overflow: hidden; background-repeat: no-repeat; }
+  #dim { position: absolute; inset: 0; background: #000; opacity: 0; }
   .finger { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; background: rgba(255,255,255,.32); box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 26px rgba(0,0,0,.35); opacity: 0; z-index: 30; }
   .ring { position: absolute; border-radius: 50%; border: 5px solid #fff; opacity: 0; z-index: 29; }
   #burst { position: absolute; width: 230px; height: 230px; margin: -115px 0 0 -115px; color: #fff; opacity: 0; z-index: 28; filter: drop-shadow(0 0 18px rgba(255, 46, 99, .95)) drop-shadow(0 10px 30px rgba(0, 0, 0, .5)); }
@@ -127,19 +129,51 @@
   .br.violet::before { background: rgba(185, 163, 255, .1); }
   .br.violet i { border-color: #c9b6ff; filter: drop-shadow(0 0 10px rgba(167, 139, 250, .85)); }
 
-  /* «Разбор с ИИ»: comment chips fly out of the phone into bins; the noise dissolves */
-  .bin { position: absolute; width: 380px; height: 340px; box-sizing: border-box; border-radius: 40px; border: 3px dashed currentColor; background: rgba(14, 14, 20, .82); box-shadow: 0 30px 80px rgba(0,0,0,.55); opacity: 0; z-index: 41; }
-  .bin .bh { position: absolute; left: 24px; right: 24px; top: 22px; display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 850; color: #fff; }
-  .bin .bh b { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: currentColor; }
-  .bin .bh b .i { color: #0b0b0c; font-size: 30px; stroke-width: 2.6; }
-  .bin .bh .lbl { color: #fff; }
-  .bin .cnt { margin-left: auto; font-family: var(--mono); font-size: 40px; font-weight: 800; }
-  .bin.bug { color: #ff6b7d; } .bin.idea { color: #ffb03b; } .bin.improve { color: #3ddc84; } .bin.noise { color: #8a8f98; }
-  .bin .gone { position: absolute; left: 24px; bottom: 22px; font-size: 25px; font-weight: 700; color: rgba(255,255,255,.5); }
-  .cm { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 14px; height: 80px; padding: 0 28px 0 12px; border-radius: 40px; background: rgba(30, 31, 36, .97); border: 2px solid rgba(255,255,255,.14); box-shadow: 0 18px 40px rgba(0,0,0,.5); font-size: 30px; font-weight: 700; white-space: nowrap; opacity: 0; z-index: 44; transform-origin: 50% 50%; }
-  .cm i { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; font-style: normal; font-size: 19px; font-weight: 900; color: #1b1030; background: #d8c8ff; }
-  .cm.bug { border-color: rgba(255, 107, 125, .6); } .cm.idea { border-color: rgba(255, 176, 59, .6); } .cm.improve { border-color: rgba(61, 220, 132, .6); }
-  .dust { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 3px; background: #9aa0aa; opacity: 0; z-index: 45; }
+  /* ИИ-мир, the author's «Отзывы»: the list drawn in the site's own look over ws-reviews.png, so the AI can sort it in
+     place. Page points, scaled to the screen like the shots. */
+  #wsView { position: absolute; inset: 0; overflow: hidden; }
+  #rlist, #deck { position: absolute; left: 0; top: 0; width: 390px; transform-origin: 0 0; color: #f1f4ec; }
+  .rl-bg, .rl-filters { position: absolute; left: 0; width: 390px; background: #0c0e0d radial-gradient(rgba(185, 163, 255, .07) 1px, transparent 1.5px) 0 0 / 22px 22px; }
+  .rl-filters { display: flex; align-items: center; gap: 6px; padding: 0 16px; box-sizing: border-box; overflow: hidden; }
+  .rl-filters span { flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 12px; box-sizing: border-box; border-radius: 99px; background: #151917; color: rgba(241, 244, 236, .66); font-size: 13px; font-weight: 700; white-space: nowrap; transform-origin: 50% 50%; }
+  .rl-filters span b { margin-left: 5px; color: rgba(241, 244, 236, .42); font-variant-numeric: tabular-nums; }
+  .rl-filters span.on { background: #b9a3ff; color: #17112b; }
+  .rl-filters span.on b { color: inherit; opacity: .7; }
+  .rl-filters span.noise { background: transparent; border: 1px dashed rgba(241, 244, 236, .22); }
+  .rl-filters .dot { width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tag); }
+  .rl-row { position: absolute; left: 0; top: 0; width: 358px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-sizing: border-box; border-radius: 14px; background: #151917; transform-origin: 50% 50%; }
+  .rl-row .bar { position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tag); transform: scaleY(0); }
+  .rl-main { flex: 1; display: grid; gap: 3px; min-width: 0; }
+  .rl-top { display: flex; align-items: center; gap: 6px; }
+  .rl-top b { font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+  .rl-top small { margin-left: auto; color: rgba(241, 244, 236, .42); font-size: 11.5px; white-space: nowrap; }
+  .rl-main p { margin: 0; font-size: 14px; line-height: 1.4; }
+  .rl-row > .i { flex: none; font-size: 18px; color: rgba(241, 244, 236, .42); }
+  .ai-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 7px; background: color-mix(in srgb, var(--tag) 16%, transparent); color: color-mix(in srgb, var(--tag) 75%, #f1f4ec); font-size: 11.5px; font-weight: 750; white-space: nowrap; }
+  .ai-tag .i { width: 13px; height: 13px; color: var(--tag); stroke-width: 2.4; }
+  .ai-prio { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 7px; background: rgba(255, 107, 125, .18); color: #ff8a96; font-size: 11px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
+  .rl-row .flash, .rl-row .gold { position: absolute; inset: 0; border-radius: 14px; opacity: 0; pointer-events: none; }
+  .rl-row .flash { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tag) 30%, transparent) 45%, transparent); }
+  .rl-row .gold { background: rgba(255, 176, 59, .1); box-shadow: inset 0 0 0 1.5px rgba(255, 176, 59, .85), 0 0 18px rgba(255, 176, 59, .3); }
+  .rl-head, .rl-batch, .rl-scan { z-index: 3; }
+  .rl-head { position: absolute; left: 20px; top: 0; display: flex; align-items: center; gap: 7px; height: 26px; color: var(--tag); font-size: 12.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .rl-head .i { font-size: 15px; stroke-width: 2.3; }
+  .rl-head em { font-style: normal; color: rgba(241, 244, 236, .6); letter-spacing: 0; }
+  .rl-head small { margin-left: 4px; color: rgba(241, 244, 236, .42); font-size: 11px; font-weight: 650; letter-spacing: .02em; text-transform: none; }
+  .rl-batch { position: absolute; left: 16px; top: 0; width: 358px; height: 46px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; background: #b9a3ff; color: #17112b; font-size: 14.5px; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(167, 139, 250, .35); }
+  .rl-batch .i { font-size: 17px; stroke-width: 2.3; }
+  .rl-scan { position: absolute; left: 0; top: 0; width: 390px; height: 70px; background: linear-gradient(180deg, rgba(185, 163, 255, 0), rgba(185, 163, 255, .14)); pointer-events: none; }
+  .rl-scan::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 1px; background: linear-gradient(90deg, rgba(185, 163, 255, 0), #c9b6ff 20%, #67e8f9 80%, rgba(103, 232, 249, 0)); box-shadow: 0 0 12px rgba(185, 163, 255, .9); }
+  .rl-scan span { position: absolute; right: 20px; bottom: 7px; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; background: #b9a3ff; color: #17112b; font-size: 11.5px; font-weight: 800; }
+  .rl-scan span .i { font-size: 12px; stroke-width: 2.4; }
+  #wsDock, #formHeadA, #formHeadB, #formX { position: absolute; left: 0; top: 0; background-repeat: no-repeat; background-size: 640px 1308px; }
+  #deck .rl-row { box-shadow: 0 14px 34px rgba(0, 0, 0, .55); }
+  #bubbleGlow { position: absolute; border-radius: 40px; box-shadow: 0 0 0 4px rgba(255, 255, 255, .85), 0 0 50px rgba(185, 163, 255, .9); opacity: 0; }
+  /* Мира's comment on its way from her phone to the author's */
+  #flyer { position: absolute; left: 0; top: 0; border-radius: 26px; background-color: rgb(21, 25, 23); background-repeat: no-repeat; transform-origin: 50% 50%; visibility: hidden; }
+  #flyer::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 176, 59, .1); box-shadow: inset 0 0 0 4px rgba(255, 176, 59, .85); }
+  /* Captions over the phone that came close sit on a scrim */
+  #capScrim { position: absolute; left: 0; right: 0; top: 0; height: 470px; background: linear-gradient(180deg, rgba(6, 4, 13, .97) 0%, rgba(6, 4, 13, .97) 85%, rgba(6, 4, 13, 0) 100%); opacity: 0; }
 
   /* ИИ-мир: a stack of code panels, one per fixed file */
   .panel { position: absolute; left: 80px; top: 0; width: 920px; box-sizing: border-box; border-radius: 34px; background: rgba(13, 11, 22, .97); border: 2px solid rgba(201, 182, 255, .5); box-shadow: 0 40px 100px rgba(0,0,0,.65), 0 0 60px rgba(167, 139, 250, .25); overflow: hidden; opacity: 0; transform-origin: 50% 0; z-index: 42; }
@@ -155,17 +189,6 @@
   .panel .row.del { background: rgba(255, 92, 110, .14); } .panel .row.del .s { color: #ff6b7d; } .panel .row.del .c { text-decoration: line-through; text-decoration-color: rgba(255, 107, 125, .6); }
   .panel .row.hunk .c { color: #7fe3ff; }
   .panel .tag { position: absolute; right: 26px; bottom: 22px; display: inline-flex; align-items: center; gap: 10px; height: 54px; padding: 0 22px; border-radius: 27px; background: rgba(61, 220, 132, .16); color: #3ddc84; font-size: 26px; font-weight: 800; }
-
-  /* Update kinds and the capsule with its measures */
-  .kind { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 16px; height: 88px; padding: 0 34px 0 16px; border-radius: 30px; background: rgba(18, 18, 22, .95); border: 3px solid currentColor; box-shadow: 0 24px 60px rgba(0,0,0,.55); font-size: 36px; font-weight: 850; white-space: nowrap; opacity: 0; z-index: 43; }
-  .kind span { color: #fff; }
-  .kind b { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; background: currentColor; }
-  .kind b .i { color: #0b0b0c; font-size: 32px; stroke-width: 2.6; }
-  #capsule { position: absolute; left: 0; top: 0; width: 960px; height: 550px; border-radius: 26px; background-size: cover; background-position: center; box-shadow: 0 40px 110px rgba(0,0,0,.7); opacity: 0; z-index: 44; transform-origin: 0 0; }
-  #measure { position: absolute; inset: 0; opacity: 0; z-index: 45; }
-  #measure .ml { position: absolute; display: inline-flex; align-items: center; height: 56px; padding: 0 22px; border-radius: 28px; background: #ffd23f; color: #1a1300; font-family: var(--mono); font-size: 30px; font-weight: 800; white-space: nowrap; }
-  #measure .note { position: absolute; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: 750; color: rgba(255,255,255,.85); }
-  #measure .note b { color: #ffd23f; }
 
   /* The player's notification */
   #notice { position: absolute; left: 120px; top: 640px; width: 840px; display: flex; gap: 22px; padding: 26px 30px; box-sizing: border-box; border-radius: 40px; background: rgba(38, 38, 42, .94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 90px rgba(0,0,0,.6); opacity: 0; z-index: 46; }
@@ -199,14 +222,6 @@
   #slide { position: absolute; left: 0; overflow: hidden; background: rgb(21, 25, 23); }
   #slide img { position: absolute; left: 0; width: 640px; height: 1308px; }
   #postedGlow { position: absolute; border-radius: 28px; background: rgba(255, 176, 59, .22); box-shadow: 0 0 0 3px rgba(255, 176, 59, .55); opacity: 0; }
-  /* The author's phone: a notification at the top */
-  #banner { position: absolute; left: 16px; top: 16px; width: 608px; display: flex; gap: 18px; padding: 20px 22px; box-sizing: border-box; border-radius: 34px; background: rgba(44, 44, 48, .97); box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.1); opacity: 0; z-index: 30; }
-  #banner .nmark { flex: none; width: 64px; height: 64px; border-radius: 17px; background: var(--ink); color: #0b0c0c; display: grid; place-items: center; }
-  #banner .nmark svg { width: 46px; height: 46px; }
-  #banner .ntop { display: flex; justify-content: space-between; font-size: 22px; font-weight: 800; color: rgba(255,255,255,.95); }
-  #banner .ntop small { color: rgba(255,255,255,.5); font-size: 20px; font-weight: 600; }
-  #banner p { margin: 4px 0 0; font-size: 24px; font-weight: 600; line-height: 1.3; color: rgba(255,255,255,.88); }
-  #banner p b { color: #fff; }
 
   /* Ribbon wipes between worlds and the ribbons that cross the logo */
   #wipe > svg, #sweep > svg { position: absolute; inset: 0; overflow: visible; }
@@ -226,7 +241,6 @@
   <div class="layer" id="code"></div>
   <div class="layer" id="words"></div>
   <div class="layer" id="logo"></div>
-  <div class="layer" id="caps"></div>
   <div class="layer" id="wave"></div>
 
   <div id="phone">
@@ -236,6 +250,7 @@
       <div id="app"></div>
     </div>
   </div>
+  <div class="layer" id="caps"><div id="capScrim"></div></div>
   <div class="layer" id="fx"></div>
   <div class="layer" id="outro"></div>
   <div class="layer" id="wipe"></div>
@@ -251,7 +266,7 @@
 </svg>
 
 <script type="module">
-import { T, DURATION, FPS, loop, SORT_FIRST, SORT_STEP, KIND_STEP, swaps, COMMENT, TYPING } from './timeline2.js';
+import { T, DURATION, FPS, loop, swaps, COMMENT, TYPING, REVIEWS, SCAN } from './timeline2.js';
 import { icon, logoMark } from '../../site/src/icons.js';
 
 const shots = JSON.parse(await (await fetch('./shots2/capture.json')).text());
@@ -294,7 +309,9 @@ function dash(path, tail, head) {
   path.style.strokeDashoffset = (-tail * 100).toFixed(2);
 }
 function float(t) {
-  const live = seg(t, T.phoneIn + 0.9, T.phoneIn + 1.7) * (1 - 0.6 * seg(t, T.loop, T.loop + 0.8)) * (1 - seg(t, T.outro - 0.1, T.outro + 0.4));
+  // The phone holds still while Мира's comment travels and the list is sorted, so what flies lands where it should.
+  const calm = seg(t, T.lift - 0.5, T.lift) * (1 - seg(t, T.fly + 1.0, T.fly + 1.8));
+  const live = seg(t, T.phoneIn + 0.9, T.phoneIn + 1.7) * (1 - 0.6 * seg(t, T.loop, T.loop + 0.8)) * (1 - seg(t, T.outro - 0.1, T.outro + 0.4)) * (1 - calm);
   return { live, x: Math.sin(t * 0.52) * 18 * live, y: Math.sin(t * 0.71 + 1) * 14 * live, ry: Math.sin(t * 0.6) * 7 * live, rx: Math.cos(t * 0.47) * 3.5 * live };
 }
 
@@ -360,7 +377,7 @@ for (let col = 0; col < 4; col += 1) {
 /* Outlined words behind the phone: what the feed holds at the moment, then the part of the loop */
 const marqueeSegs = [
   ['ИНСТРУМЕНТЫ', T.feed, T.swipes[1]], ['САЙТЫ', T.swipes[1], T.swipes[2]], ['ИГРЫ', T.swipes[2], T.swipes[3]], ['САЙТЫ', T.swipes[3], T.grid],
-  ['ЛЕНТА', T.grid, T.comments], ['ОТЗЫВЫ', T.comments, T.ai], ['ИИ-РЕДАКТОР', T.ai, T.update, 'violet'], ['ОБНОВЛЕНИЯ', T.update, T.loop]
+  ['ЛЕНТА', T.grid, T.comments], ['ОТЗЫВЫ', T.comments, T.fly], ['ИИ-РЕДАКТОР', T.fly, T.update, 'violet'], ['ОБНОВЛЕНИЯ', T.update, T.loop]
 ];
 const marquees = marqueeSegs.map(([word, a, b, tone], index) => {
   const node = el('div', `mq ${tone || ''}`, Array.from({ length: 4 }, () => `<span>${word}</span>`).join(''));
@@ -372,8 +389,8 @@ const marquees = marqueeSegs.map(([word, a, b, tone], index) => {
 const glyphSegs = [
   ['image', T.feed, T.swipes[0], 'R', '#ffb03b'], ['code', T.swipes[0], T.swipes[1], 'L', '#ffb03b'], ['globe', T.swipes[1], T.swipes[2], 'R', '#ff8a5b'],
   ['gamepad', T.swipes[2], T.swipes[3], 'L', '#66c0f4'], ['monitor', T.swipes[3], T.grid, 'R', '#ff8a5b'], ['grid', T.grid, T.comments, 'L', '#ffb03b'],
-  ['comment', T.comments, T.swap, 'R', '#ff7a8a'], ['bell', T.swap, T.sort, 'L', '#ffb03b'], ['bug', T.sorted, T.ai, 'L', '#ff7a8a'], ['rows', T.list, T.major, 'R', '#ffd23f'],
-  ['rocket', T.major, T.feedBack, 'L', '#ffd23f'], ['bell', T.feedBack, T.loop, 'R', '#ffd23f']
+  ['comment', T.comments, T.lift, 'R', '#ff7a8a'], ['sparkle', T.turn + 0.2, T.run, 'L', '#c9b6ff'], ['code', T.fly + 0.5, T.code, 'R', '#c9b6ff'],
+  ['rocket', T.update, T.feedBack, 'L', '#ffd23f'], ['bell', T.feedBack, T.loop, 'R', '#ffd23f']
 ];
 const glyphs = glyphSegs.map(([name, a, b, side, color], index) => {
   const node = el('div', 'glyph', icon(name));
@@ -397,7 +414,6 @@ const sweepPaths = { A: [...sweep.querySelectorAll('.swA')], B: [...sweep.queryS
 const WIPE = { a: [-300, 2250], b: [1400, -300] };
 const wipeDir = (() => { const dx = WIPE.b[0] - WIPE.a[0], dy = WIPE.b[1] - WIPE.a[1], length = Math.hypot(dx, dy); return { nx: -dy / length, ny: dx / length }; })();
 const wipeKinds = {
-  ai: { at: T.ai, lead: '#a48bff', a: '#3b1d8f', b: '#8b5cf6' },
   update: { at: T.update, lead: '#ffa27a', a: '#ff2e63', b: '#ffb03b' }
 };
 const line = offset => `M ${(WIPE.a[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.a[1] + wipeDir.ny * offset).toFixed(1)} L ${(WIPE.b[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.b[1] + wipeDir.ny * offset).toFixed(1)}`;
@@ -439,12 +455,11 @@ const captions = [
   { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Поддержи то, что [зацепило]', sub: 'Двойной тап — и автор видит отклик', at: T.tap - 0.45, until: T.swipes[2] - 0.2, keepKicker: true },
   { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Игра — с обложкой [как в Steam]', sub: 'Кнопка «В Steam» прямо на карточке', at: T.swipes[2] - 0.2, until: T.grid - 0.25, keepKicker: true },
   { kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — пост раскроется', at: T.grid, until: T.comments - 0.2 },
-  { kicker: 'ОТЗЫВ', icon: 'comment', color: '#ff7a8a', title: 'Нашёл баг — [напиши автору]', sub: 'Отзыв прямо под постом', at: T.comments, until: T.swap, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
-  { kicker: 'АВТОР', icon: 'bell', color: '#ffb03b', title: 'Автор узнаёт [в ту же секунду]', sub: 'Уведомление — и он уже в отзывах', at: T.swap + 0.25, until: T.feedback - 0.2 },
-  { kicker: 'РАЗБОР С ИИ', icon: 'comment', color: '#ff7a8a', title: 'ИИ разбирает отзывы [за секунды]', sub: 'Баги, идеи, улучшения — шум уходит', sub2: 'Все баги — одной задачей ИИ', sub2At: T.bugsTap, at: T.feedback, until: T.ai - 0.3, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
-  { kicker: 'ИИ-РЕДАКТОР', icon: 'code', color: '#c9b6ff', title: 'ИИ чинит баги [в твоём коде]', flow: [['comment', 'Отзывы'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.ai + 0.3, until: T.update - 0.3, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
-  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Фикс, апдейт или [крупный релиз]', sub: 'Своя капсула, как в Steam', sub2: 'Старые обновления — под туманом', sub2At: T.list + 0.1, at: T.update + 0.3, until: T.feedBack - 0.2, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
-  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Исправление — [сразу в ленте]', sub: 'Мире +15 искр за отзыв', at: T.feedBack - 0.2, until: T.loop - 0.3, keepKicker: true, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
+  { kicker: 'ОТЗЫВ', icon: 'comment', color: '#ff7a8a', title: 'Нашёл баг — [напиши автору]', sub: 'Отзыв прямо под постом', at: T.comments, until: T.lift + 0.1, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
+  { kicker: 'ИИ-МИР', icon: 'sparkle', color: '#c9b6ff', title: 'Отзыв летит [в ИИ-мир]', sub: 'Автор видит его в «Отзывах» проекта', at: T.lift + 0.35, until: T.run - 0.3, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { kicker: 'РАЗБОР С ИИ', icon: 'sparkle', color: '#c9b6ff', title: 'Одна кнопка — [всё по полочкам]', sub: 'Баги, рекомендации, улучшения — шум уходит', sub2: 'Все баги — одной задачей ИИ', sub2At: T.grouped, at: T.run - 0.3, until: T.fly + 0.2, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { kicker: 'ИИ-РЕДАКТОР', icon: 'code', color: '#c9b6ff', title: 'ИИ чинит баги [в твоём коде]', flow: [['comment', 'Отзывы'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.fly + 0.4, until: T.update - 0.3, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
+  { kicker: 'ОБНОВЛЕНИЕ', icon: 'rocket', color: '#ffd23f', title: 'Починил — [сразу в ленту]', sub: 'Капсула, версия, текст от ИИ', sub2: 'Мире +15 искр за отзыв', sub2At: T.notice, at: T.update + 0.2, until: T.loop - 0.3, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
   { kicker: 'ЦИКЛ', icon: 'refresh', color: '#ffd23f', title: 'Круг за кругом — [проект лучше]', sub: 'Утилита, сайт или игра растёт на отзывах', at: T.loop + 0.4, until: T.outro - 0.1, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' }
 ];
 for (const caption of captions) {
@@ -468,52 +483,75 @@ const grid2 = img('grid2'), grid3 = img('grid3');
 const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = 'url(./shots2/card-pulse.png)';
 const dim = el('div'); dim.id = 'dim';
 const hero = el('div'); hero.id = 'hero'; set(hero, { backgroundImage: 'url(./shots2/cover-kadr.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
-const postTop = img('post-top');
 const postTopPlayer = img('post-top-player'), commentList = img('comment-list'), commentTyped = img('comment-typed'), commentSent = img('comment-sent');
 const typing = el('div', '', '<span></span><i></i>'); typing.id = 'typing';
 const slide = el('div', '', '<img src="./shots2/comment-list.png">'); slide.id = 'slide';
 const postedNew = img('comment-sent'), postedGlow = el('div'); postedGlow.id = 'postedGlow';
-const banner = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop · Кадр</span><small>сейчас</small></div><p><b>Мира Котова</b> оставила отзыв: ${COMMENT}</p></div>`); banner.id = 'banner';
 const loopShots = ['card-kadr-updated', 'comment-sent', 'fb-after', 'task-mid', 'update-form'].map(name => img(name));
 const loopChrome = img('chrome-feed');
-const sheetDim = el('div'); sheetDim.id = 'sheetDim';
-const fbBefore = img('fb-before'), fbRunning = img('fb-running'), fbAfter = img('fb-after'), fbBugs = img('fb-bugs'), fbTask = img('fb-task');
-const runBar = el('div'); runBar.id = 'runBar';
+// The author's «Отзывы»: the shot, the list drawn over it, the tab bar kept on top while the page scrolls
+const wsView = el('div'), wsShot = img('ws-reviews'), rlist = el('div'), wsDock = el('div');
+wsView.id = 'wsView'; rlist.id = 'rlist'; wsDock.id = 'wsDock';
+set(wsDock, { top: `${738 * K}px`, width: '640px', height: `${59 * K}px`, backgroundImage: 'url(./shots2/ws-reviews.png)', backgroundPosition: `0 ${-738 * K}px` });
+wsView.append(wsShot, rlist, wsDock);
 const taskTop = img('task-top'), taskMid = img('task-mid'), taskBottom = img('task-bottom');
-const updateForm = img('update-form');
-const updFolded = img('updates-folded'), updFog = img('updates-fog'), updOpen = img('updates-open'), updMajor = img('updates-major');
-const pageMorph = el('div'); pageMorph.id = 'pageMorph'; set(pageMorph, { backgroundImage: 'url(./shots2/capsule-major.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
-const updatePage = img('update-page');
+const bubbleGlow = el('div'); bubbleGlow.id = 'bubbleGlow';
+const deck = el('div'); deck.id = 'deck'; set(deck, { transform: `scale(${K})` });
+// The update form and its bottom: while it scrolls, the top of the sheet and its ✕ stay where they are.
+const FORM = { top: 88, delta: R.form.title.y - R.formBottom.title.y, close: { x: 336, y: 75, w: 44, h: 44 } };
+const updateForm = img('update-form'), formBottom = img('update-form-bottom');
+const formHeadA = el('div'), formHeadB = el('div'), formX = el('div');
+formHeadA.id = 'formHeadA'; formHeadB.id = 'formHeadB'; formX.id = 'formX';
+set(formHeadA, { width: '640px', height: `${FORM.top * K}px`, backgroundImage: 'url(./shots2/update-form.png)' });
+set(formHeadB, { width: '640px', height: `${FORM.top * K}px`, backgroundImage: 'url(./shots2/update-form-bottom.png)' });
+set(formX, { left: `${FORM.close.x * K}px`, top: `${FORM.close.y * K}px`, width: `${FORM.close.w * K}px`, height: `${FORM.close.h * K}px`, backgroundImage: 'url(./shots2/update-form-bottom.png)', backgroundPosition: `${-FORM.close.x * K}px ${-FORM.close.y * K}px` });
 const updated = img('card-kadr-updated'), chrome2 = img('chrome-feed');
 const activity = img('player-activity');
 const finger1 = el('div', 'finger'), finger2 = el('div', 'finger'), ring = el('div', 'ring');
 const bracket = el('div', 'br', '<i></i><i></i><i></i><i></i>');
 const burst = el('div', '', icon('up')); burst.id = 'burst';
 const sparks = Array.from({ length: 10 }, () => el('div', 'spark'));
-app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTopPlayer, commentList, commentTyped, typing, commentSent, slide, postedNew, postedGlow, postTop, sheetDim, fbBefore, fbRunning, runBar, fbAfter, fbBugs, fbTask, taskTop, taskMid, taskBottom, updateForm, updFolded, updFog, updOpen, updMajor, updatePage, pageMorph, updated, chrome2, activity, ...loopShots, loopChrome, banner, bracket, ring, finger1, finger2, burst, ...sparks);
+app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTopPlayer, commentList, commentTyped, typing, commentSent, slide, postedNew, postedGlow, wsView, taskTop, taskMid, taskBottom, bubbleGlow, deck, updated, chrome2, activity, updateForm, formBottom, formHeadA, formHeadB, formX, ...loopShots, loopChrome, bracket, ring, finger1, finger2, burst, ...sparks);
 
-/* «Разбор с ИИ»: bins beside the phone and the comments that fly into them */
+/* ИИ-мир, the author's «Отзывы» of «Кадр»: the comments drawn in the site's own look over ws-reviews.png, so the AI
+   can sort them in place — newest first, Мира's on top once it has come down; the AI's tags and the filters that count
+   them, the heads of the kinds, «В работу ИИ», and the band of the wave that reads the list. */
 const fx = $('#fx');
-const binSpecs = { bug: ['bug', 'Баги', 40, 700], idea: ['bulb', 'Идеи', 660, 700], improve: ['wand', 'Улучшения', 40, 1230], noise: ['eyeOff', 'Шум', 660, 1230] };
-const bins = Object.fromEntries(Object.entries(binSpecs).map(([kind, [iconName, label, x, y]]) => {
-  const node = el('div', `bin ${kind}`, `<div class="bh"><b>${icon(iconName)}</b><span class="lbl">${label}</span><span class="cnt">0</span></div>${kind === 'noise' ? '<div class="gone">скрыт из разбора</div>' : ''}`);
-  set(node, { left: `${x}px`, top: `${y}px` });
-  fx.append(node);
-  return [kind, { node, x, y, count: node.querySelector('.cnt') }];
-}));
-const sortComments = [
-  ['bug', 'МК', 'Экспорт обрезает тень'], ['noise', 'ПО', '🔥🔥🔥'], ['bug', 'ВЛ', 'Вставка на Windows не работает'], ['idea', 'ПО', 'Экспорт сразу в GIF'],
-  ['noise', 'НР', 'го ещё'], ['bug', 'ТА', 'Скрины размытые на ретине'], ['improve', 'ВЛ', 'Тень мягче, как в macOS'], ['noise', 'ГС', 'Подпишись на мой канал'],
-  ['bug', 'ТА', 'Подпись пропадает'], ['idea', 'ГС', 'Свои пресеты фонов'], ['improve', 'ДК', 'Отступ вводить числом'], ['noise', 'ВЛ', 'лайк']
-];
-const flights = sortComments.map(([kind, initials, text], index) => {
-  const node = el('div', `cm ${kind}`, `<i>${initials}</i>${text}`);
-  fx.append(node);
-  const land = T.sort + SORT_FIRST + index * SORT_STEP;
-  const nth = sortComments.slice(0, index).filter(([other]) => other === kind).length;
-  const dust = kind === 'noise' ? Array.from({ length: 9 }, () => { const piece = el('div', 'dust'); fx.append(piece); return piece; }) : [];
-  return { node, kind, land, nth, dust, from: appToStage(110 + (index % 3) * 85, 330 + (index % 4) * 95) };
+const WS = R.wsReviews;
+const LT = WS.rows[0].y;                                  // where the list starts on the page
+const ZOOM = { scale: 1.4, y: -87.9 };                    // close up: app point 125 comes to stage y 520, under the captions
+const TAGS = { bug: ['Баги', 'Баг', 'bug', '#ff6b7d'], idea: ['Рекомендации', 'Рекомендация', 'bulb', '#ffd23f'], improve: ['Улучшения', 'Улучшение', 'wand', '#c4f56f'], praise: ['Похвала', 'Похвала', 'heart', '#ff8fc7'] };
+const NOISE = '#8a8f98';
+const noiseName = text => (/^Подпишись/.test(text) ? 'Спам' : /^мем/.test(text) ? 'Мем или шутка' : 'Просто реакция');
+const listBg = el('div', 'rl-bg');
+set(listBg, { top: `${LT - 7}px`, height: '2400px', backgroundPosition: `0 ${-(LT - 7)}px` });
+const filterSpecs = [['all', 'Все'], ...Object.entries(TAGS).map(([kind, [many]]) => [kind, many]), ['noise', 'Шум']];
+const filters = el('div', 'rl-filters', filterSpecs.map(([kind, label]) => `<span class="${kind === 'all' ? 'on' : kind === 'noise' ? 'noise' : ''}" style="--tag:${TAGS[kind]?.[3] || NOISE}">${kind === 'all' ? '' : '<i class="dot"></i>'}${label}<b>${kind === 'all' ? REVIEWS.length : 0}</b></span>`).join(''));
+set(filters, { top: `${WS.kinds.y - 4}px`, height: `${WS.kinds.h + 8}px`, backgroundPosition: `0 ${-(WS.kinds.y - 4)}px` });
+const filterChips = Object.fromEntries([...filters.children].map((chip, index) => [filterSpecs[index][0], { node: chip, count: chip.querySelector('b') }]));
+rlist.append(listBg, filters);
+const rows = REVIEWS.map(([name, time, text, kind, important], index) => {
+  const tag = TAGS[kind];
+  const chip = `<span class="ai-tag">${icon(tag ? tag[2] : 'eyeOff')}${tag ? tag[1] : noiseName(text)}</span>`;
+  const node = el('div', 'rl-row', `<i class="bar"></i><div class="rl-main"><div class="rl-top"><b>${name}</b>${chip}${important ? '<span class="ai-prio">Важно</span>' : ''}<small>${time}</small></div><p>${text}</p></div>${icon('more')}<i class="flash"></i>${index === 0 ? '<i class="gold"></i>' : ''}`);
+  node.style.setProperty('--tag', tag ? tag[3] : NOISE);
+  rlist.append(node);
+  return { node, kind, important: Boolean(important), index, chip: node.querySelector('.ai-tag'), prio: node.querySelector('.ai-prio'), bar: node.querySelector('.bar'), flash: node.querySelector('.flash'), gold: node.querySelector('.gold') };
 });
+const heads = Object.entries(TAGS).map(([kind, [many, , iconName, color]]) => {
+  const node = el('div', 'rl-head', `${icon(iconName)}<span>${many}</span><em>${rows.filter(row => row.kind === kind).length}</em>${kind === 'bug' ? '<small>важные сверху</small>' : ''}`);
+  node.style.setProperty('--tag', color);
+  rlist.append(node);
+  return { node, kind };
+});
+const bugCount = rows.filter(row => row.kind === 'bug').length;
+const batchButton = el('div', 'rl-batch', `${icon('sparkle')}В работу ИИ: ${bugCount} отзывов · баги`);
+const scanBand = el('div', 'rl-scan', `<span>${icon('sparkle')}ИИ читает</span>`);
+rlist.append(batchButton, scanBand);
+
+/* Мира's comment on its way from her list to the author's: a cut of comment-sent.png */
+const flyer = el('div'); flyer.id = 'flyer'; flyer.style.backgroundImage = 'url(./shots2/comment-sent.png)';
+fx.append(flyer);
 
 /* ИИ-мир: one panel per fixed file */
 const files = [
@@ -534,21 +572,6 @@ const panels = files.map((file, index) => {
   const diff = R.taskMid.diffs[index];
   return { node, rows: [...node.querySelectorAll('.row')], tag: node.querySelector('.tag'), from: appToStage(diff.x + diff.w / 2, diff.y) };
 });
-
-/* Updates: the five kinds, the capsule and its measures */
-const kindSpecs = [['#ff8a5b', 'bug', 'Исправления'], ['#7cc4ff', 'sparkle', 'Небольшое обновление'], ['#c4f56f', 'refresh', 'Обновление'], ['#ffd23f', 'rocket', 'Крупное обновление'], ['#c9b6ff', 'megaphone', 'Новости']];
-const kindSpots = [[40, 640], [500, 770], [40, 1090], [470, 1220], [70, 1500]];
-const kinds = kindSpecs.map(([color, iconName, label], index) => { const node = el('div', 'kind', `<b>${icon(iconName)}</b><span>${label}</span>`); node.style.color = color; fx.append(node); return { node, at: T.kinds + index * KIND_STEP, pick: R.form.picks[index], spot: kindSpots[index] }; });
-const capsule = el('div'); capsule.id = 'capsule'; capsule.style.backgroundImage = 'url(./shots2/capsule-fix.jpg)';
-const CAP = { x: 60, y: 760, w: 960, h: 550 };
-const measure = el('div', '', `<svg width="1080" height="1920" style="position:absolute;inset:0"><g fill="none" stroke="#ffd23f" stroke-width="4" stroke-linecap="round">
-  <path d="M ${CAP.x} ${CAP.y - 60} H ${CAP.x + CAP.w}"/><path d="M ${CAP.x} ${CAP.y - 84} V ${CAP.y - 36} M ${CAP.x + CAP.w} ${CAP.y - 84} V ${CAP.y - 36}"/>
-  <path d="M ${CAP.x - 30} ${CAP.y} V ${CAP.y + CAP.h}"/><path d="M ${CAP.x - 54} ${CAP.y} H ${CAP.x - 6} M ${CAP.x - 54} ${CAP.y + CAP.h} H ${CAP.x - 6}"/>
-  <path d="M ${CAP.x - 14} ${CAP.y + 40} V ${CAP.y - 14} H ${CAP.x + 40} M ${CAP.x + CAP.w + 14} ${CAP.y + CAP.h - 40} V ${CAP.y + CAP.h + 14} H ${CAP.x + CAP.w - 40}"/></g></svg>
-  <span class="ml" style="left:${CAP.x + CAP.w / 2 - 95}px;top:${CAP.y - 88}px">1232 px</span><span class="ml" style="left:${CAP.x - 10}px;top:${CAP.y + CAP.h / 2 - 28}px;transform:translateX(-50%) rotate(-90deg)">706</span>
-  <div class="note" style="top:${CAP.y + CAP.h + 44}px">Капсула обновления — <b>как в Steam</b></div>`); measure.id = 'measure';
-fx.append(capsule, measure);
-const measurePaths = [...measure.querySelectorAll('path')].map(path => { const length = Math.ceil(path.getTotalLength()) + 2; path.style.strokeDasharray = length; path.style.strokeDashoffset = length; return { path, length }; });
 
 /* The player hears about it */
 const notice = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop</span><small>сейчас</small></div><p><span class="who"><i>МК</i>Мире пришло</span><br>«Кадр» 2.0.1: тень больше не обрезается — твой отзыв учли, +15 искр</p></div>`); notice.id = 'notice';
@@ -597,8 +620,47 @@ measureText.font = `400 ${16 * K}px Inter`;
 // The typed lines are one left-aligned block, centered on the stage by its widest line (number column included).
 const codeLeft = Math.round((1080 - Math.max(...codeLines.map(item => widthOf(item.node)))) / 2);
 [...codeLines.map(item => item.node), caret].forEach(node => { node.style.left = `${codeLeft}px`; });
-flights.forEach(flight => { flight.w = widthOf(flight.node); });
-kinds.forEach(kind => { kind.w = widthOf(kind.node); });
+// The list before and after the sort, in page points: newest first; then under the kinds, important first, with
+// «В работу ИИ» under the bugs. The noise keeps its place and leaves.
+let batchY = 0;
+{
+  let y = LT;
+  rows.forEach(row => { row.h = row.node.offsetHeight; row.y0 = row.y1 = y; y += row.h + 6; });
+  y = LT;
+  heads.forEach(head => {
+    head.y = y; y += 26 + 6;
+    rows.filter(row => row.kind === head.kind).sort((a, b) => Number(b.important) - Number(a.important) || a.index - b.index).forEach(row => { row.y1 = y; y += row.h + 6; });
+    if (head.kind === 'bug') { batchY = y + 4; y += 4 + 46 + 10; }
+    y += 12;
+  });
+}
+heads.forEach(head => { head.node.style.top = `${head.y}px`; });
+batchButton.style.top = `${batchY}px`;
+// Where the page is scrolled: for the first wave the filters come just under the captions (app point 125, stage 520)
+// and «Разобрать» goes up under their scrim; once sorted, the filters go under it too, the bugs and their button fill
+// the screen and the next kind peeks in at the bottom.
+const SCROLL = { scan: WS.kinds.y - 125, sorted: Math.max(batchY + 46 + 16 - 734, WS.kinds.y + WS.kinds.h - 72) };
+// The first wave reaches each comment as it passes its middle; the ones below the screen are read right after.
+const scanTop = LT - 16, scanBottom = SCROLL.scan + 734 + 30;
+let unseen = 0;
+rows.forEach(row => {
+  const middle = row.y0 + row.h / 2;
+  row.tagAt = middle < scanBottom ? T.tags + SCAN * (middle - scanTop) / (scanBottom - scanTop) : T.tags + SCAN + 0.05 * unseen++;
+});
+// The second wave: the noise leaves one after another, the rest move under their kinds from the top down.
+const movers = rows.filter(row => row.kind !== 'noise').sort((a, b) => a.y1 - b.y1);
+movers.forEach((row, order) => { row.moveAt = T.group + 0.25 + order * 0.07; row.arc = (order % 2 ? 1 : -1) * 14; });
+rows.filter(row => row.kind === 'noise').forEach((row, order) => { row.leaveAt = T.group + order * 0.08; });
+heads.forEach((head, order) => { head.at = T.group + 0.45 + order * 0.12; });
+// «В работу ИИ»: the bugs as they stand, tags and all, for the stack that flies into the AI's task.
+const deckCards = movers.filter(row => row.kind === 'bug').map(row => {
+  const node = row.node.cloneNode(true);
+  node.querySelector('.flash').remove();
+  set(node.querySelector('.bar'), { transform: 'none' });
+  if (node.querySelector('.gold')) node.querySelector('.gold').style.opacity = 1;
+  deck.append(node);
+  return { node, row };
+});
 const wordWidth = widthOf(logo1.querySelector('.lword'));
 marquees.forEach(item => { item.unit = item.node.querySelector('span').getBoundingClientRect().width + 110; });
 // The swoosh under each caption's accent words, measured once the words have their font.
@@ -664,15 +726,13 @@ function knot(t, times, values) {
 function renderAt(t) {
   const frame = Math.round(t * FPS);
 
-  /* How far the phone steps back for what flies over it */
-  const sortDim = seg(t, T.sort - 0.1, T.sort + 0.3) * (1 - seg(t, T.sorted - 0.35, T.sorted));
+  /* How far the phone steps back for the code, and how close it comes for the sort */
   const codeDim = seg(t, T.code, T.code + 0.4) * (1 - seg(t, T.aiEnd - 0.45, T.aiEnd));
-  const kindDim = seg(t, T.kinds - 0.1, T.kinds + 0.3) * (1 - seg(t, T.capsule - 0.1, T.capsule + 0.2));
-  const capDim = seg(t, T.capsule, T.capsule + 0.35) * (1 - seg(t, T.list - 0.4, T.list));
-  const overlay = Math.max(sortDim, codeDim, kindDim, capDim);
+  const Zp = ease.inOut3(seg(t, T.zoom, T.zoom + 1.0)) * (1 - ease.inOut3(seg(t, T.fly + 0.2, T.fly + 1.1)));
+  const overlay = Math.max(codeDim, Zp);
 
   /* Backgrounds: warm, violet under the AI, Steam navy for the ecosystem; each switch happens under a wipe */
-  const violet = t >= T.ai && t < T.update ? 1 : 0;
+  const violet = t < T.update ? seg(t, T.turn, T.turn + 0.8) : 0;
   const steam = 0; // Steam's navy is not part of this cut's ending
   set($('#bgViolet'), { opacity: violet });
   set($('#bgSteam'), { opacity: steam.toFixed(3) });
@@ -699,10 +759,10 @@ function renderAt(t) {
     rainCols.forEach(col => { const travel = (t * Number(col.dataset.speed) + Number(col.dataset.offset)) % 1300; set(col, { transform: `translateY(${(-travel).toFixed(1)}px)` }); });
   }
   set($('#grain'), { transform: `translate(${-((frame * 37) % 80)}px, ${-((frame * 53) % 80)}px)` });
-  const leaks = [T.logo, T.feed, T.grid, T.comments, T.swap + 0.25, T.feedback, T.ai, T.update, T.loop, T.logo2];
+  const leaks = [T.logo, T.feed, T.grid, T.comments, T.turn + 0.3, T.zoom, T.fly, T.update, T.loop, T.logo2];
   const leak = Math.max(...leaks.map(at => Math.exp(-Math.abs(t - at) * 4) * (t >= at - 0.05 ? 1 : 0.3)));
   set($('#leak'), { opacity: (leak * 0.5).toFixed(3) });
-  const hits = [...T.words.map(at => [at, 0.16]), [T.logo2, 0.3], [T.final, 0.35]];
+  const hits = [[T.words[4], 0.16], [T.logo2, 0.3], [T.final, 0.2]];
   const flash = Math.max(0, ...hits.map(([at, strength]) => (t >= at && t < at + 0.18 ? (1 - (t - at) / 0.18) * strength : 0)));
   set($('#flash'), { opacity: flash.toFixed(3) });
 
@@ -806,22 +866,24 @@ function renderAt(t) {
     set(mtile.querySelector('svg'), { opacity: (1 - seg(t, T.phoneIn, T.phoneIn + 0.22)).toFixed(3) });
   }
 
-  /* The phone: born from the tile, steps back for the bins, the code and the capsule; gone under the last wipe */
+  /* The phone: born from the tile; dims while Мира's comment hangs over it, turns over to its author, comes close for
+     the sort, steps back for the code; shrinks into the tile at the outro */
   {
     const born = seg(t, T.phoneIn + 0.72, T.phoneIn + 0.85);
     const sway = float(t);
     const scenePush = 1 + 0.02 * Math.sin((t - T.feed) * 0.3);
     const tilt = Math.sin(t * 0.4) * 1.2 * sway.live;
-    const back = Math.max(sortDim * 0.05, codeDim * 0.1, capDim * 0.08, kindDim * 0.03);
-    const shade = Math.max(sortDim * 0.55, codeDim * 0.72, kindDim * 0.3, capDim * 0.65);
+    const back = codeDim * 0.1;
+    const liftShade = seg(t, T.lift, T.lift + 0.4) * (1 - seg(t, T.dock + 0.5, T.dock + 1.1));
+    const shade = Math.max(codeDim * 0.72, liftShade * 0.4);
     // The player's phone turns over and comes back as the author's.
-    const turn = seg(t, T.swap, T.swap + 0.5);
+    const turn = seg(t, T.turn, T.turn + 0.6);
     const flip = turn < 0.5 ? ease.in3(turn * 2) * 90 : -90 + ease.out3(turn * 2 - 1) * 90;
     // The loop: the phone steps back into the middle; at the outro it shrinks into the tile.
     const inLoop = ease.inOut3(seg(t, T.loop, T.loop + 0.8));
     const gather = ease.in3(seg(t, T.outro, T.outro + 0.6));
-    const y = sway.y + codeDim * 90 + lerp(0, LOOP.y - 1182.5, inLoop) + lerp(0, 600 - LOOP.y, gather);
-    const scale = lerp(1, scenePush, sway.live) * (1 - back) * lerp(1, LOOP.phone, inLoop) * lerp(1, 0.2, gather);
+    const y = sway.y + codeDim * 90 + ZOOM.y * Zp + lerp(0, LOOP.y - 1182.5, inLoop) + lerp(0, 600 - LOOP.y, gather);
+    const scale = lerp(1, scenePush, sway.live) * (1 - back) * lerp(1, ZOOM.scale, Zp) * lerp(1, LOOP.phone, inLoop) * lerp(1, 0.2, gather);
     const visible = t >= T.phoneIn + 0.72 && t < T.outro + 0.6;
     set($('#phone'), { visibility: visible ? 'visible' : 'hidden', opacity: visible ? (born * (1 - seg(t, T.outro + 0.3, T.outro + 0.6))).toFixed(3) : 0, transform: `translate(${sway.x.toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${(sway.ry + flip).toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${scale.toFixed(4)}) rotate(${tilt.toFixed(2)}deg)`, filter: shade > 0.01 ? `brightness(${(1 - shade).toFixed(3)})` : 'none' });
     const content = seg(t, T.phoneIn + 0.8, T.phoneIn + 1.15);
@@ -871,7 +933,7 @@ function renderAt(t) {
     const stepBlur = Math.sin(step * Math.PI) * 8;
     const pivot2 = centerOf(tile), pivot3 = centerOf(R.grid3.pulse);
     show(grid2, t >= T.pinch1 + 0.1 && t < T.pinch2 + 0.65, { opacity: (g2in * (1 - seg(t, T.pinch2 + 0.08, T.pinch2 + 0.4))).toFixed(3), transformOrigin: `${pivot2.x}px ${pivot2.y}px`, transform: `scale(${(lerp(1.5, 1, ease.out3(g2in)) * lerp(1, 0.68, ease.inOut3(step))).toFixed(4)})`, filter: blurOf(stepBlur) });
-    show(grid3, t >= T.pinch2 + 0.05 && t < T.feedback + 0.7, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${pivot3.x}px ${pivot3.y}px`, transform: `scale(${lerp(1.45, 1, ease.inOut3(step)).toFixed(4)})`, filter: blurOf(stepBlur) });
+    show(grid3, t >= T.pinch2 + 0.05 && t < T.turn + 0.3, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${pivot3.x}px ${pivot3.y}px`, transform: `scale(${lerp(1.45, 1, ease.inOut3(step)).toFixed(4)})`, filter: blurOf(stepBlur) });
     let fingers = null;
     for (const [a, b] of [[T.pinch1 - 0.1, T.pinch1 + 0.8], [T.pinch2 - 0.1, T.pinch2 + 0.6]]) if (t >= a && t < b + 0.2) fingers = { p: ease.inOut3(seg(t, a + 0.1, b)), fade: Math.min(seg(t, a, a + 0.12), 1 - seg(t, b, b + 0.2)) };
     if (fingers) {
@@ -898,11 +960,11 @@ function renderAt(t) {
     const heroOn = t >= T.hero && t < T.hero + 0.8;
     const rect = { x: lerp(tile.x, gallery.x, h), y: lerp(tile.y, gallery.y, h), w: lerp(tile.w, gallery.w, h), h: lerp(tile.h, gallery.h, h) };
     show(hero, heroOn, { left: `${rect.x * K}px`, top: `${rect.y * K}px`, width: `${rect.w * K}px`, height: `${rect.h * K}px`, borderRadius: `${lerp(6, 0, h) * K}px`, opacity: (1 - seg(t, T.hero + 0.65, T.hero + 0.8)).toFixed(3), boxShadow: `0 ${(20 * Math.sin(h * Math.PI)).toFixed(1)}px 60px rgba(0,0,0,${(0.5 * Math.sin(h * Math.PI)).toFixed(2)})` });
-    set(dim, { opacity: (t >= T.hero && t < T.feedback + 0.7 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
+    set(dim, { opacity: (t >= T.hero && t < T.turn + 0.3 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
     const page = ease.out5(seg(t, T.hero + 0.2, T.hero + 0.8));
     const below = (gallery.y + gallery.h) * K;
     // Мира's phone: the post, down to the comments, the field, her letters, «Отправить»
-    const playerSide = t < T.swap + 0.25;
+    const playerSide = t < T.turn + 0.3;
     const scroll = ease.inOut3(seg(t, T.comments, T.comments + 0.6));
     show(postTopPlayer, playerSide && t >= T.hero + 0.25 && t < T.comments + 0.6, { opacity: page.toFixed(3), transform: `translateY(${((1 - page) * 160 - scroll * 1308).toFixed(1)}px)`, clipPath: t < T.hero + 0.65 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none' });
     show(commentList, playerSide && t >= T.comments && t < T.type + 0.1, { transform: `translateY(${((1 - scroll) * 1308).toFixed(1)}px)` });
@@ -923,95 +985,117 @@ function renderAt(t) {
     }
     fingerAt(finger1, centerOf(C.send), { t, from: T.post }, 0.08, 0.14);
     if (playerSide && focus(C.send, t, T.post - 0.4, T.post + 0.1)) focused = true;
-    // Sent: the list makes room and her comment lands on top of it.
+    // Sent: the list makes room and her comment lands on top of it, highlighted; when it lifts off, the list closes up.
     const land = ease.inOut3(seg(t, T.post + 0.05, T.post + 0.5));
+    const close = ease.inOut3(seg(t, T.lift + 0.15, T.lift + 0.65));
     const sentOn = playerSide && t >= T.post + 0.05;
     show(commentSent, sentOn);
     const listTop = C.posted.y * K, listBottom = C.composer.y * K;
-    show(slide, sentOn && t < T.post + 0.55, { top: `${listTop.toFixed(1)}px`, width: '640px', height: `${(listBottom - listTop).toFixed(1)}px` });
-    set(slide.querySelector('img'), { top: `${(-listTop + land * C.posted.h * K).toFixed(1)}px`, clipPath: `inset(${listTop.toFixed(1)}px 0 0 0)` });
+    show(slide, sentOn && (t < T.post + 0.55 || t >= T.lift), { top: `${listTop.toFixed(1)}px`, width: '640px', height: `${(listBottom - listTop).toFixed(1)}px` });
+    set(slide.querySelector('img'), { top: `${(-listTop + land * (1 - close) * C.posted.h * K).toFixed(1)}px`, clipPath: `inset(${listTop.toFixed(1)}px 0 0 0)` });
     show(postedNew, sentOn && t < T.post + 0.55, { opacity: land.toFixed(3), transform: `translateY(${((1 - land) * -40).toFixed(1)}px)`, clipPath: `inset(${listTop.toFixed(1)}px 0 ${(1308 - (C.posted.y + C.posted.h) * K).toFixed(1)}px 0)` });
-    const glow = seg(t, T.post + 0.25, T.post + 0.45) * (1 - seg(t, T.post + 1.0, T.post + 1.5));
+    const glow = seg(t, T.post + 0.25, T.post + 0.45) * (1 - seg(t, T.lift, T.lift + 0.12));
     show(postedGlow, sentOn && glow > 0, { left: `${(C.posted.x - 6) * K}px`, top: `${(C.posted.y + 2) * K}px`, width: `${(C.posted.w + 12) * K}px`, height: `${(C.posted.h - 4) * K}px`, opacity: glow.toFixed(3) });
-    // The author's phone: his post, and Мира's comment arrives as a notification
-    show(postTop, t >= T.swap + 0.25 && t < T.feedback + 0.7, { opacity: 1, transform: 'none', clipPath: 'none' });
-    const drop = ease.outBack(seg(t, T.notify, T.notify + 0.45)), away = ease.in3(seg(t, T.open + 0.12, T.open + 0.4));
-    show(banner, t >= T.notify && t < T.open + 0.4, { opacity: (clamp(drop * 2) * (1 - away)).toFixed(3), transform: `translateY(${((1 - drop) * -190 - away * 170).toFixed(1)}px) scale(${lerp(0.94, 1, clamp(drop)).toFixed(3)})` });
-    fingerAt(finger1, { x: 330, y: 92 }, { t, from: T.open }, 0.08, 0.12);
   }
-  // «Разбор с ИИ»: the comments sheet rises, «Разобрать», the bar runs, the list comes back sorted
+  // ИИ-мир, the author's «Отзывы»: Мира's comment comes down into the list and the others make room; «Разобрать»;
+  // close up, a wave reads the list and tags every comment while the filters count them; a second wave gathers them
+  // under their kinds, important first, and lets the noise go; «В работу ИИ»
+  const wsScroll = SCROLL.scan * ease.inOut3(seg(t, T.zoom, T.zoom + 1.0)) + (SCROLL.sorted - SCROLL.scan) * ease.inOut3(seg(t, T.group + 0.2, T.grouped - 0.1));
   {
-    set(sheetDim, { opacity: (t >= T.feedback && t < T.feedback + 0.7 ? ease.out3(seg(t, T.feedback, T.feedback + 0.4)) * 0.55 : 0).toFixed(3) });
-    show(fbBefore, t >= T.feedback && t < T.run + 0.35, { transform: `translateY(${rise(t, T.feedback, 0.65).toFixed(1)}px)` });
-    fingerAt(finger1, centerOf(R.fbBefore.run), { t, from: T.run }, 0.08, 0.14);
-    if (focus(R.fbBefore.run, t, T.run - 0.45, T.run + 0.25, true)) focused = true;
-    const running = t >= T.run + 0.12 && t < T.sorted + 0.35;
-    show(fbRunning, running, { opacity: seg(t, T.run + 0.12, T.run + 0.3).toFixed(3) });
-    const bar = R.fbRunning.bar;
-    const progress = ease.inOut3(seg(t, T.run + 0.25, T.sorted - 0.1));
-    show(runBar, running && t < T.sorted + 0.1, { left: `${bar.x * K}px`, top: `${bar.y * K - 2}px`, width: `${(bar.w * K * progress).toFixed(1)}px`, opacity: (1 - seg(t, T.sorted, T.sorted + 0.1)).toFixed(3) });
-    const after = ease.out5(seg(t, T.sorted, T.sorted + 0.5));
-    show(fbAfter, t >= T.sorted && t < T.bugsTap + 0.6, { opacity: after.toFixed(3), transform: `translateY(${((1 - after) * 60).toFixed(1)}px)`, filter: blurOf((1 - after) * 8) });
-    const chip = R.fbAfter.chips[1];
-    fingerAt(finger2, centerOf(chip), { t, from: T.bugsTap }, 0.08, 0.16);
-    if (focus(chip, t, T.bugsTap - 0.4, T.bugsTap + 0.3)) focused = true;
-    const bugs = ease.out5(seg(t, T.bugsTap + 0.15, T.bugsTap + 0.6));
-    show(fbBugs, t >= T.bugsTap + 0.15 && t < T.batch + 0.7, { opacity: bugs.toFixed(3), transform: `translateX(${((1 - bugs) * 120).toFixed(1)}px)`, filter: blurOf((1 - bugs) * 10) });
-    fingerAt(finger1, centerOf(R.fbBugs.batch), { t, from: T.batch }, 0.08, 0.16);
-    if (focus(R.fbBugs.batch, t, T.batch - 0.45, T.batch + 0.25, true)) focused = true;
-    show(fbTask, t >= T.batch + 0.2 && t < T.ai, { transform: `translateY(${rise(t, T.batch + 0.2, 0.6).toFixed(1)}px)` });
-    if (focus(R.fbTask.text, t, T.batch + 0.7, T.send - 0.35, true)) focused = true;
-    fingerAt(finger2, centerOf(R.fbTask.send), { t, from: T.send }, 0.08, 0.16);
-    if (focus(R.fbTask.send, t, T.send - 0.3, T.ai - 0.3, true)) focused = true;
+    const on = t >= T.turn + 0.3 && t < T.fly + 1.0;
+    const out = ease.inOut3(seg(t, T.fly + 0.35, T.fly + 0.9));
+    show(wsView, on, { transform: `translateX(${(-out * 220).toFixed(1)}px)`, filter: out > 0.01 ? `brightness(${(1 - out * 0.55).toFixed(3)})` : 'none' });
+    if (on) {
+      set(wsShot, { transform: `translateY(${(-wsScroll * K).toFixed(1)}px)` });
+      set(rlist, { transform: `scale(${K}) translateY(${(-wsScroll).toFixed(2)}px)` });
+      const room = ease.inOut3(seg(t, T.dock + 0.15, T.dock + 0.85));
+      const arrived = seg(t, T.dock + 0.96, T.dock + 1.08);
+      const counts = { bug: 0, idea: 0, improve: 0, praise: 0, noise: 0 }, bumps = {};
+      rows.forEach(row => {
+        if (t >= row.tagAt) { counts[row.kind] += 1; bumps[row.kind] = Math.max(bumps[row.kind] || 0, Math.sin(seg(t, row.tagAt, row.tagAt + 0.25) * Math.PI)); }
+        let y = row.y0 - (row.index ? (rows[0].h + 6) * (1 - room) : 0), x = 0, scale = 1;
+        let opacity = row.index ? 1 : arrived;
+        if (row.kind === 'noise') {
+          const leave = ease.in3(seg(t, row.leaveAt, row.leaveAt + 0.5));
+          opacity *= lerp(1, 0.45, ease.out3(seg(t, row.tagAt, row.tagAt + 0.4))) * (1 - leave);
+          x = leave * 120;
+        } else {
+          const p = ease.inOut3(seg(t, row.moveAt, row.moveAt + 0.8));
+          y = lerp(y, row.y1, p);
+          x = Math.sin(p * Math.PI) * row.arc;
+          scale = 1 + Math.sin(p * Math.PI) * 0.03;
+          if (row.kind === 'bug' && t >= T.fly) opacity = 0;   // the stack takes them from here
+        }
+        set(row.node, { opacity: opacity.toFixed(3), zIndex: row.kind === 'noise' ? '1' : '2', transform: `translate(${(16 + x).toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale.toFixed(4)})` });
+        const tagIn = ease.outBack(seg(t, row.tagAt, row.tagAt + 0.35));
+        set(row.chip, { opacity: clamp(tagIn * 1.4).toFixed(3), transform: `scale(${lerp(0.4, 1, tagIn).toFixed(3)})` });
+        if (row.prio) { const p = ease.outBack(seg(t, row.tagAt + 0.12, row.tagAt + 0.47)); set(row.prio, { opacity: clamp(p * 1.4).toFixed(3), transform: `scale(${lerp(0.4, 1, p).toFixed(3)})` }); }
+        set(row.bar, { transform: `scaleY(${ease.out3(seg(t, row.tagAt, row.tagAt + 0.3)).toFixed(3)})` });
+        set(row.flash, { opacity: (Math.sin(seg(t, row.tagAt, row.tagAt + 0.5) * Math.PI) * 0.85).toFixed(3) });
+      });
+      // It lands with a flash of its gold ring, and keeps the ring until the bugs leave for the AI.
+      const flare = Math.sin(seg(t, T.dock + 0.96, T.dock + 1.4) * Math.PI);
+      rows[0].gold.style.opacity = (arrived * (1 - seg(t, T.fly - 0.3, T.fly))).toFixed(3);
+      rows[0].gold.style.boxShadow = flare > 0.01 ? `inset 0 0 0 ${(1.5 + flare * 1.5).toFixed(2)}px rgba(255, 176, 59, .9), 0 0 ${(18 + flare * 30).toFixed(1)}px rgba(255, 176, 59, ${(0.3 + flare * 0.4).toFixed(2)})` : '';
+      // The AI's filters take the place of the players' ones once «Разобрать» is tapped, and count as the wave reads.
+      set(filters, { opacity: seg(t, T.run + 0.1, T.run + 0.4).toFixed(3) });
+      Object.entries(filterChips).forEach(([kind, chip]) => {
+        if (kind === 'all') return;
+        chip.count.textContent = String(counts[kind]);
+        set(chip.node, { transform: `scale(${(1 + (bumps[kind] || 0) * 0.12).toFixed(3)})` });
+      });
+      heads.forEach(head => { const p = ease.out3(seg(t, head.at, head.at + 0.45)); set(head.node, { opacity: p.toFixed(3), transform: `translateX(${((1 - p) * -24).toFixed(1)}px)` }); });
+      const pop = ease.outBack(seg(t, T.grouped + 0.45, T.grouped + 0.85));
+      const press = 1 - Math.sin(seg(t, T.batch, T.batch + 0.25) * Math.PI) * 0.05;
+      set(batchButton, { opacity: clamp(pop * 1.4).toFixed(3), transform: `scale(${(lerp(0.7, 1, pop) * press).toFixed(4)})` });
+      const sweep = seg(t, T.tags, T.tags + SCAN);
+      show(scanBand, t >= T.tags - 0.1 && t < T.tags + SCAN + 0.3, { top: `${(lerp(scanTop, scanBottom, sweep) - 70).toFixed(1)}px`, opacity: (seg(t, T.tags - 0.1, T.tags + 0.1) * (1 - seg(t, T.tags + SCAN, T.tags + SCAN + 0.3))).toFixed(3) });
+    }
+    fingerAt(finger1, centerOf(WS.run), { t, from: T.run }, 0.08, 0.14);
+    if (focus(WS.run, t, T.run - 0.5, T.run + 0.25, true)) focused = true;
+    const button = { x: 16, y: batchY - wsScroll, w: 358, h: 46 };
+    fingerAt(finger2, centerOf(button), { t, from: T.batch }, 0.08, 0.14);
+    if (focus(button, t, T.grouped + 0.6, T.batch + 0.2, true)) focused = true;
   }
-  // ИИ-мир: the task from the top, the edits with their diffs, the end with «В обновление»
+  // ИИ-мир: the task slides in under the bugs, the edits with their diffs, the end with «Опубликовать как обновление»
   {
     const toMid = ease.inOut3(seg(t, T.aiMid - 0.1, T.aiMid + 0.45));
     const toEnd = ease.inOut3(seg(t, T.aiEnd - 0.1, T.aiEnd + 0.45));
     const blurMid = Math.sin(toMid * Math.PI) * 10, blurEnd = Math.sin(toEnd * Math.PI) * 10;
-    show(taskTop, t >= T.ai && t < T.aiMid + 0.45, { transform: `translateY(${(-toMid * 700).toFixed(1)}px)`, opacity: (1 - toMid * 0.7).toFixed(3), filter: blurOf(blurMid) });
+    const slideIn = ease.out5(seg(t, T.fly + 0.35, T.fly + 0.9));
+    show(taskTop, t >= T.fly + 0.35 && t < T.aiMid + 0.45, { transform: `translate(${((1 - slideIn) * 640).toFixed(1)}px, ${(-toMid * 700).toFixed(1)}px)`, opacity: (1 - toMid * 0.7).toFixed(3), filter: blurOf(blurMid) });
     show(taskMid, t >= T.aiMid - 0.1 && t < T.aiEnd + 0.45, { transform: `translateY(${((1 - toMid) * 700 - toEnd * 700).toFixed(1)}px)`, opacity: (Math.min(1, toMid * 1.5) * (1 - toEnd * 0.7)).toFixed(3), filter: blurOf(Math.max(blurMid, blurEnd)) });
-    show(taskBottom, t >= T.aiEnd - 0.1 && t < T.update, { transform: `translateY(${((1 - toEnd) * 700).toFixed(1)}px)`, opacity: Math.min(1, toEnd * 1.5).toFixed(3), filter: blurOf(blurEnd) });
+    show(taskBottom, t >= T.aiEnd - 0.1 && t < T.update + 0.1, { transform: `translateY(${((1 - toEnd) * 700).toFixed(1)}px)`, opacity: Math.min(1, toEnd * 1.5).toFixed(3), filter: blurOf(blurEnd) });
+    // The stack of bugs lands in the task's first message, which lights up.
+    const glow = Math.sin(seg(t, T.fly + 1.1, T.fly + 1.8) * Math.PI);
+    show(bubbleGlow, glow > 0, { left: `${45 * K}px`, top: `${120 * K}px`, width: `${329 * K}px`, height: `${613 * K}px`, opacity: (glow * 0.9).toFixed(3) });
     fingerAt(finger1, centerOf(R.task.publish), { t, from: T.publish }, 0.1, 0.22);
-    if (focus(R.task.publish, t, T.publish - 0.4, T.update - 0.35, true)) focused = true;
+    if (focus(R.task.publish, t, T.publish - 0.45, T.publish + 0.3, true)) focused = true;
   }
-  // The update form: the five kinds light up in turn, then the capsule
+  // The update form: «Исправления» 2.0.1 with its capsule and the AI's text, down to «Опубликовать обновление» — the
+  // top of the sheet and its ✕ stay while it scrolls — tapped, and the sheet goes down over the feed
   {
-    show(updateForm, t >= T.update && t < T.list + 0.55, { transform: `translateY(${(-ease.inOut3(seg(t, T.list, T.list + 0.5)) * 400).toFixed(1)}px)`, opacity: (1 - seg(t, T.list + 0.1, T.list + 0.5)).toFixed(3) });
-    const lit = kinds.findLast(kind => t >= kind.at - 0.1) || null;
-    if (lit && t < T.capsule - 0.3 && focus(lit.pick, t, lit.at - 0.1, Math.min(lit.at + 0.26, T.capsule - 0.5))) focused = true;
-    if (focus(R.form.capsule, t, T.capsule - 0.4, T.capsule + 0.3)) focused = true;
+    const on = t >= T.update - 0.05 && t < T.feedBack + 0.45;
+    const down = ease.inOut3(seg(t, T.formDown, T.formDown + 0.75));
+    const scrolling = on && down > 0 && down < 1;
+    const blur = Math.sin(down * Math.PI) * 10;
+    const close = ease.in3(seg(t, T.release + 0.25, T.feedBack + 0.35));
+    const top = FORM.top * K, shiftA = -down * FORM.delta * K, shiftB = (1 - down) * FORM.delta * K;
+    show(updateForm, on && down < 1, { transform: `translateY(${(rise(t, T.update, 0.6) + shiftA).toFixed(1)}px)`, clipPath: scrolling ? `inset(${(top - shiftA).toFixed(1)}px 0 0 0)` : 'none', filter: blurOf(blur) });
+    const hole = `M${FORM.close.x * K} ${FORM.close.y * K} H${(FORM.close.x + FORM.close.w) * K} V${(FORM.close.y + FORM.close.h) * K} H${FORM.close.x * K} Z`;
+    show(formBottom, on && down > 0, { transform: `translateY(${(shiftB + close * 1308).toFixed(1)}px)`, clipPath: scrolling ? `path(evenodd, 'M0 ${Math.max(0, top - shiftB).toFixed(1)} H640 V1308 H0 Z ${hole}')` : 'none', filter: blurOf(blur) });
+    show(formHeadA, scrolling);
+    show(formHeadB, scrolling, { opacity: down.toFixed(3) });
+    show(formX, scrolling);
+    if (focus(R.form.patch, t, T.update + 0.55, T.formDown - 0.15)) focused = true;
+    if (focus(R.formBottom.publish, t, T.formDown + 0.6, T.release + 0.15)) focused = true;
+    fingerAt(finger2, centerOf(R.formBottom.publish), { t, from: T.release }, 0.08, 0.16);
   }
-  // The post's updates: folded, scrolled down to the fog, «Ещё» opens the rest; then the major one opens its page
+  // Back in the feed under the closing sheet: the card carries 2.0.1; then what the player sees
   {
-    const scroll = ease.inOut3(seg(t, T.list + 0.55, T.list + 1.15));
-    const scrollBlur = Math.sin(scroll * Math.PI) * 10;
-    const fromFold = (R.updates.fold.y - R.fog.fold.y) * K;
-    show(updFolded, t >= T.list && t < T.list + 1.2, { transform: `translateY(${(rise(t, T.list, 0.5) - scroll * fromFold).toFixed(1)}px)`, filter: blurOf(scrollBlur) });
-    const open = ease.inOut3(seg(t, T.list + 1.45, T.list + 1.85));
-    const openShift = (R.fog.rows[2].y - R.updatesOpen.rows[2].y) * K;
-    show(updFog, t >= T.list + 0.55 && t < T.list + 1.9, { transform: `translateY(${((1 - scroll) * fromFold - open * openShift).toFixed(1)}px)`, opacity: (1 - open).toFixed(3), filter: blurOf(Math.max(scrollBlur, Math.sin(open * Math.PI) * 6)) });
-    fingerAt(finger2, centerOf(R.fog.more), { t, from: T.list + 1.3 }, 0.08, 0.12);
-    if (focus(R.fog.more, t, T.list + 1.0, T.list + 1.4)) focused = true;
-    const upBack = ease.inOut3(seg(t, T.major - 0.45, T.major - 0.1));
-    const upBlur = Math.sin(upBack * Math.PI) * 16;
-    show(updOpen, t >= T.list + 1.45 && t < T.major - 0.05, { transform: `translateY(${((1 - open) * openShift + upBack * 900).toFixed(1)}px)`, opacity: Math.min(1, open * 1.5).toFixed(3), filter: blurOf(Math.max(upBlur, Math.sin(open * Math.PI) * 6)) });
-    const card = R.updatesMajor.card, page = R.updatePage.hero;
-    show(updMajor, t >= T.major - 0.45 && t < T.major + 0.8, { transform: `translateY(${((upBack - 1) * 900).toFixed(1)}px)`, filter: blurOf(upBlur) });
-    if (focus(card, t, T.major - 0.2, T.major + 0.2)) focused = true;
-    fingerAt(finger1, centerOf(card), { t, from: T.major }, 0.08, 0.16);
-    const m = ease.inOut3(seg(t, T.major + 0.2, T.major + 0.8));
-    const capsuleH = card.w * 706 / 1232;
-    const box = { x: lerp(card.x, page.x, m), y: lerp(card.y, page.y, m), w: lerp(card.w, page.w, m), h: lerp(capsuleH, page.h, m) };
-    show(pageMorph, t >= T.major + 0.2 && t < T.major + 0.95, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(14, 0, m) * K}px`, opacity: (1 - seg(t, T.major + 0.8, T.major + 0.95)).toFixed(3) });
-    const pageIn = ease.out5(seg(t, T.major + 0.45, T.major + 0.95));
-    show(updatePage, t >= T.major + 0.45 && t < T.feedBack + 0.4, { opacity: pageIn.toFixed(3), transform: `translateY(${((1 - pageIn) * 140).toFixed(1)}px)`, clipPath: t < T.major + 0.85 ? `inset(${((page.y + page.h) * K).toFixed(1)}px 0 0 0)` : 'none' });
-  }
-  // Back in the feed: the card carries 2.0.1; then what the player sees
-  {
-    const back = ease.out5(seg(t, T.feedBack - 0.1, T.feedBack + 0.4));
-    const on = t >= T.feedBack - 0.1 && t < T.notice + 1.2;
-    show(updated, on, { opacity: back.toFixed(3), transform: `translateX(${((1 - back) * -200).toFixed(1)}px)`, filter: blurOf((1 - back) * 12) });
+    const back = ease.out5(seg(t, T.release + 0.2, T.feedBack + 0.3));
+    const on = t >= T.release + 0.2 && t < T.notice + 1.2;
+    show(updated, on, { opacity: back.toFixed(3), transform: `scale(${lerp(0.96, 1, back).toFixed(4)})` });
     show(chrome2, on, { opacity: back.toFixed(3) });
     if (focus(R.updated.chip || R.feed.chip, t, T.feedBack + 0.3, T.notice + 0.7)) focused = true;
     const act = ease.out3(seg(t, T.notice + 0.9, T.notice + 1.2));
@@ -1031,46 +1115,41 @@ function renderAt(t) {
   }
   if (!focused) bracket.style.opacity = 0;
 
-  /* Over the phone: the bins of «Разбор с ИИ» */
+  /* Мира's comment on its way: it lifts off her list, hangs over the phone while it turns over, and slowly comes down
+     into the author's «Отзывы», where the list has made room for it */
   {
-    const open = ease.outBack(seg(t, T.sort - 0.1, T.sort + 0.35));
-    const leave = ease.in3(seg(t, T.sorted - 0.4, T.sorted - 0.05));
-    const kindsRow = stageCenter(R.fbAfter.kinds);
-    Object.entries(bins).forEach(([kind, bin], index) => {
-      const on = t >= T.sort - 0.1 && t < T.sorted;
-      if (!on) { bin.node.style.opacity = 0; return; }
-      const landed = flights.filter(flight => flight.kind === kind && t >= flight.land).length;
-      bin.count.textContent = kind === 'noise' ? `−${landed}` : String(landed);
-      const tx = (kindsRow.x - (bin.x + 190)) * leave, ty = (kindsRow.y - (bin.y + 170)) * leave;
-      const pulse = flights.some(flight => flight.kind === kind && t >= flight.land && t < flight.land + 0.18) ? 1.04 : 1;
-      set(bin.node, { opacity: (clamp(open * 1.4) * (1 - leave)).toFixed(3), transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${(lerp(0.55, 1, open) * lerp(1, 0.25, leave) * pulse).toFixed(4)}) rotate(${((index % 2 ? 1 : -1) * (1 - open) * 8).toFixed(2)}deg)` });
-    });
-    flights.forEach(flight => {
-      const launch = flight.land - 0.6;
-      const bin = bins[flight.kind];
-      if (t < launch || t > T.sorted) { flight.node.style.opacity = 0; flight.dust.forEach(piece => { piece.style.opacity = 0; }); return; }
-      const p = ease.inOut3(seg(t, launch, flight.land));
-      const target = { x: bin.x + 190 + (flight.nth % 2 ? 14 : -14), y: bin.y + 122 + flight.nth * 46 };
-      const x = lerp(flight.from.x, target.x, p), y = lerp(flight.from.y, target.y, p) - Math.sin(p * Math.PI) * 180;
-      const leave = ease.in3(seg(t, T.sorted - 0.4, T.sorted - 0.05));
-      const spin = Math.sin(p * Math.PI) * (target.x > 540 ? 10 : -10);
-      if (flight.kind === 'noise') {
-        // The noise never lands: it bursts into dust just before the bin.
-        const burstAt = flight.land - 0.12;
-        const gone = ease.out3(seg(t, burstAt, burstAt + 0.3));
-        set(flight.node, { opacity: (clamp(seg(t, launch, launch + 0.12) * 1.5) * (1 - gone)).toFixed(3), transform: `translate(${(x - flight.w / 2).toFixed(1)}px, ${(y - 38).toFixed(1)}px) scale(${(lerp(0.9, 0.7, p) * (1 + gone * 0.5)).toFixed(3)}) rotate(${spin.toFixed(2)}deg)`, filter: `blur(${(gone * 14).toFixed(1)}px) grayscale(1)` });
-        flight.dust.forEach((piece, index) => {
-          const d = ease.out3(seg(t, burstAt, burstAt + 0.6));
-          const angle = index / flight.dust.length * Math.PI * 2 + flight.nth;
-          const dist = d * (60 + (index % 3) * 36);
-          show(piece, d > 0 && d < 1, { left: `${x + Math.cos(angle) * dist}px`, top: `${y + Math.sin(angle) * dist - d * 40}px`, opacity: ((1 - d) * 0.9).toFixed(3), transform: `rotate(${(d * 180 + index * 30).toFixed(1)}deg) scale(${(1 - d * 0.5).toFixed(3)})` });
-        });
-        return;
-      }
-      const settle = ease.out3(seg(t, flight.land - 0.1, flight.land + 0.2));
-      const kindsRow = stageCenter(R.fbAfter.kinds);
-      set(flight.node, { opacity: (clamp(seg(t, launch, launch + 0.12) * 1.5) * (1 - leave)).toFixed(3), transform: `translate(${(x - flight.w / 2 + (kindsRow.x - target.x) * leave).toFixed(1)}px, ${(y - 38 + (kindsRow.y - target.y) * leave).toFixed(1)}px) scale(${(lerp(0.95, 0.6, settle) * lerp(1, 0.25, leave)).toFixed(3)}) rotate(${(spin + settle * (flight.nth % 2 ? 2 : -2)).toFixed(2)}deg)`, filter: p > 0.2 && p < 0.8 ? 'blur(1.2px)' : 'none' });
-    });
+    const on = t >= T.lift && t < T.dock + 1.1;
+    flyer.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const P = R.comment.posted;
+      const from = appToStage(P.x + P.w / 2, P.y + P.h / 2);
+      const to = appToStage(16 + 358 / 2, LT + rows[0].h / 2);
+      const up = ease.inOut3(seg(t, T.lift, T.lift + 0.9));
+      const down = ease.inOut3(seg(t, T.dock, T.dock + 1.0));
+      const hang = up * (1 - down);
+      const x = lerp(lerp(from.x, 540, up), to.x, down);
+      const y = lerp(lerp(from.y, 800, up), to.y, down) + Math.sin((t - T.lift) * 3) * 10 * hang;
+      const w = lerp(P.w, 358, down) * K, h = lerp(P.h, rows[0].h, down) * K;
+      const fit = w / (P.w * K);
+      set(flyer, { left: `${(x - w / 2).toFixed(1)}px`, top: `${(y - h / 2).toFixed(1)}px`, width: `${w.toFixed(1)}px`, height: `${h.toFixed(1)}px`, backgroundSize: `${(640 * fit).toFixed(1)}px ${(1308 * fit).toFixed(1)}px`, backgroundPosition: `${(-P.x * K * fit).toFixed(1)}px ${(-P.y * K * fit).toFixed(1)}px`, transform: `scale(${lerp(1, 1.16, hang).toFixed(4)}) rotate(${(Math.sin(up * Math.PI) * -3 + Math.sin(down * Math.PI) * 2).toFixed(2)}deg)`, boxShadow: `0 ${(30 * hang).toFixed(1)}px ${(80 * hang).toFixed(1)}px rgba(0,0,0,${(0.6 * hang).toFixed(2)})`, opacity: (1 - seg(t, T.dock + 0.96, T.dock + 1.08)).toFixed(3) });
+    }
+  }
+
+  /* «В работу ИИ»: the six bugs stack up on Мира's and fly into the AI's task */
+  {
+    const on = t >= T.fly && t < T.fly + 1.4;
+    deck.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const stack = ease.inOut3(seg(t, T.fly, T.fly + 0.45));
+      const go = ease.inOut3(seg(t, T.fly + 0.4, T.fly + 1.2));
+      const fade = seg(t, T.fly + 1.05, T.fly + 1.35);
+      const first = deckCards[0].row.y1 - wsScroll;
+      deckCards.forEach((card, index) => {
+        const sy = lerp(card.row.y1 - wsScroll, first + index * 7, stack);
+        const x = lerp(16, 70, go), y = lerp(sy, 140 + index * 5, go) - Math.sin(go * Math.PI) * 60;
+        set(card.node, { opacity: (1 - fade).toFixed(3), zIndex: String(10 - index), transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${(lerp(1, 0.78, go) * (1 - stack * index * 0.02)).toFixed(4)}) rotate(${(Math.sin(go * Math.PI) * (index % 2 ? 2.5 : -2.5)).toFixed(2)}deg)` });
+      });
+    }
   }
 
   /* Over the phone: the stack of code panels */
@@ -1102,37 +1181,6 @@ function renderAt(t) {
       const tagAt = frontAt + panel.rows.length * 0.09 + 0.05;
       const tagIn = ease.outBack(seg(t, tagAt, tagAt + 0.35));
       set(panel.tag, { opacity: clamp(tagIn * 1.3).toFixed(3), transform: `scale(${lerp(0.6, 1, tagIn).toFixed(3)})` });
-    });
-  }
-
-  /* Over the phone: the kinds of an update, and the capsule with its measures */
-  {
-    kinds.forEach((kind, index) => {
-      if (t < kind.at - 0.05 || t > T.capsule + 0.3) { kind.node.style.opacity = 0; return; }
-      const from = stageCenter(kind.pick);
-      const p = ease.outBack(seg(t, kind.at, kind.at + 0.45));
-      const q = ease.in3(seg(t, T.capsule - 0.15, T.capsule + 0.2));
-      const [sx, sy] = kind.spot;
-      const x = lerp(from.x - kind.w / 2, sx, clamp(p)), y = lerp(from.y - 44, sy, clamp(p));
-      const bob = Math.sin((t - kind.at) * 2.0 + index) * 6;
-      set(kind.node, { opacity: (clamp(p * 1.5) * (1 - q)).toFixed(3), transform: `translate(${(x + (index % 2 ? 1 : -1) * q * 300).toFixed(1)}px, ${(y + bob).toFixed(1)}px) scale(${lerp(0.4, 1, p).toFixed(3)})` });
-    });
-    const out = stageCenter(R.form.capsule);
-    const p = ease.inOut3(seg(t, T.capsule, T.capsule + 0.6));
-    const q = ease.in3(seg(t, T.list - 0.35, T.list + 0.05));
-    const on = t >= T.capsule && t < T.list + 0.05;
-    const fromW = R.form.capsule.w * K;
-    const w = lerp(fromW, CAP.w, p) * lerp(1, 0.5, q);
-    const h = w * 550 / 960;
-    const cx = lerp(out.x, CAP.x + CAP.w / 2, p), cy = lerp(out.y, CAP.y + CAP.h / 2, p) - q * 500;
-    show(capsule, on, { opacity: (clamp(p * 3) * (1 - q)).toFixed(3), transform: `translate(${(cx - w / 2).toFixed(1)}px, ${(cy - h / 2).toFixed(1)}px) scale(${(w / 960).toFixed(4)}) rotate(${(Math.sin(p * Math.PI) * -3).toFixed(2)}deg)` });
-    const draw = ease.inOut3(seg(t, T.capsule + 0.4, T.capsule + 0.85));
-    set(measure, { opacity: (seg(t, T.capsule + 0.35, T.capsule + 0.47) * (1 - seg(t, T.list - 0.45, T.list - 0.2))).toFixed(3) });
-    measurePaths.forEach(({ path, length }) => { path.style.strokeDashoffset = (length * (1 - draw)).toFixed(1); });
-    measure.querySelectorAll('.ml, .note').forEach((label, index) => {
-      const lp = ease.outBack(seg(t, T.capsule + 0.6 + index * 0.15, T.capsule + 0.9 + index * 0.15));
-      label.style.opacity = clamp(lp * 1.3).toFixed(3);
-      label.style.scale = lerp(0.7, 1, lp).toFixed(3);
     });
   }
 
@@ -1191,7 +1239,8 @@ function renderAt(t) {
     wipe.stripes.forEach((stripe, index) => dash(stripe, s(0.02 + index * 0.02, 0.44 + index * 0.02), s(-0.4 + index * 0.02, 0.02 + index * 0.02)));
   });
 
-  /* Captions */
+  /* Captions; over the phone that came close they sit on a scrim */
+  set($('#capScrim'), { opacity: Zp.toFixed(3) });
   for (const caption of captions) {
     const node = caption.node;
     const on = t >= caption.at - 0.01 && t < caption.until + 0.4;

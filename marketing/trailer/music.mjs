@@ -1,21 +1,15 @@
 // The dotop trailer's music and sound effects. The first cut's score is synthesized here (no samples, no outside
 // tracks): 120 BPM in A minor. The intro is booms and a riser; from the logo on the groove is dark and heavy —
 // Am–F–Dm–E (E major, for the pull back to A), a punchy kick over an 808 sub, a detuned «reese» bass, chord stabs,
-// a low pluck. Cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo. The second
-// cut (CUT=2) is made to a song supplied from outside, see below.
+// a low pluck. Cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
+// CUT=2 sounds the second cut (timeline2.js) into out/music-v2.wav: no music at all, only the interface — keys,
+// taps, swipes, pops, whooshes and chimes on its cues.
 import { mkdir, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { herePath } from './chrome.mjs';
-// CUT=2 scores the second cut (timeline2.js) into out/music-v2.wav. That cut is made to a song: TRACK=/path/to/song
-// (or the first audio file in track/, which git ignores) is laid under it from TRACK.from in timeline2.js, with
-// only the interface sounds on top. Without a song the score below is synthesized on the same clock.
 const CUT2 = process.env.CUT === '2';
 const timeline = await import(CUT2 ? './timeline2.js' : './timeline.js');
 const { T, cues, DURATION, BPM } = timeline;
-const songFile = !CUT2 ? null : process.env.TRACK || (existsSync(herePath('track/')) ? readdirSync(herePath('track/')).filter(name => /\.(mp3|m4a|aac|wav|aiff?|flac)$/i.test(name)).map(name => herePath(`track/${name}`))[0] : null);
+const uiOnly = CUT2;
 
 const SR = 48000;
 const N = Math.round(SR * DURATION);
@@ -25,28 +19,6 @@ const echo = new Float32Array(N);   // send to the ping-pong delay
 const duck = new Float32Array(N).fill(1); // sidechain: the kick pushes the bass and pads down
 const beat = 60 / BPM;
 const bar = beat * 4;
-
-// The song: decoded to 48 kHz 16-bit stereo with macOS's afconvert, cut from TRACK.from for the length of the cut.
-let song = null;
-if (songFile) {
-  const decoded = join(tmpdir(), `dotop-song-${process.pid}.wav`);
-  execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16@48000', '-c', '2', songFile, decoded]);
-  const raw = readFileSync(decoded);
-  rmSync(decoded);
-  let pos = 12, dataStart = 0, dataLength = 0;
-  while (pos < raw.length - 8) {
-    const id = raw.toString('ascii', pos, pos + 4), size = raw.readUInt32LE(pos + 4);
-    if (id === 'data') { dataStart = pos + 8; dataLength = Math.min(size, raw.length - dataStart); break; }
-    pos += 8 + size + (size % 2);
-  }
-  const from = Math.round(timeline.TRACK.from * SR), frames = Math.floor(dataLength / 4);
-  song = { L: new Float32Array(N), R: new Float32Array(N) };
-  for (let index = 0; index < N && from + index < frames; index += 1) {
-    song.L[index] = raw.readInt16LE(dataStart + (from + index) * 4) / 32768;
-    song.R[index] = raw.readInt16LE(dataStart + (from + index) * 4 + 2) / 32768;
-  }
-  console.log('song:', songFile.split('/').pop(), `from ${timeline.TRACK.from} s`);
-}
 
 let seed = 1234567;
 const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x3fffffff - 1; };
@@ -236,19 +208,20 @@ function boom(time, big = false) {
 }
 
 /* The arrangement */
-// Intro: a low drone under the words, a boom on each, a riser into the logo.
-if (!song) pad(0, T.logo + 0.2, [33, 45, 52], { gain: 0.05, bright: 0.02, send: 0.6 });
-const songKinds = new Set(['hit', 'hit2', 'riser', 'impact']); // the song has its own drops
+// Intro: a low drone under the words, a boom on each, a riser into the logo (the first cut only).
+if (!uiOnly) pad(0, T.logo + 0.2, [33, 45, 52], { gain: 0.05, bright: 0.02, send: 0.6 });
 for (const cue of cues) {
-  if (song && songKinds.has(cue.kind)) continue;
-  if (cue.kind === 'key') { tone(cue.t, 0.03, 5200, 3600, { gain: 0.05, decay: 0.006, pan: Math.sin(cue.t * 31) * 0.3, send: 0.02 }); continue; }
+  // A key of a phone keyboard: a short bright click, each a little different.
+  if (cue.kind === 'key') { const pitch = 1 + Math.sin(cue.t * 53) * 0.08; tone(cue.t, 0.03, 5200 * pitch, 3600 * pitch, { gain: 0.055, decay: 0.006, pan: Math.sin(cue.t * 31) * 0.3, send: 0.02 }); hat(cue.t, { gain: 0.03, decay: 0.008, pan: Math.sin(cue.t * 31) * 0.3 }); continue; }
+  // A soft low thump, like a phone's haptic: where the first cut had its booms.
+  if (cue.kind === 'thud') { tone(cue.t, 0.3, 150, 62, { gain: 0.3, decay: 0.09, send: 0.12 }); tone(cue.t, 0.04, 1800, 900, { gain: 0.05, decay: 0.01, send: 0.05 }); continue; }
   if (cue.kind === 'hit') boom(cue.t);
   else if (cue.kind === 'hit2') boom(cue.t, true);
   else if (cue.kind === 'riser') riser(cue.t, cue.length);
   else if (cue.kind === 'impact') impact(cue.t);
-  else if (cue.kind === 'whoosh') sweepNoise(cue.t, cue.length || 0.5, { from: 250, peak: 2600, gain: 0.3 });
+  else if (cue.kind === 'whoosh') sweepNoise(cue.t, cue.length || 0.5, cue.soft ? { from: 200, peak: 1700, gain: 0.17, q: 1.1 } : { from: 250, peak: 2600, gain: 0.3 });
   else if (cue.kind === 'swipe') sweepNoise(cue.t, 0.28, { from: 900, peak: 4200, gain: 0.16, pan: [0.3, -0.3] });
-  else if (cue.kind === 'whip') { sweepNoise(cue.t, 0.32, { from: 600, peak: 6000, gain: 0.32, pan: [0.9, -0.9], q: 2 }); if (!song) kick(cue.t + 0.3, { gain: 0.5, from: 120, to: 50, decay: 0.2, length: 0.3 }); }
+  else if (cue.kind === 'whip') { sweepNoise(cue.t, 0.32, { from: 600, peak: 6000, gain: 0.32, pan: [0.9, -0.9], q: 2 }); if (!uiOnly) kick(cue.t + 0.3, { gain: 0.5, from: 120, to: 50, decay: 0.2, length: 0.3 }); }
   else if (cue.kind === 'zip') tone(cue.t, cue.length, 380, 1500, { gain: 0.06, decay: 0.5, pan: -0.2, send: 0.3, shape: 'tri' });
   else if (cue.kind === 'tap') tone(cue.t, 0.05, 2200, 1500, { gain: 0.14, decay: 0.012, pan: 0.15, send: 0.05 });
   else if (cue.kind === 'tick') tone(cue.t, 0.06, 3400, 2600, { gain: 0.08, decay: 0.018, pan: Math.sin(cue.t * 7) * 0.5, send: 0.15 });
@@ -258,8 +231,8 @@ for (const cue of cues) {
   else if (cue.kind === 'ding') { tone(cue.t, 0.9, midi(88), midi(88), { gain: 0.07, decay: 0.35, send: 0.5 }); tone(cue.t + 0.06, 0.9, midi(93), midi(93), { gain: 0.06, decay: 0.35, send: 0.5 }); }
 }
 
-// Logo to the outro: the groove. Bars from the logo; drums from the phone on. Not played under a song.
-if (!song) synthesizeGroove();
+// Logo to the outro: the groove. Bars from the logo; drums from the phone on. The second cut has none.
+if (!uiOnly) synthesizeGroove();
 function synthesizeGroove() {
 const grooveFrom = T.feed, grooveTo = T.outro;
 for (let barStart = T.logo; barStart < T.logo2; barStart += bar) {
@@ -336,19 +309,18 @@ let peak = 0;
 for (let index = 0; index < N; index += 1) {
   const t = index / SR;
   const fade = t > T.fade + 0.2 ? Math.max(0, 1 - (t - T.fade - 0.2) / (DURATION - T.fade - 0.2)) : 1;
-  const fadeIn = Math.min(1, t / (song ? 0.04 : 0.01));
-  if (song) {
-    // The song as it is, the interface sounds a little under it; a smooth fade after the second drop.
-    const tail = Math.pow(fade, 1.6);
-    L[index] = (song.L[index] * 0.9 + (L[index] + verbL[index] + echoL[index] * 0.5) * 0.55) * tail * fadeIn;
-    R[index] = (song.R[index] * 0.9 + (R[index] + verbR[index] + echoR[index] * 0.5) * 0.55) * tail * fadeIn;
+  const fadeIn = Math.min(1, t / 0.01);
+  if (uiOnly) {
+    // The interface alone, clean: no saturation, a smooth fade at the end.
+    L[index] = (L[index] + verbL[index] + echoL[index] * 0.5) * Math.pow(fade, 1.6) * fadeIn;
+    R[index] = (R[index] + verbR[index] + echoR[index] * 0.5) * Math.pow(fade, 1.6) * fadeIn;
   } else {
     L[index] = Math.tanh((L[index] + verbL[index] + echoL[index] * 0.5) * 1.25) * fade * fadeIn;
     R[index] = Math.tanh((R[index] + verbR[index] + echoR[index] * 0.5) * 1.25) * fade * fadeIn;
   }
   peak = Math.max(peak, Math.abs(L[index]), Math.abs(R[index]));
 }
-const gain = 0.89 / peak; // about −1 dBFS
+const gain = (uiOnly ? 0.71 : 0.89) / peak; // about −3 dBFS for the interface alone, −1 dBFS for the score
 
 /* WAV, 16-bit */
 const data = Buffer.alloc(44 + N * 4);

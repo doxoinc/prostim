@@ -1,23 +1,42 @@
-// The second cut's clock, for trailer2.html and for music.mjs / render.mjs with CUT=2. It is cut to a 130 BPM
-// house track (0:55 of the song to its second drop, read from TRACK, see README): a beat every 0.4615 s, a bar every
-// 1.846 s. The four calls are typed in the quiet bar before the drop and «одна лента.» lands on the drop. Then the
-// feed of tools, sites and one game; a player, Мира, opens «Кадр», types the bug she found and sends it; the phone
-// turns over and its author gets her comment as a notification; «Разбор с ИИ» sorts the comments, the bugs go to
-// the AI, it fixes them in the code; the update is published as the kick drops out for a bar and its form wipes in
-// when the kick is back. Through the breakdown the phone stands in the middle of the loop — feed, comment, AI
-// sorting, AI fix, update — and the ribbon runs round faster and faster; the logo rises in the build and the last
-// hit is the second drop.
+// The second cut's clock, for trailer2.html and for music.mjs / render.mjs with CUT=2. No music: only the sounds of
+// the interface (music.mjs), so the first half keeps an even step of 0.4615 s and the second half takes the time each
+// thing needs. The four calls are typed and «одна лента.» lands; the logo; the feed of tools, sites and one game; a
+// player, Мира, opens «Кадр», types the bug she found and sends it — her comment lands highlighted, lifts off the
+// list and, while the phone turns over to its author, slowly comes down into the «Отзывы» of ИИ-мир. One tap on
+// «Разобрать»: the camera comes close, a wave runs down the list and tags every comment, a second wave gathers them
+// under Баги, Рекомендации, Улучшения and lets the noise go. «В работу ИИ»: the six bugs stack up and fly into the
+// AI's task, it fixes them in the code, and right away «Опубликовать как обновление» → «Опубликовать обновление»:
+// the feed card carries 2.0.1. Then the loop — the phone in the middle, the capsules round it — and the logo.
 export const FPS = 30;
 export const BPM = 130;
+export const BEAT = 60 / BPM;
+const b = n => Math.round((0.403 + n * BEAT) * 1000) / 1000;
 
-// Where the cut sits in the song, and where its beats fall: beat n of the cut is at beatAt(n) seconds.
-export const TRACK = { from: 55.0, bpm: 130.004 };
-export const BEAT = 60 / TRACK.bpm;
-export const beatAt = n => Math.round((0.403 + n * BEAT) * 1000) / 1000;
-const b = beatAt;
+const post = b(57);
+const lift = post + 1.5;
+const turn = lift + 0.75;
+const dock = turn + 0.95;
+const run = dock + 2.25;
+const zoom = run + 0.3;
+const tags = zoom + 0.95;
+const group = tags + 2.7;
+const grouped = group + 1.9;
+const batch = grouped + 1.3;
+const fly = batch + 0.25;
+const aiMid = fly + 2.1;
+const code = aiMid + 0.15;
+const aiEnd = code + 6.3;
+const publish = aiEnd + 0.9;
+const update = publish + 0.35;
+const formDown = update + 1.5;
+const release = formDown + 1.0;
+const feedBack = release + 0.5;
+const notice = feedBack + 0.8;
+const ring = notice + 2.6;
+const l = n => Math.round((ring + n * BEAT) * 1000) / 1000;
 
 export const T = {
-  words: [b(0), b(2), b(4), b(6), b(8)], // выложи(проект); услышь(отзывы); почини(баги); обнови(ленту); «одна лента.» on the drop
+  words: [b(0), b(2), b(4), b(6), b(8)], // выложи(проект); услышь(отзывы); почини(баги); обнови(ленту); «одна лента.»
   logo: b(12),                      // two ribbons cross, the arch of the mark draws itself, its dot drops in
   tile: b(15),                      // the tile grows behind the arch, the arch turns dark
   word: b(17),                      // the mark rises, «dotop» comes up letter by letter, then «.app»
@@ -33,73 +52,86 @@ export const T = {
   hero: b(48) + 0.5,                // …and its cover opens into the post, as the player Мира sees it
   comments: b(52),                  // the post scrolls down to its comments
   type: b(54),                      // Мира taps the field and types the bug she found
-  post: b(57),                      // she sends it: her comment lands on top
-  swap: b(59) + 0.2,                // the phone turns over: now it is the author's
-  notify: b(61),                    // a notification drops in: Мира's comment
-  open: b(63),                      // a tap on it…
-  feedback: b(64),                  // …and the comments sheet rises: 21 comments
-  run: b(67),                       // «Разобрать»
-  sort: b(68),                      // the comments fly out into bins: bugs, ideas, improvements; the noise dissolves
-  sorted: b(76),                    // the sheet comes back sorted, with kinds
-  bugsTap: b(78),                   // «Баги»
-  batch: b(80),                     // «В работу ИИ: 6 отзывов · баги»
-  send: b(83),                      // the task goes to the computer
-  ai: b(85),                        // a violet ribbon wipes into ИИ-мир
-  code: b(87),                      // four files fly out of the phone as a stack of code panels
-  aiMid: b(87) + 0.2,               // inside the phone: the diffs
-  aiEnd: b(98),                     // the panels fly back, «Готово», «В обновление»
-  publish: b(100),                  // tapped as the kick drops out for a bar
-  update: b(104),                   // the kick is back and a warm ribbon wipes back: the update form
-  kinds: b(106),                    // the five kinds of an update, one a beat
-  capsule: b(112),                  // the capsule leaves the form: 1232 × 706 with its measures
-  list: b(118),                     // the post's updates, folded under fog, then open
-  major: b(124),                    // a major update opens into its own page
-  feedBack: b(128),                 // the card in the feed carries 2.0.1
-  notice: b(128) + 0.8,             // the player who found the bug is told: +15 искр
-  loop: b(136),                     // the breakdown: the phone steps back, the capsules of the loop come up around it
+  post,                             // she sends it: her comment lands on top, highlighted
+  lift,                             // it lifts off the list and out of the phone
+  turn,                             // the phone turns over: ИИ-мир, the «Отзывы» of «Кадр», its author's
+  dock,                             // the comment comes down into the list, slowly; the others make room
+  run,                              // «Разобрать 21»
+  zoom,                             // the camera comes close: the list fills the frame
+  tags,                             // the first wave runs down the list: every comment gets its tag, the noise greys
+  group,                            // the second wave: the noise leaves, the rest gather under their kinds
+  grouped,                          // Баги · 6 on top; «В работу ИИ» comes up under them
+  batch,                            // tapped
+  fly,                              // the six bugs stack up and fly into the AI's task; the camera steps back
+  ai: fly + 0.45,                   // the task in ИИ-мир slides in under them
+  aiMid,                            // down to the edits
+  code,                             // four files fly out of the phone as a stack of code panels
+  aiEnd,                            // the panels fly back, «Готово»
+  publish,                          // «Опубликовать как обновление»
+  update,                           // a warm ribbon wipes back: the update form, «Исправления» 2.0.1 with its capsule
+  formDown,                         // down to «Опубликовать обновление»
+  release,                          // tapped
+  feedBack,                         // the card in the feed carries 2.0.1
+  notice,                           // the player who found the bug is told: +15 искр
+  loop: ring,                       // the phone steps back, the capsules of the loop come up around it
   // Where the ribbon reaches each capsule — Лента, Отзыв, Разбор ИИ, ИИ чинит, Обновление — round after round,
   // faster each time; every pass through «Обновление» bumps the version.
   stages: [
-    [b(138), b(141), b(144), b(147), b(150)],
-    [b(153), b(155), b(157), b(159), b(161)],
-    [b(163), b(163.5), b(164), b(164.5), b(165)]
+    [l(2), l(5), l(8), l(11), l(14)],
+    [l(17), l(19), l(21), l(23), l(25)],
+    [l(27), l(27.5), l(28), l(28.5), l(29)]
   ],
-  outro: b(166) + 0.3,              // the capsules and the phone gather into the tile
-  logo2: b(168),                    // the build: the arch draws itself on the tile, «dotop» comes up again
-  cta: b(176),
-  final: b(184),                    // the second drop: one last hit on the logo
-  fade: b(184) + 0.05,
-  end: 87.2
+  outro: l(30) + 0.3,               // the capsules and the phone gather into the tile
+  logo2: l(32),                     // the arch draws itself on the tile, «dotop» comes up again
+  cta: l(40),
+  final: l(46),                     // one last pulse on the logo
+  fade: l(46) + 0.05,
+  end: Math.round((l(46) + 1.9) * 10) / 10
 };
 export const DURATION = T.end;
 
 // The stages lit in the ИИ-мир caption: Отзывы, Задача ИИ, Обновление.
-export const loop = [T.ai + 0.4, T.aiMid + 0.6, T.publish];
-
-// How many comment chips fly into the bins while «Разбор с ИИ» works: one on every eighth after the bins open.
-export const SORT_LANDINGS = 12;
-export const SORT_FIRST = BEAT / 2;
-export const SORT_STEP = BEAT / 2;
+export const loop = [T.fly + 0.4, T.code + 0.6, T.publish];
 
 // What Мира types under «Кадр», and how long the typing takes.
 export const COMMENT = 'Нашла баг: экспорт обрезает тень, если она снизу';
 export const TYPING = 1.3;
 
-// The five kinds of an update come up a beat apart.
-export const KIND_STEP = BEAT;
+// The comments in the author's «Отзывы», newest first, as the AI reads them: its tag (or noise) and whether it is
+// important. Мира's is the one that just came in. They match seed2.mjs and fake-model.mjs.
+export const REVIEWS = [
+  ['Мира Котова', 'сейчас', COMMENT, 'bug', true],
+  ['Студия Полярис', '2 ч назад', '🔥🔥🔥', 'noise'],
+  ['Вера Лис', '3 ч назад', 'Вставка из буфера на Windows не работает — только перетаскиванием', 'bug', true],
+  ['Глеб Смирнов', '5 ч назад', 'Подпишись на мой канал, раздаю промокоды', 'noise'],
+  ['Студия Полярис', '6 ч назад', 'Добавьте экспорт сразу в GIF', 'idea'],
+  ['Тимур Ахметов', '8 ч назад', 'На ретине скрины выходят размытыми', 'bug', true],
+  ['Ника Ритм', '9 ч назад', 'го ещё', 'noise'],
+  ['Вера Лис', '11 ч назад', 'Тень можно сделать мягче, как в macOS', 'improve'],
+  ['Саша Белов', '12 ч назад', '+1, у меня тоже тень обрезается при экспорте', 'bug', true],
+  ['Даша Ким', '14 ч назад', 'мем: дизайнер видит скрин без тени 😱', 'noise'],
+  ['Глеб Смирнов', '18 ч назад', 'Экспорт в PNG обрезает тень справа, приходится добавлять отступ руками', 'bug', true],
+  ['Саша Белов', '20 ч назад', 'Пользуюсь каждый день для постов, спасибо!', 'praise'],
+  ['Тимур Ахметов', '1 дн назад', 'Подпись пропадает после смены фона', 'bug'],
+  ['Глеб Смирнов', '1 дн назад', 'Было бы круто сохранять свои пресеты фонов', 'idea'],
+  ['Вера Лис', '1 дн назад', 'лайк', 'noise'],
+  ['Ника Ритм', '1 дн назад', 'Идея: пресеты размеров под Telegram и VK', 'idea']
+];
+// How long the first wave takes to run down the part of the list on screen.
+export const SCAN = 2.2;
 
 // When each code panel comes to the front of the stack.
-export const swaps = [b(89), b(92), b(95)];
+export const swaps = [T.code + 1.6, T.code + 3.1, T.code + 4.6];
 
-// Sound effects on the cuts. With the song (TRACK) the drums and drops are the song's; without it music.mjs
-// synthesizes a score on the same clock and the intro hits, riser and impacts are played too.
+// The sounds of the interface on the cuts (music.mjs, CUT=2): keys, taps, swipes, pops, whooshes, chimes.
+const typed = (at, count, length) => Array.from({ length: count }, (_, index) => ({ t: at + index * length / count, kind: 'key' }));
 export const cues = [
-  ...T.words.map((t, index) => ({ t, kind: index === 4 ? 'hit2' : 'hit' })),
-  { t: T.words[0] + 0.1, kind: 'riser', length: T.words[4] - T.words[0] - 0.1 },
+  ...T.words.slice(0, 4).flatMap(at => typed(at, 8, 0.3)),
+  { t: T.words[4], kind: 'thud' },
   { t: T.logo - 0.1, kind: 'whoosh', length: 0.9 },
   { t: T.logo + 0.9, kind: 'pop' },
-  { t: T.tile, kind: 'impact' },
-  { t: T.word + 0.25, kind: 'flip' },
+  { t: T.tile, kind: 'thud' },
+  { t: T.word + 0.25, kind: 'swipe' },
   { t: T.reading, kind: 'tick' },
   { t: T.phoneIn, kind: 'whoosh', length: 0.8 },
   ...T.swipes.map(t => ({ t: t - 0.05, kind: 'swipe' })),
@@ -108,35 +140,37 @@ export const cues = [
   { t: T.hold, kind: 'tap' }, { t: T.hero, kind: 'whoosh', length: 0.6 },
   { t: T.comments, kind: 'swipe' },
   { t: T.type, kind: 'tap' },
-  ...Array.from({ length: 14 }, (_, index) => ({ t: T.type + 0.12 + index * TYPING / 14, kind: 'key' })),
+  ...typed(T.type + 0.12, 22, TYPING),
   { t: T.post, kind: 'tap' }, { t: T.post + 0.08, kind: 'whoosh', length: 0.35 }, { t: T.post + 0.3, kind: 'pop' },
-  { t: T.swap, kind: 'flip' },
-  { t: T.notify, kind: 'notice' },
-  { t: T.open, kind: 'tap' },
-  { t: T.feedback, kind: 'swipe' },
+  { t: T.lift, kind: 'whoosh', length: 0.9, soft: true },
+  { t: T.turn, kind: 'flip' },
+  { t: T.dock, kind: 'whoosh', length: 1.0, soft: true },
+  { t: T.dock + 1.0, kind: 'pop' },
   { t: T.run, kind: 'tap' }, { t: T.run + 0.12, kind: 'zip', length: 0.4 },
-  ...Array.from({ length: SORT_LANDINGS }, (_, index) => ({ t: T.sort + SORT_FIRST + index * SORT_STEP, kind: index % 4 === 3 ? 'zip' : 'tick', length: 0.25 })),
-  { t: T.sorted, kind: 'ding' },
-  { t: T.bugsTap, kind: 'tap' }, { t: T.bugsTap + 0.1, kind: 'swipe' },
-  { t: T.batch, kind: 'tap' }, { t: T.batch + 0.15, kind: 'whoosh', length: 0.5 },
-  { t: T.send, kind: 'tap' },
-  { t: T.ai - 0.3, kind: 'whip' },
+  { t: T.zoom, kind: 'whoosh', length: 0.9, soft: true },
+  ...Array.from({ length: 8 }, (_, index) => ({ t: T.tags + 0.15 + index * (SCAN - 0.3) / 7, kind: 'tick' })),
+  { t: T.group, kind: 'whoosh', length: 1.4, soft: true }, { t: T.group + 0.3, kind: 'zip', length: 0.9 },
+  { t: T.grouped, kind: 'ding' },
+  { t: T.grouped + 0.45, kind: 'pop' },
+  { t: T.batch, kind: 'tap' },
+  { t: T.fly + 0.1, kind: 'zip', length: 0.35 }, { t: T.fly + 0.45, kind: 'whoosh', length: 0.8 },
+  { t: T.fly + 1.3, kind: 'pop' },
+  { t: T.aiMid, kind: 'swipe' },
   { t: T.code, kind: 'whoosh', length: 0.5 },
   ...swaps.map(t => ({ t, kind: 'swipe' })),
   { t: T.aiEnd - 0.4, kind: 'zip', length: 0.45 },
+  { t: T.aiEnd + 0.2, kind: 'ding' },
   { t: T.publish, kind: 'tap' },
   { t: T.update - 0.3, kind: 'whip' },
-  ...[0, 1, 2, 3, 4].map(index => ({ t: T.kinds + index * KIND_STEP, kind: 'pop' })),
-  { t: T.capsule, kind: 'whoosh', length: 0.5 }, { t: T.capsule + 0.6, kind: 'tick' }, { t: T.capsule + 0.75, kind: 'tick' }, { t: T.capsule + 0.9, kind: 'ding' },
-  { t: T.list, kind: 'swipe' }, { t: T.list + 1.2, kind: 'tap' }, { t: T.list + 1.3, kind: 'zip', length: 0.4 },
-  { t: T.major, kind: 'tap' }, { t: T.major + 0.3, kind: 'whoosh', length: 0.6 },
-  { t: T.feedBack - 0.1, kind: 'swipe' }, { t: T.feedBack + 0.45, kind: 'ding' },
+  { t: T.formDown, kind: 'swipe' },
+  { t: T.release, kind: 'tap' }, { t: T.release + 0.12, kind: 'whoosh', length: 0.45 },
+  { t: T.feedBack + 0.45, kind: 'ding' },
   { t: T.notice, kind: 'notice' },
   { t: T.loop, kind: 'whoosh', length: 0.8 },
   ...T.stages.flat().map((t, index) => ({ t, kind: index % 5 === 4 ? 'ding' : 'pop' })),
   { t: T.outro, kind: 'whoosh', length: 0.6 },
-  { t: T.logo2, kind: 'impact' },
-  { t: T.logo2 + 1.0, kind: 'flip' },
+  { t: T.logo2, kind: 'thud' },
+  { t: T.logo2 + 1.0, kind: 'swipe' },
   { t: T.cta, kind: 'pop' },
-  { t: T.final, kind: 'impact' }
+  { t: T.final, kind: 'ding' }
 ];
