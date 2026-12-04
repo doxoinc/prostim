@@ -368,21 +368,27 @@ test('feed taps: one opens the post, two support it, three switch the sound with
 });
 
 
-test('dotop’s own ads: Plus comes up on the second ad slot and every third after it, whatever the paid ads', () => {
+test('dotop’s own ads come once in twenty posts, in turn, whatever the paid ads; paid ads keep their five', () => {
   const app = createApp();
   const result = JSON.parse(runInContext(`(() => {
-    const entries = Array.from({ length: 40 }, (_, index) => ({ id: 'p' + index }));
-    const paid = [{ id: 'a1', projectId: 'x1' }, { id: 'a2', projectId: 'x2' }, { id: 'a3', projectId: 'x3' }, { id: 'a4', projectId: 'x4' }];
-    const slots = list => list.filter(entry => entry.ad).map(entry => entry.ad);
+    const entries = Array.from({ length: 62 }, (_, index) => ({ id: 'p' + index }));
+    const paid = [{ id: 'a1', projectId: 'x1' }, { id: 'a2', projectId: 'x2' }];
+    const where = list => list.map((entry, index) => entry.ad ? entry.ad + '@' + list.slice(0, index).filter(item => !item.ad).length : '').filter(Boolean);
+    const state = { since: 0, next: 0 };
+    const first = placeAds(entries.slice(0, 15), [], state, ['plus', 'house-ai', 'house-steam']);
+    const rest = placeAds(entries.slice(15, 45), [], state, ['plus', 'house-ai', 'house-steam']);
     return JSON.stringify({
-      mixed: slots(placeAds(entries, paid, { since: 0, next: 0 }, ['plus', 'house-ai', 'house-steam'])),
-      houseOnly: slots(placeAds(entries.slice(0, 20), [], { since: 0, next: 0 }, ['plus', 'house-ai'])),
-      paidOnly: slots(placeAds(entries.slice(0, 20), paid, { since: 0, next: 0 }))
+      mixed: where(placeAds(entries, paid, { since: 0, next: 0 }, ['plus', 'house-ai', 'house-steam'])),
+      houseOnly: where(placeAds(entries, [], { since: 0, next: 0 }, ['plus', 'house-ai', 'house-steam'])),
+      grown: where([...first, ...rest]),
+      paidOnly: where(placeAds(entries.slice(0, 20), paid, { since: 0, next: 0 }))
     });
   })()`, app.context));
-  assert.deepEqual(result.mixed, ['a1', 'plus', 'a2', 'a3', 'house-ai', 'a4', 'a1', 'house-steam']);
-  assert.deepEqual(result.houseOnly, ['plus', 'house-ai', 'plus', 'house-ai']);
-  assert.deepEqual(result.paidOnly, ['a1', 'a2', 'a3', 'a4']);
+  // «name@n» — the card goes in after n posts.
+  assert.deepEqual(result.houseOnly, ['plus@20', 'house-ai@40', 'house-steam@60']);
+  assert.deepEqual(result.grown, ['plus@20', 'house-ai@40'], 'the count carries over when the feed grows');
+  assert.deepEqual(result.mixed, ['a1@5', 'a2@10', 'a1@15', 'plus@20', 'a2@21', 'a1@26', 'a2@31', 'a1@36', 'house-ai@40', 'a2@41', 'a1@46', 'a2@51', 'a1@56', 'house-steam@60', 'a2@61']);
+  assert.deepEqual(result.paidOnly, ['a1@5', 'a2@10', 'a1@15', 'a2@20']);
 });
 
 test('the open post signs its actions and colours the ones taken: support on, then off again', () => {
@@ -1128,4 +1134,29 @@ test('photos are written as WebP where the browser can, and as JPEG where it han
   const second = canvasLike(false);
   await runInContext('canvasToPhoto', safari.context)(second, 0.8);
   assert.deepEqual(second.calls, ['image/jpeg 0.8'], 'and it does not try WebP again');
+});
+
+test('a post with several updates shows only the newest under fog with «Ещё»; one update reads as it is; all of them have a page', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [
+    { id: 'one', handle: 'a', title: 'Один', updates: [{ id: 'u1', title: 'Первое', text: 'Текст', kind: 'small', createdAt: Date.now() }] },
+    { id: 'many', handle: 'a', title: 'Много', updates: [
+      { id: 'u3', title: 'Третье', text: 'Новое', kind: 'major', createdAt: Date.now() },
+      { id: 'u2', title: 'Второе', text: 'Старое', kind: 'patch', createdAt: Date.now() - 864e5 },
+      { id: 'u1', title: 'Первое', text: 'Самое старое', kind: 'small', createdAt: Date.now() - 2 * 864e5 }
+    ] }
+  ] };`, app.context);
+  const one = runInContext(`updatesHtml(projectById('one'))`, app.context);
+  assert.match(one, /Первое/);
+  assert.doesNotMatch(one, /updates-fold|updates-more/, 'one update: no fog, no «Ещё»');
+  const many = runInContext(`updatesHtml(projectById('many'))`, app.context);
+  assert.match(many, /Третье/);
+  assert.doesNotMatch(many, /Второе|Самое старое/, 'only the newest shows in the post');
+  assert.match(many, /class="updates-fog" data-action="updates-more" data-id="many"/);
+  assert.match(many, /class="btn updates-more" data-action="updates-more" data-id="many" aria-label="Все обновления: 3">Ещё <small>\+2<\/small>/);
+  runInContext(`openUpdatesPage('many')`, app.context);
+  const page = runInContext('modal.innerHTML', app.context);
+  assert.deepEqual([...page.matchAll(/class="upd-row" data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2', 'u1'], 'all of them, newest first');
+  assert.match(page, /data-action="post-back" data-id="many"/);
+  assert.equal(runInContext('modal.dataset.kind', app.context), 'updates-page');
 });

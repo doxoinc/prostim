@@ -14,6 +14,15 @@ export const PROVIDERS = {
   paypal: { label: 'PayPal', keys: [['PAYPAL_CLIENT_ID', 'Client ID'], ['PAYPAL_CLIENT_SECRET', 'Secret']], sandbox: 'PAYPAL_SANDBOX' }
 };
 
+// Sign-in with a service: the Client ID and secret of the app made in the service's developer console. Kept
+// the same way as the payment keys — sealed, laid over the environment, back to AWS's own with «Убрать».
+export const SIGN_IN = {
+  google: { label: 'Google', keys: [['GOOGLE_CLIENT_ID', 'Client ID'], ['GOOGLE_CLIENT_SECRET', 'Client secret']] },
+  yandex: { label: 'Яндекс ID', keys: [['YANDEX_CLIENT_ID', 'ClientID'], ['YANDEX_CLIENT_SECRET', 'Client secret']] },
+  github: { label: 'GitHub', keys: [['GITHUB_CLIENT_ID', 'Client ID'], ['GITHUB_CLIENT_SECRET', 'Client secret']] }
+};
+const keyGroup = id => PROVIDERS[id] || SIGN_IN[id] || null;
+
 // A feature is on unless switched off; each is read by the server through its environment variable.
 export const FEATURES = {
   boxes: { label: 'Облачный ПК', hint: 'Запуск облачных компьютеров в ИИ-мире', env: 'BOXES_OFF', off: '1' },
@@ -65,7 +74,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
   D.codes ||= {};
 
   // What the server's environment said before anything from the page was laid over it.
-  const managed = [...Object.values(PROVIDERS).flatMap(item => [...item.keys.map(([name]) => name), item.sandbox].filter(Boolean)), 'PAY_METHODS_OFF', 'PAYMENTS_TEST', ...Object.values(FEATURES).map(item => item.env)];
+  const managed = [...Object.values(PROVIDERS).flatMap(item => [...item.keys.map(([name]) => name), item.sandbox].filter(Boolean)), ...Object.values(SIGN_IN).flatMap(item => item.keys.map(([name]) => name)), 'PAY_METHODS_OFF', 'PAYMENTS_TEST', ...Object.values(FEATURES).map(item => item.env)];
   const base = Object.fromEntries(managed.map(name => [name, env[name]]));
   const setEnv = (name, value) => { if (value === undefined || value === '') delete env[name]; else env[name] = String(value); };
 
@@ -97,6 +106,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
       for (const [name] of provider.keys) setEnv(name, unseal(state.keys[name]) || base[name]);
       if (provider.sandbox) setEnv(provider.sandbox, state.flags[provider.sandbox] === undefined ? base[provider.sandbox] : state.flags[provider.sandbox] ? '1' : '');
     }
+    for (const provider of Object.values(SIGN_IN)) for (const [name] of provider.keys) setEnv(name, unseal(state.keys[name]) || base[name]);
     setEnv('PAY_METHODS_OFF', state.off.length ? state.off.join(',') : base.PAY_METHODS_OFF);
     setEnv('PAYMENTS_TEST', state.testPayments === undefined ? base.PAYMENTS_TEST : state.testPayments ? '' : '0');
     for (const [id, feature] of Object.entries(FEATURES)) {
@@ -116,7 +126,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
   /* Payments */
 
   function setKeys(method, values, by) {
-    const provider = PROVIDERS[method];
+    const provider = keyGroup(method);
     if (!provider) return false;
     let changed = 0;
     for (const [name, label] of provider.keys) {
@@ -131,7 +141,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
   }
 
   function clearKeys(method, by) {
-    const provider = PROVIDERS[method];
+    const provider = keyGroup(method);
     if (!provider) return;
     for (const [name] of provider.keys) delete state.keys[name];
     note(by, `${provider.label}: ключи с этой страницы убраны`);

@@ -47,40 +47,38 @@ export function boostPrice(plan, plus = false) {
   return Math.round(plan.price * (plus ? 1 - PLUS_DISCOUNT : 1) * 100) / 100;
 }
 
-// Weaves ads into a run of feed entries. After every AD_EVERY posts the next ad in rotation goes in,
-// never next to the same post. `state` carries the count and rotation into the next run, so ads keep
+// Weaves ads into a run of feed entries. After every AD_EVERY posts the next paid ad in rotation goes in,
+// never next to the same post. `state` carries the counts and rotation into the next run, so ads keep
 // their rhythm when the feed grows.
 //
-// `house` are dotop's own cards (Plus, ИИ-мир, publishing in Steam). They take the second slot and
-// then every HOUSE_EVERY-th, whatever the number of paid ads. Before, Plus was simply last in the paid
-// rotation: with four campaigns running it came up only on the fifth slot, some 30 posts down, and
-// nobody saw it.
-export const HOUSE_EVERY = 3;
+// `house` are dotop's own cards (Plus, ИИ-мир, publishing in Steam), in turn, on a rhythm of their own:
+// one after every HOUSE_EVERY posts, whether paid ads run or not. Where both fall on the same spot the
+// house card goes in and the paid ad waits for the next post.
+export const HOUSE_EVERY = 20;
 
 export function placeAds(entries, ads, state = { since: 0, next: 0 }, house = []) {
   if (!ads?.length && !house?.length) return entries;
-  state.slot ??= 0;
   state.house ??= 0;
+  state.houseSince ??= 0;
   const placed = [];
   entries.forEach((entry, index) => {
     placed.push(entry);
     if (!entry.id || entry.ad) return;
     state.since += 1;
-    if (state.since < AD_EVERY) return;
-    if (house?.length && (!ads?.length || state.slot % HOUSE_EVERY === 1)) {
+    state.houseSince += 1;
+    if (house?.length && state.houseSince >= HOUSE_EVERY) {
       placed.push({ id: '', ad: house[state.house % house.length], reason: 'ad' });
       state.house += 1;
-      state.slot += 1;
-      state.since = 0;
+      state.houseSince = 0;
       return;
     }
+    if (!ads?.length || state.since < AD_EVERY) return;
     const following = entries.slice(index + 1).find(item => item.id)?.id;
     for (let step = 0; step < ads.length; step += 1) {
       const ad = ads[(state.next + step) % ads.length];
       if (ad.projectId === entry.id || ad.projectId === following) continue;
       placed.push({ id: ad.projectId, ad: ad.id, reason: 'ad' });
       state.next = (state.next + step + 1) % ads.length;
-      state.slot += 1;
       state.since = 0;
       break;
     }

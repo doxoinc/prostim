@@ -33,7 +33,7 @@ const until = async (check, label, tries = 120) => {
 
 test.before(async () => {
   dataDir = process.env.BOX_TEST_DIR || await mkdtemp(path.join(os.tmpdir(), 'dotop-boxes-'));
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: 'local', BOX_BUCKET: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: 'local', BOX_BUCKET: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '', CLOUD_TEST_TOPUP: '1' }, stdio: 'ignore' });
   await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
 });
 test.after(async () => { server?.kill(); await once(server, 'exit').catch(() => {}); if (!process.env.BOX_TEST_DIR) await rm(dataDir, { recursive: true, force: true }); });
@@ -61,7 +61,7 @@ test('the boot script is served to the computers, and Plus lists the cloud compu
   assert.ok(plusCompare.some(([label]) => /Облачный ПК/.test(label)));
 });
 
-test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its files survive a stop', async () => {
+test('a cloud computer starts on Plus hours, its agent joins ИИ-мир, and its files survive a stop', async () => {
   const me = client();
   assert.equal((await me('POST', '/api/auth/register', { handle: 'boxowner', name: 'Облачник', password: 'secret12' })).status, 200);
   const before = (await me('GET', '/api/box')).body;
@@ -70,7 +70,7 @@ test('a cloud computer starts in Plus only, its agent joins ИИ-мир, and its
   assert.deepEqual(before.sizes.map(size => size.kind), ['cpu', 'cpu', 'cpu', 'gpu', 'gpu'], 'two kinds: on the processor and with a card');
   assert.match(before.sizes.find(size => size.key === 'gpu').gpu, /NVIDIA T4/);
   assert.doesNotMatch(before.sizes.find(size => size.key === 'studio').what, /Unity/, 'no promise of Unity without a screen');
-  assert.equal((await me('POST', '/api/box/start', { size: 'standard' })).status, 402, 'in Plus');
+  assert.equal((await me('POST', '/api/box/start', { size: 'standard' })).status, 402, 'nothing to pay with: no Plus hours, no balance');
   assert.equal((await me('POST', '/api/plus/trial', {})).status, 200);
   const big = await me('POST', '/api/box/start', { size: 'studio' });
   assert.equal(big.status, 402, 'the big ones need money on the balance');
@@ -175,4 +175,25 @@ test('a cloud computer never sits empty: «Новый проект» works on it
   assert.equal(fresh.name, 'мой-проект');
   await me('POST', '/api/box/stop', {});
   await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 60);
+});
+
+test('without Plus a cloud computer is rented from the balance: at least an hour of the chosen size to start', async () => {
+  const me = client();
+  assert.equal((await me('POST', '/api/auth/register', { handle: 'boxbalance', name: 'Без Плюса', password: 'secret12' })).status, 200);
+  const empty = await me('POST', '/api/box/start', { size: 'standard' });
+  assert.equal(empty.status, 402);
+  assert.match(empty.body.error, /хотя бы на час/);
+  const topup = await me('POST', '/api/cloud/topup', { amount: 3 });
+  assert.equal(topup.status, 200, JSON.stringify(topup.body));
+  const paid = await me('POST', `/api/payments/${topup.body.payment.id}/test`, {});
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  const view = (await me('GET', '/api/box')).body;
+  assert.equal(view.plus, false);
+  assert.equal(view.balanceUsd, 3);
+  const started = await me('POST', '/api/box/start', { size: 'power' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.equal(started.body.box.status, 'starting', 'no Plus needed');
+  await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облачный ПК'), 'agent online');
+  await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 160);
 });

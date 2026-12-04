@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCloud } from '../server/cloud.mjs';
+import { createCloud, looksLikeKey } from '../server/cloud.mjs';
 
 // Models beyond Claude Code and Codex: DeepSeek, Gemini and a model of one's own go through the cloud of dotop
 // (our key later, the person's own key now), and models on the computer (Ollama, LM Studio, --model-api) are
@@ -196,4 +196,10 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     await rm(dataDir, { recursive: true, force: true });
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('Gemini keys of both kinds are taken: the new «AQ.Ab…» with dots and the older «AIza…»', () => {
+  assert.equal(looksLikeKey('gemini', `AQ.Ab8RN6L${'x'.repeat(43)}`), true, 'a new AI Studio key, 53 characters');
+  assert.equal(looksLikeKey('gemini', `AIzaSyD${'x_-'.repeat(11)}abc`), true, 'an older key');
+  for (const wrong of ['', 'AQ.short', 'sk-123456789012345678901234567890', `AQ.Ab ${'x'.repeat(40)}`]) assert.equal(looksLikeKey('gemini', wrong), false, wrong);
 });

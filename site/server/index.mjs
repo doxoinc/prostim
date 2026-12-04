@@ -16,9 +16,9 @@ import { codeLetter, createMailer } from './mail.mjs';
 import { I18N_EN } from '../src/i18n-en.js';
 import { translateFor, useDictionary } from '../src/i18n.js';
 import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
-import { appleName, authorizeUrl, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
+import { appleName, authorizeUrl, checkClient, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { answerPreCheckout, checkProvider, createProviderPayment, cryptoPayWebhookOk, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
-import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText } from './admin.mjs';
+import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
@@ -1357,6 +1357,14 @@ function adminView(request) {
       })),
       hooks: { cryptobot: `${origin}/api/payments/cryptobot`, nowpayments: `${origin}/api/payments/nowpayments`, stars: `${origin}/api/payments/telegram` }
     },
+    // Sign-in with Google, Yandex ID and GitHub: the keys of each app and the address to register with it.
+    signIn: {
+      origin,
+      providers: Object.entries(SIGN_IN).map(([id, provider]) => ({
+        id, label: provider.label, ready: oauthProviders().includes(id), callback: `${origin}/api/auth/oauth/${id}/callback`,
+        keys: provider.keys.map(([name, label]) => ({ ...admin.keyView(name), label }))
+      }))
+    },
     features: Object.entries(FEATURES).map(([id, feature]) => ({ id, label: feature.label, hint: feature.hint, on: admin.featureOn(id), ...(id === 'boxes' ? { ready: boxes.enabled } : {}) })),
     codes: Object.values(D.codes).sort((left, right) => right.createdAt - left.createdAt).map(admin.codeView),
     referral: {
@@ -1489,6 +1497,26 @@ on('POST', '/api/admin/payments', async ({ request, user, body }) => {
   resetPaymentCaches();
   const check = body.keys && methodReady(method) ? await checkProvider(method) : null;
   return { ...adminView(request), check: check ? { method, ...check } : null };
+});
+
+// Sign-in keys: new ones (only those typed) or «Убрать»; a full pair is checked with the service right away.
+on('POST', '/api/admin/signin', async ({ request, user, body }) => {
+  needAdmin(user);
+  const id = String(body.provider || '');
+  if (!SIGN_IN[id]) fail(400, 'Нет такого способа входа');
+  try {
+    if (body.clear) admin.clearKeys(id, user);
+    if (body.keys && typeof body.keys === 'object') admin.setKeys(id, body.keys, user);
+  } catch (error) { adminFail(error); }
+  const check = body.keys && oauthProviders().includes(id) ? await checkClient(id, `${siteOrigin(request)}/api/auth/oauth/${id}/callback`) : null;
+  return { ...adminView(request), check: check ? { method: `signin-${id}`, ...check } : null };
+});
+
+on('POST', '/api/admin/signin/check', async ({ request, user, body }) => {
+  needAdmin(user);
+  const id = String(body.provider || '');
+  if (!SIGN_IN[id]) fail(400, 'Нет такого способа входа');
+  return { check: { method: `signin-${id}`, ...await checkClient(id, `${siteOrigin(request)}/api/auth/oauth/${id}/callback`) } };
 });
 
 on('POST', '/api/admin/payments/check', async ({ user, body }) => {

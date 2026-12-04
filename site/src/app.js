@@ -1,9 +1,9 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
-import { icon, logoMark } from './icons.js';
+import { brandMark, brandMarks, icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
-import { AD_EVERY, boostPlans, boostPrice, cloudPacks, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
+import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
@@ -84,7 +84,9 @@ let prefQuery = '';
 let replyTarget = null; // { projectId, id, name } while answering a comment
 const hiddenLocally = new Set(); // posts ("id") and comments ("c:id") reported in this session
 let adObserver = null; // marks an ad the moment its first pixels scroll in
-let projectOpenedFromApp = false;
+// The steps taken inside the app through a post: the post, all its updates, one update. Closing or «back»
+// goes one step down the browser history while the step was ours; a post opened from a link closes to the feed.
+const projectTrail = [];
 let lastService = 'feed';
 let renderedView = '';
 let workspacePane = 'assistant';
@@ -304,7 +306,7 @@ function go(hash) {
   if (modal.open) modal.close();
   dialogContext = null;
   if (route().section === 'project' && history.replaceState) {
-    projectOpenedFromApp = false;
+    projectTrail.length = 0;
     history.replaceState(null, '', hash);
     render(false);
   } else location.hash = hash;
@@ -535,10 +537,12 @@ function render(force = true) {
   if (current.section === 'project') openProjectRoute(current);
 }
 
-// #/project/<id> opens the post; #/project/<id>/update/<uid> — the page of one of its updates.
+// #/project/<id> opens the post; #/project/<id>/updates — all its updates; #/project/<id>/update/<uid> — the
+// page of one of them.
 function openProjectRoute(current = route()) {
   if (!projectById(current.page)) return;
   if (current.extra === 'update' && current.more) openUpdatePage(current.page, current.more);
+  else if (current.extra === 'updates') openUpdatesPage(current.page);
   else openProject(current.page);
 }
 
@@ -987,7 +991,8 @@ function feedAds() {
   return (remote?.ads || []).filter(ad => projectById(ad.projectId));
 }
 
-// dotop's own cards, in turn: Plus, ИИ-мир and publishing in Steam. Plus means no ads, these included.
+// dotop's own cards, in turn, one in every HOUSE_EVERY posts: Plus, ИИ-мир and publishing in Steam. Plus
+// promises a feed without ads, so a subscriber sees none of them.
 function houseAds() {
   if (!online || hasPlusNow()) return [];
   return ['plus', 'house-ai', 'house-steam'];
@@ -1144,7 +1149,7 @@ function openAdInfo(id) {
   const project = id && id !== 'plus' ? projectById(id) : null;
   const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>dotop</b><small>${id === 'house-ai' || id === 'house-steam' ? 'Реклама собственного сервиса' : 'Реклама собственной подписки'}</small></span></div>`;
   const noAds = hasPlusNow() ? '' : `<button class="gift-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>Лента без рекламы</b><small>С ${plusPlan.title}</small></span>${icon('chevronRight')}</button>`;
-  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение dotop.' : `dotop рассказывает о своей ${id === 'house-ai' ? 'платформе ИИ-мир' : id === 'house-steam' ? 'издательской программе' : 'подписке'}.`} Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.</p>${who}${noAds}</div>`, { kind: 'boost-info' });
+  showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('megaphone')}</span><h2 id="modal-title">Рекламный пост</h2><p class="hub-hint">${project ? 'Автор оплатил показы этого поста через продвижение dotop.' : `dotop рассказывает о своей ${id === 'house-ai' ? 'платформе ИИ-мир' : id === 'house-steam' ? 'издательской программе' : 'подписке'}.`} ${project ? `Реклама стоит после каждых ${AD_EVERY} постов и всегда подписана.` : `Свои карточки dotop — одна на ${HOUSE_EVERY} постов, всегда подписаны.`}</p>${who}${noAds}</div>`, { kind: 'boost-info' });
 }
 
 // The feed never ends: after the new posts a card says so, and then round after round of what is there,
@@ -2859,12 +2864,6 @@ function toggleDictation(button) {
 let authFlow = null; // { purpose, email, fields, sentAt } while a code is on its way
 let authResendTimer = 0;
 
-const providerIcons = {
-  google: '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A11.9 11.9 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>',
-  yandex: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#FC3F1D"/><path fill="#fff" d="M13.3 6.5h-1c-1.9 0-2.8.95-2.8 2.35 0 1.6.68 2.33 2.08 3.28l1.15.78-3.32 4.97H7.5l2.98-4.44C8.76 12.2 7.8 11 7.8 9c0-2.53 1.76-4.26 5.11-4.26h3.31V18.1H13.3V6.5z"/></svg>',
-  apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.73c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.61 2.79-.41 6.91 1.15 9.17.77 1.1 1.68 2.34 2.87 2.3 1.15-.05 1.59-.74 2.98-.74 1.39 0 1.78.74 3 .72 1.24-.02 2.03-1.12 2.78-2.23.88-1.28 1.24-2.52 1.26-2.59-.03-.01-2.42-.93-2.44-3.69zM14.1 5.98c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z"/></svg>',
-  github: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
-};
 
 const emailSignIn = () => online && Boolean(remote?.config?.email);
 
@@ -2873,7 +2872,7 @@ function authProvidersHtml(verb = 'Войти') {
   if (!list.length) return '';
   // Google and Apple get a full row; with more providers the rest sit two in a row with short labels.
   const many = list.length > 2;
-  return `<div class="auth-social ${many ? 'many' : ''}">${list.map((provider, index) => `<a class="social-btn ${escapeHtml(provider.id)} ${many && index >= 2 ? 'half' : ''}" href="/api/auth/oauth/${encodeURIComponent(provider.id)}/start" aria-label="${verb} через ${escapeHtml(provider.label)}">${providerIcons[provider.id] || icon('user')}<span>${many && index >= 2 ? escapeHtml(provider.label) : `${verb} через ${escapeHtml(provider.label)}`}</span></a>`).join('')}</div><div class="auth-or"><span>или</span></div>`;
+  return `<div class="auth-social ${many ? 'many' : ''}">${list.map((provider, index) => `<a class="social-btn ${escapeHtml(provider.id)} ${many && index >= 2 ? 'half' : ''}" href="/api/auth/oauth/${encodeURIComponent(provider.id)}/start" aria-label="${verb} через ${escapeHtml(provider.label)}">${brandMarks[provider.id] || icon('user')}<span>${many && index >= 2 ? escapeHtml(provider.label) : `${verb} через ${escapeHtml(provider.label)}`}</span></a>`).join('')}</div><div class="auth-or"><span>или</span></div>`;
 }
 
 function authCodeHtml() {
@@ -3357,8 +3356,8 @@ function accountHtml() {
   else if (account.email) mail = `<div class="account-row">${icon('send')}<span><b>${escapeHtml(account.email)}</b><small>Почта подтверждена, по ней можно войти</small></span>${icon('check')}</div>`;
   else if (emailSignIn()) mail = `<form id="link-email-form" class="form"><p class="fine">Привяжи почту: по ней можно войти без пароля и восстановить доступ.</p><div class="inline-field"><input class="field" name="email" type="email" maxlength="254" placeholder="Почта" aria-label="Почта" autocomplete="email" autocapitalize="none" spellcheck="false" required><button class="btn btn-ghost" type="submit">Код</button></div><p class="form-error" role="alert"></p></form>`;
   const linked = providers.map(provider => account.providers.includes(provider.id)
-    ? `<span class="social-btn linked ${escapeHtml(provider.id)}">${providerIcons[provider.id] || ''}<span>${escapeHtml(provider.label)} подключён</span>${icon('check')}</span>`
-    : `<a class="social-btn ${escapeHtml(provider.id)}" href="/api/auth/oauth/${encodeURIComponent(provider.id)}/start">${providerIcons[provider.id] || ''}<span>Подключить ${escapeHtml(provider.label)}</span></a>`).join('');
+    ? `<span class="social-btn linked ${escapeHtml(provider.id)}">${brandMarks[provider.id] || ''}<span>${escapeHtml(provider.label)} подключён</span>${icon('check')}</span>`
+    : `<a class="social-btn ${escapeHtml(provider.id)}" href="/api/auth/oauth/${encodeURIComponent(provider.id)}/start">${brandMarks[provider.id] || ''}<span>Подключить ${escapeHtml(provider.label)}</span></a>`).join('');
   // A password: set one after signing up through a provider, change it, or replace a forgotten one right
   // after coming in by a mailed code.
   const free = !account.hasPassword || account.passwordReset;
@@ -3994,13 +3993,16 @@ function boxPageHtml() {
   const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ${size.gpu ? ` · ${escapeHtml(size.gpu)}` : ''}</small><em>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}$${size.priceUsdHour.toFixed(2)}/ч</em></label>`;
   const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3 title="${escapeHtml(text)}">${icon(iconName)}${title}</h3></div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
   const soon = view.sizes.find(size => size.key === chosen)?.ready === false;
+  // With Plus or without: Plus hours of «Стандарт» go first, then the balance — at least an hour of it to start.
+  const price = view.sizes.find(size => size.key === chosen)?.priceUsdHour || 0;
+  const short = !(chosen === 'standard' && view.minutesLeft > 0) && view.balanceUsd < price;
   const action = !view.enabled
     ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Скоро</button>`
-    : !view.plus ? `<button class="btn btn-grad btn-block" data-action="plus">${icon('crown')} В Плюсе</button>`
     : live ? `<button class="btn btn-ghost btn-block" data-action="box-stop" ${box.status === 'stopping' ? 'disabled' : ''}>${icon('pause')} Остановить</button>`
     : soon ? `<button class="btn btn-grad btn-block" disabled>${icon('clock')} Видеокарты скоро</button>`
+    : short ? `<button class="btn btn-grad btn-block" data-action="cloud-topup">${icon('coins')} Пополнить баланс</button><p class="fine box-note box-need">Для запуска на балансе нужно хотя бы на час — $${price.toFixed(2)}${view.plus ? '' : ' · или 10 ч «Стандарта» в месяц в <button class="text-link inline" data-action="plus">Плюсе</button>'}</p>`
     : `<button class="btn btn-grad btn-block" data-action="box-start">${icon('play')} Запустить</button>`;
-  const money = view.plus ? `<p class="box-money"><span>${icon('crown')} ${hours(view.minutesLeft)}</span><span>${icon('coins')} $${view.balanceUsd.toFixed(2)} <button class="text-link inline" data-action="cloud-usage">${icon('plus')}</button></span></p>` : '';
+  const money = `<p class="box-money">${view.plus ? `<span>${icon('crown')} ${hours(view.minutesLeft)}</span>` : ''}<span>${icon('coins')} $${view.balanceUsd.toFixed(2)} <button class="text-link inline" data-action="cloud-topup" aria-label="Пополнить баланс" title="Пополнить баланс">${icon('plus')}</button></span></p>`;
   const facts = `<div class="box-facts">${[['lock', 'Своя машина'], ['folder', 'Файлы до 3 ГБ'], ['clock', `Стоп через ${view.idleMinutes} мин без задач и без экрана`]].map(([name, text]) => `<span>${icon(name)}${text}</span>`).join('')}</div>`;
   return `<section class="block box-page"><div class="connect-sub"><h2 class="block-title">${icon('cloud')} Облачный ПК</h2>${helpLink('ai-cloud')}</div>${status}${sizes}${action}${money}${ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : ''}${facts}</section>${boxAccountsHtml(view)}`;
 }
@@ -5133,7 +5135,7 @@ const ownKeyProviders = [
   ['claude', 'Claude', 'Anthropic · для Claude Code', 'sk-ant-…', 'https://console.anthropic.com/settings/keys', 'console.anthropic.com'],
   ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com'],
   ['deepseek', 'DeepSeek', 'V3 и R — дёшево, без установки программ', 'sk-…', 'https://platform.deepseek.com/api_keys', 'platform.deepseek.com'],
-  ['gemini', 'Gemini', 'Google · Pro и Flash, без установки программ', 'AIza…', 'https://aistudio.google.com/apikey', 'aistudio.google.com'],
+  ['gemini', 'Gemini', 'Google · Pro и Flash, без установки программ', 'AQ.…', 'https://aistudio.google.com/apikey', 'aistudio.google.com'],
   ['custom', 'Своя модель', 'Любой API, совместимый с OpenAI: OpenRouter, Together, vLLM на своём сервере', 'Ключ API', '', '']
 ];
 const ownKeyNames = { claude: 'Anthropic', gpt: 'OpenAI', deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'своей модели' };
@@ -5348,17 +5350,45 @@ function closeDialog() {
   if (modal.open) modal.close();
   dialogContext = null;
   if (route().section === 'project') {
-    if (projectOpenedFromApp) {
-      projectOpenedFromApp = false;
+    if (projectTrail.at(-1) === location.hash) {
+      projectTrail.pop();
       history.back();
     } else location.hash = '#/feed';
   }
 }
 
+// A step inside the app: the hash goes into the history and onto the trail, so «back» and closing return here.
+function stepInto(hash) {
+  location.hash = hash;
+  projectTrail.push(location.hash);
+}
+
+// «Back» from the updates or from one update: one step down while it was ours, else to the post itself.
+function postBack(projectId) {
+  if (projectTrail.at(-1) === location.hash && projectTrail.length > 1) {
+    projectTrail.pop();
+    history.back();
+  } else go(`#/project/${encodeURIComponent(projectId)}`);
+}
+
+// «К посту»: down the trail to the post when it is there, else the post in place of this page.
+function backToPost(projectId) {
+  const target = `#/project/${encodeURIComponent(projectId)}`;
+  const at = projectTrail.lastIndexOf(target);
+  if (at >= 0 && projectTrail.at(-1) === location.hash && at < projectTrail.length - 1) {
+    const steps = projectTrail.length - 1 - at;
+    projectTrail.length = at + 1;
+    history.go(-steps);
+  } else go(target);
+}
+
 function navigateToProject(id) {
   trackSignal(projectById(id), 'open');
-  projectOpenedFromApp = true;
-  location.hash = `#/project/${encodeURIComponent(id)}`;
+  stepInto(`#/project/${encodeURIComponent(id)}`);
+}
+
+function navigateToUpdates(id) {
+  stepInto(`#/project/${encodeURIComponent(id)}/updates`);
 }
 
 function commentsHtml(project) {
@@ -5558,7 +5588,7 @@ function pickPayMethod(anchor) {
   return new Promise(resolve => {
     payPick = resolve;
     const host = menuHost('Чем заплатить');
-    const main = `<div class="cmenu-preview"><b>Чем заплатить</b><p>Цены в долларах; сервис оплаты пересчитает в свою валюту.</p></div><div class="cmenu-group">${methods.map(method => `<button role="menuitem" data-action="pay-method" data-method="${escapeHtml(method.id)}">${icon(method.icon || 'coins')}<span>${escapeHtml(method.label)}<small>${escapeHtml(method.hint || '')}</small></span></button>`).join('')}</div>`;
+    const main = `<div class="cmenu-preview"><b>Чем заплатить</b><p>Цены в долларах; сервис оплаты пересчитает в свою валюту.</p></div><div class="cmenu-group">${methods.map(method => `<button role="menuitem" data-action="pay-method" data-method="${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}<span>${escapeHtml(method.label)}<small>${escapeHtml(method.hint || '')}</small></span></button>`).join('')}</div>`;
     host.panels = { main };
     host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
     host.addEventListener('close', () => setTimeout(() => { if (payPick === resolve) { payPick = null; resolve(''); } }, 0), { once: true });
@@ -6751,13 +6781,10 @@ document.addEventListener('click', async event => {
   else if (action === 'tune-effort') setTuneEffort(id, target.dataset.engine, target.dataset.effort);
   else if (action === 'profile') go(isMine(target.dataset.handle) ? '#/me' : `#/u/${encodeURIComponent(target.dataset.handle)}`);
   else if (action === 'open-project') navigateToProject(id);
-  else if (action === 'open-update') navigateToUpdate(id, target.dataset.update);
-  else if (action === 'updates-more') {
-    const project = projectById(id);
-    const section = target.closest('.updates');
-    openUpdateLists.add(id);
-    if (project && section) section.outerHTML = updatesHtml(project);
-  }
+  else if (action === 'open-update') navigateToUpdate(id, target.dataset.update, Boolean(target.dataset.replace));
+  else if (action === 'updates-more') navigateToUpdates(id);
+  else if (action === 'post-back') postBack(id);
+  else if (action === 'to-post') backToPost(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
   else if (action === 'media') {
     // One tap opens the post, two support it, three switch the sound. The second tap waits a moment
@@ -7318,7 +7345,7 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (form.id === 'code-form') { await redeemCode(form, value('code'), submit); return; }
-  if (form.dataset?.adminKeys || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
+  if (form.dataset?.adminKeys || form.dataset?.adminSignin || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
   if (form.id === 'order-form') { await submitOrder(form, data, submit); return; }
   if (form.id === 'chat-rename-form') { await renameChat(form); return; }
   if (form.id === 'boost-form') {
@@ -8338,6 +8365,8 @@ function openPlusFromLink() {
 }
 
 window.addEventListener('hashchange', event => {
+  // The browser's own «back» leaves our steps behind: the trail ends where the page now is.
+  while (projectTrail.length && projectTrail.at(-1) !== location.hash) projectTrail.pop();
   const from = String(event?.oldURL || '').replace(/^[^#]*/, '');
   if (from && !from.startsWith('#/help')) helpReturn = from;
   if (openPlusFromLink()) return;
@@ -10068,7 +10097,7 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
-const adminTabs = [['', 'Обзор', 'grid'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminTabs = [['', 'Обзор', 'grid'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
@@ -10098,6 +10127,41 @@ const adminGuides = {
     steps: [['Зайди в developer.paypal.com своим PayPal', 'https://developer.paypal.com/dashboard/applications/live', 'PayPal Developer'], ['Apps & Credentials → переключатель сверху на Live'], ['Открой своё приложение (нет его — Create App, тип Merchant)'], ['Скопируй Client ID → первое поле; у Secret значок копирования → второе поле'], ['Нажми «Сохранить» здесь']],
     keys: { PAYPAL_CLIENT_ID: 'Apps & Credentials → Live → приложение → Client ID', PAYPAL_CLIENT_SECRET: 'Там же → Secret' },
     after: 'Webhook не нужен. Ключи вкладки Sandbox — только для проверки, деньги с ними не приходят.'
+  }
+};
+
+// How to make the app for each sign-in, step by step: shown on «Админка → Вход». The two addresses to give the
+// service — the site and the way back — come from the server, so they are the ones this site answers on.
+const signInGuides = {
+  google: {
+    intro: 'Кнопка «Войти через Google». Нужно приложение OAuth в Google Cloud — бесплатно.',
+    steps: [
+      ['Открой Google Cloud Console и создай проект (или выбери свой)', 'https://console.cloud.google.com/projectcreate', 'Google Cloud'],
+      ['Google Auth Platform → Branding: название dotop, почта поддержки, домен сайта (адрес сайта ниже, без https://)', 'https://console.cloud.google.com/auth/branding', 'Branding'],
+      ['Audience → External → «Publish app»: иначе войти смогут только тестовые пользователи', 'https://console.cloud.google.com/auth/audience', 'Audience'],
+      ['Clients → Create client → Web application', 'https://console.cloud.google.com/auth/clients/create', 'Create client'],
+      ['Authorized JavaScript origins — адрес сайта; Authorized redirect URIs — адрес возврата'],
+      ['Create → скопируй Client ID и Client secret в поля ниже']
+    ]
+  },
+  yandex: {
+    intro: 'Кнопка «Войти через Яндекс ID». Нужно приложение в Яндекс OAuth — бесплатно.',
+    steps: [
+      ['Открой Яндекс OAuth → «Создать приложение»', 'https://oauth.yandex.ru/client/new/id', 'Яндекс OAuth'],
+      ['Название dotop, иконка, платформа «Веб-сервисы»'],
+      ['Redirect URI — адрес возврата; Suggest Hostname — адрес сайта'],
+      ['Доступы: «Доступ к адресу электронной почты» и «Доступ к логину, имени и фамилии, полу»'],
+      ['«Создать приложение» → скопируй ClientID и Client secret в поля ниже']
+    ]
+  },
+  github: {
+    intro: 'Кнопка «Войти через GitHub». Нужно OAuth App в настройках GitHub — бесплатно.',
+    steps: [
+      ['GitHub → Settings → Developer settings → OAuth Apps → New OAuth App', 'https://github.com/settings/applications/new', 'New OAuth App'],
+      ['Application name — dotop; Homepage URL — адрес сайта'],
+      ['Authorization callback URL — адрес возврата → Register application'],
+      ['Скопируй Client ID; «Generate a new client secret» — и сразу его: GitHub покажет его только раз']
+    ]
   }
 };
 
@@ -10156,7 +10220,7 @@ function renderAdmin(tab = '') {
   if (!adminState.loading && Date.now() - (adminState.at || 0) > 30000) setTimeout(() => loadAdmin(), 0);
   const current = adminTabs.some(([id]) => id === tab) ? tab : '';
   const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`).join('')}</nav>`;
-  const body = current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  const body = current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
   return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
 }
 
@@ -10164,7 +10228,7 @@ function adminOverviewHtml(data) {
   const view = data.overview;
   const mode = data.payments.mode;
   const tiles = [['users', 'Люди', view.users, `+${view.newWeek} за неделю`], ['crown', 'В Плюсе', view.plus, ''], ['coins', 'Оплачено', usd(view.paidUsd), `${view.paidCount} ${plural(view.paidCount, 'платёж', 'платежа', 'платежей')}`], ['clock', 'Ждут оплаты', view.pending, '']];
-  const methods = Object.entries(view.byMethod).map(([id, entry]) => `<div class="adm-line"><b>${escapeHtml(data.payments.providers.find(item => item.id === id)?.label || id)}</b><span>${entry.count} · ${usd(entry.usd)}</span></div>`).join('');
+  const methods = Object.entries(view.byMethod).map(([id, entry]) => `<div class="adm-line"><b>${brandMark(id)}${escapeHtml(data.payments.providers.find(item => item.id === id)?.label || id)}</b><span>${entry.count} · ${usd(entry.usd)}</span></div>`).join('');
   const rows = view.recent.map(item => {
     const [kind, text] = adminStatus[item.status] || ['off', item.status];
     return `<tr><td>${adminDate(item.at)}</td><td>@${escapeHtml(item.handle)}</td><td>${escapeHtml(adminKinds[item.kind] || item.kind)}</td><td>${item.currency === 'USD' ? usd(item.amount) : `${item.amount} ₽`}</td><td>${escapeHtml(data.payments.providers.find(provider => provider.id === item.method)?.label || (item.mode === 'test' ? 'тест' : item.method || '—'))}</td><td>${adminChip(kind, text)}</td></tr>`;
@@ -10208,7 +10272,7 @@ function adminPayHtml(data) {
     // While a method is not working its steps stay open; once it works they fold away.
     const howTo = `<details class="adm-guide" ${provider.live ? '' : 'open'}><summary>${icon('question')} Как подключить</summary>${steps}${hook}${guide.after ? `<p class="fine">${escapeHtml(guide.after)}</p>` : ''}</details>`;
     const checkLine = check ? `<p class="adm-check ${check.ok ? 'ok' : 'bad'}">${icon(check.ok ? 'check' : 'close')}<span>${escapeHtml(check.text)}${check.hook && !location.host.endsWith(check.hook) ? ` · webhook бота сейчас ведёт на ${escapeHtml(check.hook)}` : ''}</span></p>` : '';
-    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
+    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${brandMark(provider.id)}${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
   }).join('');
   return `<div class="adm-intro">${head}<div class="adm-how">${how.map(([name, title, text], index) => `<div><span>${index + 1}</span>${icon(name)}<b>${title}</b><small>${text}</small></div>`).join('')}</div><p class="fine">Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа. Покупатель выбирает, чем платить, из всех способов, что «Работает».</p></div>${cards}<section class="adm-card">${adminToggle('data-admin-toggle="test-payments"', 'Тестовые платежи, пока нет ключей', 'Кнопка «Оплатить (тест)» без денег. Как только есть хоть один ключ, оплата настоящая', pay.testPayments, 'lock')}</section>`;
 }
@@ -10236,6 +10300,28 @@ function adminInviteHtml(data) {
   return `<section class="adm-card">${adminToggle('data-admin-toggle="feature" data-id="referrals"', 'Приглашения включены', 'Ссылка /?ref=ник в «Настройки → Пригласить друзей»', ref.on, 'gift')}</section><div class="adm-tiles"><div class="adm-tile">${icon('users')}<small>Пришли по ссылкам</small><b>${ref.joined}</b></div><div class="adm-tile">${icon('coins')}<small>Из них оплатили</small><b>${ref.paid}</b></div></div><section class="adm-card"><h2>Награды</h2><form id="admin-ref-form" class="adm-form"><div class="adm-grid">${field('friend', 'Другу', 'Сразу после регистрации по ссылке', ref.friend)}${field('inviter', 'Пригласившему', 'Когда друг впервые оплатит по-настоящему', ref.inviter)}</div><button class="btn btn-primary btn-sm" type="submit">Сохранить</button></form><p class="fine">Пригласивший получает награду только за оплату друга — так фальшивые аккаунты ничего не дают. Подарок другу лучше давать днями Плюса: искры можно передарить.</p></section>${top ? `<section class="adm-card"><h2>Кто больше всех привёл</h2>${top}</section>` : ''}`;
 }
 
+// «Вход»: Google, Yandex ID and GitHub — the app to make with each service, the address to give it, its two keys.
+function adminSignInHtml(data) {
+  const view = data.signIn;
+  if (!view) return '';
+  const ready = view.providers.filter(item => item.ready).map(item => item.label);
+  const head = ready.length ? adminChip('ok', `На сайте: ${ready.join(', ')}`) : adminChip('wait', 'Пока только ник, почта и пароль');
+  const how = [['external', 'Сделай приложение', 'у сервиса, по шагам в карточке'], ['key', 'Вставь два ключа', 'и «Сохранить» — сервер сразу их проверит'], ['user', 'Готово', 'кнопка входа сразу появится на сайте']];
+  const cards = view.providers.map(provider => {
+    const guide = signInGuides[provider.id] || { steps: [] };
+    const check = adminState.checks[`signin-${provider.id}`];
+    const status = provider.ready ? adminChip('ok', 'Работает') : provider.keys.some(key => key.set) ? adminChip('wait', 'Нужен второй ключ') : adminChip('wait', 'Нет ключей');
+    const fromPage = provider.keys.some(key => key.from === 'page');
+    const fields = provider.keys.map(key => `<label class="adm-key"><span>${icon('key')}${escapeHtml(key.label)}</span><input class="field" type="password" name="${key.name}" placeholder="${key.set ? `•••• ${escapeHtml(key.tail)} · ${key.from === 'page' ? 'с этой страницы' : 'из AWS'}` : 'вставь сюда'}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>`).join('');
+    const steps = `<ol class="adm-steps">${guide.steps.map(([text, url, label]) => `<li><span>${escapeHtml(text)}</span>${url ? externalLink(url, 'link-pill', `${icon('external')}${escapeHtml(label)}`) : ''}</li>`).join('')}</ol>`;
+    const back = `<div class="adm-hook"><small>Адрес сайта</small>${codeBlock(view.origin)}</div><div class="adm-hook"><small>Адрес возврата (redirect / callback URL)</small>${codeBlock(provider.callback)}</div>`;
+    const howTo = `<details class="adm-guide" ${provider.ready ? '' : 'open'}><summary>${icon('question')} Как подключить</summary>${steps}${back}</details>`;
+    const checkLine = check ? `<p class="adm-check ${check.ok ? 'ok' : 'bad'}">${icon(check.ok ? 'check' : 'close')}<span>${escapeHtml(check.text)}</span></p>` : '';
+    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${brandMark(provider.id)}${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-signin="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-signin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-signin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}</section>`;
+  }).join('');
+  return `<div class="adm-intro">${head}<div class="adm-how">${how.map(([name, title, text], index) => `<div><span>${index + 1}</span>${icon(name)}<b>${title}</b><small>${text}</small></div>`).join('')}</div><p class="fine">Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа. Вошедший через сервис с той же почтой попадает в свой аккаунт, иначе получает новый.</p></div>${cards}`;
+}
+
 function adminAdminsHtml(data) {
   const rows = data.admins.map(person => `<div class="adm-line"><span><b>@${escapeHtml(person.handle)}</b>${person.name ? ` · ${escapeHtml(person.name)}` : ''}</span>${person.locked ? `<small>${icon('lock')} из настроек сервера</small>` : person.handle === me?.handle ? '<small>это ты</small>' : `<button class="btn btn-ghost btn-sm" data-action="admin-remove" data-id="${escapeHtml(person.id)}">Убрать</button>`}</div>`).join('');
   return `<section class="adm-card"><h2>Админы</h2>${rows}<form id="admin-add-form" class="adm-inline"><input class="field" name="handle" placeholder="@ник" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-label="Ник нового админа"><button class="btn btn-primary btn-sm" type="submit">Добавить</button></form><p class="fine">Админ видит оплату, ключи (только последние 4 символа) и может всё менять на этой странице. Админов из ADMIN_HANDLES (AWS → SSM) отсюда убрать нельзя.</p></section>`;
@@ -10251,6 +10337,11 @@ async function submitAdmin(form, data, submit) {
       if (!Object.keys(keys).length) { toast('Вставь хотя бы один ключ'); return; }
       const result = await adminCall('POST', '/api/admin/payments', { method, keys }, '');
       if (result) toast(result.check ? (result.check.ok ? 'Ключи сохранены и работают' : 'Ключи сохранены, но сервис их не принял') : 'Ключи сохранены');
+    } else if (form.dataset.adminSignin) {
+      const keys = Object.fromEntries([...data.entries()].map(([name, entry]) => [name, String(entry).trim()]).filter(([, entry]) => entry));
+      if (!Object.keys(keys).length) { toast('Вставь хотя бы один ключ'); return; }
+      const result = await adminCall('POST', '/api/admin/signin', { provider: form.dataset.adminSignin, keys }, '');
+      if (result) toast(result.check ? (result.check.ok ? 'Ключи сохранены — вход работает' : 'Ключи сохранены, но сервис их не принял') : 'Ключ сохранён — нужен второй');
     } else if (form.id === 'admin-code-form') {
       const result = await adminCall('POST', '/api/admin/codes', { code: value('code'), kind: value('kind'), amount: Number(value('amount')), maxUses: Number(value('maxUses')), days: Number(value('days')), note: value('note') }, '');
       if (result) toast(`Код ${result.codes[0]?.code || ''} создан`);
@@ -10292,6 +10383,14 @@ async function adminAction(action, target) {
     if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно убрать?'; return; }
     delete adminState.checks[target.dataset.method];
     adminCall('POST', '/api/admin/payments', { method: target.dataset.method, clear: true }, 'Ключи убраны');
+  } else if (action === 'admin-signin-check') {
+    target.disabled = true;
+    const result = await adminCall('POST', '/api/admin/signin/check', { provider: target.dataset.method }, '');
+    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже');
+  } else if (action === 'admin-signin-clear') {
+    if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно убрать?'; return; }
+    delete adminState.checks[`signin-${target.dataset.method}`];
+    adminCall('POST', '/api/admin/signin', { provider: target.dataset.method, clear: true }, 'Ключи убраны');
   } else if (action === 'admin-code-delete') {
     if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.classList.add('armed'); target.title = 'Нажми ещё раз, чтобы удалить'; toast('Нажми ещё раз, чтобы удалить'); return; }
     adminCall('DELETE', `/api/admin/codes/${encodeURIComponent(target.dataset.code)}`, null, 'Код удалён');
@@ -10782,36 +10881,58 @@ function capsuleHtml(project, update) {
   return src ? `<button class="update-capsule" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Открыть обновление «${escapeHtml(update.title)}»"><img src="${src}" alt="" loading="lazy"></button>` : '';
 }
 
-// The updates of a post, newest first. A major update is a card that opens its own page (with the capsule
-// the author picked, if any); a long one shows its start and «Читать полностью»; the rest read whole in place.
-// A long list folds: the first UPDATES_FOLD updates read whole, the next one shows under fog with «Ещё N»,
-// and the button opens the whole list in place (kept open for this post until the page reloads).
-const UPDATES_FOLD = 3;
-const openUpdateLists = new Set();
+// One update in the post: a major one is a card that opens its own page (with the capsule the author picked,
+// if any); a long one shows its start and «Читать полностью»; the rest read whole in place.
+function updateRowHtml(project, update, theme) {
+  const pid = escapeHtml(project.id);
+  const uid = escapeHtml(update.id);
+  const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
+  if (update.kind === 'major') {
+    const cover = uploadUrl(update.capsule);
+    const lead = updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '';
+    return `<article class="update major with-art">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
+  }
+  const long = updateHasPage(update);
+  const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
+  return `<article class="update ${update.capsule ? 'with-art' : ''}">${version}<div class="update-body">${capsuleHtml(project, update)}<div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
+}
 
+// The updates of a post, newest first. With one, it reads as it is. With more, only the newest shows, its
+// lower part under fog and blur with «Ещё»: that opens all the updates on a page of their own
+// (#/project/<id>/updates), and each of them opens its own page; back and a swipe come down the same way.
 function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
-  const folded = list.length > UPDATES_FOLD && !openUpdateLists.has(project.id);
   if (!list.length && !(mine && online)) return '';
   const theme = cleanTheme(project.theme || {});
   const pid = escapeHtml(project.id);
-  const rows = (folded ? list.slice(0, UPDATES_FOLD + 1) : list).map(update => {
-    const uid = escapeHtml(update.id);
-    const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
-    if (update.kind === 'major') {
-      const cover = uploadUrl(update.capsule);
-      const lead = updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '';
-      return `<article class="update major with-art">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
-    }
-    const long = updateHasPage(update);
-    const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
-    return `<article class="update ${update.capsule ? 'with-art' : ''}">${version}<div class="update-body">${capsuleHtml(project, update)}<div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
-  });
-  const hidden = list.length - UPDATES_FOLD;
-  const fold = folded ? `<div class="updates-fold" data-action="updates-more" data-id="${pid}"><div class="updates-peek" inert aria-hidden="true">${rows.pop()}</div><span class="updates-fog"></span><button class="btn btn-ghost updates-more" data-action="updates-more" data-id="${pid}">Ещё ${hidden} ${plural(hidden, 'обновление', 'обновления', 'обновлений')} ${icon('chevronDown')}</button></div>` : '';
+  const others = list.length - 1;
+  const first = list.length ? `<div class="update-list">${updateRowHtml(project, list[0], theme)}</div>` : '';
+  const shown = !list.length
+    ? '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'
+    : others > 0
+      ? `<div class="updates-fold">${first}<span class="updates-fog" data-action="updates-more" data-id="${pid}" aria-hidden="true"></span><button class="btn updates-more" data-action="updates-more" data-id="${pid}" aria-label="Все обновления: ${list.length}">Ещё <small>+${others}</small>${icon('chevronRight')}</button></div>`
+      : first;
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
-  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${rows.length ? `<div class="update-list">${rows.join('')}</div>${fold}` : '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'}</section>`;
+  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${shown}</section>`;
+}
+
+// All the updates of a post on a page of their own, newest first: a row each — the capsule or the kind's
+// icon, the kind and version, the title, the start of the text and the date. A row opens that update.
+function openUpdatesPage(projectId) {
+  const project = projectById(projectId);
+  const list = project?.updates || [];
+  if (!project) return;
+  if (list.length < 2) { openProject(projectId); return; }
+  const theme = cleanTheme(project.theme);
+  const pid = escapeHtml(project.id);
+  const rows = list.map(update => {
+    const kind = updateKinds[cleanUpdateKind(update.kind)];
+    const cover = uploadUrl(update.capsule);
+    const lead = (updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '').replace(/^•\s*/, '').slice(0, 200);
+    return `<button class="upd-row" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${cover ? `<img class="upd-thumb" src="${cover}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, update.kind === 'major')}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
+  }).join('');
+  showDialog(`<article class="store updates-page ${themeClass(theme)}" style="${themeVars(theme)}"><div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="post-back" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'updates-page', id: project.id });
 }
 
 // The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,
@@ -10828,14 +10949,23 @@ function openUpdatePage(projectId, updateId) {
   const cover = uploadUrl(update.capsule);
   const body = updateBodyHtml(update, theme);
   const pid = escapeHtml(project.id);
-  const step = (other, label, iconName, first) => other ? `<button class="update-step" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(other.id)}">${first ? icon(iconName) : ''}<span><small>${label}</small><b>${escapeHtml(other.title)}</b></span>${first ? '' : icon(iconName)}</button>` : '<span></span>';
+  const step = (other, label, iconName, first) => other ? `<button class="update-step" data-action="open-update" data-replace="1" data-id="${pid}" data-update="${escapeHtml(other.id)}">${first ? icon(iconName) : ''}<span><small>${label}</small><b>${escapeHtml(other.title)}</b></span>${first ? '' : icon(iconName)}</button>` : '<span></span>';
   const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  showDialog(`<article class="store update-full ${themeClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="open-project" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="open-project" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
+  // Opened from the list of all updates, «back» says where it leads.
+  const fromList = projectTrail.length > 1 && projectTrail.at(-1) === location.hash && /\/updates$/.test(projectTrail.at(-2));
+  showDialog(`<article class="store update-full ${themeClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="to-post" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
 }
 
-function navigateToUpdate(projectId, updateId) {
-  projectOpenedFromApp = true;
-  location.hash = `#/project/${encodeURIComponent(projectId)}/update/${encodeURIComponent(updateId)}`;
+// «Раньше» and «Позже» on an update's page take the place of the page they were on, so «back» does not walk
+// through every update read.
+function navigateToUpdate(projectId, updateId, replace = false) {
+  const hash = `#/project/${encodeURIComponent(projectId)}/update/${encodeURIComponent(updateId)}`;
+  if (replace && route().extra === 'update' && history.replaceState) {
+    const ours = projectTrail.at(-1) === location.hash;
+    history.replaceState(null, '', hash);
+    if (ours) projectTrail[projectTrail.length - 1] = location.hash;
+    render(false);
+  } else stepInto(hash);
 }
 
 function cardUpdateHtml(project) {

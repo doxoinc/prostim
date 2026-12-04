@@ -236,13 +236,14 @@ export function createBoxes({ D, save, env, dataDir, hasPlus, newDevice, online,
 
   async function start(user, sizeKey, origin) {
     if (!runner) throw Object.assign(new Error('Облачные компьютеры ещё не включены на сервере'), { status: 503 });
-    if (!hasPlus(user)) throw Object.assign(new Error('Облачный компьютер — в Плюсе'), { status: 402 });
     const size = boxSizes[sizeKey] ? sizeKey : 'standard';
     if (!runnerFor(size)) throw Object.assign(new Error('Компьютеры с видеокартой ещё не включены: ждём, когда AWS откроет их проекту'), { status: 503 });
     let box = boxOf(user.id);
     if (box && ['starting', 'running'].includes(box.status)) return view(user);
-    if (size === 'standard' ? includedLeft(user, box) <= 0 && (Number(user.cloudUsd) || 0) <= 0.05 : (Number(user.cloudUsd) || 0) < boxSizes[size].priceUsdHour / 4) {
-      throw Object.assign(new Error(size === 'standard' ? 'Часы Плюса на этот месяц закончились — пополни баланс' : `Пополни баланс: «${boxSizes[size].label}» стоит $${boxSizes[size].priceUsdHour} в час`), { status: 402 });
+    // Anyone can rent one, with Plus or without: Plus hours of «Стандарт» go first; past them the balance has to
+    // hold at least an hour of the chosen size, so a computer is not started for a few minutes and cut off.
+    if (!(size === 'standard' && includedLeft(user, box) > 0) && (Number(user.cloudUsd) || 0) < boxSizes[size].priceUsdHour) {
+      throw Object.assign(new Error(`Пополни баланс хотя бы на час: «${boxSizes[size].label}» стоит $${boxSizes[size].priceUsdHour} в час`), { status: 402 });
     }
     box ||= D.boxes[user.id] = { id: randomId(), ownerId: user.id, createdAt: now(), minutes: {}, month: monthKey(now()) };
     // A fresh token every start: the old one stops working, so a token seen in a task's settings is short-lived.

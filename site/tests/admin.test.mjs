@@ -40,8 +40,8 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-admin-'));
   const mockUrl = await startMock();
-  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ADMIN_HANDLES: 'boss', CLOUD_VAULT_KEY: 'test-vault', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, PAYMENTS_SWEEP_MS: '600000' };
-  for (const name of ['TELEGRAM_BOT_TOKEN', 'CRYPTOPAY_TOKEN', 'NOWPAYMENTS_API_KEY', 'NOWPAYMENTS_IPN_SECRET', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYMENTS_TEST', 'BOX_RUNNER']) delete env[name];
+  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ADMIN_HANDLES: 'boss', CLOUD_VAULT_KEY: 'test-vault', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, PAYMENTS_SWEEP_MS: '600000', OAUTH_MOCK_URL: `${mockUrl}/oauth` };
+  for (const name of ['TELEGRAM_BOT_TOKEN', 'CRYPTOPAY_TOKEN', 'NOWPAYMENTS_API_KEY', 'NOWPAYMENTS_IPN_SECRET', 'PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYMENTS_TEST', 'BOX_RUNNER', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'YANDEX_CLIENT_ID', 'YANDEX_CLIENT_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'APPLE_CLIENT_ID']) delete env[name];
   server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
   let up = false;
   for (let attempt = 0; attempt < 50 && !up; attempt += 1) {
@@ -361,4 +361,27 @@ test('the admin page counts visitors who did something on the page, not admins, 
   assert.equal(page.body.visits.zone, 'Europe/Kyiv');
   assert.deepEqual([page.body.visits.today.people, page.body.visits.today.views, page.body.visits.bots], [1, 2, 1]);
   assert.equal(page.body.visits.days.length, 30);
+});
+
+test('sign-in keys typed on the page bring the button to the site, are kept sealed and can be taken back', async () => {
+  const empty = (await boss('GET', '/api/admin')).body.signIn;
+  assert.deepEqual(empty.providers.map(item => [item.id, item.ready]), [['google', false], ['yandex', false], ['github', false]]);
+  assert.match(empty.providers.find(item => item.id === 'github').callback, /^http:\/\/127\.0\.0\.1:\d+\/api\/auth\/oauth\/github\/callback$/);
+  assert.equal((await other('POST', '/api/admin/signin', { provider: 'github', keys: { GITHUB_CLIENT_ID: 'x' } })).status, 403);
+  const half = await boss('POST', '/api/admin/signin', { provider: 'github', keys: { GITHUB_CLIENT_ID: 'Iv1.gh-client-0001' } });
+  assert.equal(half.body.check, null, 'one key is not enough to check');
+  assert.deepEqual((await other('GET', '/api/bootstrap')).body.config.providers, []);
+  const secret = 'gh-secret-for-tests-0000-9f3a';
+  const full = await boss('POST', '/api/admin/signin', { provider: 'github', keys: { GITHUB_CLIENT_SECRET: secret } });
+  assert.equal(full.body.check.ok, true);
+  const github = full.body.signIn.providers.find(item => item.id === 'github');
+  assert.deepEqual([github.ready, github.keys.map(key => [key.set, key.tail, key.from])], [true, [[true, '0001', 'page'], [true, '9f3a', 'page']]]);
+  assert.ok(!full.text.includes(secret), 'the secret never goes back to the browser');
+  assert.deepEqual((await other('GET', '/api/bootstrap')).body.config.providers.map(item => item.id), ['github']);
+  const start = await fetch(`${base}/api/auth/oauth/github/start`, { redirect: 'manual' });
+  assert.match(start.headers.get('location'), /client_id=Iv1\.gh-client-0001/);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.ok(!(await readFile(path.join(dataDir, 'db.json'), 'utf8')).includes(secret), 'sealed in the database');
+  await boss('POST', '/api/admin/signin', { provider: 'github', clear: true });
+  assert.deepEqual((await other('GET', '/api/bootstrap')).body.config.providers, []);
 });

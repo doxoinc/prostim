@@ -131,6 +131,28 @@ export async function oauthProfile(id, { code, redirectUri, name = '' }, env = p
   return { ...profile, name: profile.name || String(name || '').trim(), email: String(profile.email || '').trim().toLowerCase() };
 }
 
+// Whether a Client ID and secret are right, before anyone tries them: the token address is asked to trade a
+// made-up code. A wrong pair is refused as a client («invalid_client», GitHub «incorrect_client_credentials»);
+// GitHub answers an unknown Client ID with «Not Found»; a right pair gets as far as the code («invalid_grant»,
+// «bad_verification_code»).
+export async function checkClient(id, redirectUri, env = process.env) {
+  const provider = providers[id];
+  if (!provider || id === 'apple') return { ok: false, text: 'Этот вход так не проверить' };
+  if (!configured(id, env)) return { ok: false, text: 'Нужны оба ключа: Client ID и secret' };
+  if (env.OAUTH_MOCK_URL) return { ok: true, text: 'Ключи приняты' };
+  try {
+    const form = new URLSearchParams({ client_id: env[`${id.toUpperCase()}_CLIENT_ID`], client_secret: clientSecret(id, env), code: 'dotop-key-check', grant_type: 'authorization_code', redirect_uri: redirectUri });
+    const response = await fetch(provider.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: form, signal: AbortSignal.timeout(15000) });
+    const data = await response.json().catch(() => ({}));
+    const error = String(data.error || '');
+    if (/client|unauthorized|not found/i.test(error)) return { ok: false, text: `${provider.label} не узнал ключи — проверь Client ID и secret (${error})` };
+    if (/grant|verification_code|code/i.test(error)) return { ok: true, text: `${provider.label} принял ключи` };
+    return { ok: false, text: `${provider.label} ответил непонятно: ${error || response.status}` };
+  } catch {
+    return { ok: false, text: `${provider.label} не ответил — попробуй проверить ещё раз` };
+  }
+}
+
 // The name Apple posts back on the first sign-in: {"name":{"firstName":"…","lastName":"…"}}.
 export function appleName(user) {
   try {

@@ -92,7 +92,9 @@ export const chatEngine = provider => `cloud-${provider}`;
 export const chatProviderOf = engine => (/^cloud-(deepseek|gemini|custom)$/.exec(String(engine || '')) || [])[1] || '';
 const PROVIDERS = ['claude', 'gpt', ...CHAT_IDS];
 // What a key of each provider looks like, so a typo is caught before the provider is asked.
-const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/, deepseek: /^sk-[\w-]{16,200}$/, gemini: /^[\w-]{30,80}$/ };
+const KEY_SHAPE = { claude: /^sk-ant-[\w-]{20,300}$/, gpt: /^sk-[\w-]{20,300}$/, deepseek: /^sk-[\w-]{16,200}$/, gemini: /^(?:AIza[\w-]{30,60}|AQ\.[\w.-]{20,300})$/ };
+// Google AI Studio gives new keys as «AQ.Ab…» (53 characters, with dots) since mid-2026; older ones are «AIza…».
+export const looksLikeKey = (provider, key) => Boolean(KEY_SHAPE[provider]?.test(String(key || '')));
 const PROVIDER_NAMES = { claude: 'Anthropic', gpt: 'OpenAI', deepseek: 'DeepSeek', gemini: 'Google AI Studio', custom: 'сервис' };
 // A provider of the agent's own loop goes through the chat route; Claude and GPT through the programs.
 const isChat = provider => CHAT_IDS.includes(provider);
@@ -518,7 +520,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       }
       const answer = await fetch(`${base || (isChat(provider) ? CHAT_PROVIDERS[provider].base : openaiBase())}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000), redirect: 'error' });
       if (answer.ok) return '';
-      throw Object.assign(new Error('refused'), { status: answer.status });
+      // Google answers a wrong key with 400 («Invalid Auth key», «Please pass a valid API key»), and a free key
+      // from a country without the free tier with 400 «User location is not supported».
+      const text = answer.status === 400 ? await answer.text().catch(() => '') : '';
+      if (answer.status === 400 && /location is not supported/i.test(text)) return `${who} не работает с этим ключом из страны сервера без оплаты — включи биллинг в проекте ключа в Google AI Studio`;
+      throw Object.assign(new Error('refused'), { status: answer.status === 400 && /api key|auth key|credential/i.test(text) ? 401 : answer.status });
     } catch (error) {
       // A service that binds keys to addresses answers 401 or 403 to a server that is not on its list.
       const list = base ? ' и что IP сервера dotop есть в белом списке ключа' : '';
@@ -536,8 +542,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (provider === 'custom' && !String(options.base || '').trim()) refuse(400, 'Нужен адрес API своей модели — например https://сервис/v1');
     const base = String(options.base || '').trim() && provider !== 'deepseek' && provider !== 'gemini' ? normalizeBase(provider, options.base) : '';
     const modelName = String(options.model || '').trim();
-    const keyHint = { claude: 'Ключ Anthropic начинается с sk-ant-', gpt: 'Ключ OpenAI начинается с sk-', deepseek: 'Ключ DeepSeek начинается с sk-', gemini: 'Ключ Gemini — строка из Google AI Studio, обычно начинается с AIza' }[provider];
-    if (base ? !OTHER_KEY_SHAPE.test(apiKey) : !KEY_SHAPE[provider].test(apiKey)) refuse(400, base ? 'Ключ — строка без пробелов, как её выдал сервис' : keyHint);
+    const keyHint = { claude: 'Ключ Anthropic начинается с sk-ant-', gpt: 'Ключ OpenAI начинается с sk-', deepseek: 'Ключ DeepSeek начинается с sk-', gemini: 'Ключ Gemini — строка из Google AI Studio, начинается с AQ. или AIza' }[provider];
+    if (base ? !OTHER_KEY_SHAPE.test(apiKey) : !looksLikeKey(provider, apiKey)) refuse(400, base ? 'Ключ — строка без пробелов, как её выдал сервис' : keyHint);
     if (modelName && !MODEL_SHAPE.test(modelName)) refuse(400, 'Название модели — без пробелов, как в документации сервиса');
     if (blockedCountry(address)) refuse(403, 'Облачный режим недоступен в твоём регионе — ключ не сохранён');
     if (base && !(await publicHost(base))) refuse(400, 'Этот адрес API недоступен с сервера — нужен публичный адрес https');
