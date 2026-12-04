@@ -1,9 +1,11 @@
 <!doctype html>
-<!-- The second dotop trailer, 1080×1920, 62 s. Like trailer.html, everything is a function of time: renderAt(t)
-     puts every layer where it is at second t, so render.mjs (CUT=2) can step through it frame by frame.
-     Footage comes from shots2/ (seed2.mjs, capture2.mjs), the clock from timeline2.js. Built around a tool, «Кадр»:
-     a feed of tools, sites and one game; «Разбор с ИИ» sorting the comments into bins; the AI fixing four bugs as a
-     stack of code; every kind of update with its capsule; and the ecosystem as one ribbon through five screens.
+<!-- The second dotop trailer, 1080×1920, 87 s, cut to a song. Like trailer.html, everything is a function of time:
+     renderAt(t) puts every layer where it is at second t, so render.mjs (CUT=2) can step through it frame by frame.
+     Footage comes from shots2/ (seed2.mjs, capture2.mjs, capture2-comment.mjs), the clock from timeline2.js. Built
+     around a tool, «Кадр»: a feed of tools, sites and one game; a player types the bug she found under the post and
+     its author gets it as a notification; «Разбор с ИИ» sorting the comments into bins; the AI fixing four bugs as a
+     stack of code; every kind of update with its capsule; and the loop — one phone in the middle, a ribbon running
+     round it through five capsules, faster each round.
      The vector layer: the mark drawn stroke by stroke, ribbons that wipe between worlds, outlined words running
      behind the phone, icons drawing themselves at its sides, focus brackets and caption underlines.
      ?t=17 shows one moment, ?play plays it. -->
@@ -11,7 +13,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
   :root { --hot: #ff2e63; --orange: #ff5f3d; --amber: #ffb03b; --ink: #f2f1ee; --grad: linear-gradient(100deg, #ff2e63 0%, #ff5f3d 50%, #ffb03b 100%); --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; }
   html, body { margin: 0; background: #000; }
@@ -45,13 +47,13 @@
 
   /* Intro: code lines typed on the beats, then «одна лента.» */
   #code { position: absolute; inset: 0; }
-  .cl { position: absolute; left: 110px; top: 0; height: 150px; display: flex; align-items: center; gap: 34px; font-family: var(--mono); font-size: 104px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; transform-origin: 0 50%; }
-  .cl .ln { width: 70px; text-align: right; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.28); letter-spacing: 0; }
+  .cl { position: absolute; left: 0; top: 0; height: 150px; display: flex; align-items: center; gap: 28px; font-family: var(--mono); font-size: 88px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; transform-origin: 0 50%; }
+  .cl .ln { width: 58px; text-align: right; font-size: 34px; font-weight: 700; color: rgba(255,255,255,.28); letter-spacing: 0; }
   .cl .txt { position: relative; display: inline-block; overflow: hidden; }
   .cl .fn { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .cl .pa { color: rgba(255,255,255,.55); }
   .cl .ar { color: #7fe3ff; }
-  .cl .caret { position: absolute; top: 18px; width: 14px; height: 112px; border-radius: 3px; background: #ffb03b; }
+  .cl .caret { position: absolute; top: 4px; width: 12px; height: 96px; border-radius: 3px; background: #ffb03b; }
   .word { position: absolute; left: 0; right: 0; top: 50%; text-align: center; font-weight: 900; letter-spacing: -.04em; line-height: 1; white-space: nowrap; }
   .word .rgb { position: absolute; inset: 0; mix-blend-mode: screen; }
   .word .r { color: #ff2e63; }
@@ -178,14 +180,33 @@
   /* The ecosystem: one ribbon running through five screens, off both edges */
   #wave { visibility: hidden; }
   #wave > svg { position: absolute; inset: 0; overflow: visible; }
-  .wn { position: absolute; left: 0; top: 0; width: 196px; height: 400px; margin: -200px 0 0 -98px; opacity: 0; }
-  .wn .thumb { position: absolute; inset: 0; border-radius: 26px; overflow: hidden; background: #0b0c0c; box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 3px rgba(255,255,255,.14); transition: none; }
-  .wn .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
-  .wn.lit .thumb { box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 4px #ffd36e, 0 0 50px rgba(255, 190, 80, .45); }
-  .wn .wl { position: absolute; left: 50%; top: calc(100% + 18px); display: inline-flex; align-items: center; gap: 10px; height: 58px; padding: 0 22px 0 10px; border-radius: 29px; background: rgba(20, 22, 30, .94); border: 2px solid rgba(255,255,255,.16); font-size: 29px; font-weight: 850; white-space: nowrap; }
-  .wn .wl b { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; background: var(--grad); }
-  .wn .wl b .i { font-size: 24px; stroke-width: 2.4; color: #fff; }
-  .wn.above .wl { top: auto; bottom: calc(100% + 18px); }
+  /* The loop around the phone: a ribbon through five capsules */
+  .lcap { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 12px; height: 86px; padding: 0 28px 0 12px; border-radius: 43px; white-space: nowrap; background: rgba(24, 20, 26, .92); box-shadow: 0 20px 50px rgba(0,0,0,.55), inset 0 0 0 2px rgba(255,255,255,.14); font-size: 34px; font-weight: 850; letter-spacing: -.01em; color: rgba(255,255,255,.78); opacity: 0; }
+  .lcap b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 22px; background: rgba(255,255,255,.1); }
+  .lcap b .i { font-size: 36px; stroke-width: 2.3; color: #fff; }
+  .lcap.lit { background: linear-gradient(100deg, #ff2e63, #ff8a3d 55%, #ffb03b); color: #fff; box-shadow: 0 20px 60px rgba(255, 90, 60, .45), inset 0 0 0 2px rgba(255,255,255,.55); }
+  .lcap.lit b { background: rgba(255,255,255,.22); }
+  .lcap .start { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); padding: 6px 16px; border-radius: 99px; background: #fff; color: #120d0a; font-size: 22px; font-weight: 900; letter-spacing: .12em; }
+  #ver { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 12px; height: 70px; padding: 0 26px 0 12px; border-radius: 35px; background: #f2f1ee; color: #120d0a; font-size: 32px; font-weight: 850; white-space: nowrap; box-shadow: 0 18px 50px rgba(0,0,0,.5); opacity: 0; }
+  #ver b { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: linear-gradient(135deg, #ff2e63, #ffb03b); }
+  #ver b .i { font-size: 28px; color: #fff; stroke-width: 2.6; }
+  #ver em { font-style: normal; font-family: var(--mono); font-weight: 800; }
+
+  /* Мира's comment: the letters she types, the list making room for it */
+  #typing { position: absolute; overflow: hidden; background: rgb(28, 33, 30); }
+  #typing span { position: absolute; left: 0; top: 0; white-space: nowrap; color: rgb(241, 244, 236); font-weight: 400; }
+  #typing i { position: absolute; top: 50%; width: 3px; border-radius: 2px; background: rgb(241, 244, 236); }
+  #slide { position: absolute; left: 0; overflow: hidden; background: rgb(21, 25, 23); }
+  #slide img { position: absolute; left: 0; width: 640px; height: 1308px; }
+  #postedGlow { position: absolute; border-radius: 28px; background: rgba(255, 176, 59, .22); box-shadow: 0 0 0 3px rgba(255, 176, 59, .55); opacity: 0; }
+  /* The author's phone: a notification at the top */
+  #banner { position: absolute; left: 16px; top: 16px; width: 608px; display: flex; gap: 18px; padding: 20px 22px; box-sizing: border-box; border-radius: 34px; background: rgba(44, 44, 48, .97); box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.1); opacity: 0; z-index: 30; }
+  #banner .nmark { flex: none; width: 64px; height: 64px; border-radius: 17px; background: var(--ink); color: #0b0c0c; display: grid; place-items: center; }
+  #banner .nmark svg { width: 46px; height: 46px; }
+  #banner .ntop { display: flex; justify-content: space-between; font-size: 22px; font-weight: 800; color: rgba(255,255,255,.95); }
+  #banner .ntop small { color: rgba(255,255,255,.5); font-size: 20px; font-weight: 600; }
+  #banner p { margin: 4px 0 0; font-size: 24px; font-weight: 600; line-height: 1.3; color: rgba(255,255,255,.88); }
+  #banner p b { color: #fff; }
 
   /* Ribbon wipes between worlds and the ribbons that cross the logo */
   #wipe > svg, #sweep > svg { position: absolute; inset: 0; overflow: visible; }
@@ -230,7 +251,7 @@
 </svg>
 
 <script type="module">
-import { T, DURATION, FPS, loop, SORT_STEP, swaps } from './timeline2.js';
+import { T, DURATION, FPS, loop, SORT_FIRST, SORT_STEP, KIND_STEP, swaps, COMMENT, TYPING } from './timeline2.js';
 import { icon, logoMark } from '../../site/src/icons.js';
 
 const shots = JSON.parse(await (await fetch('./shots2/capture.json')).text());
@@ -273,7 +294,7 @@ function dash(path, tail, head) {
   path.style.strokeDashoffset = (-tail * 100).toFixed(2);
 }
 function float(t) {
-  const live = seg(t, T.phoneIn + 0.9, T.phoneIn + 1.7) * (1 - seg(t, T.steam - 0.4, T.steam));
+  const live = seg(t, T.phoneIn + 0.9, T.phoneIn + 1.7) * (1 - 0.6 * seg(t, T.loop, T.loop + 0.8)) * (1 - seg(t, T.outro - 0.1, T.outro + 0.4));
   return { live, x: Math.sin(t * 0.52) * 18 * live, y: Math.sin(t * 0.71 + 1) * 14 * live, ry: Math.sin(t * 0.6) * 7 * live, rx: Math.cos(t * 0.47) * 3.5 * live };
 }
 
@@ -339,7 +360,7 @@ for (let col = 0; col < 4; col += 1) {
 /* Outlined words behind the phone: what the feed holds at the moment, then the part of the loop */
 const marqueeSegs = [
   ['ИНСТРУМЕНТЫ', T.feed, T.swipes[1]], ['САЙТЫ', T.swipes[1], T.swipes[2]], ['ИГРЫ', T.swipes[2], T.swipes[3]], ['САЙТЫ', T.swipes[3], T.grid],
-  ['ЛЕНТА', T.grid, T.feedback], ['ОТЗЫВЫ', T.feedback, T.ai], ['ИИ-РЕДАКТОР', T.ai, T.update, 'violet'], ['ОБНОВЛЕНИЯ', T.update, T.steam]
+  ['ЛЕНТА', T.grid, T.comments], ['ОТЗЫВЫ', T.comments, T.ai], ['ИИ-РЕДАКТОР', T.ai, T.update, 'violet'], ['ОБНОВЛЕНИЯ', T.update, T.loop]
 ];
 const marquees = marqueeSegs.map(([word, a, b, tone], index) => {
   const node = el('div', `mq ${tone || ''}`, Array.from({ length: 4 }, () => `<span>${word}</span>`).join(''));
@@ -350,9 +371,9 @@ const marquees = marqueeSegs.map(([word, a, b, tone], index) => {
 /* Icons that draw themselves at the phone's sides, one per beat of the story */
 const glyphSegs = [
   ['image', T.feed, T.swipes[0], 'R', '#ffb03b'], ['code', T.swipes[0], T.swipes[1], 'L', '#ffb03b'], ['globe', T.swipes[1], T.swipes[2], 'R', '#ff8a5b'],
-  ['gamepad', T.swipes[2], T.swipes[3], 'L', '#66c0f4'], ['monitor', T.swipes[3], T.grid, 'R', '#ff8a5b'], ['grid', T.grid, T.feedback, 'L', '#ffb03b'],
-  ['comment', T.feedback, T.sort, 'R', '#ff7a8a'], ['bug', T.sorted, T.ai, 'L', '#ff7a8a'], ['rows', T.list, T.major, 'R', '#ffd23f'],
-  ['rocket', T.major, T.feedBack, 'L', '#ffd23f'], ['bell', T.feedBack, T.steam, 'R', '#ffd23f']
+  ['gamepad', T.swipes[2], T.swipes[3], 'L', '#66c0f4'], ['monitor', T.swipes[3], T.grid, 'R', '#ff8a5b'], ['grid', T.grid, T.comments, 'L', '#ffb03b'],
+  ['comment', T.comments, T.swap, 'R', '#ff7a8a'], ['bell', T.swap, T.sort, 'L', '#ffb03b'], ['bug', T.sorted, T.ai, 'L', '#ff7a8a'], ['rows', T.list, T.major, 'R', '#ffd23f'],
+  ['rocket', T.major, T.feedBack, 'L', '#ffd23f'], ['bell', T.feedBack, T.loop, 'R', '#ffd23f']
 ];
 const glyphs = glyphSegs.map(([name, a, b, side, color], index) => {
   const node = el('div', 'glyph', icon(name));
@@ -377,8 +398,7 @@ const WIPE = { a: [-300, 2250], b: [1400, -300] };
 const wipeDir = (() => { const dx = WIPE.b[0] - WIPE.a[0], dy = WIPE.b[1] - WIPE.a[1], length = Math.hypot(dx, dy); return { nx: -dy / length, ny: dx / length }; })();
 const wipeKinds = {
   ai: { at: T.ai, lead: '#a48bff', a: '#3b1d8f', b: '#8b5cf6' },
-  update: { at: T.update, lead: '#ffa27a', a: '#ff2e63', b: '#ffb03b' },
-  steam: { at: T.steam, lead: '#ffe08a', a: '#ff8a3d', b: '#ffd23f' }
+  update: { at: T.update, lead: '#ffa27a', a: '#ff2e63', b: '#ffb03b' }
 };
 const line = offset => `M ${(WIPE.a[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.a[1] + wipeDir.ny * offset).toFixed(1)} L ${(WIPE.b[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.b[1] + wipeDir.ny * offset).toFixed(1)}`;
 $('#wipe').innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs>${Object.entries(wipeKinds).map(([id, kind]) => `<linearGradient id="wg-${id}" gradientUnits="userSpaceOnUse" x1="${WIPE.a[0]}" y1="${WIPE.a[1]}" x2="${WIPE.b[0]}" y2="${WIPE.b[1]}"><stop offset=".15" stop-color="${kind.a}"/><stop offset=".85" stop-color="${kind.b}"/></linearGradient>`).join('')}</defs>
@@ -403,7 +423,7 @@ const archSvg = '<svg viewBox="0 0 64 64"><path class="ap" d="M19 47V29a13 13 0 
 function lockupHtml(withCta) {
   const letters = [...'dotop'].map(letter => `<span class="lt">${letter}</span>`).join('');
   const under = withCta
-    ? `<div class="under trio"><span>Лента</span><i></i><span>ИИ-мир</span><i></i><span>Steam</span></div><div class="under cta-row"><div class="cta">${icon('plus')}<span>Выложи свой проект</span></div></div>`
+    ? `<div class="under trio"><span>Лента</span><i></i><span>Отзывы</span><i></i><span>ИИ-мир</span></div><div class="under cta-row"><div class="cta">${icon('plus')}<span>Выложи свой проект</span></div></div>`
     : '<div class="under reading"><span>do</span><i>·</i><span>top</span><i>·</i><span>app</span></div>';
   return `<div class="lockup"><div class="halo"></div><div class="lmark"><div class="tile"></div>${archSvg}</div><div class="lword">${letters}<span class="lapp">.app</span></div>${under}</div>`;
 }
@@ -418,12 +438,14 @@ const captions = [
   { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Инструменты, сайты [и игры]', sub: 'Листай, пробуй, открывай код', at: T.feed + 0.15, until: T.tap - 0.45 },
   { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Поддержи то, что [зацепило]', sub: 'Двойной тап — и автор видит отклик', at: T.tap - 0.45, until: T.swipes[2] - 0.2, keepKicker: true },
   { kicker: 'ЛЕНТА', icon: 'flame', color: '#ffb03b', title: 'Игра — с обложкой [как в Steam]', sub: 'Кнопка «В Steam» прямо на карточке', at: T.swipes[2] - 0.2, until: T.grid - 0.25, keepKicker: true },
-  { kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — пост раскроется', at: T.grid, until: T.feedback - 0.2 },
+  { kicker: 'СЕТКА', icon: 'grid', color: '#ffb03b', title: 'Щипок — и вся лента [на ладони]', sub: 'Удержи плитку — пост раскроется', at: T.grid, until: T.comments - 0.2 },
+  { kicker: 'ОТЗЫВ', icon: 'comment', color: '#ff7a8a', title: 'Нашёл баг — [напиши автору]', sub: 'Отзыв прямо под постом', at: T.comments, until: T.swap, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
+  { kicker: 'АВТОР', icon: 'bell', color: '#ffb03b', title: 'Автор узнаёт [в ту же секунду]', sub: 'Уведомление — и он уже в отзывах', at: T.swap + 0.25, until: T.feedback - 0.2 },
   { kicker: 'РАЗБОР С ИИ', icon: 'comment', color: '#ff7a8a', title: 'ИИ разбирает отзывы [за секунды]', sub: 'Баги, идеи, улучшения — шум уходит', sub2: 'Все баги — одной задачей ИИ', sub2At: T.bugsTap, at: T.feedback, until: T.ai - 0.3, accent: 'linear-gradient(100deg, #ff7a8a, #ffb03b)' },
   { kicker: 'ИИ-РЕДАКТОР', icon: 'code', color: '#c9b6ff', title: 'ИИ чинит баги [в твоём коде]', flow: [['comment', 'Отзывы'], ['code', 'Задача ИИ'], ['refresh', 'Обновление']], at: T.ai + 0.3, until: T.update - 0.3, accent: 'linear-gradient(100deg, #b9a3ff, #67e8f9)' },
   { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Фикс, апдейт или [крупный релиз]', sub: 'Своя капсула, как в Steam', sub2: 'Старые обновления — под туманом', sub2At: T.list + 0.1, at: T.update + 0.3, until: T.feedBack - 0.2, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
-  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Исправление — [сразу в ленте]', sub: 'Мире +15 искр за отзыв', at: T.feedBack - 0.2, until: T.steam - 0.3, keepKicker: true, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
-  { kicker: 'ЭКОСИСТЕМА', icon: 'sparkle', color: '#ffd23f', title: 'Всё в одном — от поста [до релиза]', sub: 'Лента, отзывы, ИИ, обновления и Steam', at: T.steam + 0.3, until: T.outro - 0.1, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' }
+  { kicker: 'ОБНОВЛЕНИЯ', icon: 'refresh', color: '#ffd23f', title: 'Исправление — [сразу в ленте]', sub: 'Мире +15 искр за отзыв', at: T.feedBack - 0.2, until: T.loop - 0.3, keepKicker: true, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' },
+  { kicker: 'ЦИКЛ', icon: 'refresh', color: '#ffd23f', title: 'Круг за кругом — [проект лучше]', sub: 'Утилита, сайт или игра растёт на отзывах', at: T.loop + 0.4, until: T.outro - 0.1, accent: 'linear-gradient(100deg, #ffd23f, #ff8a5b)' }
 ];
 for (const caption of captions) {
   const node = el('div', 'cap');
@@ -447,6 +469,13 @@ const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = 'url(
 const dim = el('div'); dim.id = 'dim';
 const hero = el('div'); hero.id = 'hero'; set(hero, { backgroundImage: 'url(./shots2/cover-kadr.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' });
 const postTop = img('post-top');
+const postTopPlayer = img('post-top-player'), commentList = img('comment-list'), commentTyped = img('comment-typed'), commentSent = img('comment-sent');
+const typing = el('div', '', '<span></span><i></i>'); typing.id = 'typing';
+const slide = el('div', '', '<img src="./shots2/comment-list.png">'); slide.id = 'slide';
+const postedNew = img('comment-sent'), postedGlow = el('div'); postedGlow.id = 'postedGlow';
+const banner = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop · Кадр</span><small>сейчас</small></div><p><b>Мира Котова</b> оставила отзыв: ${COMMENT}</p></div>`); banner.id = 'banner';
+const loopShots = ['card-kadr-updated', 'comment-sent', 'fb-after', 'task-mid', 'update-form'].map(name => img(name));
+const loopChrome = img('chrome-feed');
 const sheetDim = el('div'); sheetDim.id = 'sheetDim';
 const fbBefore = img('fb-before'), fbRunning = img('fb-running'), fbAfter = img('fb-after'), fbBugs = img('fb-bugs'), fbTask = img('fb-task');
 const runBar = el('div'); runBar.id = 'runBar';
@@ -461,7 +490,7 @@ const finger1 = el('div', 'finger'), finger2 = el('div', 'finger'), ring = el('d
 const bracket = el('div', 'br', '<i></i><i></i><i></i><i></i>');
 const burst = el('div', '', icon('up')); burst.id = 'burst';
 const sparks = Array.from({ length: 10 }, () => el('div', 'spark'));
-app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTop, sheetDim, fbBefore, fbRunning, runBar, fbAfter, fbBugs, fbTask, taskTop, taskMid, taskBottom, updateForm, updFolded, updFog, updOpen, updMajor, updatePage, pageMorph, updated, chrome2, activity, bracket, ring, finger1, finger2, burst, ...sparks);
+app.append(grid3, grid2, strip, chrome, morph, dim, hero, postTopPlayer, commentList, commentTyped, typing, commentSent, slide, postedNew, postedGlow, postTop, sheetDim, fbBefore, fbRunning, runBar, fbAfter, fbBugs, fbTask, taskTop, taskMid, taskBottom, updateForm, updFolded, updFog, updOpen, updMajor, updatePage, pageMorph, updated, chrome2, activity, ...loopShots, loopChrome, banner, bracket, ring, finger1, finger2, burst, ...sparks);
 
 /* «Разбор с ИИ»: bins beside the phone and the comments that fly into them */
 const fx = $('#fx');
@@ -480,7 +509,7 @@ const sortComments = [
 const flights = sortComments.map(([kind, initials, text], index) => {
   const node = el('div', `cm ${kind}`, `<i>${initials}</i>${text}`);
   fx.append(node);
-  const land = T.sort + 0.4 + index * SORT_STEP;
+  const land = T.sort + SORT_FIRST + index * SORT_STEP;
   const nth = sortComments.slice(0, index).filter(([other]) => other === kind).length;
   const dust = kind === 'noise' ? Array.from({ length: 9 }, () => { const piece = el('div', 'dust'); fx.append(piece); return piece; }) : [];
   return { node, kind, land, nth, dust, from: appToStage(110 + (index % 3) * 85, 330 + (index % 4) * 95) };
@@ -509,7 +538,7 @@ const panels = files.map((file, index) => {
 /* Updates: the five kinds, the capsule and its measures */
 const kindSpecs = [['#ff8a5b', 'bug', 'Исправления'], ['#7cc4ff', 'sparkle', 'Небольшое обновление'], ['#c4f56f', 'refresh', 'Обновление'], ['#ffd23f', 'rocket', 'Крупное обновление'], ['#c9b6ff', 'megaphone', 'Новости']];
 const kindSpots = [[40, 640], [500, 770], [40, 1090], [470, 1220], [70, 1500]];
-const kinds = kindSpecs.map(([color, iconName, label], index) => { const node = el('div', 'kind', `<b>${icon(iconName)}</b><span>${label}</span>`); node.style.color = color; fx.append(node); return { node, at: T.kinds + index * 0.36, pick: R.form.picks[index], spot: kindSpots[index] }; });
+const kinds = kindSpecs.map(([color, iconName, label], index) => { const node = el('div', 'kind', `<b>${icon(iconName)}</b><span>${label}</span>`); node.style.color = color; fx.append(node); return { node, at: T.kinds + index * KIND_STEP, pick: R.form.picks[index], spot: kindSpots[index] }; });
 const capsule = el('div'); capsule.id = 'capsule'; capsule.style.backgroundImage = 'url(./shots2/capsule-fix.jpg)';
 const CAP = { x: 60, y: 760, w: 960, h: 550 };
 const measure = el('div', '', `<svg width="1080" height="1920" style="position:absolute;inset:0"><g fill="none" stroke="#ffd23f" stroke-width="4" stroke-linecap="round">
@@ -525,54 +554,49 @@ const measurePaths = [...measure.querySelectorAll('path')].map(path => { const l
 const notice = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop</span><small>сейчас</small></div><p><span class="who"><i>МК</i>Мире пришло</span><br>«Кадр» 2.0.1: тень больше не обрезается — твой отзыв учли, +15 искр</p></div>`); notice.id = 'notice';
 fx.append(notice);
 
-/* The ecosystem: a ribbon through five screens — the feed, the comments, the AI, the update, Steam */
+/* The loop: one phone in the middle, a ribbon round it through five capsules — Лента, Отзыв, Разбор ИИ, ИИ чинит,
+   Обновление — and back to Лента; it runs round again and again, faster each time, and every pass through
+   «Обновление» bumps the version. */
 const wave = $('#wave');
-const wavePoints = [[-280, 1270], [140, 1170], [340, 940], [540, 1170], [740, 940], [940, 1170], [1360, 880]];
-function catmull(points) {
-  const parts = [];
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const p0 = points[Math.max(0, index - 1)], p1 = points[index], p2 = points[index + 1], p3 = points[Math.min(points.length - 1, index + 2)];
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    parts.push(`C ${c1[0].toFixed(1)} ${c1[1].toFixed(1)}, ${c2[0].toFixed(1)} ${c2[1].toFixed(1)}, ${p2[0]} ${p2[1]}`);
-  }
-  return { start: `M ${points[0][0]} ${points[0][1]}`, parts };
-}
-const main = catmull(wavePoints);
-const second = catmull(wavePoints.map(([x, y], index) => [x - 30, y + (index % 2 ? 70 : 60)]));
-const mainD = `${main.start} ${main.parts.join(' ')}`, secondD = `${second.start} ${second.parts.join(' ')}`;
-wave.innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="waveGrad" gradientUnits="userSpaceOnUse" x1="-280" y1="0" x2="1360" y2="0"><stop offset="0" stop-color="#ff2e63"/><stop offset=".5" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ffd23f"/></linearGradient><filter id="waveBlur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="26"/></filter></defs>
-  <path class="wr" d="${secondD}" pathLength="100" stroke="#66c0f4" stroke-opacity=".55" stroke-width="10" fill="none" stroke-linecap="round"/>
-  <path class="wr wm" d="${mainD}" pathLength="100" stroke="url(#waveGrad)" stroke-width="80" fill="none" stroke-linecap="round" filter="url(#waveBlur)" opacity=".5"/>
-  <path class="wr wm" d="${mainD}" pathLength="100" stroke="url(#waveGrad)" stroke-width="24" fill="none" stroke-linecap="round"/></svg>`;
-const waveSvg = wave.querySelector('svg');
-const waveFractions = (() => {
-  const probe = document.createElementNS(SVG, 'path');
-  waveSvg.append(probe);
-  probe.setAttribute('d', mainD);
-  const total = probe.getTotalLength();
-  const fractions = [1, 2, 3, 4, 5].map(count => { probe.setAttribute('d', `${main.start} ${main.parts.slice(0, count).join(' ')}`); return probe.getTotalLength() / total; });
-  probe.remove();
-  return fractions;
-})();
-const waveSpecs = [['card-kadr-updated', 'flame', 'Лента'], ['fb-after', 'comment', 'Отзывы'], ['task-mid', 'sparkle', 'ИИ'], ['update-page', 'refresh', 'Обновление'], ['steam', 'steam', 'Steam']];
-const waveNodes = waveSpecs.map(([shot, iconName, label], index) => {
-  const node = el('div', `wn ${index % 2 ? 'above' : ''}`, `<div class="thumb"><img src="./shots2/${shot}.png"></div><div class="wl"><b>${icon(iconName)}</b>${label}</div>`);
+const LOOP = { x: 540, y: 1050, rx: 366, ry: 520, phone: 0.5 };
+const loopD = `M ${LOOP.x} ${LOOP.y - LOOP.ry} A ${LOOP.rx} ${LOOP.ry} 0 1 1 ${LOOP.x} ${LOOP.y + LOOP.ry} A ${LOOP.rx} ${LOOP.ry} 0 1 1 ${LOOP.x} ${LOOP.y - LOOP.ry} Z`;
+wave.innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="loopGrad" gradientUnits="userSpaceOnUse" x1="${LOOP.x - LOOP.rx}" y1="${LOOP.y - LOOP.ry}" x2="${LOOP.x + LOOP.rx}" y2="${LOOP.y + LOOP.ry}"><stop offset="0" stop-color="#ff2e63"/><stop offset=".5" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ffd23f"/></linearGradient><filter id="loopBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="16"/></filter></defs>
+  <path class="lg" d="${loopD}" pathLength="100" stroke="url(#loopGrad)" stroke-width="90" fill="none" stroke-linecap="round" filter="url(#loopBlur)" opacity=".45"/>
+  <path class="lc" d="${loopD}" pathLength="100" stroke="url(#loopGrad)" stroke-width="26" fill="none" stroke-linecap="round"/>
+  <path class="lr" d="${loopD}" pathLength="100" stroke="#fff6e0" stroke-width="14" fill="none" stroke-linecap="round" opacity=".95"/></svg>`;
+const loopPath = wave.querySelector('.lc');
+const loopLength = loopPath.getTotalLength();
+const loopSpecs = [['flame', 'Лента'], ['comment', 'Отзыв'], ['sparkle', 'Разбор ИИ'], ['code', 'ИИ чинит'], ['refresh', 'Обновление']];
+const loopCaps = loopSpecs.map(([iconName, label], index) => {
+  const node = el('div', 'lcap', `<b>${icon(iconName)}</b><span>${label}</span>${index === 0 ? '<em class="start">СТАРТ</em>' : ''}`);
   wave.append(node);
-  const [x, y] = wavePoints[index + 1];
-  return { node, x, y, label: node.querySelector('.wl'), at: T.nodes[index] };
+  const point = loopPath.getPointAtLength(loopLength * index / loopSpecs.length);
+  return { node, x: point.x, y: point.y };
 });
+const ver = el('div', '', `<b>${icon('refresh')}</b><span>Кадр</span><em>2.0.1</em>`); ver.id = 'ver';
+wave.append(ver);
+const versions = ['2.0.1', '2.1.0', '2.2.0', '2.3.0'];
+// Where the ribbon's head is, in rounds: 0 at «Лента» on the first pass, 1 back there, 3 when the outro takes over.
+const loopTimes = [...T.stages.flat(), T.outro];
+const loopAt = t => knot(t, loopTimes, loopTimes.map((_, index) => index / loopSpecs.length));
 
 await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
 for (const name of ['cover-kadr.jpg', 'capsule-major.jpg', 'capsule-fix.jpg']) await new Promise(resolve => { const probe = new Image(); probe.onload = probe.onerror = resolve; probe.src = `./shots2/${name}`; });
 await document.fonts.load('900 80px Inter');
 await document.fonts.load('900 196px Inter');
 await document.fonts.load('700 40px Inter');
+await document.fonts.load('400 26px Inter');
 await document.fonts.load('800 100px "JetBrains Mono"');
 await document.fonts.load('500 30px "JetBrains Mono"');
 await document.fonts.ready;
 
 const widthOf = node => node.getBoundingClientRect().width;
 const lineWidths = codeLines.map(item => widthOf(item.node.querySelector('.txt')));
+const measureText = document.createElement('canvas').getContext('2d');
+measureText.font = `400 ${16 * K}px Inter`;
+// The typed lines are one left-aligned block, centered on the stage by its widest line (number column included).
+const codeLeft = Math.round((1080 - Math.max(...codeLines.map(item => widthOf(item.node)))) / 2);
+[...codeLines.map(item => item.node), caret].forEach(node => { node.style.left = `${codeLeft}px`; });
 flights.forEach(flight => { flight.w = widthOf(flight.node); });
 kinds.forEach(kind => { kind.w = widthOf(kind.node); });
 const wordWidth = widthOf(logo1.querySelector('.lword'));
@@ -649,14 +673,14 @@ function renderAt(t) {
 
   /* Backgrounds: warm, violet under the AI, Steam navy for the ecosystem; each switch happens under a wipe */
   const violet = t >= T.ai && t < T.update ? 1 : 0;
-  const steam = t >= T.steam ? 1 - ease.inOut3(seg(t, T.outro + 0.2, T.logo2 + 0.2)) : 0;
+  const steam = 0; // Steam's navy is not part of this cut's ending
   set($('#bgViolet'), { opacity: violet });
   set($('#bgSteam'), { opacity: steam.toFixed(3) });
   const introGlow = t < T.logo ? 0.25 + 0.5 * seg(t, T.words[2], T.logo) : 1;
   document.querySelectorAll('#ribWarm .rib, #ribViolet .rib, #ribSteam .rib').forEach(group => {
     const index = Number(group.dataset.i);
     const sway = float(t);
-    const dx = Math.sin(t * 0.36 + index * 1.7) * 150 + (t - 30) * (index % 2 ? -5 : 5) - sway.x * 2.2;
+    const dx = Math.sin(t * 0.36 + index * 1.7) * 150 + (t / DURATION - 0.5) * (index % 2 ? -310 : 310) - sway.x * 2.2;
     const dy = Math.cos(t * 0.28 + index) * 70 - sway.y * 1.6;
     const depth = 1 + Math.sin(t * 0.45 + index * 2.1) * 0.08;
     group.setAttribute('transform', `translate(${dx.toFixed(1)} ${dy.toFixed(1)}) rotate(${(Math.sin(t * 0.18 + index) * 4).toFixed(2)} 780 1200) translate(780 1200) scale(${depth.toFixed(4)}) translate(-780 -1200)`);
@@ -675,10 +699,10 @@ function renderAt(t) {
     rainCols.forEach(col => { const travel = (t * Number(col.dataset.speed) + Number(col.dataset.offset)) % 1300; set(col, { transform: `translateY(${(-travel).toFixed(1)}px)` }); });
   }
   set($('#grain'), { transform: `translate(${-((frame * 37) % 80)}px, ${-((frame * 53) % 80)}px)` });
-  const leaks = [T.logo, T.feed, T.grid, T.feedback, T.ai, T.update, T.steam, T.logo2];
+  const leaks = [T.logo, T.feed, T.grid, T.comments, T.swap + 0.25, T.feedback, T.ai, T.update, T.loop, T.logo2];
   const leak = Math.max(...leaks.map(at => Math.exp(-Math.abs(t - at) * 4) * (t >= at - 0.05 ? 1 : 0.3)));
   set($('#leak'), { opacity: (leak * 0.5).toFixed(3) });
-  const hits = [...T.words.map(at => [at, 0.16]), [T.logo2, 0.3]];
+  const hits = [...T.words.map(at => [at, 0.16]), [T.logo2, 0.3], [T.final, 0.35]];
   const flash = Math.max(0, ...hits.map(([at, strength]) => (t >= at && t < at + 0.18 ? (1 - (t - at) / 0.18) * strength : 0)));
   set($('#flash'), { opacity: flash.toFixed(3) });
 
@@ -717,12 +741,15 @@ function renderAt(t) {
   {
     const collapse = ease.in3(seg(t, T.words[4] - 0.02, T.words[4] + 0.16));
     const active = codeLines.filter(item => t >= item.at).length - 1;
+    // The stack stays centered on the stage: each new line comes up from below and the lines above make room.
+    const count = codeLines.reduce((sum, item) => sum + (t >= item.at ? ease.outExpo(seg(t, item.at, item.at + 0.35)) : 0), 0);
+    const lineY = index => 960 + (index - (count - 1) / 2) * 128;
     codeLines.forEach((item, index) => {
       if (t < item.at || collapse >= 1) { item.node.style.opacity = 0; return; }
       const typed = clamp((t - item.at) / 0.3);
       const shown = Math.round(typed * item.chars);
       const up = codeLines.filter(other => other.at > item.at && t >= other.at).reduce((sum, other) => sum + ease.outExpo(seg(t, other.at, other.at + 0.35)), 0);
-      const y = 885 - up * 150;
+      const y = lineY(index);
       const fresh = ease.outExpo(seg(t, item.at, item.at + 0.3));
       const split = (1 - seg(t, item.at, item.at + 0.3)) * 14;
       set(item.node, { opacity: ((index === active ? 1 : lerp(1, 0.32, clamp(up))) * (1 - collapse)).toFixed(3), transform: `translateY(${(y - 75).toFixed(1)}px) scale(${(lerp(1.12, 1, fresh) * (1 - collapse * 0.15)).toFixed(4)}) scaleY(${(1 - collapse * 0.8).toFixed(3)})`, filter: `blur(${((1 - fresh) * 10 + (index === active ? 0 : clamp(up) * 2.5) + collapse * 16).toFixed(2)}px) drop-shadow(${(-split).toFixed(1)}px 0 0 rgba(255,46,99,.8)) drop-shadow(${split.toFixed(1)}px 0 0 rgba(52,231,255,.8))` });
@@ -734,7 +761,7 @@ function renderAt(t) {
       const typed = clamp((t - current.at) / 0.3);
       const blink = typed < 1 || Math.floor(t * 4) % 2 === 0 ? 1 : 0;
       if (!caret.isConnected) $('#code').append(caret);
-      set(caret, { opacity: (blink * (1 - collapse)).toFixed(3), transform: `translate(${(lineWidths[active] * typed + 10).toFixed(1)}px, ${(885 - 75).toFixed(1)}px)` });
+      set(caret, { opacity: (blink * (1 - collapse)).toFixed(3), transform: `translate(${(lineWidths[active] * typed + 10).toFixed(1)}px, ${(lineY(active) - 75).toFixed(1)}px)` });
     } else caret.style.opacity = 0;
     const on = t >= T.words[4] && t < T.logo + 0.1;
     if (!on) finalWord.style.opacity = 0;
@@ -787,10 +814,16 @@ function renderAt(t) {
     const tilt = Math.sin(t * 0.4) * 1.2 * sway.live;
     const back = Math.max(sortDim * 0.05, codeDim * 0.1, capDim * 0.08, kindDim * 0.03);
     const shade = Math.max(sortDim * 0.55, codeDim * 0.72, kindDim * 0.3, capDim * 0.65);
-    const y = sway.y + codeDim * 90;
-    const scale = lerp(1, scenePush, sway.live) * (1 - back);
-    const visible = t >= T.phoneIn + 0.72 && t < T.steam;
-    set($('#phone'), { visibility: visible ? 'visible' : 'hidden', opacity: visible ? born.toFixed(3) : 0, transform: `translate(${sway.x.toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${sway.ry.toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${scale.toFixed(4)}) rotate(${tilt.toFixed(2)}deg)`, filter: shade > 0.01 ? `brightness(${(1 - shade).toFixed(3)})` : 'none' });
+    // The player's phone turns over and comes back as the author's.
+    const turn = seg(t, T.swap, T.swap + 0.5);
+    const flip = turn < 0.5 ? ease.in3(turn * 2) * 90 : -90 + ease.out3(turn * 2 - 1) * 90;
+    // The loop: the phone steps back into the middle; at the outro it shrinks into the tile.
+    const inLoop = ease.inOut3(seg(t, T.loop, T.loop + 0.8));
+    const gather = ease.in3(seg(t, T.outro, T.outro + 0.6));
+    const y = sway.y + codeDim * 90 + lerp(0, LOOP.y - 1182.5, inLoop) + lerp(0, 600 - LOOP.y, gather);
+    const scale = lerp(1, scenePush, sway.live) * (1 - back) * lerp(1, LOOP.phone, inLoop) * lerp(1, 0.2, gather);
+    const visible = t >= T.phoneIn + 0.72 && t < T.outro + 0.6;
+    set($('#phone'), { visibility: visible ? 'visible' : 'hidden', opacity: visible ? (born * (1 - seg(t, T.outro + 0.3, T.outro + 0.6))).toFixed(3) : 0, transform: `translate(${sway.x.toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${(sway.ry + flip).toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${scale.toFixed(4)}) rotate(${tilt.toFixed(2)}deg)`, filter: shade > 0.01 ? `brightness(${(1 - shade).toFixed(3)})` : 'none' });
     const content = seg(t, T.phoneIn + 0.8, T.phoneIn + 1.15);
     set($('#app'), { opacity: content.toFixed(3) });
     set($('#status'), { opacity: content.toFixed(3) });
@@ -868,7 +901,43 @@ function renderAt(t) {
     set(dim, { opacity: (t >= T.hero && t < T.feedback + 0.7 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
     const page = ease.out5(seg(t, T.hero + 0.2, T.hero + 0.8));
     const below = (gallery.y + gallery.h) * K;
-    show(postTop, t >= T.hero + 0.25 && t < T.feedback + 0.7, { opacity: page.toFixed(3), transform: `translateY(${((1 - page) * 160).toFixed(1)}px)`, clipPath: t < T.hero + 0.65 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none' });
+    // Мира's phone: the post, down to the comments, the field, her letters, «Отправить»
+    const playerSide = t < T.swap + 0.25;
+    const scroll = ease.inOut3(seg(t, T.comments, T.comments + 0.6));
+    show(postTopPlayer, playerSide && t >= T.hero + 0.25 && t < T.comments + 0.6, { opacity: page.toFixed(3), transform: `translateY(${((1 - page) * 160 - scroll * 1308).toFixed(1)}px)`, clipPath: t < T.hero + 0.65 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none' });
+    show(commentList, playerSide && t >= T.comments && t < T.type + 0.1, { transform: `translateY(${((1 - scroll) * 1308).toFixed(1)}px)` });
+    const C = R.comment;
+    fingerAt(finger2, centerOf(C.field), { t, from: T.type }, 0.08, 0.14);
+    const typingOn = playerSide && t >= T.type + 0.05 && t < T.post + 0.05;
+    show(commentTyped, typingOn);
+    show(typing, typingOn);
+    if (typingOn) {
+      const shown = COMMENT.slice(0, Math.round(clamp((t - T.type - 0.12) / TYPING) * COMMENT.length));
+      const inner = (C.field.w - 32) * K, width = measureText.measureText(shown).width;
+      const shift = Math.max(0, width - inner + 3);
+      set(typing, { left: `${(C.field.x + 2) * K}px`, top: `${(C.field.y + 2) * K}px`, width: `${(C.field.w - 4) * K}px`, height: `${(C.field.h - 4) * K}px`, borderRadius: `${(C.field.h / 2 - 2) * K}px` });
+      typing.querySelector('span').textContent = shown;
+      set(typing.querySelector('span'), { left: `${(14 * K - shift).toFixed(1)}px`, fontSize: `${16 * K}px`, lineHeight: `${(C.field.h - 4) * K}px` });
+      const busy = t < T.type + 0.12 + TYPING;
+      set(typing.querySelector('i'), { left: `${(14 * K - shift + width + 2).toFixed(1)}px`, height: `${(20 * K).toFixed(1)}px`, marginTop: `${(-10 * K).toFixed(1)}px`, opacity: busy || Math.floor(t * 4) % 2 === 0 ? 1 : 0 });
+    }
+    fingerAt(finger1, centerOf(C.send), { t, from: T.post }, 0.08, 0.14);
+    if (playerSide && focus(C.send, t, T.post - 0.4, T.post + 0.1)) focused = true;
+    // Sent: the list makes room and her comment lands on top of it.
+    const land = ease.inOut3(seg(t, T.post + 0.05, T.post + 0.5));
+    const sentOn = playerSide && t >= T.post + 0.05;
+    show(commentSent, sentOn);
+    const listTop = C.posted.y * K, listBottom = C.composer.y * K;
+    show(slide, sentOn && t < T.post + 0.55, { top: `${listTop.toFixed(1)}px`, width: '640px', height: `${(listBottom - listTop).toFixed(1)}px` });
+    set(slide.querySelector('img'), { top: `${(-listTop + land * C.posted.h * K).toFixed(1)}px`, clipPath: `inset(${listTop.toFixed(1)}px 0 0 0)` });
+    show(postedNew, sentOn && t < T.post + 0.55, { opacity: land.toFixed(3), transform: `translateY(${((1 - land) * -40).toFixed(1)}px)`, clipPath: `inset(${listTop.toFixed(1)}px 0 ${(1308 - (C.posted.y + C.posted.h) * K).toFixed(1)}px 0)` });
+    const glow = seg(t, T.post + 0.25, T.post + 0.45) * (1 - seg(t, T.post + 1.0, T.post + 1.5));
+    show(postedGlow, sentOn && glow > 0, { left: `${(C.posted.x - 6) * K}px`, top: `${(C.posted.y + 2) * K}px`, width: `${(C.posted.w + 12) * K}px`, height: `${(C.posted.h - 4) * K}px`, opacity: glow.toFixed(3) });
+    // The author's phone: his post, and Мира's comment arrives as a notification
+    show(postTop, t >= T.swap + 0.25 && t < T.feedback + 0.7, { opacity: 1, transform: 'none', clipPath: 'none' });
+    const drop = ease.outBack(seg(t, T.notify, T.notify + 0.45)), away = ease.in3(seg(t, T.open + 0.12, T.open + 0.4));
+    show(banner, t >= T.notify && t < T.open + 0.4, { opacity: (clamp(drop * 2) * (1 - away)).toFixed(3), transform: `translateY(${((1 - drop) * -190 - away * 170).toFixed(1)}px) scale(${lerp(0.94, 1, clamp(drop)).toFixed(3)})` });
+    fingerAt(finger1, { x: 330, y: 92 }, { t, from: T.open }, 0.08, 0.12);
   }
   // «Разбор с ИИ»: the comments sheet rises, «Разобрать», the bar runs, the list comes back sorted
   {
@@ -946,7 +1015,19 @@ function renderAt(t) {
     show(chrome2, on, { opacity: back.toFixed(3) });
     if (focus(R.updated.chip || R.feed.chip, t, T.feedBack + 0.3, T.notice + 0.7)) focused = true;
     const act = ease.out3(seg(t, T.notice + 0.9, T.notice + 1.2));
-    show(activity, t >= T.notice + 0.9 && t < T.steam, { opacity: act.toFixed(3) });
+    show(activity, t >= T.notice + 0.9 && t < T.stages[0][0] + 0.2, { opacity: act.toFixed(3) });
+  }
+  // The loop: the phone shows the step the ribbon has reached, round after round
+  {
+    const flat = T.stages.flat();
+    const reached = flat.filter(at => t >= at).length - 1;
+    const on = reached >= 0 && t < T.outro + 0.6;
+    loopShots.forEach((shot, index) => {
+      const current = on && reached % 5 === index;
+      const before = on && reached >= 1 && (reached - 1) % 5 === index && t < flat[reached] + 0.15;
+      show(shot, current || before, { opacity: current ? seg(t, flat[reached], flat[reached] + 0.15).toFixed(3) : 1, zIndex: current ? 2 : 1 });
+    });
+    show(loopChrome, on && reached % 5 === 0, { opacity: seg(t, flat[Math.max(0, reached)], flat[Math.max(0, reached)] + 0.15).toFixed(3), zIndex: 3 });
   }
   if (!focused) bracket.style.opacity = 0;
 
@@ -1062,31 +1143,44 @@ function renderAt(t) {
     set(notice, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * -60 - q * 60).toFixed(1)}px) scale(${lerp(0.96, 1, p).toFixed(3)})` });
   }
 
-  /* The ecosystem: the ribbon runs in from the left edge, each screen pops as it passes, and it runs off the right */
+  /* The loop around the phone: the capsules come up, the ribbon draws itself from «Лента» through every step and
+     back, then a bright stretch of it runs round again, faster each round; at the outro all of it gathers in */
   {
-    const on = t >= T.steam && t < T.logo2 + 0.3;
+    const on = t >= T.loop && t < T.outro + 0.7;
     wave.style.visibility = on ? 'visible' : 'hidden';
     if (on) {
-      const head = knot(t, [T.steam + 0.15, ...T.nodes, T.nodes[4] + 0.7], [0, ...waveFractions, 1]);
-      const conv = ease.inOut3(seg(t, T.outro, T.outro + 0.6));
-      wave.querySelectorAll('.wm').forEach(path => dash(path, 0, head));
-      dash(wave.querySelector('.wr:not(.wm)'), 0, knot(t, [T.steam + 0.35, ...T.nodes.map(at => at + 0.2), T.nodes[4] + 0.9], [0, ...waveFractions, 1]));
-      waveSvg.style.opacity = (1 - seg(t, T.outro, T.outro + 0.4)).toFixed(3);
-      waveNodes.forEach((node, index) => {
-        const p = ease.outBack(seg(t, node.at - 0.05, node.at + 0.4));
-        const bob = Math.sin((t - node.at) * 1.6 + index) * 8 * seg(t, node.at, node.at + 0.6);
-        const c = ease.inOut3(seg(t, T.outro + index * 0.04, T.outro + 0.6 + index * 0.04));
-        const x = lerp(node.x, 540, c), y = lerp(node.y + bob, 600, c);
-        const glow = t >= node.at && t < node.at + 0.5 ? Math.sin(seg(t, node.at, node.at + 0.5) * Math.PI) * 0.06 : 0;
-        node.node.classList.toggle('lit', t >= node.at && t < T.outro);
-        set(node.node, { opacity: (clamp(p * 1.5) * (1 - seg(t, T.outro + 0.3, T.outro + 0.6))).toFixed(3), transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(lerp(0.6, 1, p) * lerp(1, 0.25, c) * (1 + glow)).toFixed(4)}) rotate(${((index % 2 ? 1 : -1) * 4 * (1 - clamp(p))).toFixed(2)}deg)` });
-        const lp = ease.out3(seg(t, node.at + 0.15, node.at + 0.5));
-        set(node.label, { opacity: (lp * (1 - c)).toFixed(3), transform: `translateX(-50%) translateY(${((1 - lp) * (index % 2 ? -18 : 18)).toFixed(1)}px)` });
+      const head = loopAt(t);
+      const gather = ease.inOut3(seg(t, T.outro, T.outro + 0.6));
+      const fadeOut = 1 - seg(t, T.outro + 0.3, T.outro + 0.6);
+      wave.querySelectorAll('.lg, .lc').forEach(path => dash(path, 0, clamp(head)));
+      const runner = wave.querySelector('.lr');
+      const started = t >= T.stages[0][0];
+      const stretch = 11, at = (head % 1) * 100;
+      runner.style.strokeDasharray = started ? `${stretch} ${100 - stretch}` : '0 1000';
+      runner.style.strokeDashoffset = started ? (stretch - at).toFixed(2) : '-200';
+      runner.setAttribute('opacity', started ? (0.95 * clamp(head * 8)).toFixed(3) : 0);
+      set(wave.querySelector('svg'), { opacity: (seg(t, T.loop + 0.2, T.loop + 0.6) * (1 - seg(t, T.outro, T.outro + 0.4))).toFixed(3) });
+      const flat = T.stages.flat();
+      const reached = flat.filter(time => t >= time).length - 1;
+      loopCaps.forEach((cap, index) => {
+        const p = ease.outBack(seg(t, T.loop + 0.35 + index * 0.08, T.loop + 0.8 + index * 0.08));
+        const lit = reached >= 0 && reached % 5 === index && t < T.outro + 0.2;
+        const hit = lit ? Math.sin(seg(t, flat[reached], flat[reached] + 0.3) * Math.PI) * 0.12 : 0;
+        cap.node.classList.toggle('lit', lit);
+        const x = lerp(cap.x, 540, gather), y = lerp(cap.y, 600, gather);
+        set(cap.node, { opacity: (clamp(p * 1.4) * fadeOut).toFixed(3), transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${(lerp(0.5, 1, p) * (1 + hit) * lerp(1, 0.25, gather)).toFixed(4)})` });
       });
+      // The version on the phone: one more every time the ribbon passes «Обновление»
+      const passes = T.stages.filter(round => t >= round[4]).length;
+      ver.querySelector('em').textContent = versions[passes];
+      const bump = passes ? Math.sin(seg(t, T.stages[passes - 1][4], T.stages[passes - 1][4] + 0.35) * Math.PI) * 0.16 : 0;
+      const vp = ease.outBack(seg(t, T.loop + 0.6, T.loop + 1.0));
+      const vy = lerp(LOOP.y - 1421 * LOOP.phone / 2 - 52, 600, gather);
+      set(ver, { opacity: (clamp(vp * 1.4) * fadeOut).toFixed(3), transform: `translate(540px, ${vy.toFixed(1)}px) translate(-50%, -50%) scale(${(lerp(0.6, 1, vp) * (1 + bump) * lerp(1, 0.3, gather)).toFixed(4)})` });
     }
   }
 
-  /* Ribbon wipes into ИИ-мир, back to the update, and into the ecosystem */
+  /* Ribbon wipes into ИИ-мир and back to the update */
   wipes.forEach(wipe => {
     const on = t >= wipe.at - 0.5 && t < wipe.at + 0.55;
     wipe.group.setAttribute('visibility', on ? 'visible' : 'hidden');
@@ -1142,10 +1236,13 @@ function renderAt(t) {
     if (visible) {
       const letters = [0, 1, 2, 3, 4].map(index => ease.out5(seg(t, T.logo2 + 1.0 + index * 0.07, T.logo2 + 1.55 + index * 0.07)));
       const tileP = ease.out5(seg(t, T.logo2 - 0.1, T.logo2 + 0.45));
+      // The second drop: the whole end card kicks once and the halo flares.
+      const pulse = t >= T.final ? Math.exp(-(t - T.final) * 5) : 0;
+      set($('#outro'), { transformOrigin: '540px 860px', transform: pulse > 0.001 ? `scale(${(1 + pulse * 0.035).toFixed(4)})` : 'none' });
       lockupAt(logo2, {
-        markY: 600, markScale: 1 + Math.max(0, t - T.logo2) * 0.004, markRot: lerp(-8, 0, tileP), tile: tileP,
+        markY: 600, markScale: (1 + Math.max(0, t - T.logo2) * 0.004) * (1 + pulse * 0.06), markRot: lerp(-8, 0, tileP), tile: tileP,
         arch: ease.inOut3(seg(t, T.logo2 + 0.3, T.logo2 + 1.0)), archColor: mixColor(DARK, DARK, 0), dot: seg(t, T.logo2 + 0.9, T.logo2 + 1.2),
-        halo: seg(t, T.logo2 - 0.1, T.logo2 + 0.6) * 0.8, wordTop: 749, letters, app: ease.out5(seg(t, T.logo2 + 1.45, T.logo2 + 1.9))
+        halo: seg(t, T.logo2 - 0.1, T.logo2 + 0.6) * 0.8 + pulse * 0.2, wordTop: 749, letters, app: ease.out5(seg(t, T.logo2 + 1.45, T.logo2 + 1.9))
       });
       const trio = logo2.querySelector('.trio');
       set(trio, { top: '1000px' });
