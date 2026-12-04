@@ -201,7 +201,7 @@ function s3Store(env) {
 /* The computers of people */
 
 // `changed(box)` tells the owner's pages that the computer's state moved; `stopped(box)` runs once it has stopped.
-export function createBoxes({ D, save, env, dataDir, hasPlus, newDevice, online, randomId, now = () => Date.now(), changed = () => {}, stopped = () => {} }) {
+export function createBoxes({ D, save, env, dataDir, hasPlus, newDevice, online, randomId, now = () => Date.now(), changed = () => {}, stopped = () => {}, describeDevice = () => null }) {
   const kind = env.BOX_RUNNER || '';
   const runner = kind === 'ecs' ? ecsRunner(env) : kind === 'local' ? localRunner({ dataDir }) : null;
   // Cards: EC2 once the image is ready (BOX_GPU_AMI); in development the local runner plays them too.
@@ -230,7 +230,7 @@ export function createBoxes({ D, save, env, dataDir, hasPlus, newDevice, online,
       enabled: Boolean(runner), plus: hasPlus(user), balanceUsd: Math.max(0, Math.round((Number(user.cloudUsd) || 0) * 100) / 100),
       sizes: Object.entries(boxSizes).map(([key, size]) => ({ key, kind: size.kind, label: size.label, cpu: size.cpu, memory: size.memory, disk: size.disk, gpu: size.gpu || '', priceUsdHour: size.priceUsdHour, what: size.what, ready: Boolean(runnerFor(key)) })),
       includedMinutes: included, usedMinutes: used.standard || 0, minutesLeft: Math.max(0, included - (used.standard || 0)), idleMinutes: BOX_IDLE_MINUTES,
-      box: box ? { id: box.id, size: box.size, kind: boxKind(box.size), status: box.status, online: Boolean(box.deviceId && online(box.deviceId)), startedAt: box.startedAt || 0, error: box.error || '', deviceId: box.deviceId || '', screen: Boolean(box.screen) } : null
+      box: box ? { id: box.id, size: box.size, kind: boxKind(box.size), status: box.status, online: Boolean(box.deviceId && online(box.deviceId)), startedAt: box.startedAt || 0, error: box.error || '', deviceId: box.deviceId || '', screen: Boolean(box.screen), device: box.deviceId ? describeDevice(box.deviceId, user.id) : null } : null
     };
   }
 

@@ -5221,4 +5221,6 @@ body.ws-reading .ws-page.tasks .chat-bar { top: calc(var(--top-h) + 4px); }
 .ws-post-link { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
 .ws-post-link > .i:first-child { color: var(--accent); font-size: 20px; }
 .ws-post-link > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+/* A running cloud PC with no projects: the card and «Новый проект на облачном ПК» under it */
+.ws-boot-empty { display: grid; gap: 10px; }
 .ws-post-link small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }

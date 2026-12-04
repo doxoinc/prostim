@@ -418,6 +418,11 @@ function chatList(tasks, titles = {}) {
   return [...chats.values()].sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
+// A computer as pages see it: name, agent version, whether it is online, what it allows and its AI engines.
+function deviceView(device, userId) {
+  return device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, box: Boolean(boxes.byDevice(device.id)), online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null;
+}
+
 function workspaceView(workspace, userId, detailed = false, chatId = '') {
   const device = D.devices[workspace.deviceId];
   const owner = D.users[workspace.ownerId];
@@ -425,7 +430,7 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
   const view = {
     id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
-    device: device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, box: Boolean(boxes.byDevice(device.id)), online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null,
+    device: deviceView(device, userId),
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
     taskCount: tasks.length
   };
@@ -460,6 +465,8 @@ const boxes = createBoxes({
   // The owner's pages redraw the computer at once: started, running, saving, stopped.
   changed: box => pushTo([box.ownerId], 'box', { status: box.status }),
   stopped: box => finishUnlink(box),
+  // The computer itself, so a cloud PC without projects still shows up in «Новый проект».
+  describeDevice: (deviceId, userId) => deviceView(D.devices[deviceId], userId),
   newDevice(user, box) {
     const raw = token();
     let device = box.deviceId && D.devices[box.deviceId];
@@ -3833,11 +3840,15 @@ on('POST', '/api/workspaces/:id/remove', async ({ user, params, body }) => {
   const deleteFiles = body.files === true;
   if (deleteFiles && !box) fail(400, 'Удалить файлы можно только на облачном ПК — на своём компьютере удали папку сам');
   if (deleteFiles && !agentStreams.has(device.id)) fail(409, 'Облачный ПК выключен — запусти его, чтобы удалить файлы');
+  let gone = false;
   if (device && agentStreams.has(device.id)) {
-    try { await callAgent(device, 'forget', { workspaceKey: workspace.key, deleteFiles }, 30000); } catch (error) { if (deleteFiles) throw error; }
+    try { gone = (await callAgent(device, 'forget', { workspaceKey: workspace.key, deleteFiles }, 30000))?.deleted === true; } catch (error) { if (deleteFiles) throw error; }
   }
-  // Until the computer says it forgot the folder, its hello does not bring the project back.
-  if (device) device.forgotten = [...new Set([...(device.forgotten || []), workspace.key])].slice(-100);
+  // Until the computer says it forgot the folder, its hello does not bring the project back. A folder deleted
+  // with its files is not remembered: a cloud PC may make a new one at the same path (its first «мой-проект»
+  // on an empty disk), and that one is a new project, not the removed one coming back.
+  if (device && !gone) device.forgotten = [...new Set([...(device.forgotten || []), workspace.key])].slice(-100);
+  if (device && gone && device.forgotten?.includes(workspace.key)) device.forgotten = device.forgotten.filter(key => key !== workspace.key);
   const files = tasks.flatMap(task => [...(task.attachments || []).map(item => item.id), ...(task.events || []).filter(event => event.kind === 'image' && event.id).map(event => event.id)]).filter(name => D.uploads[name]);
   if (files.length) { await db.deleteUploads(files).catch(() => {}); for (const name of files) delete D.uploads[name]; }
   for (const task of tasks) delete D.tasks[task.id];

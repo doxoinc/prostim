@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.16.0';
+const VERSION = '0.16.1';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -26,6 +26,10 @@ const CHAT_PROVIDER_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', custom: '�
 // A cloud computer of dotop (box-boot.sh sets DOTOP_BOX): the only place where the site may start a sign-in
 // to a person's own Claude or ChatGPT account.
 const IS_BOX = Boolean(process.env.DOTOP_BOX);
+// Where «Новый проект» and «Своя версия» put a new folder: ~/prostim-projects on a person's computer; on a cloud
+// PC ~/projects, the folder its boot script hands to the agent on every start (box-boot.sh) — a project made
+// anywhere else would not come back after the computer restarts.
+const newProjectsBase = () => path.join(os.homedir(), IS_BOX ? 'projects' : 'prostim-projects');
 // A cloud computer with a card runs a desktop with a VNC server on this port (localhost only, box-boot.sh);
 // its screen opens in the browser through the site (openScreen).
 const SCREEN_PORT = Number(process.env.DOTOP_SCREEN_PORT || 0);
@@ -607,7 +611,7 @@ async function cloneProject(command) {
   if (config.allow === 'read') throw new Error('На этом компьютере разрешено только чтение: запусти агент с --allow edit');
   const repo = String(command.repo || '');
   if (!CLONE_HOSTS.test(repo)) throw new Error('Скачать можно только открытый репозиторий GitHub, GitLab или Codeberg');
-  const base = path.join(os.homedir(), 'prostim-projects');
+  const base = newProjectsBase();
   await fs.mkdir(base, { recursive: true });
   const slug = String(command.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
   let dir = path.join(base, slug);
@@ -627,7 +631,7 @@ async function cloneProject(command) {
 // README of the idea and a fresh Git repository. The first task, sent right after, builds the project.
 async function createProject(command) {
   if (config.allow === 'read') throw new Error('На этом компьютере разрешено только чтение: запусти агент с --allow edit');
-  const base = path.join(os.homedir(), 'prostim-projects');
+  const base = newProjectsBase();
   await fs.mkdir(base, { recursive: true });
   const slug = String(command.name || '').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
   let dir = path.join(base, slug);
@@ -655,9 +659,10 @@ async function forgetWorkspace(command) {
   let deleted = false;
   if (command.deleteFiles) {
     if (!IS_BOX) throw new Error('Удалять файлы с сайта можно только на облачном ПК');
-    const base = await fs.realpath(path.join(os.homedir(), 'projects')).catch(() => '');
+    // ~/projects, and ~/prostim-projects where «Новый проект» put folders before 0.16.1.
+    const bases = (await Promise.all(['projects', 'prostim-projects'].map(name => fs.realpath(path.join(os.homedir(), name)).catch(() => '')))).filter(Boolean);
     const real = await fs.realpath(workspace.dir).catch(() => '');
-    if (!base || !real || !real.startsWith(base + path.sep)) throw new Error('Эта папка не в проектах облачного ПК');
+    if (!real || !bases.some(base => real.startsWith(base + path.sep))) throw new Error('Эта папка не в проектах облачного ПК');
     await fs.rm(real, { recursive: true, force: true });
     deleted = true;
   }

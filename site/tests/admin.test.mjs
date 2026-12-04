@@ -11,7 +11,7 @@ import { cleanReward, rewardText } from '../server/admin.mjs';
 
 // «Админка»: payment keys typed on the page, switches, bonus codes and invitations, only for admins.
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = 5600 + Math.floor(Math.random() * 300);
+const port = 5600 + Math.floor(Math.random() * 100); // 5600–5699, apart from rename, boxes, updates and models
 const base = `http://127.0.0.1:${port}`;
 const TOKEN = 'cp-admin-secret-7781';
 let server;

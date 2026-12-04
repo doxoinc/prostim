@@ -129,3 +129,51 @@ test('unlinking a running cloud computer stops it first: it saves its files, the
   await me('POST', '/api/box/stop', {});
   await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 60);
 });
+
+test('a cloud computer never sits empty: «Новый проект» works on it with no folder, survives a restart, and a folder removed with its files does not hide the next one', async () => {
+  const me = client();
+  assert.equal((await me('POST', '/api/auth/register', { handle: 'boxempty', name: 'Пустой', password: 'secret12' })).status, 200);
+  assert.equal((await me('POST', '/api/plus/trial', {})).status, 200);
+  const started = await me('POST', '/api/box/start', { size: 'standard' });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const first = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.device?.name === 'Облачный ПК'), 'agent online');
+  const deviceId = first.device.id;
+  // The box itself carries its computer, so a page can offer «Новый проект» there before any folder exists.
+  const box = (await me('GET', '/api/box')).body.box;
+  assert.equal(box.device?.id, deviceId);
+  assert.equal(box.device.online, true);
+  assert.ok(box.device.version, 'with the agent version the guide checks');
+
+  // The only project goes, files and all: the computer runs on with nothing to show.
+  const removed = await me('POST', `/api/workspaces/${first.id}/remove`, { files: true });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(removed.body.deletedFiles, true);
+  assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === deviceId && item.present), 'no project left');
+  assert.equal((await me('GET', '/api/box')).body.box.status, 'running');
+
+  // «Новый проект» on the computer itself: the folder goes to ~/projects, where the next start finds it.
+  const made = await me('POST', `/api/devices/${deviceId}/projects`, { name: 'Ровер', idea: 'Игра про ровер на Марсе', category: 'games' });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const work = path.join(dataDir, 'box-work', started.body.box.id);
+  const folder = (await me('GET', '/api/workspaces')).body.workspaces.find(item => item.id === made.body.workspaceId).name;
+  assert.ok((await readFile(path.join(work, 'projects', folder, 'README.md'), 'utf8')).includes('Ровер'), 'in ~/projects, not ~/prostim-projects');
+  await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped', 60);
+  await until(async () => { const result = await me('POST', '/api/box/start', { size: 'standard' }); return result.status === 200 && result.body.box.status === 'starting'; }, 'start again', 40);
+  const back = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.id === made.body.workspaceId && item.present && item.device?.online), 'the new project back after a restart');
+  assert.equal(back.name, folder);
+  assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === deviceId && item.present && item.name === 'мой-проект'), 'the removed one stays removed');
+
+  // That one goes with its files too (its first task stopped): the next start makes a fresh «мой-проект» at the
+  // old path, and it shows.
+  await me('POST', `/api/tasks/${made.body.task.id}/cancel`, {});
+  const gone = await until(async () => { const result = await me('POST', `/api/workspaces/${back.id}/remove`, { files: true }); return result.status === 200 ? result : null; }, 'removed with its files', 40);
+  assert.equal(gone.body.deletedFiles, true);
+  await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped again', 60);
+  await until(async () => { const result = await me('POST', '/api/box/start', { size: 'standard' }); return result.status === 200 && result.body.box.status === 'starting'; }, 'third start', 40);
+  const fresh = await until(async () => (await me('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.id === deviceId && item.present && item.device?.online), 'a fresh default project');
+  assert.equal(fresh.name, 'мой-проект');
+  await me('POST', '/api/box/stop', {});
+  await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped at the end', 60);
+});

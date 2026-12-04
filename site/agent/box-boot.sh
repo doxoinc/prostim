@@ -100,7 +100,9 @@ fi
 # 4. The agent, set up from the environment: the same program as on a person's computer
 curl -fsSL "$DOTOP_SERVER/agent.mjs" -o /tmp/dotop-agent.mjs || { echo "dotop: агент не скачался"; exit 1; }
 mkdir -p "$WORK/projects"
-[ -n "$(ls -A "$WORK/projects")" ] || mkdir -p "$WORK/projects/мой-проект"
+# Projects made with «Новый проект» before agent 0.16.1 live in ~/prostim-projects: they are the person's too.
+legacy=$(ls -A "$WORK/prostim-projects" 2>/dev/null)
+[ -n "$(ls -A "$WORK/projects")" ] || [ -n "$legacy" ] || mkdir -p "$WORK/projects/мой-проект"
 mkdir -p "$WORK/.prostim"
 DOTOP_CONFIG="$WORK/.prostim/agent.json" node -e '
   const fs = require("fs"), file = process.env.DOTOP_CONFIG;
@@ -111,7 +113,7 @@ DOTOP_CONFIG="$WORK/.prostim/agent.json" node -e '
 '
 export PROSTIM_AGENT_CONFIG="$WORK/.prostim/agent.json"
 dirs=()
-for dir in "$WORK"/projects/*/; do dirs+=(--dir "${dir%/}"); done
+for dir in "$WORK"/projects/*/ "$WORK"/prostim-projects/*/; do [ -d "$dir" ] && dirs+=(--dir "${dir%/}"); done
 
 # 5. Saving: the whole home without caches and installed packages (they come back with npm install). It is the
 # person's own disk, so the sign-ins of Claude Code and Codex to their own accounts stay too: the next start

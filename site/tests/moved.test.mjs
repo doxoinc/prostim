@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = 4950 + Math.floor(Math.random() * 40);
+const port = 5200 + Math.floor(Math.random() * 40); // apart from social (4900–5199)
 const base = `http://127.0.0.1:${port}`;
 let server;
 let dataDir;

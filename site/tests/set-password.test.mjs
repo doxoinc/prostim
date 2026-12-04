@@ -38,7 +38,7 @@ test('a new account with its e-mail confirmed, then a new password; taken handle
 
 test('the site lets the new account in by handle and by e-mail', async () => {
   const data = path.join(dir, 'site');
-  const port = 5900 + Math.floor(Math.random() * 90);
+  const port = 6000 + Math.floor(Math.random() * 90); // apart from models and triage (5880–5959)
   const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: data, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', ADMIN_HANDLES: 'warcudagames' };
   const start = async () => {
     const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });
@@ -48,7 +48,8 @@ test('the site lets the new account in by handle and by e-mail', async () => {
     }
     throw new Error('server did not start');
   };
-  const stop = async server => { server.kill('SIGTERM'); await once(server, 'exit'); };
+  // A server that already exited (it could not take the port) would never send «exit» again.
+  const stop = async server => { if (server.exitCode !== null || server.signalCode !== null) return; server.kill('SIGTERM'); await once(server, 'exit'); };
   await stop(await start());   // makes db.json, as the live server has it
   assert.equal(await apply(path.join(data, 'db.json'), await makeJob({ handle: 'warcudagames', email: 'warcudagames@example.com', name: 'Warcuda Games', create: true, password: 'warcuda-pass-1' })), 'OK');
   const server = await start();
