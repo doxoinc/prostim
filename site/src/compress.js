@@ -1,17 +1,17 @@
 // Videos are compressed on the device before upload, the way the TikTok, Reels and Telegram apps do it: H.264 and
 // AAC in MP4 with the index at the start (it starts playing before it has fully loaded). The author picks the
-// quality, like in Telegram: SD 480p, HD 720p, Full HD 1080p (the default) or «Оригинал» — the video's own frame up
-// to 4K and 60 frames a second, uploaded untouched when it is already H.264/AAC MP4. Bitrates follow what YouTube
-// asks of uploads (8 Mbit/s for 1080p at 30 fps), so a picture stays sharp on a phone held close. The browser does
-// the work with WebCodecs (Mediabunny, served from /vendor/mediabunny.mjs); without it the file goes up as it is.
+// quality, like in Telegram: SD 480p, HD 720p, Full HD 1080p (the default) or 2K 1440p with Plus — the largest frame
+// the site keeps, so a 4K original never stays on the server. Bitrates follow what YouTube asks of uploads (8 Mbit/s
+// for 1080p at 30 fps), so a picture stays sharp on a phone held close. The browser does the work with WebCodecs
+// (Mediabunny, served from /vendor/mediabunny.mjs); without it the file goes up as it is. Either way the server
+// checks the video it gets with the same plan and compresses whatever is above the quality (server/video.mjs).
 
 export const VIDEO_UPLOAD_LIMIT = 300 * 1024 * 1024; // the server's limit for one video (uploaded in parts)
-export const VIDEO_QUALITIES = ['sd', 'hd', 'fhd', 'max'];
+export const VIDEO_QUALITIES = ['sd', 'hd', 'fhd', '2k'];
 export const DEFAULT_VIDEO_QUALITY = 'fhd';
 
 // The ladder of frames, largest first: the short and the long side, and the bitrate a full frame needs at 30 fps.
 const RUNGS = [
-  { short: 2160, long: 3840, bitrate: 24_000_000 },
   { short: 1440, long: 2560, bitrate: 14_000_000 },
   { short: 1080, long: 1920, bitrate: 8_000_000 },
   { short: 720, long: 1280, bitrate: 4_000_000 },
@@ -19,10 +19,21 @@ const RUNGS = [
 ];
 // Where each quality starts on the ladder and how many frames a second it keeps.
 export const videoQualities = {
-  sd: { rung: 4, fps: 30 },
-  hd: { rung: 3, fps: 30 },
-  fhd: { rung: 2, fps: 60 },
-  max: { rung: 0, fps: 60, original: true }
+  sd: { rung: 3, fps: 30 },
+  hd: { rung: 2, fps: 30 },
+  fhd: { rung: 1, fps: 60 },
+  '2k': { rung: 0, fps: 60, plus: true }
+};
+// 2K is part of Plus; without it the same choice means Full HD (the server holds to this too).
+export const allowedVideoQuality = (quality, plus) => {
+  const known = videoQualities[quality] ? quality : DEFAULT_VIDEO_QUALITY;
+  return videoQualities[known].plus && !plus ? DEFAULT_VIDEO_QUALITY : known;
+};
+// H.264 profiles every browser plays: Baseline, Main, Extended and High (8-bit 4:2:0). High 10 and the rest do not.
+const PLAYABLE_AVC = [66, 77, 88, 100];
+export const avcProfile = codecString => {
+  const match = /^avc[13]\.([0-9a-f]{2})/i.exec(String(codecString || ''));
+  return match ? parseInt(match[1], 16) : 0;
 };
 // Safari and every browser on iPhone encode H.264 in the Baseline profile, which needs about a fifth more bits for
 // the same picture.
@@ -47,8 +58,10 @@ const qualityOf = quality => (videoQualities[quality] ? quality : DEFAULT_VIDEO_
 // What to do with a video at a quality: its frame, frame rate and bitrate after compression, whether it can go up as
 // it is, and whether it is too long to fit the server's limit at all. A long video gets fewer bits per second; when
 // they are too few for its frame, it drops to 30 fps and then to the next smaller frame.
-// source: { width, height (as displayed), duration (s), fps, size (bytes), container, codec, audioCodec, hasAudio, baseline }
-export function videoPlan(source, { quality = DEFAULT_VIDEO_QUALITY, limit = VIDEO_UPLOAD_LIMIT } = {}) {
+// source: { width, height (as displayed), duration (s), fps, size (bytes), container, codec, profile, audioCodec,
+// hasAudio, baseline }. tolerance: how far above the quality's bitrate a file may be and still go as it is — the
+// server allows a little more than the phone, so a video the phone has just compressed is never compressed twice.
+export function videoPlan(source, { quality = DEFAULT_VIDEO_QUALITY, limit = VIDEO_UPLOAD_LIMIT, tolerance = 1.25 } = {}) {
   const level = videoQualities[qualityOf(quality)];
   const width = Number(source.width) || 0;
   const height = Number(source.height) || 0;
@@ -76,17 +89,20 @@ export function videoPlan(source, { quality = DEFAULT_VIDEO_QUALITY, limit = VID
   const maxSeconds = Math.floor((limit * FILL * 8) / (videoTarget.minBitrate + audioBitrate));
   const tooLong = choice.bitrate < videoTarget.minBitrate;
   const size = Number(source.size) || 0;
-  // H.264 and AAC in MP4 play in every browser; HEVC from an iPhone or a MOV does not everywhere.
-  const compatible = source.container === 'mp4' && source.codec === 'avc' && (!source.hasAudio || source.audioCodec === 'aac') && size > 0 && size <= limit;
+  // H.264 (8-bit) and AAC play in every browser; HEVC from an iPhone, VP9 or High 10 do not everywhere.
+  const playable = source.codec === 'avc' && (!source.profile || PLAYABLE_AVC.includes(source.profile)) && (!source.hasAudio || source.audioCodec === 'aac');
+  // …and in MP4: a MOV with the same streams only needs repacking.
+  const compatible = source.container === 'mp4' && playable && size > 0 && size <= limit;
   const fileBitrate = (size * 8) / duration;
-  const top = frameFor(width, height, RUNGS[level.rung].long, RUNGS[level.rung].short);
-  // «Оригинал» keeps a compatible file as it is, short of a camera's or a screen recorder's raw bitrate that would
-  // stall in the feed; another quality only when the file is already close to its target.
-  const ready = compatible && (level.original
-    ? top.scale === 1 && inputFps <= level.fps + 1 && fileBitrate <= (bitrateFor(RUNGS[level.rung], top, topFps) + audioBitrate) * 2
-    : choice.frame.scale === 1 && inputFps <= choice.fps + 1 && fileBitrate <= (choice.bitrate + audioBitrate) * 1.25);
+  const topRung = RUNGS[level.rung];
+  const top = frameFor(width, height, topRung.long, topRung.short);
+  // Within the quality: not a pixel larger, not more frames a second, and not many more bits than it needs (a
+  // camera's or a screen recorder's raw bitrate would stall in the feed).
+  const fits = top.scale === 1 && inputFps <= level.fps + 1 && size <= limit
+    && fileBitrate <= (Math.round(bitrateFor(topRung, top, topFps) * factor) + audioBitrate) * tolerance;
+  const ready = compatible && fits;
   return {
-    quality: qualityOf(quality), transcode: !ready && !tooLong, ready, tooLong, compatible, maxSeconds,
+    quality: qualityOf(quality), transcode: !ready && !tooLong, ready, tooLong, compatible, playable, fits, maxSeconds,
     width: choice.frame.width, height: choice.frame.height, fps: choice.fps, resample: inputFps > choice.fps + 1,
     bitrate: Math.max(0, choice.bitrate), audioBitrate
   };
@@ -98,6 +114,13 @@ export function videoBytes(source, quality, limit = VIDEO_UPLOAD_LIMIT) {
   if (plan.tooLong) return null;
   if (plan.ready) return Number(source.size) || 0;
   return Math.round(((plan.bitrate + plan.audioBitrate) * Math.max(0.1, Number(source.duration) || 0)) / 8);
+}
+
+// The largest frame, frame rate and bitrate of a quality, for a video whose own frame is not known.
+export function videoBox(quality) {
+  const level = videoQualities[qualityOf(quality)];
+  const rung = RUNGS[level.rung];
+  return { long: rung.long, short: rung.short, fps: level.fps, bitrate: Math.round(rung.bitrate * Math.sqrt(level.fps / 30)) };
 }
 
 export function durationText(seconds) {
@@ -114,15 +137,19 @@ export const canCompressVideo = () => typeof VideoEncoder === 'function' && type
 const baselineEncoder = () => typeof navigator !== 'undefined'
   && (/apple/i.test(navigator.vendor || '') || /\b(iPad|iPhone|iPod)\b/.test(navigator.userAgent || ''));
 
-async function readTracks(input, file) {
+// What the plan needs to know about a video, read from a Mediabunny Input (the server reads files with it too).
+export async function readTracks(input, size, baseline = baselineEncoder()) {
   const video = await input.getPrimaryVideoTrack();
   if (!video) return null;
   const audio = await input.getPrimaryAudioTrack();
-  const [duration, metrics, mime, codec, audioCodec, width, height] = await Promise.all([
+  const [duration, metrics, mime, codec, codecString, hdr, audioCodec, width, height] = await Promise.all([
     input.computeDuration(), video.computeFrameRateMetrics().catch(() => null), input.getMimeType().catch(() => ''),
-    video.getCodec(), audio ? audio.getCodec() : null, video.getDisplayWidth(), video.getDisplayHeight()
+    video.getCodec(), video.getCodecParameterString().catch(() => ''), video.hasHighDynamicRange().catch(() => false),
+    audio ? audio.getCodec() : null, video.getDisplayWidth(), video.getDisplayHeight()
   ]);
-  const source = { width, height, duration, fps: metrics?.averageFrameRate, size: file.size, container: /mp4/.test(mime) ? 'mp4' : '', codec, audioCodec, hasAudio: Boolean(audio), baseline: baselineEncoder() };
+  // The MIME type lists the codecs too («video/quicktime; codecs="avc1…, mp4a…"»), so only its start says MP4.
+  const container = /^(video|audio)\/mp4\b/.test(mime) ? 'mp4' : '';
+  const source = { width, height, duration, fps: metrics?.averageFrameRate, size, container, codec, profile: codec === 'avc' ? avcProfile(codecString) : 0, hdr: Boolean(hdr), audioCodec, hasAudio: Boolean(audio), baseline };
   return { video, audio, source };
 }
 
@@ -133,7 +160,7 @@ export async function probeVideo(file) {
   try { mb = await loadMediabunny(); } catch { return null; }
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
-    return (await readTracks(input, file))?.source || null;
+    return (await readTracks(input, file.size))?.source || null;
   } catch {
     return null;
   } finally {
@@ -153,7 +180,7 @@ export async function compressVideo(file, { onProgress = null, limit = VIDEO_UPL
   try { mb = await loadMediabunny(); } catch { return asIs('unsupported'); }
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
-    const tracks = await readTracks(input, file);
+    const tracks = await readTracks(input, file.size);
     if (!tracks) return asIs('no-video');
     const { video, audio, source } = tracks;
     let plan = videoPlan(source, { quality, limit });
@@ -165,7 +192,7 @@ export async function compressVideo(file, { onProgress = null, limit = VIDEO_UPL
     if (!plan.transcode) return asIs('ready');
     // ProRes (an editor's or an iPhone Pro's master copy) the browser usually cannot read; the person is told what to do.
     if (!(await video.canDecode())) return asIs(source.codec === 'prores' ? 'prores' : 'unsupported');
-    // A phone that cannot encode 4K (or 60 fps) gets the next quality down.
+    // A phone that cannot encode 2K (or 60 fps) gets the next quality down.
     while (!(await mb.canEncodeVideo('avc', { width: plan.width, height: plan.height, bitrate: plan.bitrate, frameRate: plan.fps }))) {
       const lower = lowerQuality(plan.quality);
       if (!lower) return asIs('unsupported');
@@ -194,8 +221,9 @@ export async function compressVideo(file, { onProgress = null, limit = VIDEO_UPL
     const buffer = output.target.buffer;
     if (!buffer) return asIs('unsupported');
     const blob = new Blob([buffer], { type: 'video/mp4' });
-    // A compressed copy that came out larger is not worth it — unless the original would not play everywhere.
-    if (plan.compatible && blob.size >= file.size) return asIs('ready');
+    // A compressed copy that came out larger is not worth it — when the original plays everywhere and has the same
+    // frame (the server checks its bitrate again).
+    if (plan.compatible && blob.size >= file.size && plan.width === source.width && plan.height === source.height) return asIs('ready');
     return { blob, compressed: true, reason: 'compressed', from: file.size, to: blob.size, quality: plan.quality, width: plan.width, height: plan.height, fps: plan.fps };
   } catch (error) {
     if (error?.final) throw error;

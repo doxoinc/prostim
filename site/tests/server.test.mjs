@@ -3,12 +3,18 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// Real little videos (tests/fixtures): the server reads every uploaded video's frame and codecs.
+const fixture = name => readFileSync(path.join(root, 'tests', 'fixtures', name));
+// An MP4 grown to a size with a «free» box at the end, which players skip.
+const padVideo = (bytes, total) => { const box = Buffer.alloc(total - bytes.length); box.writeUInt32BE(box.length, 0); box.write('free', 4, 'latin1'); return Buffer.concat([bytes, box]); };
+const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-hide_banner', '-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const port = 4600 + Math.floor(Math.random() * 300);
 const base = `http://127.0.0.1:${port}`;
 let server;
@@ -288,7 +294,7 @@ test('media uploads: owner-only reuse, type sniffing and byte ranges for video',
   await eve('POST', '/api/auth/register', { handle: 'eve', name: 'Ева', password: 'secret12' });
   const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: 'dave', password: 'secret12' }) });
   const cookie = login.headers.get('set-cookie').split(';')[0];
-  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200, 7)]);
+  const mp4 = fixture('clip-360p.mp4');
   const upload = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', Cookie: cookie }, body: mp4 }).then(response => response.json());
   assert.match(upload.url, /^\/uploads\/v-[\w-]+\.mp4$/);
   const fake = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', Cookie: cookie }, body: Buffer.from('not a video at all') });
@@ -301,7 +307,7 @@ test('media uploads: owner-only reuse, type sniffing and byte ranges for video',
   assert.equal((await partial.arrayBuffer()).byteLength, 10);
   // A big video goes out in slices of up to 4 MB, so the server never reads it whole for one request.
   const SLICE = 4 * 1024 * 1024;
-  const big = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(5 * 1024 * 1024, 9)]);
+  const big = padVideo(mp4, 5 * 1024 * 1024 + 300);
   const bigUpload = await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', Cookie: cookie }, body: big }).then(response => response.json());
   const first = await fetch(`${base}${bigUpload.url}`, { headers: { Range: 'bytes=0-' } });
   assert.equal(first.status, 206);
@@ -318,7 +324,7 @@ test('media uploads: owner-only reuse, type sniffing and byte ranges for video',
   // A bigger video goes up in parts of up to 8 MB: a part after a gap is refused, the same part twice changes
   // nothing, the server says where it stopped, and the finished file joins the uploads.
   const PART = 8 * 1024 * 1024;
-  const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(9 * 1024 * 1024, 5)]);
+  const video = padVideo(mp4, 9 * 1024 * 1024 + 500);
   const call = (method, url, body) => fetch(`${base}${url}`, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body && JSON.stringify(body) });
   const started = await call('POST', '/api/uploads/parts', { type: 'video/mp4', size: video.length }).then(response => response.json());
   assert.ok(started.id);
@@ -343,6 +349,60 @@ test('media uploads: owner-only reuse, type sniffing and byte ranges for video',
   assert.equal((await call('POST', '/api/uploads/parts', { type: 'image/png', size: 100 })).status, 415);
   assert.equal((await call('POST', '/api/uploads/parts', { type: 'video/mp4', size: 301 * 1024 * 1024 })).status, 413);
   assert.equal((await fetch(`${base}/api/uploads/parts/${second.id}?offset=0`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: 'x' })).status, 401);
+
+  // The server checks every video against the quality its author picked, like TikTok: 2K is Plus, so without Plus a
+  // 1440p video is compressed to Full HD on the server, and the page waits for it; a MOV is repacked into MP4.
+  const sendVideo = async (bytes, quality, as = call) => {
+    const begun = await as('POST', '/api/uploads/parts', { type: 'video/mp4', size: bytes.length, quality }).then(response => response.json ? response.json() : response.body);
+    for (let offset = 0; offset < bytes.length; offset += PART) await fetch(`${base}/api/uploads/parts/${begun.id}?offset=${offset}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', Cookie: as === call ? cookie : eveCookie }, body: bytes.subarray(offset, offset + PART) });
+    const finish = await as('POST', `/api/uploads/parts/${begun.id}/finish`, {});
+    return { id: begun.id, status: finish.status, body: finish.json ? await finish.json() : finish.body };
+  };
+  const waitVideo = async id => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const state = await call('GET', `/api/uploads/parts/${id}`).then(response => response.json());
+      if (state.state !== 'processing') return state;
+      assert.ok(state.progress >= 0 && state.progress <= 1);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error('the server did not finish the video');
+  };
+  const { probeVideoFile } = await import('../server/video.mjs');
+  const probeUrl = async url => {
+    const file = path.join(dataDir, `probe-${Date.now()}.mp4`);
+    await writeFile(file, Buffer.from(await fetch(`${base}${url}`).then(response => response.arrayBuffer())));
+    try { return await probeVideoFile(file); } finally { await rm(file, { force: true }); }
+  };
+  const wide = fixture('clip-1440p.mp4');
+  const squeezed = await sendVideo(wide, '2k');
+  if (hasFfmpeg) {
+    assert.equal(squeezed.status, 200);
+    assert.equal(squeezed.body.state, 'processing', 'above the quality: the server compresses it');
+    assert.deepEqual(await call('POST', `/api/uploads/parts/${squeezed.id}/finish`, {}).then(response => response.json()).then(body => body.state === 'processing' || body.state === 'done'), true, 'finish asked again gives the same answer');
+    const done = await waitVideo(squeezed.id);
+    assert.equal(done.state, 'done');
+    assert.match(done.url, /^\/uploads\/v-[\w-]+\.mp4$/);
+    const result = await probeUrl(done.url);
+    assert.deepEqual([result.width, result.height, result.codec, result.audioCodec, result.container, result.moovFirst], [1920, 1080, 'avc', 'aac', 'mp4', true], '2K without Plus becomes Full HD');
+    const repacked = await sendVideo(fixture('clip-360p.mov'), 'fhd');
+    assert.equal(repacked.body.state, 'processing');
+    const mov = await waitVideo(repacked.id);
+    assert.match(mov.url, /\.mp4$/);
+    assert.deepEqual(await probeUrl(mov.url).then(info => [info.width, info.height, info.container, info.moovFirst]), [640, 360, 'mp4', true], 'a MOV is repacked into MP4');
+  } else {
+    assert.equal(squeezed.status, 422, 'without ffmpeg a frame above the quality is refused');
+  }
+  // With Plus the same 1440p video is within 2K and goes in as it is.
+  const eveLogin = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: 'eve', password: 'secret12' }) });
+  const eveCookie = eveLogin.headers.get('set-cookie').split(';')[0];
+  await fetch(`${base}/api/plus/trial`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: eveCookie }, body: '{}' });
+  const eveCall = (method, url, body) => fetch(`${base}${url}`, { method, headers: { 'Content-Type': 'application/json', Cookie: eveCookie }, body: body && JSON.stringify(body) });
+  const kept = await sendVideo(wide, '2k', eveCall);
+  assert.equal(kept.status, 200);
+  assert.match(kept.body.url, /^\/uploads\/v-[\w-]+\.mp4$/, 'within the quality: kept as it is');
+  assert.deepEqual(Buffer.from(await fetch(`${base}${kept.body.url}`).then(response => response.arrayBuffer())), wide);
+  // A video sent whole by an old page is kept only within Full HD.
+  assert.equal((await fetch(`${base}/api/uploads`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', Cookie: cookie }, body: wide })).status, 409);
   const stolen = await eve('POST', '/api/projects', { title: 'x', summary: 'y', media: [{ url: upload.url }] });
   assert.equal(stolen.status, 400, 'another user cannot attach someone else’s upload');
   const created = await fetch(`${base}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ title: 'Видео', summary: 'Трейлер', media: [{ url: upload.url }], video: 'https://www.youtube.com/watch?v=abc' }) }).then(response => response.json());

@@ -28,7 +28,8 @@ import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chat
 import { vapidKeys } from './push.mjs';
 import { createVisits, isBotAgent } from './visits.mjs';
 import { cleanSource, createAnalytics, statPeriod, viewerPlace } from './analytics.mjs';
-import { VIDEO_UPLOAD_LIMIT } from '../src/compress.js';
+import { VIDEO_UPLOAD_LIMIT, allowedVideoQuality } from '../src/compress.js';
+import { createVideoWorker, probeVideoFile, videoWork } from './video.mjs';
 import { countryOf } from './geo.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
@@ -1929,6 +1930,9 @@ on('POST', '/api/uploads', async ({ user, request }) => {
   const sniffed = kind === 'audio' ? sniffAudio(bytes) : sniffMedia(bytes);
   if (!sniffed || sniffed[0] !== kind) fail(400, kind === 'video' ? 'Нужен MP4, MOV или WebM' : kind === 'audio' ? 'Голосовое не распознано' : 'Нужна картинка JPEG, PNG, WebP или GIF');
   if (sniffed[1] === 'gif' ? size > uploadLimits.gif : size > uploadLimits[kind]) fail(413, 'Файл слишком большой');
+  // A video sent whole (a page opened before the server learned to compress videos) is kept only when it is
+  // already within Full HD and plays everywhere; anything else needs the parts upload, which the server processes.
+  if (kind === 'video' && (await videoWork(await probeVideoBytes(bytes), allowedVideoQuality('', hasPlus(user)))).action !== 'keep') fail(409, 'Обнови страницу: видео теперь проверяет и сжимает сервер');
   const name = `${sniffed[0][0]}-${randomUUID().slice(0, 18)}.${sniffed[1]}`;
   await storeUpload(name, bytes);
   D.uploads[name] = { userId: user.id, type: sniffed[0], size: bytes.length, createdAt: Date.now() };
@@ -1937,28 +1941,49 @@ on('POST', '/api/uploads', async ({ user, request }) => {
 });
 
 // A video up to 300 MB (VIDEO_UPLOAD_LIMIT in src/compress.js) goes up in parts of up to 8 MB, the way Telegram and
-// TikTok upload: POST /api/uploads/parts { type, size } → { id }; PUT /api/uploads/parts/:id?offset=… with the bytes;
-// GET …/:id says how much has arrived; POST …/:id/finish → { url }. A dropped connection costs one part, and the phone
-// carries on from where the server stopped — after a restart too: the parts land in a file in DATA_DIR/incoming with
-// its description beside it, and the finished file is moved in among the uploads, never read into memory.
+// TikTok upload: POST /api/uploads/parts { type, size, quality } → { id }; PUT /api/uploads/parts/:id?offset=… with
+// the bytes; GET …/:id says how much has arrived; POST …/:id/finish → { url }, or { state: 'processing' } while the
+// server compresses it (then GET …/:id says how far it is and finally gives the url). A dropped connection costs one
+// part, and the phone carries on from where the server stopped — after a restart too: the parts land in a file in
+// DATA_DIR/incoming with its description beside it, the finished file is moved in among the uploads, never read into
+// memory, and a compression cut off by a restart starts again.
 const INCOMING_DIR = path.join(DATA_DIR, 'incoming');
+const storageFullText = 'Место для файлов на сервере закончилось. Мы уже чистим старые файлы — попробуй позже, а видео пока можно дать ссылкой на YouTube или VK';
 const UPLOAD_PART_MAX = 8 * 1024 * 1024;
 const PART_UPLOAD_TTL = 6 * 3600 * 1000;
 const partUploads = new Map();
 const partFile = id => path.join(INCOMING_DIR, `${id}.part`);
 const partInfo = id => path.join(INCOMING_DIR, `${id}.json`);
+const partOutput = id => path.join(INCOMING_DIR, `${id}.out`);
+const videos = createVideoWorker({ env: process.env });
+
+async function probeVideoBytes(bytes) {
+  const file = path.join(INCOMING_DIR, `whole-${randomUUID()}.out`);
+  try {
+    await writeFile(file, bytes);
+    return await probeVideoFile(file);
+  } finally {
+    await unlink(file).catch(() => {});
+  }
+}
 
 async function dropPartUpload(upload) {
   partUploads.delete(upload.id);
   await unlink(partFile(upload.id)).catch(() => {});
+  await unlink(partOutput(upload.id)).catch(() => {});
   await unlink(partInfo(upload.id)).catch(() => {});
 }
 
-// Unfinished uploads idle for six hours are dropped, and so are files nobody describes.
+function savePartInfo(upload) {
+  const { id, userId, type, size, quality, state, url, error } = upload;
+  return writeFile(partInfo(id), JSON.stringify({ id, userId, type, size, quality, ...(state ? { state, url, error } : {}) }));
+}
+
+// Uploads idle for six hours are dropped (a finished one only keeps its answer), and so are files nobody describes.
 async function sweepPartUploads(now = Date.now()) {
-  for (const upload of [...partUploads.values()]) if (now - upload.at > PART_UPLOAD_TTL) await dropPartUpload(upload);
+  for (const upload of [...partUploads.values()]) if (upload.state !== 'processing' && now - upload.at > PART_UPLOAD_TTL) await dropPartUpload(upload);
   for (const name of await readdir(INCOMING_DIR).catch(() => [])) {
-    if (!partUploads.has(name.replace(/\.(part|json)$/, ''))) await unlink(path.join(INCOMING_DIR, name)).catch(() => {});
+    if (!partUploads.has(name.replace(/\.(part|json|out)$/, ''))) await unlink(path.join(INCOMING_DIR, name)).catch(() => {});
   }
 }
 
@@ -1968,14 +1993,17 @@ async function loadPartUploads() {
     if (!name.endsWith('.json')) continue;
     try {
       const saved = JSON.parse(await readFile(path.join(INCOMING_DIR, name), 'utf8'));
-      const info = await stat(partFile(saved.id));
-      partUploads.set(saved.id, { id: saved.id, userId: saved.userId, type: saved.type, size: saved.size, received: Math.min(info.size, saved.size), at: Date.now() });
+      const upload = { id: saved.id, userId: saved.userId, type: saved.type, size: saved.size, quality: saved.quality, received: saved.size, at: Date.now() };
+      if (saved.state === 'done' || saved.state === 'failed') Object.assign(upload, { state: saved.state, url: saved.url, error: saved.error });
+      else upload.received = Math.min((await stat(partFile(saved.id))).size, saved.size);
+      if (saved.state === 'processing') Object.assign(upload, { state: 'processing', progress: 0 });
+      partUploads.set(saved.id, upload);
     } catch {}
   }
   await sweepPartUploads();
+  // A compression the last restart cut off starts again.
+  for (const upload of partUploads.values()) if (upload.state === 'processing') processPartUpload(upload);
 }
-await loadPartUploads();
-setInterval(() => sweepPartUploads().catch(() => {}), 3600 * 1000).unref();
 
 function partUploadOf(user, id) {
   const upload = partUploads.get(String(id || ''));
@@ -1983,7 +2011,61 @@ function partUploadOf(user, id) {
   return upload;
 }
 
-const storageFullText = 'Место для файлов на сервере закончилось. Мы уже чистим старые файлы — попробуй позже, а видео пока можно дать ссылкой на YouTube или VK';
+// What the phone sees of an upload: how much has arrived and, once it is finished, the server's work on it.
+function partUploadView(upload) {
+  const view = { id: upload.id, received: upload.received, size: upload.size };
+  if (upload.state === 'processing') return { ...view, state: 'processing', progress: Math.round((upload.progress || 0) * 100) / 100 };
+  if (upload.state === 'done') return { ...view, state: 'done', url: upload.url, type: 'video' };
+  if (upload.state === 'failed') return { ...view, state: 'failed', error: upload.error };
+  return view;
+}
+
+// Moves a finished video in among the uploads.
+async function adoptVideo(userId, file, ext, size) {
+  const name = `v-${randomUUID().slice(0, 18)}.${ext}`;
+  try {
+    await db.adoptUpload(name, file);
+  } catch (error) {
+    if (storageFull(error)) fail(507, storageFullText);
+    if (databaseDown(error)) fail(503, 'Сервер с файлами перезапускается — попробуй ещё раз через минуту');
+    throw error;
+  }
+  D.uploads[name] = { userId, type: 'video', size, createdAt: Date.now() };
+  db.save();
+  return `/uploads/${name}`;
+}
+
+// The server's compression of one upload (server/video.mjs), queued behind the others: the result replaces the
+// upload's file, and the phone that waits for it gets the url.
+async function processPartUpload(upload) {
+  const output = partOutput(upload.id);
+  try {
+    await unlink(output).catch(() => {});
+    const source = await probeVideoFile(partFile(upload.id));
+    const work = videoWork(source, upload.quality);
+    if (work.action === 'keep') work.action = 'remux';
+    if (work.action === 'reject') throw Object.assign(new Error(work.error), { shown: true });
+    await videos.process({ input: partFile(upload.id), output, work, source, onProgress: progress => { upload.progress = progress; } });
+    if (!partUploads.has(upload.id)) return;
+    const { size } = await stat(output);
+    if (size > VIDEO_UPLOAD_LIMIT) throw Object.assign(new Error('Сжатое видео всё равно больше 300 МБ — обрежь его или дай ссылку на YouTube'), { shown: true });
+    const url = await adoptVideo(upload.userId, output, 'mp4', size);
+    await unlink(partFile(upload.id)).catch(() => {});
+    Object.assign(upload, { state: 'done', url, progress: 1, at: Date.now() });
+    console.log(`video ${upload.id.slice(0, 8)}: ${work.action} ${source ? `${source.width}x${source.height}` : '?'} → ${work.plan ? `${work.plan.width}x${work.plan.height}@${work.plan.fps}` : 'fit'}, ${(upload.size / 1048576).toFixed(1)} → ${(size / 1048576).toFixed(1)} MB`);
+  } catch (error) {
+    if (!partUploads.has(upload.id)) return;
+    console.warn(`video ${upload.id.slice(0, 8)} failed:`, error.message);
+    await unlink(partFile(upload.id)).catch(() => {});
+    await unlink(output).catch(() => {});
+    Object.assign(upload, { state: 'failed', error: error.shown ? error.message : error instanceof HttpError ? error.message : 'Сервер не смог открыть это видео — сохрани его в MP4 (H.264) и загрузи снова', at: Date.now() });
+  }
+  await savePartInfo(upload).catch(() => {});
+}
+
+await loadPartUploads();
+setInterval(() => sweepPartUploads().catch(() => {}), 3600 * 1000).unref();
+
 
 on('POST', '/api/uploads/parts', async ({ user, body }) => {
   needUser(user);
@@ -1992,19 +2074,21 @@ on('POST', '/api/uploads/parts', async ({ user, body }) => {
   const size = Math.floor(Number(body.size) || 0);
   if (size <= 0) fail(400, 'Пустой файл');
   if (size > VIDEO_UPLOAD_LIMIT) fail(413, `Видео больше ${VIDEO_UPLOAD_LIMIT / 1024 / 1024} МБ — выбери качество пониже, обрежь его или дай ссылку на YouTube`);
-  if ([...partUploads.values()].filter(upload => upload.userId === user.id).length >= 8) fail(429, 'Слишком много загрузок сразу, подожди немного');
+  if ([...partUploads.values()].filter(upload => upload.userId === user.id && !['done', 'failed'].includes(upload.state)).length >= 8) fail(429, 'Слишком много загрузок сразу, подожди немного');
   if (!uploadLimit(user.id)) fail(429, 'Слишком много загрузок, подожди немного');
-  // Room for the parts and then for the moved-in file, with a margin for everything else on the disk.
-  const roomy = async () => { const disk = await statfs(DATA_DIR).catch(() => null); return !disk || disk.bavail * disk.bsize > size + 512 * 1024 * 1024; };
+  // Room for the parts and for a compressed copy beside them, with a margin for everything else on the disk.
+  const roomy = async () => { const disk = await statfs(DATA_DIR).catch(() => null); return !disk || disk.bavail * disk.bsize > size * 2 + 512 * 1024 * 1024; };
   if (!(await roomy())) {
     await cleanStorage('перед загрузкой видео', { grace: 6 * 3600 * 1000 }).catch(() => {});
     if (!(await roomy())) fail(507, storageFullText);
   }
-  const upload = { id: randomUUID(), userId: user.id, type, size, received: 0, at: Date.now() };
+  // The quality the author picked (src/compress.js): 2K only with Plus, Full HD when nothing is said.
+  const quality = allowedVideoQuality(String(body.quality || ''), hasPlus(user));
+  const upload = { id: randomUUID(), userId: user.id, type, size, quality, received: 0, at: Date.now() };
   partUploads.set(upload.id, upload);
   try {
     await writeFile(partFile(upload.id), '');
-    await writeFile(partInfo(upload.id), JSON.stringify({ id: upload.id, userId: upload.userId, type, size }));
+    await savePartInfo(upload);
   } catch (error) {
     await dropPartUpload(upload);
     if (storageFull(error)) fail(507, storageFullText);
@@ -2016,7 +2100,7 @@ on('POST', '/api/uploads/parts', async ({ user, body }) => {
 on('GET', '/api/uploads/parts/:id', async ({ user, params }) => {
   needUser(user);
   const upload = partUploadOf(user, params.id);
-  return { id: upload.id, received: upload.received, size: upload.size };
+  return partUploadView(upload);
 });
 
 // One part: its bytes are written at their place in the file once all of them have arrived, so a part cut off
@@ -2024,6 +2108,7 @@ on('GET', '/api/uploads/parts/:id', async ({ user, params }) => {
 on('PUT', '/api/uploads/parts/:id', async ({ user, params, query, request }) => {
   needUser(user);
   const upload = partUploadOf(user, params.id);
+  if (upload.state) fail(409, 'Видео уже загружено');
   const offset = Number(query.get('offset'));
   if (!Number.isInteger(offset) || offset < 0) fail(400, 'Нужно место куска в файле');
   if (offset > upload.received) fail(409, 'Не хватает куска перед этим — загрузка продолжится с места остановки');
@@ -2059,6 +2144,8 @@ on('PUT', '/api/uploads/parts/:id', async ({ user, params, query, request }) => 
 on('POST', '/api/uploads/parts/:id/finish', async ({ user, params }) => {
   needUser(user);
   const upload = partUploadOf(user, params.id);
+  // Asked twice (the first answer was lost): the same answer.
+  if (upload.state) return partUploadView(upload);
   if (upload.received < upload.size) fail(409, 'Видео загрузилось не до конца — нажми «Повторить»');
   const head = Buffer.alloc(16);
   const handle = await open(partFile(upload.id), 'r+');
@@ -2073,20 +2160,36 @@ on('POST', '/api/uploads/parts/:id/finish', async ({ user, params }) => {
     await dropPartUpload(upload);
     fail(400, 'Нужен MP4, MOV или WebM');
   }
-  const name = `v-${randomUUID().slice(0, 18)}.${sniffed[1]}`;
-  partUploads.delete(upload.id);
-  try {
-    await db.adoptUpload(name, partFile(upload.id));
-  } catch (error) {
+  // Plus may have ended since the upload began.
+  upload.quality = allowedVideoQuality(upload.quality, hasPlus(user));
+  const work = videoWork(await probeVideoFile(partFile(upload.id)), upload.quality);
+  if (work.action === 'reject') {
     await dropPartUpload(upload);
-    if (storageFull(error)) fail(507, storageFullText);
-    if (databaseDown(error)) fail(503, 'Сервер с файлами перезапускается — попробуй ещё раз через минуту');
-    throw error;
+    fail(400, work.error);
   }
-  await unlink(partInfo(upload.id)).catch(() => {});
-  D.uploads[name] = { userId: user.id, type: 'video', size: upload.size, createdAt: Date.now() };
-  db.save();
-  return { url: `/uploads/${name}`, type: 'video' };
+  const canProcess = work.action !== 'keep' && (await videos.available());
+  // Without ffmpeg only a frame above the quality is refused; the rest is kept as it is, as before.
+  if (work.action === 'transcode' && work.big && !canProcess) {
+    await dropPartUpload(upload);
+    fail(422, 'Сервер сейчас не может сжать это видео — выбери качество пониже или открой сайт в свежем Chrome или Safari');
+  }
+  if (!canProcess) {
+    partUploads.delete(upload.id);
+    try {
+      const url = await adoptVideo(user.id, partFile(upload.id), sniffed[1], upload.size);
+      return { url, type: 'video' };
+    } catch (error) {
+      await dropPartUpload(upload);
+      throw error;
+    } finally {
+      await unlink(partInfo(upload.id)).catch(() => {});
+    }
+  }
+  // Above the quality, not H.264, or not MP4: the server compresses or repacks it, and the phone waits for the url.
+  Object.assign(upload, { state: 'processing', progress: 0, at: Date.now() });
+  await savePartInfo(upload);
+  processPartUpload(upload);
+  return partUploadView(upload);
 });
 
 // Attachments for AI tasks: any file up to 25 MB, private to its owner and to the computer that runs the task.
@@ -4428,7 +4531,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   // The deployed commit (GIT_COMMIT on AWS, RENDER_GIT_COMMIT on Render): a deploy check asks this, not the whole bundle.
-  if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit() });
+  if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit(), video: (await videos.available()) ? 'ffmpeg' : 'none' });
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
   if (pathname === '/android.sh') return serveFile(request, response, path.join(root, 'agent', 'android.sh'));

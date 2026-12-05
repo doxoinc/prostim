@@ -7,6 +7,8 @@ cd /opt/prostim/site
 install -d -o prostim -g prostim /var/cache/prostim-npm
 runuser -u prostim -- env HOME=/var/cache/prostim-npm npm_config_cache=/var/cache/prostim-npm \
   npm ci --omit=dev --no-audit --no-fund --update-notifier=false --loglevel=error
+# ffmpeg for compressing videos on the server; installed once, and the deploy goes on without it if that fails.
+bash /opt/prostim/deploy/aws/ffmpeg.sh || echo "ffmpeg was not installed — videos above their quality will be refused" >&2
 for unit in prostim.service prostim-update.service prostim-update.timer; do
   install -m 644 "/opt/prostim/deploy/aws/$unit" "/etc/systemd/system/$unit"
 done

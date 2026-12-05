@@ -1651,15 +1651,17 @@ body.scrolling .lvl::before, body.scrolling .lvl-orbit { animation-play-state: p
 .pick-summary.done { color: var(--brand); }
 .pick-summary.error { color: #ff8f80; }
 /* The video quality under the picked files: SD, HD, Full HD, Оригинал — each with what the post's videos will weigh. */
-.vq { display: grid; gap: 8px; margin: 12px 0 10px; }
-.vq-head { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
-.vq-head .i { font-size: 16px; }
-.vq-seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 58px; padding: 5px 2px; line-height: 1.2; }
-.vq-seg button > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.vq-seg button b { font-size: 13px; }
-.vq-seg button small { color: var(--dim); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.vq-seg .vq-size:empty::before { content: "\00a0"; }
-.vq-seg button.on small { color: var(--muted); }
+.vq { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin: 10px 0 8px; }
+.vq-head { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.vq-head .i { font-size: 15px; }
+.vq-size { margin-left: 3px; color: var(--dim); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vq-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 99px; background: var(--surface-3); }
+.vq-seg button { position: relative; display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px; border-radius: 99px; color: var(--muted); font-size: 12px; font-weight: 750; white-space: nowrap; transition: background-color .15s, color .15s; }
+.vq-seg button::after { content: ""; position: absolute; inset: -9px 0; }
+.vq-seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.vq-seg button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.vq-lock { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 4px; background: var(--pearl); background-size: 200% 100%; color: #2a1d3d; font-style: normal; }
+.vq-lock > .i { width: 9px; height: 9px; font-size: 9px; stroke-width: 2.4; }
 .pe-upload-error { display: flex; align-items: center; gap: 6px; color: #ff8f80; font-size: 13px; font-weight: 650; }
 .pb-media.failed img, .pb-media.failed video { opacity: .4; }
 .pb-media img { cursor: zoom-in; }

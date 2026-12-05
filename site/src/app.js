@@ -9,7 +9,7 @@ import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, mode
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
-import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, canCompressVideo, compressVideo, probeVideo, videoBytes } from './compress.js';
+import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
@@ -5624,6 +5624,7 @@ function plusRowHtml() {
 const paywallReasons = {
   plus: ['crown', 'Больше возможностей во всех разделах', 'Лента без рекламы, ИИ-мир без тесных лимитов и заявки в Steam без очереди'],
   voice: ['mic', 'Голосовые комментарии — в Плюсе', 'Наговори отзыв до двух минут: автору проще понять, где ты застрял'],
+  video2k: ['film', 'Видео в 2K — в Плюсе', 'Загружай ролики в 1440p и 60 кадров: геймплей и мелкий текст остаются чёткими'],
   look: ['palette', 'Оформи профиль по-своему', '18 живых тем, украшения аватарки, эффекты имени, статус и свой цвет']
 };
 let paywallAfter = null;
@@ -5637,7 +5638,7 @@ function openPaywall(reason = 'plus', after = null) {
   const price = account.plusPrice || plusPlan.price;
   const discount = price < plusPlan.price ? Math.round((1 - price / plusPlan.price) * 100) : 0;
   const mode = remote?.config?.payments;
-  const perks = [['crown', 'Значок Плюса у имени'], ['palette', '18 живых тем профиля, украшения аватарки, эффекты имени, статус, GIF или видео на аватарке'], ['mic', 'Голосовые комментарии'], ['eyeOff', 'Лента без рекламы'], ['megaphone', `−${Math.round(PLUS_DISCOUNT * 100)}% на продвижение и день в подарок каждый месяц`], ['users', `До ${playtestSlots.plus} тестеров в тест-задании и место выше в списке`], ['monitor', 'ИИ-мир и Steam: больше компьютеров, заявка без очереди']];
+  const perks = [['crown', 'Значок Плюса у имени'], ['palette', '18 живых тем профиля, украшения аватарки, эффекты имени, статус, GIF или видео на аватарке'], ['mic', 'Голосовые комментарии'], ['film', 'Видео в постах в 2K: 1440p и 60 кадров'], ['eyeOff', 'Лента без рекламы'], ['megaphone', `−${Math.round(PLUS_DISCOUNT * 100)}% на продвижение и день в подарок каждый месяц`], ['users', `До ${playtestSlots.plus} тестеров в тест-задании и место выше в списке`], ['monitor', 'ИИ-мир и Steam: больше компьютеров, заявка без очереди']];
   const trial = account.plusTrial ? `<button class="btn btn-grad btn-block pw-trial" data-action="plus-trial">${icon('sparkle')} Попробовать бесплатно · ${plusPlan.trialHours} часа</button><small class="pw-fine">Без карты. Через сутки Плюс просто выключится — ничего не спишется.</small>` : '';
   const buy = mode ? `<button class="pw-buy ${trial ? '' : 'main'}" data-action="plus-pay"><span><b>${discount ? 'Первый месяц' : 'Месяц'} за ${usd(price)}</b><small>${discount ? `<s>${usd(plusPlan.price)}</s> дальше ${usd(plusPlan.price)} в месяц` : `${plusPlan.days} дней, без автопродления`}</small></span>${discount ? `<em>−${discount}%</em>` : icon('chevronRight')}</button>` : '<p class="pw-fine">Оплата скоро появится</p>';
   const sparks = sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : '';
@@ -5945,18 +5946,22 @@ function mediaStateHtml(item, big = false) {
   if (item.status === 'error') return `<span class="tile-state error" data-action="media-error" data-id="${item.id}">${icon('close')}${big ? `<small>${escapeHtml(item.error || 'Не загрузилось')}</small>${item.retry ? `<button type="button" class="tile-retry" data-action="media-retry" data-id="${item.id}">Повторить</button>` : ''}` : ''}</span>`;
   if (item.status === 'done') return item.url && item.file ? `<span class="tile-state done" aria-label="Загружено">${icon('check')}</span>` : '';
   const percent = Math.round((item.progress || 0) * 100);
-  // A video is first compressed on the device («Сжимаем»), then uploaded (the percent alone).
-  const label = item.status === 'processing' ? 'Готовим' : item.status === 'compressing' ? `Сжимаем ${percent}%` : `${percent}%`;
-  return `<span class="tile-state busy ${item.status === 'processing' ? 'spin' : ''} ${item.status === 'compressing' ? 'squeeze' : ''}" style="--p:${item.status === 'processing' ? 25 : percent}"><i></i><small>${label}</small></span>`;
+  // A video is first compressed on the device («Сжимаем»), then uploaded (the percent alone), and when it arrives
+  // above its quality the server compresses it too («Сервер»).
+  const label = item.status === 'processing' ? 'Готовим' : item.status === 'compressing' ? `Сжимаем ${percent}%` : item.status === 'server' ? `Сервер ${percent}%` : `${percent}%`;
+  return `<span class="tile-state busy ${item.status === 'processing' ? 'spin' : ''} ${['compressing', 'server'].includes(item.status) ? 'squeeze' : ''}" style="--p:${item.status === 'processing' ? 25 : percent}"><i></i><small>${label}</small></span>`;
 }
 
+const MEDIA_BUSY = ['processing', 'compressing', 'uploading', 'server'];
+
 function pickStatusHtml() {
-  const busy = publishMedia.filter(item => ['processing', 'compressing', 'uploading'].includes(item.status)).length;
+  const busy = publishMedia.filter(item => MEDIA_BUSY.includes(item.status)).length;
   const squeezing = publishMedia.some(item => item.status === 'compressing');
+  const serverSide = publishMedia.some(item => item.status === 'server');
   const failed = publishMedia.filter(item => item.status === 'error').length;
   const summary = failed
     ? `<span class="pick-summary error">${icon('close')} Не загрузилось: ${failed}</span>`
-    : busy ? `<span class="pick-summary">${icon('refresh')} ${squeezing ? 'Сжимаем видео' : 'Загружаем'}: ${busy} из ${publishMedia.length}</span>`
+    : busy ? `<span class="pick-summary">${icon('refresh')} ${squeezing ? 'Сжимаем видео' : serverSide ? 'Сервер сжимает видео' : 'Загружаем'}: ${busy} из ${publishMedia.length}</span>`
     : `<span class="pick-summary done">${icon('check')} Готово: ${publishMedia.length} ${plural(publishMedia.length, 'файл', 'файла', 'файлов')}</span>`;
   return `<p class="pick-status">${summary}${publishMedia.length > 1 ? '<span>Нажми на миниатюру — она станет обложкой</span>' : ''}</p>`;
 }
@@ -6084,32 +6089,42 @@ const MB = 1024 * 1024;
 let mediaSeq = 0;
 let mediaQueue = Promise.resolve();
 
-// The video quality, like Telegram's choice when sending: SD 480p, HD 720p, Full HD 1080p (the default) or «Оригинал»
-// (the video's own frame up to 4K and 60 fps). The choice is remembered on this device (src/compress.js has the numbers).
+// The video quality, like Telegram's choice when sending: SD 480p, HD 720p, Full HD 1080p (the default) or 2K 1440p
+// with Plus — the largest frame the site keeps. The choice is remembered on this device; src/compress.js has the
+// numbers, and the server compresses whatever arrives above the quality (server/video.mjs).
 const VIDEO_QUALITY_KEY = 'dotop-video-quality';
-const videoQualityNames = { sd: ['SD', '480p'], hd: ['HD', '720p'], fhd: ['Full HD', '1080p'], max: ['Оригинал', 'до 4K'] };
+const videoQualityNames = { sd: ['SD', '480p'], hd: ['HD', '720p'], fhd: ['Full HD', '1080p'], '2k': ['2K', '1440p'] };
 let videoQuality = DEFAULT_VIDEO_QUALITY;
 try { const saved = storage.getItem(VIDEO_QUALITY_KEY); if (VIDEO_QUALITIES.includes(saved)) videoQuality = saved; } catch {}
+// 2K picked with Plus becomes Full HD once Plus has ended (and back when it is renewed).
+const currentVideoQuality = () => allowedVideoQuality(videoQuality, hasPlusNow());
 
-// Under the picked files when there is a video: four choices, each with about how much the post's videos will weigh.
+// Under the picked files when there is a video: four small choices and about how much the post's videos will weigh.
 function videoQualityHtml() {
   const videos = publishMedia.filter(item => item.kind === 'video' && item.file);
-  if (!videos.length || !canCompressVideo()) return '';
-  const known = videos.every(item => item.source);
+  if (!videos.length) return '';
+  const current = currentVideoQuality();
+  const sizes = videos.every(item => item.source) ? videos.map(item => videoBytes(item.source, current, VIDEO_UPLOAD_LIMIT)) : [];
+  const bytes = sizes.length && sizes.every(size => size > 0) ? sizes.reduce((sum, size) => sum + size, 0) : 0;
   const options = VIDEO_QUALITIES.map(quality => {
     const [name, frame] = videoQualityNames[quality];
-    const sizes = known ? videos.map(item => videoBytes(item.source, quality, VIDEO_UPLOAD_LIMIT)) : [];
-    const bytes = sizes.length && sizes.every(size => size > 0) ? sizes.reduce((sum, size) => sum + size, 0) : 0;
-    const on = quality === videoQuality;
-    return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-action="video-quality" data-quality="${quality}"><b>${escapeHtml(name)}</b><small>${escapeHtml(frame)}</small><small class="vq-size">${bytes ? sizeText(bytes) : ''}</small></button>`;
+    const on = quality === current;
+    const locked = videoQualities[quality].plus && !hasPlusNow();
+    const hint = locked ? `${frame} · с Плюсом` : frame;
+    return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-action="video-quality" data-quality="${quality}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${name}, ${hint}`)}">${escapeHtml(name)}${locked ? `<i class="vq-lock">${icon('crown')}</i>` : ''}</button>`;
   }).join('');
-  return `<div class="vq"><span class="vq-head">${icon('film')} Качество видео</span><div class="seg vq-seg" role="radiogroup" aria-label="Качество видео">${options}</div></div>`;
+  return `<div class="vq"><span class="vq-head">${icon('film')} Качество<small class="vq-size">${bytes ? `≈ ${sizeText(bytes)}` : ''}</small></span><div class="vq-seg" role="radiogroup" aria-label="Качество видео">${options}</div></div>`;
 }
 
 // A new quality: videos already compressed or uploaded at another one are prepared again from their files; one
-// still waiting in the queue simply takes the new quality when its turn comes.
+// still waiting in the queue simply takes the new quality when its turn comes. 2K without Plus opens the offer.
 function setVideoQuality(quality) {
-  if (!VIDEO_QUALITIES.includes(quality) || quality === videoQuality) return;
+  if (!VIDEO_QUALITIES.includes(quality)) return;
+  if (videoQualities[quality].plus && !hasPlusNow()) {
+    openPaywall('video2k', () => setVideoQuality(quality));
+    return;
+  }
+  if (quality === currentVideoQuality() && quality === videoQuality) return;
   videoQuality = quality;
   try { storage.setItem(VIDEO_QUALITY_KEY, quality); } catch {}
   for (const item of publishMedia) {
@@ -6182,7 +6197,7 @@ async function prepareMedia(item) {
         // Like TikTok and Reels: the phone compresses the video before it goes up (see src/compress.js).
         item.status = 'compressing';
         renderPicker();
-        const quality = videoQuality;
+        const quality = currentVideoQuality();
         const result = await compressVideo(item.file, { holder: item, quality, onProgress: progress => {
           if (stale()) return;
           item.progress = progress;
@@ -6217,12 +6232,21 @@ async function prepareMedia(item) {
     if (stale()) return;
     item.status = 'uploading';
     renderPicker();
-    const url = await uploadBlob(item.blob, item.kind, progress => {
+    const showProgress = progress => {
       if (stale()) return;
       item.progress = progress;
       const state = modal.querySelector?.(`[data-media="${item.id}"] .tile-state`);
       if (state) state.outerHTML = mediaStateHtml(item, item === publishMedia[0]);
-    }, item);
+    };
+    const url = await uploadBlob(item.blob, item.kind, showProgress, item, {
+      quality: item.quality,
+      // The upload has arrived and the server compresses it: the tile says so.
+      onServer: progress => {
+        if (stale()) return;
+        if (item.status !== 'server') { item.status = 'server'; item.progress = progress; renderPicker(); }
+        else showProgress(progress);
+      }
+    });
     if (stale()) return;
     item.url = url;
     item.status = 'done';
@@ -6269,18 +6293,20 @@ function sendUpload(method, url, body, type, onProgress = null, holder = null) {
   });
 }
 
-function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
-  if (kind === 'video' && blob.size > UPLOAD_PART) return uploadInParts(blob, onProgress, holder);
+// Every video goes up in parts (below): the server checks it and compresses it when it is above the quality.
+function uploadBlob(blob, kind = '', onProgress = null, holder = null, { quality = currentVideoQuality(), onServer = null } = {}) {
+  if (kind === 'video') return uploadInParts(blob, onProgress, holder, { quality, onServer });
   return sendUpload('POST', '/api/uploads', blob, blob.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), (loaded, total) => onProgress?.(loaded / total), holder)
     .then(data => data.url || Promise.reject(new Error('Ошибка загрузки')));
 }
 
-// A video over 8 MB goes up in parts, like in Telegram (the server side is next to /api/uploads/parts): a dropped
+// A video goes up in parts of 8 MB, like in Telegram (the server side is next to /api/uploads/parts): a dropped
 // connection costs one part — the page waits a little, asks the server how much it has and carries on, and
 // «Повторить» after a failure carries on from there too, the same upload, as long as the server keeps it (6 hours).
+// When the video is above its quality, the server compresses it after the upload, like TikTok, and the page waits.
 const UPLOAD_PART = 8 * MB;
-async function uploadInParts(blob, onProgress = null, holder = null) {
-  const begin = async () => ({ id: (await apiCall('POST', '/api/uploads/parts', { type: blob.type || 'video/mp4', size: blob.size })).id, blob });
+async function uploadInParts(blob, onProgress = null, holder = null, { quality = DEFAULT_VIDEO_QUALITY, onServer = null } = {}) {
+  const begin = async () => ({ id: (await apiCall('POST', '/api/uploads/parts', { type: blob.type || 'video/mp4', size: blob.size, quality })).id, blob });
   const where = async parts => (await apiCall('GET', `/api/uploads/parts/${encodeURIComponent(parts.id)}`)).received;
   let parts = holder?.parts?.blob === blob ? holder.parts : null;
   let offset = 0;
@@ -6310,14 +6336,28 @@ async function uploadInParts(blob, onProgress = null, holder = null) {
       }
     }
   }
-  const done = await apiCall('POST', `/api/uploads/parts/${encodeURIComponent(parts.id)}/finish`, {});
-  if (holder) holder.parts = null;
   onProgress?.(1);
-  return done.url;
+  let state = await apiCall('POST', `/api/uploads/parts/${encodeURIComponent(parts.id)}/finish`, {});
+  let misses = 0;
+  while (!state.url) {
+    if (state.state === 'failed') throw Object.assign(new Error(state.error || 'Сервер не смог обработать видео'), { final: true });
+    if (holder?.cancelled) throw Object.assign(new Error('Загрузка отменена'), { final: true });
+    onServer?.(Number(state.progress) || 0);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    try {
+      state = await apiCall('GET', `/api/uploads/parts/${encodeURIComponent(parts.id)}`);
+      misses = 0;
+    } catch (error) {
+      // A moment without the server (a restart): it carries on with the video and the page asks again.
+      if (error.status === 404 || ++misses > 40) throw Object.assign(error, { final: error.status === 404 });
+    }
+  }
+  if (holder) holder.parts = null;
+  return state.url;
 }
 
 async function waitForMedia(submit) {
-  const pending = publishMedia.filter(item => item.task && ['processing', 'compressing', 'uploading'].includes(item.status));
+  const pending = publishMedia.filter(item => item.task && MEDIA_BUSY.includes(item.status));
   if (!pending.length) return;
   if (submit) submit.textContent = 'Дожидаемся загрузки файлов…';
   await Promise.all(pending.map(item => item.task));
@@ -6613,16 +6653,16 @@ async function addPageMedia(file, type) {
     const label = () => modal.querySelector?.(`.peb[data-block="${postDraft?.blocks.indexOf(block)}"] .pe-uploading`);
     let blob = kind === 'image' && file.type !== 'image/gif' ? await imageToBlob(file, 2000) : file;
     if (kind === 'video') {
-      const result = await compressVideo(file, { quality: videoQuality, onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
+      const result = await compressVideo(file, { quality: currentVideoQuality(), onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
       if (result.blob.size > VIDEO_UPLOAD_LIMIT) throw new Error(`Видео ${sizeText(result.blob.size)}, можно до ${limit} МБ — ${result.reason === 'prores' ? 'это ProRes, браузер не умеет его сжимать: сохрани ролик в H.264 или HEVC' : 'обрежь его'} или дай ссылку на YouTube`);
       blob = result.blob;
       if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
     }
     block.url = await uploadBlob(blob, kind, progress => {
       block.progress = progress;
-      const label = modal.querySelector?.(`.peb[data-block="${postDraft?.blocks.indexOf(block)}"] .pe-uploading`);
-      if (label) label.innerHTML = `${icon('refresh')} Загружаем… ${Math.round(progress * 100)}%`;
-    });
+      const node = label();
+      if (node) node.innerHTML = `${icon('refresh')} Загружаем… ${Math.round(progress * 100)}%`;
+    }, null, { onServer: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сервер сжимает… ${Math.round(progress * 100)}%`; } });
   } catch (error) {
     block.error = error.message;
     toast(error.message);
