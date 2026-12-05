@@ -284,6 +284,7 @@ export const I18N_EN = {
   "Сообщать о новых сообщениях?": "Notify you about new messages?",
   "Голосовой ввод": "Voice input",
   "Этот браузер не распознаёт голос — нажми микрофон на клавиатуре": "This browser can't recognise speech — tap the microphone on your keyboard",
+  "Говори… Нажми микрофон ещё раз, чтобы закончить": "Speak… Tap the microphone again to finish",
   "Разреши доступ к микрофону в настройках браузера": "Allow microphone access in your browser settings",
   "Голосовой ввод сейчас недоступен": "Voice input isn’t available right now",
   "{0} через {1}": "{0} via {1}",

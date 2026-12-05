@@ -3216,7 +3216,10 @@ function toggleDictation(button) {
   const recognition = new SpeechRecognitionApi();
   recognition.lang = uiLocale();
   recognition.interimResults = true;
-  recognition.continuous = false;
+  // It listens until the microphone is tapped again (or let go, when held), not until the first pause.
+  recognition.continuous = true;
+  const placeholder = field.getAttribute?.('placeholder') || '';
+  field.setAttribute?.('placeholder', 'Говори… Нажми микрофон ещё раз, чтобы закончить');
   const base = field.value ? `${field.value.replace(/\s+$/, '')} ` : '';
   recognition.onresult = event => {
     field.value = base + Array.from(event.results).map(result => result[0].transcript).join('');
@@ -3229,6 +3232,7 @@ function toggleDictation(button) {
   };
   recognition.onend = () => {
     dictation = null;
+    field.setAttribute?.('placeholder', placeholder);
     document.querySelectorAll?.('.mic.on').forEach(item => item.classList.remove('on'));
     field.focus?.();
   };
@@ -7990,6 +7994,25 @@ function guideTaskError(message, form) {
 /* Events */
 
 let pressStart = { element: null, at: 0 };
+
+// Microphone: works both ways people try it. A tap starts listening and the next tap stops; pressing and holding
+// listens while held and stops on letting go. It starts on the press itself, so a hold does not wait for a click.
+let micPress = null;
+const MIC_HOLD = 450;
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('pointerdown', event => {
+    const button = event.target?.closest?.('[data-action="dictate"]');
+    if (!button || !SpeechRecognitionApi) return;
+    const starting = !dictation;
+    micPress = { at: Date.now(), starting };
+    toggleDictation(button);
+  }, true);
+  const release = () => {
+    if (micPress?.starting && Date.now() - micPress.at > MIC_HOLD) dictation?.stop();
+  };
+  document.addEventListener('pointerup', release, true);
+  document.addEventListener('pointercancel', release, true);
+}
 if (typeof document.addEventListener === 'function') document.addEventListener('pointerdown', event => {
   pressStart = { element: event.target?.closest?.('[data-action]') || null, at: Date.now() };
 }, true);
@@ -8477,7 +8500,11 @@ document.addEventListener('click', async event => {
     closeReactBar();
     await reactTo(route().page, id, target.dataset.emoji);
   } else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
-  else if (action === 'dictate') toggleDictation(target);
+  else if (action === 'dictate') {
+    // The press already started or stopped it (see «Microphone» below); a browser without recognition gets here.
+    if (micPress && Date.now() - micPress.at < 3000) { micPress = null; return; }
+    toggleDictation(target);
+  }
   else if (action === 'task-attach') {
     if (!pressedHere(target, event)) return;
     target.parentElement?.querySelector?.('input[data-task-files]')?.click?.();
@@ -8653,8 +8680,9 @@ document.addEventListener('click', async event => {
   }
 });
 
-// Phones: the mode switch in the task field shows only the chosen mode. A tap opens all three — the «?» and the
-// file and voice buttons step aside, the send button stays — and choosing one (or a tap elsewhere) closes it.
+// Phones: the mode switch in the task field shows only the chosen mode. A tap opens all of them as a menu
+// standing above the chip (a spacer keeps its place in the line, so the clip, the microphone and «Отправить» do
+// not move or hide); choosing one, or a tap elsewhere, closes it.
 document.addEventListener('click', event => {
   const label = event.target?.closest?.('.task-composer .mode-pick label');
   const pick = label?.closest?.('.mode-pick');
@@ -8663,6 +8691,7 @@ document.addEventListener('click', event => {
   if (!window.matchMedia?.('(max-width: 760px)').matches) return;
   if (!pick.classList.contains('open')) {
     event.preventDefault();
+    pick.closest?.('.composer-row')?.style?.setProperty('--mode-w', `${pick.offsetWidth || 0}px`);
     pick.classList.add('open');
     pick.closest?.('.composer-row')?.classList?.add('modes-open');
     return;
