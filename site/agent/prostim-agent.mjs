@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.16.1';
+const VERSION = '0.17.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -930,10 +930,21 @@ const UPDATE_NOTE = [
 ].join('\n');
 
 const POST_NOTE = [
-  'Страница поста. Когда человек просит поменять сам пост — название, описание, цвета, шрифт или страницу (блоки под описанием) — напиши .prostim/post.json, dotop применит его после задачи:',
-  '{"title":"до 80 знаков","summary":"одна строка до 160","description":"текст до 2400","theme":{"bg":"#rrggbb","accent":"#rrggbb","font":"display"},"page":[ … блоки, до 30 ]}',
-  'Пиши только поля, которые меняешь. "page" заменяет страницу целиком: начни с текущей (она ниже) и поменяй нужное.'
+  'Страница поста. Когда человек просит поменять сам пост — название, описание, цвета, шрифт, картинки или страницу (блоки под описанием) — напиши .prostim/post.json, dotop применит его после задачи:',
+  '{"title":"до 80 знаков","summary":"одна строка до 160","description":"текст до 2400","cover":["docs/shot-1.png","docs/shot-2.png"],"theme":{"bg":"#rrggbb","accent":"#rrggbb","font":"display"},"page":[ … блоки, до 30 ]}',
+  'Пиши только поля, которые меняешь. "cover" — до 4 картинок карточки в ленте, первая — обложка; они заменяют старые картинки. "page" заменяет страницу целиком: начни с текущей (она ниже) и поменяй нужное.'
 ].join('\n');
+
+// A folder without a post: the AI may put the project into the feed itself, from the chat.
+const NEW_POST_NOTE = [
+  'Пост в ленту. У этого проекта ещё нет поста в ленте dotop. Когда человек просит сделать пост проекта (выставить в ленту, оформить страницу, показать проект людям) — напиши .prostim/post.json, и dotop сразу после задачи опубликует пост от имени человека и свяжет его с этой папкой. Ответ в чате в пост не попадает.',
+  '{"title":"название до 80 знаков, обязательно","summary":"одна строка до 160, обязательно","description":"о проекте, до 2400","category":"games, apps или tools","tags":["до 5 тегов"],"cover":["docs/shot-1.png","docs/shot-2.png"],"links":["https://… репозиторий, сайт, магазин"],"demo":"https://… веб-версия, если есть","stage":"idea, prototype, demo, beta или release","platforms":["windows","mac","linux","web","ios","android"],"pricing":"free, paid, open или subscription","madeWith":["Godot","Three.js"],"theme":{"bg":"#rrggbb","accent":"#rrggbb","font":"display"},"page":[ … блоки страницы, до 30 ]}',
+  '"cover" — до 4 картинок карточки в ленте, первая — обложка. Без картинок пост выглядит пусто: сделай скриншоты сам.',
+  'Оформи красиво: цвета и шрифт под стиль проекта, страница — крупный заголовок, короткое вступление, скриншоты с подписями, список особенностей, кнопка «Играть» или «Открыть», разделители между разделами. Пиши о проекте как автор, по-человечески, без воды.'
+].join('\n');
+
+// Screenshots for the feed: the AI runs the project and takes them itself, also on a cloud computer with no browser.
+const SHOTS_NOTE = 'Скриншоты для поста и обновлений: запусти проект и сними его сам. Веб-проект — подними локальный сервер и сними страницу в браузере без окна; если браузера нет (облачный ПК dotop), поставь его: npx -y playwright install --with-deps chromium, потом npx -y playwright screenshot --viewport-size=1280,720 --wait-for-timeout=3000 http://localhost:ПОРТ docs/shot-1.png. Сними 2–4 разных экрана (меню, игра, главное), проверь, что картинка не пустая и не чёрная, и положи копию в .prostim/outbox/, чтобы человек увидел её в чате.';
 
 // The post the folder belongs to: its name, its colours, its page and its last updates, so the AI writes an
 // update that fits the page, rewrites the page from what is there and can name the update it rewrites.
@@ -946,9 +957,10 @@ function projectNote(project) {
   return `\n\nПост этой папки: «${project.title}»${project.summary ? ` — ${project.summary}` : ''}.${design ? ` Оформление: ${design}.` : ''}${updates ? `\nОбновления (id · вид · версия · заголовок):\n${updates}` : ''}${page}`;
 }
 
-// The note travels with every task: the outbox for pictures, and — when the folder has a post — how to write
-// its update and its page. A folder without a post gets no such part: the AI is not told about a place it cannot use.
-const systemNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}${projectNote(command.project)}` : ''}`;
+// The note travels with every task: the outbox for pictures; when the folder has a post — how to write its
+// update and its page; when it has none and the site allows it (`newPost`) — how to make the post. A folder
+// the AI cannot publish from (someone else's, «Анализ») gets no such part: it is not told about a place it cannot use.
+const systemNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
 
 function shotType(bytes) {
   if (bytes.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';
@@ -1073,26 +1085,39 @@ async function publishAiUpdate(command, workspace, emitter) {
   emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited) });
 }
 
-// The AI left .prostim/post.json: the post itself changes — its name, colours, font and page.
+// The AI left .prostim/post.json: the post itself changes — its name, colours, font, pictures and page — or,
+// for a folder without a post, a new post goes into the feed, linked to the folder.
+const POST_EXTRAS = ['category', 'tags', 'links', 'demo', 'stage', 'platforms', 'players', 'pricing', 'seeking', 'madeWith'];
 async function publishAiPost(command, workspace, emitter) {
   const taken = await takeAiFile(workspace, POST_FILE);
   if (!taken) return;
-  const refuse = text => emitter.push({ kind: 'notice', text: `Пост не изменён: ${text}` });
+  const creating = !command.project && command.newPost;
+  const refuse = text => emitter.push({ kind: 'notice', text: `${creating ? 'Пост не опубликован' : 'Пост не изменён'}: ${text}` });
   if (taken.error) return refuse(taken.error);
   const { spec } = taken;
   const body = { taskId: command.taskId };
   for (const key of ['title', 'summary', 'description']) if (typeof spec[key] === 'string') body[key] = spec[key];
   if (spec.theme && typeof spec.theme === 'object') body.theme = spec.theme;
+  if (creating) for (const key of POST_EXTRAS) if (spec[key] !== undefined) body[key] = spec[key];
+  // The feed card's pictures: files of the folder go up as the task's pictures, uploaded ones stay by their url.
+  const cover = (Array.isArray(spec.cover) ? spec.cover : typeof spec.cover === 'string' ? [spec.cover] : []).filter(item => typeof item === 'string' && item.trim()).slice(0, 4);
+  if (cover.length) {
+    const pictures = cover.map(item => item.startsWith('/uploads/') ? { type: 'image', url: item } : { type: 'image', file: item.trim() });
+    const failed = await uploadBlockImages(command, workspace, pictures);
+    if (failed) return refuse(`обложка: ${failed}`);
+    body.media = pictures.map(picture => ({ url: picture.url }));
+  }
   if (Array.isArray(spec.page)) {
     body.page = blockList(spec.page, 30);
     const failed = await uploadBlockImages(command, workspace, body.page);
     if (failed) return refuse(failed);
   }
   if (Object.keys(body).length === 1) return refuse('в post.json нет полей, которые можно поменять');
+  if (creating && (!body.title || !(body.summary || body.description))) return refuse('у нового поста нужны title и summary');
   const response = await fetch(`${config.server}/api/agent/post`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.project?.id) return refuse(data.error || 'сайт не ответил');
-  emitter.push({ kind: 'update', post: true, title: data.project.title || '', projectId: data.project.id, edited: true });
+  emitter.push({ kind: 'update', post: true, ...(data.created ? { created: true } : { edited: true }), title: data.project.title || '', projectId: data.project.id });
 }
 
 /* The agent's own loop: a chat model through the OpenAI Chat Completions API — DeepSeek, Gemini, a model of

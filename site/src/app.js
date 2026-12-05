@@ -3203,18 +3203,40 @@ function voiceButton(always = false) {
   return SpeechRecognitionApi || always ? `<button type="button" class="cbtn mic" data-action="dictate" aria-label="Голосовой ввод" title="Голосовой ввод">${icon('mic')}</button>` : '';
 }
 
+// The one recognition that may hold the microphone. A new one never starts while an old one is still alive:
+// iPhone gives the microphone to only one, and a new one next to a stuck old one hears nothing.
+let liveRecognition = null;
+
+function dropRecognition(recognition = liveRecognition) {
+  if (!recognition) return;
+  if (liveRecognition === recognition) liveRecognition = null;
+  recognition.onresult = recognition.onerror = recognition.onend = recognition.onstart = recognition.onaudiostart = recognition.onspeechstart = recognition.onspeechend = null;
+  try { recognition.abort(); } catch {}
+}
+
+// The second tap: the microphone is off at once, whatever the browser does. The last words still land in the
+// field for a moment, then the recognition is let go of for sure — so the next tap always starts afresh.
 function stopDictation() {
-  if (!dictation) return;
-  dictation.wanted = false;
-  try { dictation.recognition?.stop(); } catch { endDictation(); }
+  const d = dictation;
+  if (!d) return;
+  d.wanted = false;
+  endDictation();
+  const recognition = d.recognition;
+  if (!recognition) return;
+  try { recognition.stop(); } catch { dropRecognition(recognition); return; }
+  setTimeout(() => dropRecognition(recognition), 1500);
 }
 
 function endDictation() {
   const d = dictation;
   if (!d) return;
   dictation = null;
+  d.wanted = false;
+  clearTimeout(d.timer);
+  clearTimeout(d.watch);
   d.field.setAttribute?.('placeholder', d.placeholder);
   document.querySelectorAll?.('.mic.on').forEach(item => item.classList.remove('on'));
+  voiceVeil(false);
   d.field.focus?.();
 }
 
@@ -3229,16 +3251,25 @@ function toggleDictation(button) {
     toast('Этот браузер не распознаёт голос — нажми микрофон на клавиатуре');
     return;
   }
-  dictation = { field, wanted: true, quick: 0, silent: 0, placeholder: field.getAttribute?.('placeholder') || '' };
+  dropRecognition();
+  dictation = { field, wanted: true, quick: 0, heardAt: Date.now(), placeholder: field.getAttribute?.('placeholder') || '' };
   field.setAttribute?.('placeholder', 'Говори… Нажми микрофон ещё раз, чтобы закончить');
   button.classList.add('on');
+  voiceVeil(true);
   listen(dictation);
 }
 
-// One listening session. Browsers end a session by themselves — iPhone Safari at every pause — so while the
-// microphone is on, the next session starts at once and adds to the text. A session that ends at once without
-// a word, twice in a row, means the browser will not give the microphone (iPhone's home-screen app may not).
+const DICTATION_QUIET = 60000; // a minute without a word turns the microphone off
+const DICTATION_STALL = 12000; // a short session that says nothing at all this long is stuck
+
+// One listening session. Browsers end a session by themselves — iPhone Safari at every pause, Chrome after a
+// while — so while the microphone is on, the next session starts after a short breath (the old one lets go of
+// the microphone first) and adds to the text. A session that never starts, or sticks without a word, is
+// dropped and replaced. Sessions that end at once without a word, three in a row, mean the browser will not
+// give the microphone (iPhone's home-screen app does not).
 function listen(d) {
+  if (dictation !== d || !d.wanted) return;
+  dropRecognition();
   const recognition = new SpeechRecognitionApi();
   recognition.lang = uiLocale();
   recognition.interimResults = true;
@@ -3247,31 +3278,80 @@ function listen(d) {
   const base = d.field.value ? `${d.field.value.replace(/\s+$/, '')} ` : '';
   const startedAt = Date.now();
   let heard = false;
+  let alive = false;
+  const mine = () => d.recognition === recognition;
+  // No sign of life: no start in 4 s, or (short sessions) nothing at all for a while — drop it and go on.
+  const watch = delay => {
+    clearTimeout(d.watch);
+    d.watch = setTimeout(() => { if (mine() && dictation === d) next(true); }, delay);
+  };
+  const lively = () => { alive = true; if (!recognition.continuous) watch(DICTATION_STALL); else clearTimeout(d.watch); };
+  recognition.onstart = lively;
+  recognition.onaudiostart = lively;
+  recognition.onspeechstart = () => { lively(); voiceVeil(true, 'hear'); };
+  recognition.onspeechend = () => voiceVeil(true, 'listen');
   recognition.onresult = event => {
-    if (dictation !== d) return;
+    if (!mine()) return;
     heard = true;
+    d.heardAt = Date.now();
+    if (dictation === d) { lively(); voiceVeil(true, 'hear'); }
     d.field.value = base + Array.from(event.results).map(result => result[0].transcript).join('');
     d.field.dispatchEvent(new Event('input', { bubbles: true }));
     if (d.field.tagName === 'TEXTAREA') autosize(d.field);
   };
   recognition.onerror = event => {
-    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) { d.wanted = false; d.blocked = true; }
-    else if (!['aborted', 'no-speech', 'network'].includes(event.error)) { d.wanted = false; d.failed = true; }
+    if (!mine()) return;
+    if (['not-allowed', 'service-not-allowed'].includes(event.error)) d.blocked = true;
+    else if (!['aborted', 'no-speech', 'network', 'audio-capture'].includes(event.error)) d.failed = true;
   };
-  recognition.onend = () => {
-    if (dictation !== d) return;
-    if (d.blocked) toast(isStandalone() ? 'Нет доступа к микрофону. Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Разреши доступ к микрофону в настройках браузера');
-    else if (d.failed) toast('Голосовой ввод сейчас недоступен');
-    if (d.wanted) {
-      d.quick = !heard && Date.now() - startedAt < 1500 ? d.quick + 1 : 0;
-      d.silent = heard ? 0 : d.silent + 1;
-      if (d.quick >= 2) toast(isStandalone() ? 'Голосовой ввод не запустился в приложении с экрана «Домой». Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Голосовой ввод не запустился — нажми микрофон на клавиатуре');
-      else if (d.silent < 4) { listen(d); return; }
+  // The session is over: start the next one, or say why the microphone is off.
+  const next = stuck => {
+    if (!mine()) return;
+    clearTimeout(d.watch);
+    dropRecognition(recognition);
+    d.recognition = null;
+    if (dictation !== d || !d.wanted) return;
+    if (d.blocked) {
+      toast(isStandalone() ? 'Нет доступа к микрофону. Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Разреши доступ к микрофону в настройках браузера');
+      return endDictation();
     }
-    endDictation();
+    if (d.failed) { toast('Голосовой ввод сейчас недоступен'); return endDictation(); }
+    d.quick = !heard && (stuck ? !alive : Date.now() - startedAt < 1500) ? d.quick + 1 : 0;
+    if (d.quick >= 3) {
+      toast(isStandalone() ? 'Голосовой ввод не запустился в приложении с экрана «Домой». Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Голосовой ввод не запустился — нажми микрофон на клавиатуре');
+      return endDictation();
+    }
+    if (Date.now() - d.heardAt > DICTATION_QUIET) { toast('Микрофон выключился: долго было тихо'); return endDictation(); }
+    voiceVeil(true, 'listen');
+    clearTimeout(d.timer);
+    d.timer = setTimeout(() => listen(d), d.quick ? 600 : 250);
   };
+  recognition.onend = () => next(false);
   d.recognition = recognition;
-  try { recognition.start(); } catch { endDictation(); }
+  liveRecognition = recognition;
+  watch(4000);
+  try { recognition.start(); } catch { next(true); }
+}
+
+// While the microphone is on, the top of the screen darkens and a wave moves there: calm while it listens,
+// livelier while it hears a voice. It lets taps through, so the microphone can still be tapped off.
+let voiceVeilQuiet = 0;
+function voiceVeil(on, state = 'listen') {
+  if (typeof document.createElement !== 'function' || !document.body) return;
+  let veil = document.querySelector?.('#voice-veil');
+  if (!on) { veil?.classList.remove('on'); return; }
+  if (!veil) {
+    veil = document.createElement('div');
+    veil.id = 'voice-veil';
+    veil.setAttribute?.('aria-hidden', 'true');
+    veil.innerHTML = `<div class="voice-wave">${'<i></i>'.repeat(7)}</div><b>Слушаю…</b><small>Нажми микрофон, чтобы закончить</small>`;
+    document.body.appendChild(veil);
+  }
+  veil.classList.add('on');
+  veil.classList.toggle('hear', state === 'hear');
+  // Results come in bursts: the wave stays lively a moment after the last word, then calms down.
+  clearTimeout(voiceVeilQuiet);
+  if (state === 'hear') voiceVeilQuiet = setTimeout(() => veil.classList.remove('hear'), 900);
 }
 
 /* Auth */

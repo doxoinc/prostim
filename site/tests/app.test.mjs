@@ -429,28 +429,47 @@ test('the task field: the clip opens files only from a press that began on it, a
   assert.doesNotMatch(css, /\.task-composer \.composer-tools \.mic \{ display: none; \}/);
 });
 
-test('the microphone: a tap turns it on, a pause does not end it, the text stays in the field, the next tap turns it off', () => {
+test('the microphone: a tap turns it on, a pause does not end it, the text stays in the field, the next tap turns it off', async () => {
   const app = createApp();
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   runInContext(`
     sessions = []; Event = class { constructor(type) { this.type = type; } };
-    SpeechRecognitionApi = class { constructor() { sessions.push(this); } start() { this.started = true; } stop() { this.onend?.(); } };
+    SpeechRecognitionApi = class { constructor() { sessions.push(this); } start() { this.started = true; } stop() { this.onend?.(); } abort() { this.aborted = true; } };
     field = { value: 'Сделай', tagName: 'INPUT', attrs: { placeholder: 'Что сделать?' }, getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, dispatchEvent() {}, focus() {} };
     mic = { classList: { add() { this.on = true; }, remove() { this.on = false; } }, closest: () => ({ querySelector: () => field }) };
-    say = (session, text) => session.onresult({ results: [[{ transcript: text }]] });
+    say = (session, text) => { session.onstart?.(); session.onresult({ results: [[{ transcript: text }]] }); };
+    toasts = []; toast = text => toasts.push(text);
     toggleDictation(mic);
   `, app.context);
   assert.equal(runInContext('sessions.length', app.context), 1);
   assert.match(runInContext('field.attrs.placeholder', app.context), /^Говори/);
   runInContext(`say(sessions[0], 'игру'); sessions[0].onend();`, app.context);
   assert.equal(runInContext('field.value', app.context), 'Сделай игру');
+  await pause(300);
   assert.equal(runInContext('sessions.length', app.context), 2, 'the browser ended the session at a pause: the next one starts by itself');
   runInContext(`say(sessions[1], 'про кота'); toggleDictation(mic);`, app.context);
   assert.equal(runInContext('field.value', app.context), 'Сделай игру про кота', 'nothing is sent: the text waits in the field');
   assert.equal(runInContext('dictation', app.context), null);
-  assert.equal(runInContext('sessions.length', app.context), 2, 'the second tap ends it for good');
   assert.equal(runInContext('field.attrs.placeholder', app.context), 'Что сделать?');
-  // A browser that will not give the microphone ends every session at once: two in a row, and it says so.
-  runInContext(`toasts = []; toast = text => toasts.push(text); toggleDictation(mic); sessions.at(-1).onend();`, app.context);
+  await pause(300);
+  assert.equal(runInContext('sessions.length', app.context), 2, 'the second tap ends it for good');
+
+  // iPhone got stuck: stop() never ends the session. The tap still turns the microphone off, and the next tap
+  // starts a new session after letting the stuck one go — it does not just try to stop it again.
+  runInContext(`SpeechRecognitionApi.prototype.stop = function () {}; toggleDictation(mic);`, app.context);
+  assert.equal(runInContext('sessions.length', app.context), 3);
+  runInContext(`toggleDictation(mic);`, app.context);
+  assert.equal(runInContext('dictation', app.context), null, 'off at once, though the browser said nothing');
+  runInContext(`toggleDictation(mic);`, app.context);
+  assert.equal(runInContext('sessions.length', app.context), 4, 'the next tap listens again');
+  assert.equal(runInContext('sessions[2].aborted', app.context), true, 'the stuck one let go of the microphone first');
+  runInContext(`toggleDictation(mic);`, app.context);
+
+  // A browser that will not give the microphone ends every session at once: three in a row, and it says so.
+  runInContext(`SpeechRecognitionApi.prototype.stop = function () { this.onend?.(); }; toggleDictation(mic); sessions.at(-1).onend();`, app.context);
+  await pause(700);
+  runInContext(`sessions.at(-1).onend();`, app.context);
+  await pause(700);
   runInContext(`sessions.at(-1).onend();`, app.context);
   assert.equal(runInContext('dictation', app.context), null);
   assert.match(runInContext('toasts.join()', app.context), /не запустился/);

@@ -624,7 +624,9 @@ function deliverTask(task) {
   if (!stream) return false;
   // The post this folder belongs to: the AI needs its name and its design to write an update that fits.
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}) });
+  // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
+  const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}) });
   return true;
 }
 
@@ -2565,14 +2567,31 @@ on('POST', '/api/agent/updates', async ({ device, body }) => {
    the AI sent change; pictures must be the author's own or already on the page. */
 const POST_EDITS_PER_TASK = 2;
 
-on('POST', '/api/agent/post', async ({ device, body }) => {
+// The pictures of the feed card the AI took (screenshots it uploaded for the task), the first one the cover.
+const agentMedia = (list, owner, current = []) => postMedia((Array.isArray(list) ? list : []).slice(0, 4).filter(item => typeof item?.url === 'string').map(item => ({ url: item.url })), owner, current);
+
+on('POST', '/api/agent/post', async ({ device, body, request }) => {
   if (!device) fail(401, 'Компьютер не подключён');
   const task = D.tasks[String(body.taskId || '')];
   if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
   const workspace = D.workspaces[task.workspaceId];
   const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
-  if (!project) fail(409, 'Эта папка не связана с постом автора — править нечего');
+  if (!project) {
+    // A new post in the feed, made by the AI from the chat and linked to this folder — one per task.
+    if (roleFor(workspace, owner.id) !== 'owner') fail(403, 'Пост в ленту выставляет только хозяин папки');
+    if (task.mode === 'read') fail(403, 'В режиме «Анализ» ИИ ничего не публикует');
+    if (task.agentPostCreated) fail(429, 'Задача уже выставила пост');
+    const title = cleanText(body.title, 80);
+    const summary = cleanText(body.summary, 160) || cleanText(String(body.description || '').split('\n')[0], 160);
+    if (!title || !summary) fail(400, 'Нужны название и короткое описание поста');
+    let media = [];
+    try { media = agentMedia(body.media, owner); } catch { fail(400, 'Картинки поста должны быть загружены этой задачей'); }
+    const created = createPost(owner, { ...body, title, summary }, { media, workspaceId: workspace.id, checkMedia: block => { try { return ownedUpload(block.url, owner); } catch { return null; } } });
+    task.agentPostCreated = created.id;
+    checkDemo(created, request);
+    return { created: true, project: { id: created.id, title: created.title } };
+  }
   if (Number(task.agentPostEdits || 0) >= POST_EDITS_PER_TASK) fail(429, `Задача уже правила пост ${POST_EDITS_PER_TASK} раза`);
   task.agentPostEdits = Number(task.agentPostEdits || 0) + 1;
   if (typeof body.title === 'string') {
@@ -2587,6 +2606,16 @@ on('POST', '/api/agent/post', async ({ device, body }) => {
   }
   if (typeof body.description === 'string') project.description = cleanText(body.description, 2400);
   if (body.theme && typeof body.theme === 'object') project.theme = cleanTheme({ ...(project.theme || {}), ...body.theme });
+  // New pictures for the feed card: the screenshots take the place of the old pictures, videos stay after them.
+  if (Array.isArray(body.media) && body.media.length) {
+    const current = projectMedia(project);
+    let pictures = [];
+    try { pictures = agentMedia(body.media, owner, current); } catch { fail(400, 'Картинки поста должны быть загружены этой задачей'); }
+    if (pictures.length) {
+      project.media = [...pictures, ...current.filter(item => item.type === 'video')].slice(0, 8);
+      project.images = project.media.filter(item => item.type === 'image').map(item => item.url);
+    }
+  }
   if (body.page !== undefined) {
     const pageFiles = new Set((Array.isArray(project.page) ? project.page : []).map(block => block?.url).filter(Boolean));
     project.page = cleanPage(body.page, block => {
@@ -2626,10 +2655,18 @@ on('POST', '/api/projects', async ({ user, request }) => {
     images.push(`/uploads/${name}`);
   }
   const media = [...images.map(url => ({ type: 'image', url })), ...postMedia(body.media, user)];
-  const fields = cleanPostFields(body, block => ownedUpload(block.url, user));
   // «Выставить в ленту» from ИИ-мир: the new post comes already linked to that folder.
   const folder = typeof body.workspaceId === 'string' ? D.workspaces[body.workspaceId] : null;
   const workspaceId = folder && roleFor(folder, user.id) === 'owner' ? folder.id : '';
+  const project = createPost(user, { ...body, title, summary }, { id, media, workspaceId, checkMedia: block => ownedUpload(block.url, user) });
+  checkDemo(project, request);
+  return { project: projectView(project, user.id) };
+});
+
+// A new post: from the author's form, or from the AI of a folder (then linked to it). Followers hear of it.
+function createPost(user, body, { id = `p-${randomUUID().slice(0, 12)}`, media = [], workspaceId = '', checkMedia }) {
+  const { title, summary } = body;
+  const fields = cleanPostFields(body, checkMedia);
   const project = {
     id, ownerId: user.id, ...(workspaceId ? { workspaceId } : {}), title, summary, description: cleanText(body.description, 2400),
     category: ['games', 'apps', 'tools'].includes(body.category) ? body.category : 'apps',
@@ -2641,13 +2678,12 @@ on('POST', '/api/projects', async ({ user, request }) => {
   D.projects.push(project);
   claimCheck(project);
   db.save();
-  checkDemo(project, request);
   syncSteam(project);
   for (const [followerId, list] of Object.entries(D.follows)) {
     if (list.includes(user.id)) notifier.notify(followerId, { type: 'post', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
   }
-  return { project: projectView(project, user.id) };
-});
+  return project;
+}
 
 const legacyScenes = ['forest', 'coast', 'board', 'analytics'];
 
@@ -4770,7 +4806,7 @@ const server = http.createServer(async (request, response) => {
       const params = route.regex.exec(pathname).groups || {};
       const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
       // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
-      const wideBody = pathname === '/api/agent/updates' || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
+      const wideBody = ['/api/agent/updates', '/api/agent/post'].includes(pathname) || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request, wideBody ? 256 * 1024 : 64 * 1024) : {};
       const user = isAgent ? null : currentUser(request);
       const lang = requestLang(request);

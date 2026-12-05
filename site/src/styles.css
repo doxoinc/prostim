@@ -5864,3 +5864,28 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
 /* The microphone: no text selection, no callout, no double-tap zoom on a tap */
 .cbtn.mic { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .cbtn.mic * { pointer-events: none; }
+
+/* Voice input: while the microphone is on, the top of the screen darkens and a wave moves there — calm while it
+   listens, livelier while it hears a voice. Taps go through it, so the microphone can still be tapped off. */
+#voice-veil { position: fixed; z-index: 90; inset: 0 0 auto 0; height: min(48vh, 440px); display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: calc(var(--safe-t, 0px) + 78px); background: linear-gradient(rgba(4, 4, 7, .9), rgba(4, 4, 7, .66) 42%, rgba(4, 4, 7, 0)); color: #fff; text-align: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .28s var(--ease), visibility 0s linear .28s; }
+#voice-veil.on { opacity: 1; visibility: visible; transition: opacity .28s var(--ease); }
+#voice-veil b { font-size: 17px; font-weight: 750; letter-spacing: .01em; }
+#voice-veil small { font-size: 12.5px; font-weight: 550; opacity: .62; }
+.voice-wave { display: flex; align-items: center; gap: 6px; height: 54px; margin-bottom: 6px; }
+.voice-wave i { width: 6px; height: 100%; border-radius: 4px; background: linear-gradient(#fff, rgba(255, 255, 255, .5)); box-shadow: 0 0 14px rgba(255, 255, 255, .25); transform: scaleY(.16); animation: voice-calm 1.8s ease-in-out infinite; transition: transform .2s var(--ease); }
+.voice-wave i:nth-child(1) { --h: .42; animation-delay: -.9s; }
+.voice-wave i:nth-child(2) { --h: .7; animation-delay: -.6s; }
+.voice-wave i:nth-child(3) { --h: .9; animation-delay: -.3s; }
+.voice-wave i:nth-child(4) { --h: 1; animation-delay: 0s; }
+.voice-wave i:nth-child(5) { --h: .85; animation-delay: -.45s; }
+.voice-wave i:nth-child(6) { --h: .62; animation-delay: -.75s; }
+.voice-wave i:nth-child(7) { --h: .38; animation-delay: -1.05s; }
+#voice-veil.hear .voice-wave i { animation: voice-hear .42s ease-in-out infinite alternate; }
+#voice-veil.hear .voice-wave i:nth-child(odd) { animation-duration: .34s; }
+#voice-veil.hear .voice-wave i:nth-child(3n) { animation-duration: .5s; }
+@keyframes voice-calm { 0%, 100% { transform: scaleY(.14); } 50% { transform: scaleY(.32); } }
+@keyframes voice-hear { from { transform: scaleY(.22); } to { transform: scaleY(var(--h, .8)); } }
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave i, #voice-veil.hear .voice-wave i { animation: none; }
+  #voice-veil.hear .voice-wave i { transform: scaleY(var(--h, .8)); }
+}

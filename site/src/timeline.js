@@ -173,7 +173,7 @@ function fixButton(hint = '') {
 // What the AI changed in the post from the chat: an update (with its kind) or the post itself, and the way there.
 const postedKinds = { patch: 'Исправления', small: 'Небольшое обновление', regular: 'Обновление', major: 'Крупное обновление', news: 'Новости' };
 function postedStep(step) {
-  const head = step.post ? 'Пост изменён' : step.edited ? 'Обновление исправлено' : 'Опубликовано обновление поста';
+  const head = step.post ? (step.created ? 'Пост выставлен в ленту' : 'Пост изменён') : step.edited ? 'Обновление исправлено' : 'Опубликовано обновление поста';
   const kind = !step.post && postedKinds[step.updateKind] ? `<small class="tstep-kind">${postedKinds[step.updateKind]}</small>` : '';
   const page = !step.post && step.updateKind === 'major' && step.id && step.projectId;
   const link = step.projectId ? `<button type="button" class="fix-link" data-action="${page ? 'open-update' : 'open-project'}" data-id="${escapeHtml(step.projectId)}"${page ? ` data-update="${escapeHtml(step.id)}"` : ''}>${page ? 'Открыть обновление' : 'Открыть пост'}</button>` : '';

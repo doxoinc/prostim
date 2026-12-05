@@ -235,6 +235,49 @@ test('the AI rewrites the post from the chat: title, colours, page with its pict
   assert.equal((await agent('/api/agent/post', { taskId, summary: 'ещё раз' })).status, 429, 'two rewrites a task at most');
 });
 
+test('the AI puts a folder without a post into the feed: a new post linked to the folder, with its screenshots', async () => {
+  const author = client();
+  assert.equal((await author('POST', '/api/auth/register', { handle: 'aifresh', name: 'Автор', password: 'secret12' })).status, 200);
+  const { code } = (await author('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Облако', allow: 'edit' }) }).then(response => response.json());
+  const agent = async (url, body) => {
+    const response = await fetch(`${base}${url}`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  const hello = await agent('/api/agent/hello', { engines: [{ id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'f1', name: 'rover' }], allow: 'edit' });
+  const workspaceId = hello.body.workspaces.f1;
+  const taskId = (await author('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай пост проекта со скриншотами', mode: 'edit' })).body.task.id;
+  const shot = async () => (await fetch(`${base}/api/agent/tasks/${taskId}/images`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'image/png' }, body: PNG }).then(response => response.json())).url;
+  const [first, second] = [await shot(), await shot()];
+  const stranger = client();
+  await stranger('POST', '/api/auth/register', { handle: 'aifreshx', name: 'Чужой', password: 'secret12' });
+  assert.equal((await agent('/api/agent/post', { taskId, title: 'Ровер', summary: 'Чужая обложка', media: [{ url: await picture(stranger) }] })).status, 400, 'pictures of the card must be the author\'s own');
+  assert.equal((await agent('/api/agent/post', { taskId, summary: 'Без названия' })).status, 400);
+
+  const created = await agent('/api/agent/post', {
+    taskId, title: 'Ровер на Марсе', summary: 'Едем по красной пустыне и чиним ровер', category: 'games', tags: ['Марс', 'Песочница'], stage: 'prototype', platforms: ['web'],
+    media: [{ url: first }, { url: second }], theme: { bg: '#2a1410', accent: '#ff8a3d', font: 'display' },
+    page: [{ type: 'heading', text: 'Добро пожаловать на Марс', size: 'xl' }, { type: 'image', url: second, caption: 'Кратер' }]
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.created, true);
+  const post = await postById(author, created.body.project.id);
+  assert.equal(post.title, 'Ровер на Марсе');
+  assert.equal(post.category, 'games');
+  assert.equal(post.stage, 'prototype');
+  assert.deepEqual(Array.from(post.images), [first, second], 'the screenshots are the card, the first one the cover');
+  assert.equal(post.theme.accent, '#ff8a3d');
+  assert.deepEqual(post.page.map(block => block.type), ['heading', 'image']);
+  // The post is linked to the folder: the same task can now publish its update there.
+  const update = await agent('/api/agent/updates', { taskId, title: 'Первое обновление', blocks: [{ type: 'text', text: 'Ровер едет' }] });
+  assert.equal(update.status, 200, JSON.stringify(update.body));
+  assert.equal(update.body.projectId, post.id);
+  // «Анализ» publishes nothing.
+  const other = (await agent('/api/agent/hello', { engines: [{ id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'f1', name: 'rover' }, { key: 'f2', name: 'notes' }], allow: 'edit' })).body.workspaces.f2;
+  const reading = (await author('POST', `/api/workspaces/${other}/tasks`, { prompt: 'Сделай пост', mode: 'read' })).body.task.id;
+  assert.equal((await agent('/api/agent/post', { taskId: reading, title: 'Заметки', summary: 'Нельзя' })).status, 403);
+});
+
 test('the capsule is the author\'s choice: a picture of its own, on or off, never one from the update', async () => {
   const { author, project } = await authorWithPost('capsuler');
   const capsule = await picture(author);
