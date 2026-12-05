@@ -1698,3 +1698,104 @@ test('Creem: a checkout at the custom price, back through the server, paid only 
     mock.close();
   }
 });
+
+// A signed-in person whose cookie a test can also use for the live channel.
+function person() {
+  const call = client();
+  let cookie = '';
+  const wrapped = async (method, url, body, headers = {}) => {
+    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  wrapped.cookie = () => cookie;
+  wrapped.plain = call;
+  return wrapped;
+}
+
+// An open page's live channel: every event it got, and a wait for the one a test expects.
+function liveChannel(cookie, tab) {
+  const events = [];
+  return new Promise((resolve, reject) => {
+    const request = http.get(`${base}/api/events?tab=${tab}`, { headers: { Cookie: cookie } }, response => {
+      let buffer = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        buffer += chunk;
+        let end;
+        while ((end = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, end);
+          buffer = buffer.slice(end + 2);
+          const event = /^event: (.+)$/m.exec(block)?.[1];
+          const data = /^data: (.+)$/m.exec(block)?.[1];
+          if (event && data) events.push({ event, data: JSON.parse(data) });
+        }
+      });
+      const channel = {
+        events,
+        syncs: () => events.filter(item => item.event === 'sync').map(item => item.data),
+        async next(match, label = 'event') {
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            const found = channel.syncs().find(match);
+            if (found) return found;
+            await new Promise(done => setTimeout(done, 50));
+          }
+          throw new Error(`no live ${label} for ${tab}: ${JSON.stringify(channel.syncs())}`);
+        },
+        close: () => request.destroy()
+      };
+      const ready = setInterval(() => { if (events.some(item => item.event === 'hello')) { clearInterval(ready); resolve(channel); } }, 20);
+    });
+    request.on('error', reject);
+  });
+}
+
+test('live updates: a like on a comment, a follower, a like on a post and a deletion reach open pages without a reload', async () => {
+  const ann = person();
+  const ben = person();
+  const cat = person();
+  await ann('POST', '/api/auth/register', { handle: 'liveann', name: 'Аня', password: 'secret12' }, { 'X-Forwarded-For': '10.9.1.1' });
+  await ben('POST', '/api/auth/register', { handle: 'liveben', name: 'Бен', password: 'secret12' }, { 'X-Forwarded-For': '10.9.1.2' });
+  await cat('POST', '/api/auth/register', { handle: 'livecat', name: 'Кот', password: 'secret12' }, { 'X-Forwarded-For': '10.9.1.3' });
+  const id = (await ann('POST', '/api/projects', { title: 'Живая игра', summary: 'Проверка', category: 'games', images: [] })).body.project.id;
+  const commented = await ben('POST', `/api/projects/${id}/comments`, { text: 'Классно' });
+  const commentId = commented.body.project.comments[0].id;
+  await new Promise(done => setTimeout(done, 300)); // the comment's own live update goes out before the pages open
+  const annTab = await liveChannel(ann.cookie(), 'ann-tab-1');
+  const benTab = await liveChannel(ben.cookie(), 'ben-tab-1');
+  const benPhone = await liveChannel(ben.cookie(), 'ben-tab-2');
+  const catTab = await liveChannel(cat.cookie(), 'cat-tab-1');
+  try {
+    // ann likes ben's comment: ben sees the like; ann's own tab that did it gets nothing back.
+    await ann('POST', `/api/projects/${id}/comments/${commentId}/like`, {}, { 'X-Dotop-Tab': 'ann-tab-1' });
+    const liked = await benTab.next(data => data.project?.id === id, 'comment like');
+    assert.equal(liked.project.comments.find(comment => comment.id === commentId).likes, 1);
+    assert.deepEqual(annTab.syncs(), [], 'the tab that acted already shows its change');
+
+    // ann follows ben: ben's follower count changes on his page.
+    await ann('POST', '/api/users/liveben/follow', {}, { 'X-Dotop-Tab': 'ann-tab-1' });
+    const followed = await benTab.next(data => data.user?.handle === 'liveben', 'follower');
+    assert.equal(followed.user.followers, 1);
+
+    // cat opens the post: from now on cat's page gets its changes; ben likes it from his computer —
+    // ann (the author) sees the count, ben's phone sees his like, cat sees the fresh post.
+    assert.equal((await cat('GET', `/api/projects/${id}?tab=cat-tab-1`)).body.project.id, id);
+    await ben('POST', `/api/projects/${id}/vote`, {}, { 'X-Dotop-Tab': 'ben-tab-1' });
+    assert.equal((await annTab.next(data => data.project?.id === id && data.project.votes === 1, 'post like')).project.votes, 1);
+    assert.deepEqual((await benPhone.next(data => data.mine, 'own likes')).mine.votes, [id]);
+    await catTab.next(data => data.project?.id === id && data.project.votes === 1, 'open post');
+    assert.equal(benTab.syncs().some(data => data.mine), false, 'the tab that liked has its own like already');
+
+    // ann renames herself: everyone's pages get the new name.
+    await ann('PATCH', '/api/me', { name: 'Анна' }, { 'X-Dotop-Tab': 'ann-tab-1' });
+    assert.equal((await catTab.next(data => data.user?.handle === 'liveann', 'new name')).user.name, 'Анна');
+
+    // ann deletes the post: it leaves every open page.
+    await ann('DELETE', `/api/projects/${id}`, {}, { 'X-Dotop-Tab': 'ann-tab-1' });
+    for (const channel of [benTab, benPhone, catTab]) await channel.next(data => data.removed === id, 'deletion');
+    assert.equal((await cat('GET', `/api/projects/${id}`)).status, 404, 'a deleted post answers 404');
+  } finally {
+    for (const channel of [annTab, benTab, benPhone, catTab]) channel.close();
+  }
+});

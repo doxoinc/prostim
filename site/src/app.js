@@ -146,11 +146,15 @@ const canReachServer = typeof fetch === 'function' && /^https?:$/.test(globalThi
 
 /* Server access */
 
+// Each load of the page is a tab of its own: the server sends a change to the other tabs and devices of the
+// person, not to the one that made it — this one already shows it (server/live.mjs).
+const TAB_ID = `t${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+
 async function apiCall(method, path, body) {
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
-    headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang() } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang() },
+    headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
   });
   let data = {};
@@ -170,7 +174,7 @@ let plusEndTimer = null;
 function watchPlusEnd() {
   clearTimeout(plusEndTimer);
   const left = (remote?.account?.plusUntil || 0) - Date.now();
-  if (left > 0 && left < 20 * 864e5) plusEndTimer = setTimeout(() => reloadAll(), left + 1500);
+  if (left > 0 && left < 20 * 864e5) plusEndTimer = setTimeout(() => syncAll(), left + 1500);
 }
 
 function applyBootstrap(data) {
@@ -204,28 +208,36 @@ async function reloadAll({ rerender = true } = {}) {
   } catch {}
 }
 
+let liveEventsFor = '';
 function connectEvents() {
+  // Reloading the data keeps the channel that is already open for the same person: a new one would miss
+  // whatever happened while it was connecting.
+  if (liveEvents && liveEvents.readyState !== 2 && liveEventsFor === (me?.handle || '')) return;
   liveEvents?.close();
   liveEvents = null;
+  liveEventsFor = '';
   if (!online || !me || typeof EventSource !== 'function') return;
-  liveEvents = new EventSource('/api/events');
+  liveEvents = new EventSource(`/api/events?tab=${TAB_ID}`);
+  liveEventsFor = me.handle;
   const parse = event => { try { return JSON.parse(event.data); } catch { return {}; } };
   // The channel drops (a proxy, a phone that slept) and comes back by itself; what happened in between is not
-  // sent again, so the projects and the cloud computer are asked for anew.
+  // sent again, so everything is asked for anew and the screen catches up.
   let opened = false;
   liveEvents.addEventListener('open', () => {
-    if (opened) { refreshWorkspaces(); if (ai.box) loadBox(true, true); }
+    if (opened) { syncAll(); refreshWorkspaces(); if (ai.box) loadBox(true, true); }
     opened = true;
   });
+  // A post, a person or the account changed: the screen shows it where it stands (see «Live updates» below).
+  liveEvents.addEventListener('sync', event => applySync(parse(event)));
   liveEvents.addEventListener('task', event => onTaskEvent(parse(event)));
   liveEvents.addEventListener('workspaces', () => refreshWorkspaces());
   liveEvents.addEventListener('paired', event => { ai.paired = parse(event); toast(`Компьютер «${ai.paired.name}» подключён`); refreshWorkspaces(); });
-  liveEvents.addEventListener('dm', () => reloadAll());
+  liveEvents.addEventListener('dm', () => syncAll());
   liveEvents.addEventListener('notice', event => toast(parse(event).text || ''));
   // The cloud computer moved (started, running, saving, stopped): its page and the hub redraw from the server.
   liveEvents.addEventListener('box', () => loadBox(true, true));
   // A payment settled (here, in Telegram or in another tab): balances, Plus and sparks come again.
-  liveEvents.addEventListener('payment', () => reloadAll());
+  liveEvents.addEventListener('payment', () => syncAll());
   liveEvents.addEventListener('notify', event => onNotify(parse(event)));
   // The AI sorting a post's comments: progress, then the comments with its tags.
   liveEvents.addEventListener('triage', event => onTriageEvent(parse(event)));
@@ -235,6 +247,207 @@ function needLogin(reason = '') {
   if (!online || me) return false;
   openAuth('register', reason);
   return true;
+}
+
+/* Live updates. What changed on the server reaches the screen where it stands, like in TikTok and Instagram:
+   a deleted post leaves the feed, a like on a comment or a new follower shows up, an edit appears in the other
+   tabs — without a reload, without the feed jumping and without losing what is being typed. Someone else's new
+   post does not reshuffle the feed. The server decides who gets what (server/live.mjs); coming back to the tab
+   and a dropped channel load everything again and end the same way, in syncScreen. */
+
+// The page behind an open window (a profile behind a post) missed a change: it is drawn again when it shows.
+let screenStale = false;
+
+function applySync(data) {
+  if (!remote || !data) return;
+  if (data.removed) dropProject(data.removed, { elsewhere: true });
+  if (data.project?.id) {
+    const before = projectById(data.project.id);
+    replaceProject(data.project);
+    patchProject(data.project.id, before);
+    // A new post of the profile on screen (published from another device, or by someone followed): it shows there.
+    if (!before && profileOnScreen(data.project.handle)) redrawPage();
+  }
+  if (data.user?.handle) applyUser(data.user);
+  if (data.mine) applyMine(data.mine);
+  if (data.account) syncAll();
+}
+
+// Everything loads again — the account changed elsewhere (Plus, a payment, a gift, settings in another tab), a
+// message came, the channel came back — and the screen catches up in place.
+let syncing = null;
+let syncAgain = false;
+function syncAll() {
+  if (!online || !me) return Promise.resolve();
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = reloadAll({ rerender: false }).then(() => syncScreen()).finally(() => {
+    syncing = null;
+    if (syncAgain) { syncAgain = false; syncAll(); }
+  });
+  return syncing;
+}
+
+// A post that changed: its counts and buttons wherever it is on screen, the comments of the open post (the
+// comment being written stays) and its card when its words or pictures changed.
+const cardFields = ['title', 'summary', 'media', 'tags', 'links', 'stage', 'demo', 'video', 'category', 'ai', 'steam'];
+function patchProject(id, before = null) {
+  const project = projectById(id);
+  if (!project) return;
+  if (before && cardFields.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(project[key] ?? null))) redrawCards(id);
+  document.querySelectorAll?.(`[data-rail="${id}"]`).forEach(element => { element.innerHTML = railInner(project); });
+  document.querySelectorAll?.(`[data-post-actions="${id}"]`).forEach(bar => { bar.outerHTML = postActionsHtml(project); });
+  patchComments(id);
+}
+
+// A post's card in the feed drawn again, in its place: after the author changed it.
+function redrawCards(id) {
+  const project = projectById(id);
+  if (!project || typeof document.createElement !== 'function') return;
+  const feed = document.querySelector?.('#feed');
+  document.querySelectorAll?.(`.feed-item[data-project="${id}"]`).forEach(item => {
+    const fresh = htmlElement(feedItem(project, item.querySelector?.('.card-media')?.dataset.reason || '', item.dataset.boost || ''));
+    if (!fresh) return;
+    item.querySelectorAll?.('video').forEach(video => video.pause?.());
+    feedObserver?.unobserve?.(item);
+    adObserver?.unobserve?.(item);
+    item.replaceWith(fresh);
+  });
+  if (feed) observeFeedItems(feed);
+}
+
+// The comments of an open post or comment sheet, drawn from the fresh post. The form below them is left as it
+// is, with what is being written and whom it answers; a voice comment that is playing is not cut off.
+function patchComments(id) {
+  const project = projectById(id);
+  const zone = modal.querySelector?.(`.comments-zone[data-comments="${id}"]`);
+  if (!project || !zone || typeof document.createElement !== 'function') return;
+  if ([...(zone.querySelectorAll?.('audio, video') || [])].some(media => !media.paused)) return;
+  const fresh = document.createElement('div');
+  fresh.innerHTML = commentsInner(project);
+  const form = zone.querySelector?.('#comment-form');
+  if (form) {
+    [...zone.children].forEach(child => { if (child !== form) child.remove(); });
+    [...fresh.children].forEach(child => { if (child.id !== 'comment-form') zone.insertBefore(child, form); });
+  } else zone.replaceChildren(...fresh.children);
+  const count = zone.previousElementSibling?.matches?.('.sheet-sub') ? zone.previousElementSibling.querySelector('span') : dialogContext?.kind === 'comments' ? modal.querySelector?.('.sheet-title span') : null;
+  if (count) count.textContent = commentCount(project);
+}
+
+// Feed posts taken out without the feed jumping: a post above the one on screen takes its height with it.
+function removeFeedItems(match) {
+  const feed = document.querySelector?.('#feed');
+  if (!feed) return;
+  feed.querySelectorAll('.feed-item').forEach(item => {
+    if (!match(item)) return;
+    const above = item.offsetTop + item.offsetHeight <= feed.scrollTop + 1;
+    const height = item.offsetHeight;
+    if (item.dataset.project && activeView?.id === item.dataset.project) endView();
+    item.querySelectorAll?.('video').forEach(video => video.pause?.());
+    feedObserver?.unobserve?.(item);
+    adObserver?.unobserve?.(item);
+    item.remove();
+    if (above) feed.scrollTop -= height;
+  });
+}
+
+// The feed's order without the entries that are no longer there.
+function pruneFeedOrder(drop) {
+  if (!feedOrder) return;
+  const drawn = feedOrder.drawn ?? feedOrder.entries.length;
+  const removedDrawn = feedOrder.entries.slice(0, drawn).filter(drop).length;
+  feedOrder.entries = feedOrder.entries.filter(entry => !drop(entry));
+  if (feedOrder.drawn != null) feedOrder.drawn = Math.max(0, drawn - removedDrawn);
+}
+
+// A post that is gone — deleted here, in another tab, on another device or by its author: it leaves the feed,
+// the grid, profiles and search where it stands, and the open post closes.
+function dropProject(id, { elsewhere = false } = {}) {
+  if (!remote || !id) return;
+  const project = projectById(id);
+  remote.projects = remote.projects.filter(item => item.id !== id);
+  pruneFeedOrder(entry => entry.id === id);
+  removeFeedItems(item => item.dataset.project === id);
+  document.querySelectorAll?.(`.grid-tile[data-id="${id}"], [data-action="open-project"][data-id="${id}"]`).forEach(element => element.remove());
+  const open = (route().section === 'project' && route().page === id) || (dialogContext?.id === id && ['project', 'comments'].includes(dialogContext.kind));
+  if (open && modal.open) {
+    closeDialog();
+    if (elsewhere) toast(project && !isMine(project.handle) ? 'Автор удалил этот пост' : 'Пост удалён');
+  }
+  redrawPage();
+}
+
+// A person who changed — a new follower, a new name, picture or Plus: the profile on screen, the top bar,
+// the authors on the feed's buttons.
+// Whether the page on screen (or behind an open post) is this person's profile.
+function profileOnScreen(handle) {
+  const section = document.body.dataset.section;
+  return Boolean(handle) && ((section === 'me' && isMine(handle)) || (section === 'u' && (route().page === handle || renderedView.startsWith(`u/${handle}/`))));
+}
+
+function applyUser(user) {
+  updateUser(user);
+  const section = document.body.dataset.section;
+  const onProfile = profileOnScreen(user.handle);
+  document.querySelectorAll?.('[data-rail]').forEach(element => {
+    const project = projectById(element.dataset.rail);
+    if (project?.handle === user.handle) element.innerHTML = railInner(project);
+  });
+  if (isMine(user.handle)) renderChrome(section || 'feed', route());
+  if (onProfile) redrawPage();
+}
+
+// My likes, saves, follows, reposts and posts I follow, changed in another tab or on another device.
+function applyMine(mine) {
+  if (Array.isArray(mine.votes)) state.votes = mine.votes;
+  if (Array.isArray(mine.saved)) state.saved = mine.saved;
+  if (Array.isArray(mine.follows)) state.follows = mine.follows;
+  if (Array.isArray(mine.watching)) remote.watching = mine.watching;
+  if (Array.isArray(mine.reposted)) remote.reposted = mine.reposted;
+  syncRails();
+  syncPostActions();
+}
+
+// After fresh data from the server: what is on screen catches up where it stands. Counts and buttons, the
+// comments of an open post, posts that are gone, no ads once Plus is on, the top bar; a page other than the
+// feed is drawn again (now, or when the window over it closes).
+function syncScreen() {
+  if (!remote) return;
+  const gone = id => Boolean(id) && !projectById(id);
+  const plus = hasPlusNow();
+  pruneFeedOrder(entry => gone(entry.id) || (plus && Boolean(entry.ad)));
+  removeFeedItems(item => gone(item.dataset.project) || (plus && item.classList.contains('is-boosted')));
+  document.querySelectorAll?.('.grid-tile[data-id], [data-action="open-project"][data-id]').forEach(element => { if (gone(element.dataset.id)) element.remove(); });
+  syncRails();
+  syncPostActions();
+  const open = route().section === 'project' ? route().page : ['project', 'comments'].includes(dialogContext?.kind) ? dialogContext.id : '';
+  if (open && modal.open) {
+    if (gone(open)) closeDialog(); else patchComments(open);
+  }
+  renderChrome(document.body.dataset.section || 'feed', route());
+  redrawPage();
+}
+
+// A page other than the feed is drawn again with the fresh data — now, or when the window over it closes
+// (while a post is open, the page behind it cannot be drawn: render() only opens the post).
+function redrawPage() {
+  if (document.body.dataset.view === 'feed') return;
+  if (modal.open || layer?.open || route().section === 'project') screenStale = true;
+  else renderKeepingInput();
+}
+
+// An open post asks for itself: its comments and likes are fresh, and the server sends its changes from now on.
+const freshAsked = new Map();
+async function freshProject(id) {
+  if (!online || !remote || !id || Date.now() - (freshAsked.get(id) || 0) < 2000) return;
+  freshAsked.set(id, Date.now());
+  try {
+    const { project } = await apiCall('GET', `/api/projects/${encodeURIComponent(id)}?tab=${TAB_ID}`);
+    const before = projectById(id);
+    replaceProject(project);
+    patchProject(id, before);
+  } catch (error) {
+    if (error.status === 404) dropProject(id, { elsewhere: true });
+  }
 }
 
 /* Small helpers */
@@ -257,6 +470,12 @@ function updateUser(user) {
   const index = remote.users.findIndex(item => item.handle === user.handle);
   if (index >= 0) remote.users[index] = user; else remote.users.push(user);
   if (me?.handle === user.handle) me = user;
+  // Posts and comments carry their author's name and picture: a new name or photo shows on them at once.
+  const card = { initials: user.initials, color: user.color, avatar: user.avatar || '' };
+  for (const project of remote.projects || []) {
+    if (project.handle === user.handle) Object.assign(project, card, { author: user.name });
+    for (const comment of project.comments || []) if (comment.handle === user.handle) Object.assign(comment, card, { name: user.name });
+  }
 }
 
 function projects() {
@@ -519,7 +738,8 @@ function render(force = true) {
   document.title = `${sectionTitles[view]} · dotop`;
   renderChrome(view, current);
   const key = view === 'feed' ? `feed:${feedCategory}` : `${view}/${current.page}/${current.extra}/${current.more}`;
-  if (force || key !== renderedView) {
+  if (force || key !== renderedView || (screenStale && view !== 'feed')) {
+    screenStale = false;
     const changedPage = key !== renderedView;
     if (view === 'steam') main.innerHTML = renderSteam(current.page);
     else if (view === 'ai') main.innerHTML = renderAi(current);
@@ -5445,7 +5665,7 @@ function closeDialog() {
       projectTrail.pop();
       history.back();
     } else location.hash = '#/feed';
-  }
+  } else if (screenStale && document.body.dataset.view !== 'feed') renderKeepingInput();
 }
 
 // A step inside the app: the hash goes into the history and onto the trail, so «back» and closing return here.
@@ -5571,6 +5791,7 @@ function openProject(id) {
   showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
+  freshProject(project.id);
 }
 
 /* Promotion and Plus: buying reach, and what it shows */
@@ -5655,7 +5876,8 @@ async function startPlusTrial(button) {
     toast('Плюс включён на 24 часа — пробуй');
     const after = paywallAfter;
     paywallAfter = null;
-    await reloadAll({ rerender: !modal.open });
+    await reloadAll({ rerender: false });
+    syncScreen();
     after?.();
   } catch (error) {
     button.disabled = false;
@@ -5927,6 +6149,7 @@ function loopTrack(track, start = 0, onChange = null) {
 
 function openComments(id) {
   const project = projectById(id);
+  if (project) freshProject(id);
   if (project) showDialog(`<div class="sheet-body"><h2 id="modal-title" class="sheet-title">Комментарии <span>${commentCount(project)}</span></h2>${commentsHtml(project)}</div>`, { kind: 'comments', id });
 }
 
@@ -7434,9 +7657,8 @@ document.addEventListener('click', async event => {
     if (!askConfirm('Удалить проект из ленты? Это нельзя отменить.')) return;
     try {
       await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}`);
-      remote.projects = remote.projects.filter(project => project.id !== id);
-      closeDialog();
-      render();
+      dropProject(id);
+      if (modal.open) closeDialog();
       toast('Проект удалён');
     } catch (error) { toast(error.message); }
   } else if (action === 'toggle-sound') {
@@ -7714,8 +7936,7 @@ document.addEventListener('submit', async event => {
     forgetPublishDraft();
     if (editing) {
       slides.delete(savedId);
-      const saved = projectById(savedId);
-      document.querySelectorAll?.(`.card-media[data-id="${savedId}"]`).forEach(media => { if (saved) media.innerHTML = mediaInner(saved, media.dataset.reason || ''); });
+      redrawCards(savedId);
       refresh();
       openProject(savedId);
       toast('Сохранено ✓');
@@ -8667,7 +8888,7 @@ document.addEventListener('visibilitychange', () => {
   }
   if (document.body.dataset.view === 'feed') beginView(document.querySelector('.feed-item.in-view'));
   if (document.visibilityState === 'visible' && online) {
-    reloadAll({ rerender: document.body.dataset.view !== 'feed' && !modal.open });
+    if (me) syncAll(); else reloadAll({ rerender: document.body.dataset.view !== 'feed' && !modal.open });
     const current = route();
     if (current.section === 'ai' && current.page === 'w') loadWorkspace(current.extra, { force: true });
   }

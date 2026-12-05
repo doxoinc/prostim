@@ -37,6 +37,7 @@ import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
 import { acceptWebSocket, createScreens, refuseUpgrade } from './screen.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
+import { createLive, tabId } from './live.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const staticRoot = path.join(root, 'src');
@@ -110,7 +111,10 @@ function migrate() {
 const notifier = createNotifier({
   D, env: process.env,
   save: () => db.save(),
-  live: (userIds, event, data) => pushTo(userIds, event, data),
+  live: (userIds, event, data) => {
+    pushTo(userIds, event, data);
+    if (event === 'notify') for (const id of userIds) liveNotice(id, data);
+  },
   keys: () => vapidKeys(process.env, D.secrets),
   get subject() { return process.env.PUSH_SUBJECT || D.secrets.pushSubject || 'mailto:noreply@example.com'; },
   nameOf: userId => D.users[userId]?.name || 'Кто-то',
@@ -504,6 +508,65 @@ function sse(response, event, data) {
 
 function pushTo(userIds, event, data) {
   for (const id of new Set(userIds)) for (const stream of browserStreams.get(id) || []) sse(stream, event, data);
+}
+
+// Live updates (server/live.mjs): the people an action concerns get what it changed, as their page shows it.
+const liveSync = createLive({
+  streams: () => browserStreams,
+  send: (stream, data) => sse(stream, 'sync', data),
+  projectFor: (id, userId) => {
+    const project = D.projects.find(item => item.id === id);
+    return project && visibleTo(project, userId) ? projectView(project, userId) : null;
+  },
+  userFor: id => publicUser(D.users[id]),
+  mineFor: userId => ({
+    votes: D.projects.filter(project => project.votes.includes(userId)).map(project => project.id),
+    saved: D.projects.filter(project => project.saves.includes(userId)).map(project => project.id),
+    watching: D.projects.filter(project => (project.watchers || []).includes(userId)).map(project => project.id),
+    reposted: D.projects.filter(project => (project.reposts || []).includes(userId)).map(project => project.id),
+    follows: (D.follows[userId] || []).map(id => D.users[id]?.handle).filter(Boolean)
+  })
+});
+
+// A notification says what it is about: the post (a like on a comment, a reply, a review) or the person
+// (a new follower), and a gift or the end of Plus changes the account.
+function liveNotice(userId, data) {
+  if (data.projectId) liveSync.project(data.projectId, [userId]);
+  if (data.type === 'follow' || data.type === 'followers') liveSync.user(userId, { to: [userId] });
+  if (['gift', 'bounty', 'referral', 'plus-ending', 'plus-ended'].includes(data.type)) liveSync.account(userId);
+}
+
+// After an action succeeded: who should see what it changed. The tab that acted is skipped — it has the answer.
+function syncAfter(method, pathname, user, tab, result) {
+  const post = /^\/api\/projects\/([^/]+)(\/.*)?$/.exec(pathname);
+  if (post) {
+    const project = D.projects.find(item => item.id === post[1]);
+    if (!project) {
+      if (method === 'DELETE' && !post[2]) liveSync.removed(post[1]);
+      return;
+    }
+    liveSync.project(project.id, [project.ownerId, user.id], tab);
+    liveSync.mine(user.id, tab);
+    return;
+  }
+  if (pathname === '/api/projects') {
+    if (result?.project?.id) liveSync.project(result.project.id, [user.id], tab);
+    return;
+  }
+  const person = /^\/api\/users\/([^/]+)\/(follow|rate|block)$/.exec(pathname);
+  if (person) {
+    const target = userByHandle(person[1]);
+    if (person[2] === 'block') liveSync.account(user.id, tab);
+    else if (target) liveSync.user(target.id, { to: [target.id, user.id], except: tab });
+    if (person[2] === 'follow') liveSync.mine(user.id, tab);
+    return;
+  }
+  // The profile, its look, Plus and a code: everyone sees the new name, picture or badge; the person's other
+  // tabs load the account again (balance, Plus, settings).
+  if (/^\/api\/(me|me\/look|plus|plus\/\w+|codes\/redeem|shop\/buy)$/.test(pathname)) {
+    liveSync.user(user.id, { to: [user.id], all: true, except: tab });
+    liveSync.account(user.id, tab);
+  }
 }
 
 function openStream(request, response) {
@@ -2531,6 +2594,15 @@ function requireProject(id) {
   return D.projects.find(project => project.id === id) || fail(404, 'Проект не найден');
 }
 
+// One post as it is now: the page asks when it opens a post, so its comments and likes are fresh, and from then
+// on gets the post's changes live (server/live.mjs).
+on('GET', '/api/projects/:id', async ({ request, user, params, query }) => {
+  const project = D.projects.find(item => item.id === params.id);
+  if (!project || !visibleTo(project, user?.id)) fail(404, 'Пост удалён');
+  if (user) liveSync.watch(user.id, tabId(request.headers['x-dotop-tab'] || query.get('tab')), project.id);
+  return { project: projectView(project, user?.id) };
+});
+
 on('DELETE', '/api/projects/:id', async ({ user, params }) => {
   needUser(user);
   const project = requireProject(params.id);
@@ -4521,6 +4593,9 @@ const server = http.createServer(async (request, response) => {
       const lang = requestLang(request);
       if (user && lang && user.lang !== lang) { user.lang = lang; db.save(); }
       const result = await route.handler({ request, response, params, query: url.searchParams, body, user, device: isAgent ? currentDevice(request) : null });
+      if (user && !isAgent && !['GET', 'HEAD'].includes(request.method)) {
+        try { syncAfter(request.method, pathname, user, tabId(request.headers['x-dotop-tab'] || url.searchParams.get('tab')), result); } catch (error) { console.error('live:', error); }
+      }
       if (result === null) return;
       if (result.body && result.headers) sendJson(response, 200, result.body, result.headers);
       else sendJson(response, 200, result);
@@ -4579,9 +4654,10 @@ const server = http.createServer(async (request, response) => {
   return serveFile(request, response, file);
 });
 
-on('GET', '/api/events', async ({ request, response, user }) => {
+on('GET', '/api/events', async ({ request, response, user, query }) => {
   needUser(user);
   openStream(request, response);
+  response.tab = tabId(query.get('tab'));
   if (!browserStreams.has(user.id)) browserStreams.set(user.id, new Set());
   browserStreams.get(user.id).add(response);
   sse(response, 'hello', { at: Date.now() });

@@ -164,7 +164,7 @@ export function createNotifier(options) {
         if (items.length > LIST_LIMIT) items.length = LIST_LIMIT;
       }
       save();
-      live([userId], 'notify', { unread: unread(userId) });
+      live([userId], 'notify', { unread: unread(userId), type: event.type, projectId: event.projectId || '' });
     } else {
       item = { id: randomUUID(), type: 'message', actors: [event.actorId], snippet: event.snippet || '', url: event.url || '', at: now };
     }
