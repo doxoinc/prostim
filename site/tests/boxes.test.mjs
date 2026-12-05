@@ -118,7 +118,8 @@ test('unlinking a running cloud computer stops it first: it saves its files, the
   assert.equal(unlinked.body.stopping, true, 'it was running: it stops first');
   assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === workspace.device.id), 'its folders leave the list at once');
   await until(async () => (await me('GET', '/api/box')).body.box.status === 'stopped', 'stopped after its last save', 60);
-  const state = JSON.parse(await readFile(path.join(dataDir, 'db.json'), 'utf8'));
+  // The data file is written a moment after the change: wait for it, as the test above does.
+  const state = await until(async () => { const value = JSON.parse(await readFile(path.join(dataDir, 'db.json'), 'utf8')); return Object.values(value.boxes || {}).some(box => box.id === started.body.box.id && box.savedAt > 0) && value.devices?.[workspace.device.id]?.revoked ? value : null; }, 'the save and the taken key are on disk');
   assert.ok(state.boxes && Object.values(state.boxes).some(box => box.id === started.body.box.id && box.savedAt > 0), 'the files were saved with its own key');
   assert.equal(state.devices[workspace.device.id].revoked, true, 'and only then the key was taken');
   assert.ok(!(await me('GET', '/api/workspaces')).body.workspaces?.some(item => item.device?.id === workspace.device.id), 'its folders do not come back');

@@ -177,7 +177,8 @@ function postedStep(step) {
   const kind = !step.post && postedKinds[step.updateKind] ? `<small class="tstep-kind">${postedKinds[step.updateKind]}</small>` : '';
   const page = !step.post && step.updateKind === 'major' && step.id && step.projectId;
   const link = step.projectId ? `<button type="button" class="fix-link" data-action="${page ? 'open-update' : 'open-project'}" data-id="${escapeHtml(step.projectId)}"${page ? ` data-update="${escapeHtml(step.id)}"` : ''}>${page ? 'Открыть обновление' : 'Открыть пост'}</button>` : '';
-  return `<div class="tstep posted">${icon(step.post ? 'pen' : 'send')}<div class="tstep-main"><p>${head}</p><b>${escapeHtml(step.title || '')}</b>${kind}${link}</div></div>`;
+  const linked = step.linked ? '<small class="tstep-kind">Папка теперь связана с этим постом</small>' : '';
+  return `<div class="tstep posted">${icon(step.post ? 'pen' : 'send')}<div class="tstep-main"><p>${head}</p><b>${escapeHtml(step.title || '')}</b>${kind}${linked}${link}</div></div>`;
 }
 
 // What the AI did with git and GitHub from the chat (.prostim/github.json): a new repository, a saved version,

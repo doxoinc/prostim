@@ -97,7 +97,8 @@ test('old days and the longest-gone viewers are forgotten', () => {
   assert.deepEqual(Object.keys(D.analytics.posts.p1.days), ['2026-12-01']);
   for (let index = 0; index < 4500; index += 1) stats.record(post, { type: 'view', dwell: 3000, expected: 4000 }, { viewer: `v:${index}` });
   assert.ok(Object.keys(D.analytics.posts.p1.viewers).length <= 4400);
-  assert.ok(!JSON.stringify(D.analytics).includes('ann'), 'viewers are kept as salted hashes');
+  // The raw id, colon included: a base64url hash has no colon, while "ann" turns up in thousands of hashes by chance.
+  assert.ok(!JSON.stringify(D.analytics).includes('u:ann'), 'viewers are kept as salted hashes');
 });
 
 test('the place comes from CloudFront, the device from its headers or the browser', () => {

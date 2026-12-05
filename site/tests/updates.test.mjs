@@ -44,7 +44,7 @@ const postById = async (user, id) => (await user('GET', '/api/bootstrap')).body.
 
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-updates-'));
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', BOX_RUNNER: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
   await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
 });
 test.after(async () => { server?.kill(); await once(server, 'exit').catch(() => {}); await rm(dataDir, { recursive: true, force: true }); });
@@ -276,6 +276,83 @@ test('the AI puts a folder without a post into the feed: a new post linked to th
   const other = (await agent('/api/agent/hello', { engines: [{ id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'f1', name: 'rover' }, { key: 'f2', name: 'notes' }], allow: 'edit' })).body.workspaces.f2;
   const reading = (await author('POST', `/api/workspaces/${other}/tasks`, { prompt: 'Сделай пост', mode: 'read' })).body.task.id;
   assert.equal((await agent('/api/agent/post', { taskId: reading, title: 'Заметки', summary: 'Нельзя' })).status, 403);
+});
+
+test('the AI never makes a second post of a project: it names the author\'s post, the folder gets linked, the update goes there', async () => {
+  const { author, project } = await authorWithPost('aiknown');
+  const { code } = (await author('POST', '/api/devices/pair-code')).body;
+  const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Mac', allow: 'edit' }) }).then(response => response.json());
+  const agent = async (url, body) => {
+    const response = await fetch(`${base}${url}`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  const folders = (await agent('/api/agent/hello', { engines: [{ id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'a', name: 'game' }, { key: 'b', name: 'game-copy' }, { key: 'c', name: 'space' }], allow: 'edit' })).body.workspaces;
+  // What the task tells the agent: read on the agent's channel.
+  const commands = [];
+  const stream = await fetch(`${base}/api/agent/stream`, { headers: { Authorization: `Bearer ${claim.token}` } });
+  const reader = stream.body.getReader();
+  (async () => {
+    let text = '';
+    for (;;) {
+      const { value, done } = await reader.read().catch(() => ({ done: true }));
+      if (done) return;
+      text += new TextDecoder().decode(value);
+      let match;
+      while ((match = /event: cmd\ndata: (.+)\n/.exec(text))) { text = text.slice(match.index + match[0].length); commands.push(JSON.parse(match[1])); }
+    }
+  })();
+  const task = async (folder, mode = 'edit') => {
+    const made = await author('POST', `/api/workspaces/${folder}/tasks`, { prompt: 'Опубликуй обновление с исправлениями', mode });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    for (let attempt = 0; attempt < 50 && !commands.some(item => item.taskId === made.body.task.id); attempt += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    return { id: made.body.task.id, command: commands.find(item => item.taskId === made.body.task.id) };
+  };
+  try {
+    // The post was made with «+», not from the folder: the task lists it, so the AI does not make a second one.
+    const first = await task(folders.a);
+    assert.equal(first.command.newPost, true);
+    assert.deepEqual(first.command.myPosts.map(post => [post.id, post.title]), [[project.id, 'Своя игра']]);
+    // The AI names the post in update.json: the folder is linked to it and the update is published there.
+    const published = await agent('/api/agent/updates', { taskId: first.id, post: project.id, title: 'Исправления из отзывов', blocks: [{ type: 'list', items: ['Прыжок не застревает', 'Музыка тише'] }] });
+    assert.equal(published.status, 200, JSON.stringify(published.body));
+    assert.deepEqual([published.body.projectId, published.body.linked], [project.id, true]);
+    const linked = await postById(author, project.id);
+    assert.equal(linked.workspaceId, folders.a);
+    assert.equal(linked.updates[0].title, 'Исправления из отзывов');
+    // From now on the folder's tasks carry the post: updates and edits, no new post.
+    const next = await task(folders.a);
+    assert.deepEqual([next.command.project?.id, next.command.newPost, next.command.myPosts], [project.id, undefined, undefined]);
+
+    // Another folder asking for a post with the same name: that post is another folder's — no second one.
+    const copy = await task(folders.b);
+    const twin = await agent('/api/agent/post', { taskId: copy.id, title: 'СВОЯ игра!', summary: 'Ещё раз' });
+    assert.equal(twin.status, 409);
+    assert.match(twin.body.error, /уже есть пост «Своя игра»/);
+    assert.deepEqual(copy.command.myPosts.find(post => post.id === project.id).otherFolder, 'game', 'the AI is told which folder has it');
+
+    // A post with the same name and no folder is this project: linked and edited, not made again.
+    const loose = (await author('POST', '/api/projects', { title: 'Космос', summary: 'Без папки', category: 'games' })).body.project;
+    const space = await task(folders.c);
+    const same = await agent('/api/agent/post', { taskId: space.id, title: 'космос', summary: 'Летим к звёздам' });
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    assert.deepEqual([same.body.created, same.body.linked, same.body.project.id], [undefined, true, loose.id]);
+    const edited = await postById(author, loose.id);
+    assert.deepEqual([edited.summary, edited.workspaceId], ['Летим к звёздам', folders.c]);
+    const mine = (await author('GET', '/api/bootstrap')).body.projects.filter(item => item.handle === 'aiknown');
+    assert.equal(mine.length, 2, 'still two posts');
+
+    // Somebody else's post cannot be named, and «Анализ» links nothing.
+    const stranger = client();
+    await stranger('POST', '/api/auth/register', { handle: 'aiknownx', name: 'Чужой', password: 'secret12' });
+    const foreign = (await stranger('POST', '/api/projects', { title: 'Чужая игра', summary: 'Не твоя', category: 'games' })).body.project;
+    const fresh = (await agent('/api/agent/hello', { engines: [{ id: 'demo', label: 'Демо', ok: true }], workspaces: [{ key: 'a', name: 'game' }, { key: 'b', name: 'game-copy' }, { key: 'c', name: 'space' }, { key: 'd', name: 'more' }], allow: 'edit' })).body.workspaces.d;
+    const other = await task(fresh);
+    assert.equal((await agent('/api/agent/updates', { taskId: other.id, post: foreign.id, title: 'Чужое' })).status, 404);
+    const reading = await task(fresh, 'read');
+    assert.equal((await agent('/api/agent/updates', { taskId: reading.id, post: project.id, title: 'Нельзя' })).status, 403);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 });
 
 test('the post page gets a background picture, as on itch.io: the author\'s own, laid out and veiled as chosen', async () => {

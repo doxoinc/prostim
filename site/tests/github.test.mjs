@@ -398,6 +398,12 @@ fs.writeFileSync(path.join(process.env.FAKE_DIR, 'claude-args.json'), JSON.strin
 fs.writeFileSync('level2.json', '{"n":2}\\n');
 fs.mkdirSync('.prostim', { recursive: true });
 fs.writeFileSync('.prostim/github.json', JSON.stringify({ commit: 'ИИ: второй уровень', push: true }));
+// The project is already in the feed (posted with «+»): the update goes into that post, with a screenshot.
+const postFile = path.join(process.env.FAKE_DIR, 'post-id');
+if (fs.existsSync(postFile)) {
+  fs.writeFileSync('shot.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  fs.writeFileSync('.prostim/update.json', JSON.stringify({ post: fs.readFileSync(postFile, 'utf8').trim(), kind: 'patch', title: 'Второй уровень', blocks: [{ type: 'text', text: 'Добавлен второй уровень' }, { type: 'image', file: 'shot.png', caption: 'Новый уровень' }] }));
+}
 console.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's-gh' }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Уровень добавлен и отправлен', num_turns: 1, session_id: 's-gh' }));
 `;
@@ -421,6 +427,9 @@ test('the real agent does what the AI left in .prostim/github.json: a saved vers
   git(dir, 'remote', 'add', 'origin', bare);
   git(dir, 'push', '-q', 'origin', 'main');
   const owner = await person('ghaipush');
+  const post = await owner('POST', '/api/projects', { title: 'Игра', summary: 'Уже в ленте', category: 'games' });
+  assert.equal(post.status, 200, post.text);
+  await writeFile(path.join(home, 'post-id'), post.body.project.id);
   const { code } = (await owner('POST', '/api/devices/pair-code')).body;
   const agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--server', base, '--code', code, '--dir', dir, '--allow', 'edit', '--name', 'Тест'], { env: { ...isolated, PROSTIM_AGENT_CONFIG: path.join(home, '.prostim', 'agent.json'), PROSTIM_CLAUDE: path.join(home, 'claude'), PROSTIM_CODEX: path.join(home, 'codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: home }, stdio: 'ignore' });
   try {
@@ -442,6 +451,16 @@ test('the real agent does what the AI left in .prostim/github.json: a saved vers
     const note = args[args.indexOf('--append-system-prompt') + 1];
     assert.match(note, /\.prostim\/github\.json/, 'the AI is told how to ask for it');
     assert.match(note, /GitHub человека не подключён к dotop/);
+    assert.match(note, new RegExp(`${post.body.project.id} · «Игра»`), 'the AI sees the posts of the person');
+    assert.match(note, /Обновление поста\./, 'and how to write an update');
+    // The update went into the post that was already there, with the screenshot uploaded from the folder.
+    const posted = task.events.find(event => event.kind === 'update');
+    assert.deepEqual([posted?.projectId, posted?.linked, posted?.updateKind], [post.body.project.id, true, 'patch']);
+    const after = (await owner('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.body.project.id);
+    assert.equal(after.workspaceId, folder.id, 'the folder is linked to the post now');
+    assert.equal(after.updates[0].title, 'Второй уровень');
+    assert.match(after.updates[0].blocks.find(block => block.type === 'image').url, /^\/uploads\//);
+    assert.equal((await owner('GET', '/api/bootstrap')).body.projects.filter(item => item.handle === 'ghaipush').length, 1, 'no second post');
   } finally {
     agent.kill('SIGTERM');
     await rm(home, { recursive: true, force: true });

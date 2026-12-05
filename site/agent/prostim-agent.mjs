@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.19.0';
+const VERSION = '0.20.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -994,7 +994,8 @@ const UPDATE_NOTE = [
   '{"kind":"regular","title":"до 100 знаков, обязательно","version":"0.4.1","text":"необязательно: короткий текст для уведомлений","id":"id старого обновления, если правишь его","capsule":"необязательно: путь/к/капсуле.png","blocks":[ … до 20 блоков ]}',
   'kind — вид, как в Steam: patch — исправления багов, small — небольшое обновление, regular — обычное, major — крупное (у него своя страница: разделы с заголовками, списки изменений, кнопка), news — новости. Выбирай по сути изменений, если человек не сказал сам.',
   'capsule — капсула, как в Steam: отдельная картинка 1232×706 над обновлением. Ставь её, только когда человек попросил капсулу или дал для неё картинку; картинку из блоков капсулой не делай. Убрать капсулу при правке — "capsule":"".',
-  'Оформляй под дизайн поста: крупный заголовок, короткие абзацы, картинка после вступления, списки для изменений, разделители между разделами — не одна колонка сплошного текста.'
+  'Оформляй под дизайн поста: крупный заголовок, короткие абзацы, картинка после вступления, списки для изменений, разделители между разделами — не одна колонка сплошного текста.',
+  'Покажи изменения картинкой: после правок запусти проект, сними скриншот (как ниже) и поставь его блоком image после вступления. Просят обновление из исправлений или отзывов — перечисли исправления списком.'
 ].join('\n');
 
 const POST_NOTE = [
@@ -1005,11 +1006,19 @@ const POST_NOTE = [
 
 // A folder without a post: the AI may put the project into the feed itself, from the chat.
 const NEW_POST_NOTE = [
-  'Пост в ленту. У этого проекта ещё нет поста в ленте dotop. Когда человек просит сделать пост проекта (выставить в ленту, оформить страницу, показать проект людям) — напиши .prostim/post.json, и dotop сразу после задачи опубликует пост от имени человека и свяжет его с этой папкой. Ответ в чате в пост не попадает.',
+  'Пост в ленту. С этой папкой пока не связан ни один пост в ленте dotop. Когда человек просит сделать пост проекта (выставить в ленту, оформить страницу, показать проект людям) — напиши .prostim/post.json, и dotop сразу после задачи опубликует пост от имени человека и свяжет его с этой папкой. Ответ в чате в пост не попадает.',
   '{"title":"название до 80 знаков, обязательно","summary":"одна строка до 160, обязательно","description":"о проекте, до 2400","category":"games, apps или tools","tags":["до 5 тегов"],"cover":["docs/shot-1.png","docs/shot-2.png"],"links":["https://… репозиторий, сайт, магазин"],"demo":"https://… веб-версия, если есть","stage":"idea, prototype, demo, beta или release","platforms":["windows","mac","linux","web","ios","android"],"pricing":"free, paid, open или subscription","madeWith":["Godot","Three.js"],"theme":{"bg":"#rrggbb","accent":"#rrggbb","font":"display"},"page":[ … блоки страницы, до 30 ]}',
   '"cover" — до 4 картинок карточки в ленте, первая — обложка. Без картинок пост выглядит пусто: сделай скриншоты сам.',
   'Оформи красиво: цвета и шрифт под стиль проекта, страница — крупный заголовок, короткое вступление, скриншоты с подписями, список особенностей, кнопка «Играть» или «Открыть», разделители между разделами. Пиши о проекте как автор, по-человечески, без воды.'
 ].join('\n');
+
+// The person's posts, for a folder no post is linked to yet: the project may already be in the feed (posted with
+// «+», not from the folder). The AI names the post in its file instead of making a second one.
+function myPostsNote(posts) {
+  const list = (Array.isArray(posts) ? posts : []).slice(0, 12).map(post => `${post.id} · «${post.title}»${post.summary ? ` — ${post.summary}` : ''}${post.otherFolder ? ` (связан с другой папкой${typeof post.otherFolder === 'string' ? ` «${post.otherFolder}»` : ''})` : ''}`).join('\n');
+  const known = list ? `\n\nПосты человека в ленте dotop (id · название):\n${list}\nЕсли проект этой папки уже есть среди них, новый пост не делай: поставь в .prostim/post.json или .prostim/update.json поле "post":"id поста" — dotop свяжет папку с этим постом и применит файл к нему. Не ясно, какой из постов про этот проект, — спроси человека. Новый пост — только для проекта, которого в ленте ещё нет.` : '';
+  return `${known}\n\nОбновления живут в посте. Просят обновление, а пост этой папки ещё не связан: если пост проекта есть в списке выше — пиши update.json с "post"; если поста у проекта нет совсем — скажи, что обновление публикуется в посте, и предложи сначала сделать пост (или сделай его в этой же задаче, если человек просил и то и другое — обновление попадёт в новый пост).`;
+}
 
 // Screenshots for the feed: the AI runs the project and takes them itself, also on a cloud computer with no browser.
 const SHOTS_NOTE = 'Скриншоты для поста и обновлений: запусти проект и сними его сам. Веб-проект — подними локальный сервер и сними страницу в браузере без окна; если браузера нет (облачный ПК dotop), поставь его: npx -y playwright install --with-deps chromium, потом npx -y playwright screenshot --viewport-size=1280,720 --wait-for-timeout=3000 http://localhost:ПОРТ docs/shot-1.png. Сними 2–4 разных экрана (меню, игра, главное), проверь, что картинка не пустая и не чёрная, и положи копию в .prostim/outbox/, чтобы человек увидел её в чате.';
@@ -1041,7 +1050,7 @@ const githubNote = command => {
     'GitHub Pages — статический сайт по адресу https://логин.github.io/репозиторий/. Нужен index.html в корне ветки или в docs/. Веб-игру или сайт сначала собери в docs/ (для Vite: base "./", build.outDir "docs"), пути к файлам — относительные, рядом с index.html положи пустой .nojekyll. Сайт появляется через минуту-две после отправки: так и скажи человеку.'
   ].join('\n')}`;
 };
-const baseNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
+const baseNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}${myPostsNote(command.myPosts)}\n\n${UPDATE_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
 const systemNote = command => `${baseNote(command)}${githubNote(command)}`;
 
 function shotType(bytes) {
@@ -1162,10 +1171,11 @@ async function publishAiUpdate(command, workspace, emitter) {
       capsule = picture[0].url;
     }
   } else if (spec.capsule === '' || spec.capsule === null) capsule = '';
-  const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, capsule, blocks }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const post = !command.project && typeof spec.post === 'string' ? spec.post : undefined;
+  const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, capsule, blocks, post }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.update?.id) return refuse(data.error || 'сайт не ответил');
-  emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited) });
+  emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited), ...(data.linked ? { linked: true } : {}) });
 }
 
 // The AI left .prostim/post.json: the post itself changes — its name, colours, font, pictures and page — or,
@@ -1174,11 +1184,13 @@ const POST_EXTRAS = ['category', 'tags', 'links', 'demo', 'stage', 'platforms', 
 async function publishAiPost(command, workspace, emitter) {
   const taken = await takeAiFile(workspace, POST_FILE);
   if (!taken) return;
-  const creating = !command.project && command.newPost;
+  // A post the AI named ("post") is one of the person's posts, linked to the folder now: it is edited, not made.
+  const naming = !command.project && typeof taken.spec?.post === 'string' && taken.spec.post ? taken.spec.post : '';
+  const creating = !command.project && command.newPost && !naming;
   const refuse = text => emitter.push({ kind: 'notice', text: `${creating ? 'Пост не опубликован' : 'Пост не изменён'}: ${text}` });
   if (taken.error) return refuse(taken.error);
   const { spec } = taken;
-  const body = { taskId: command.taskId };
+  const body = { taskId: command.taskId, ...(naming ? { post: naming } : {}) };
   for (const key of ['title', 'summary', 'description']) if (typeof spec[key] === 'string') body[key] = spec[key];
   if (spec.theme && typeof spec.theme === 'object') body.theme = spec.theme;
   if (creating) for (const key of POST_EXTRAS) if (spec[key] !== undefined) body[key] = spec[key];
@@ -1195,12 +1207,13 @@ async function publishAiPost(command, workspace, emitter) {
     const failed = await uploadBlockImages(command, workspace, body.page);
     if (failed) return refuse(failed);
   }
-  if (Object.keys(body).length === 1) return refuse('в post.json нет полей, которые можно поменять');
+  // Only "post": the folder is just linked to that post.
+  if (!naming && Object.keys(body).length === 1) return refuse('в post.json нет полей, которые можно поменять');
   if (creating && (!body.title || !(body.summary || body.description))) return refuse('у нового поста нужны title и summary');
   const response = await fetch(`${config.server}/api/agent/post`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.project?.id) return refuse(data.error || 'сайт не ответил');
-  emitter.push({ kind: 'update', post: true, ...(data.created ? { created: true } : { edited: true }), title: data.project.title || '', projectId: data.project.id });
+  emitter.push({ kind: 'update', post: true, ...(data.created ? { created: true } : { edited: true }), ...(data.linked ? { linked: true } : {}), title: data.project.title || '', projectId: data.project.id });
 }
 
 // The AI left .prostim/github.json: save a version, push, make a repository on the owner's GitHub, turn on

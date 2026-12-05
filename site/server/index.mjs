@@ -628,6 +628,13 @@ function githubCommand(task, workspace) {
   return { github: { repo, pages: workspace.pages || '', ...(actions ? { actions: true, ready: Boolean(view?.repo), login: view?.login || '', remote: workspace.remote || '', identity: gitIdentity(author) } : {}) } };
 }
 
+// The owner's posts for a folder without one: the project may already be in the feed (posted with «+», not from
+// the folder). Newest first, with whether another folder has the post.
+function ownPostsFor(task, workspace) {
+  return D.projects.filter(item => item.ownerId === task.userId).sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0)).slice(0, 12)
+    .map(item => ({ id: item.id, title: item.title, summary: String(item.summary || '').slice(0, 120), ...(item.workspaceId && item.workspaceId !== workspace.id && D.workspaces[item.workspaceId] ? { otherFolder: D.workspaces[item.workspaceId].name || true } : {}) }));
+}
+
 function deliverTask(task) {
   const workspace = D.workspaces[task.workspaceId];
   const device = workspace && D.devices[workspace.deviceId];
@@ -637,7 +644,7 @@ function deliverTask(task) {
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
   // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
   const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}), ...githubCommand(task, workspace) });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true, myPosts: ownPostsFor(task, workspace) } : {}), ...githubCommand(task, workspace) });
   return true;
 }
 
@@ -2744,14 +2751,31 @@ on('POST', '/api/agent/tasks/:id/images', async ({ device, params, request }) =>
    blocks and cleaning as the author's form, the same notifications, and the same update when `id` is given. */
 const UPDATES_PER_TASK = 3;
 
+// The post a task's AI publishes to: the folder's own; or one of the owner's posts the AI named ("post" in its
+// file — the project is already in the feed, only not linked to this folder), linked to the folder from then on.
+function agentProject(task, workspace, owner, wanted) {
+  const linked = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
+  if (linked || !wanted) return { project: linked || null, linked: false };
+  if (roleFor(workspace, owner.id) !== 'owner') fail(403, 'Связать папку с постом может только её хозяин');
+  if (task.mode === 'read') fail(403, 'В режиме «Анализ» ИИ ничего не публикует');
+  const project = D.projects.find(item => item.id === String(wanted) && item.ownerId === owner.id) || fail(404, 'Такого поста у автора нет');
+  project.workspaceId = workspace.id;
+  db.save();
+  return { project, linked: true };
+}
+
+// Two posts of one author with the same name are one project: letters and digits compared, case aside.
+const titleKey = title => String(title || '').toLowerCase().normalize('NFD').replace(/\p{M}+/gu, '').replace(/[^\p{L}\p{N}]+/gu, '');
+
 on('POST', '/api/agent/updates', async ({ device, body }) => {
   if (!device) fail(401, 'Компьютер не подключён');
   const task = D.tasks[String(body.taskId || '')];
   if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
   const workspace = D.workspaces[task.workspaceId];
   const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
-  const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
-  if (!project) fail(409, 'Эта папка не связана с постом автора — обновление публиковать некуда');
+  if (task.mode === 'read') fail(403, 'В режиме «Анализ» ИИ ничего не публикует');
+  const { project, linked } = agentProject(task, workspace, owner, body.post);
+  if (!project) fail(409, 'Эта папка не связана с постом — обновление публиковать некуда. Сначала сделай пост или свяжи папку с постом проекта');
   const title = cleanText(body.title, 100);
   if (!title) fail(400, 'У обновления нет заголовка');
   const version = cleanText(body.version, 24);
@@ -2777,14 +2801,14 @@ on('POST', '/api/agent/updates', async ({ device, body }) => {
     update.text = text || (update.blocks?.length ? updateTextFromBlocks(update.blocks) : update.text || '');
     update.editedAt = Date.now();
     db.save();
-    return { projectId: project.id, update: { id: update.id, title: update.title, edited: true } };
+    return { projectId: project.id, linked, update: { id: update.id, title: update.title, edited: true } };
   }
   if (Number(task.agentUpdates || 0) >= UPDATES_PER_TASK) fail(429, `Задача уже опубликовала ${UPDATES_PER_TASK} обновления`);
   task.agentUpdates = Number(task.agentUpdates || 0) + 1;
   const capsule = agentCapsule(body.capsule, owner);
   const update = addProjectUpdate(project, owner, { title, version, text, kind: body.kind, capsule, blocks: body.blocks, taskId: task.id, fromAi: true });
   task.publishedUpdate ||= update.id;
-  return { projectId: project.id, update: { id: update.id, title: update.title, kind: update.kind } };
+  return { projectId: project.id, linked, update: { id: update.id, title: update.title, kind: update.kind } };
 });
 
 /* The post itself, rewritten from the chat: title, summary, the colours and the page in blocks. Only fields
@@ -2800,7 +2824,14 @@ on('POST', '/api/agent/post', async ({ device, body, request }) => {
   if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
   const workspace = D.workspaces[task.workspaceId];
   const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
-  const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id);
+  let { project, linked } = agentProject(task, workspace, owner, body.post);
+  // A post with this name is already the author's: it is this project — linked to the folder and edited, never
+  // a second one. A post of another folder with this name is left alone.
+  if (!project && body.title) {
+    const same = D.projects.find(item => item.ownerId === owner.id && titleKey(item.title) && titleKey(item.title) === titleKey(cleanText(body.title, 80)));
+    if (same && same.workspaceId && D.workspaces[same.workspaceId]) fail(409, `У тебя уже есть пост «${same.title}» другой папки — второй такой не создаю. Чтобы вести его отсюда, попроси ИИ публиковать в пост «${same.title}»`);
+    if (same) ({ project, linked } = agentProject(task, workspace, owner, same.id));
+  }
   if (!project) {
     // A new post in the feed, made by the AI from the chat and linked to this folder — one per task.
     if (roleFor(workspace, owner.id) !== 'owner') fail(403, 'Пост в ленту выставляет только хозяин папки');
@@ -2849,7 +2880,7 @@ on('POST', '/api/agent/post', async ({ device, body, request }) => {
   }
   project.updatedAt = Date.now();
   db.save();
-  return { project: { id: project.id, title: project.title } };
+  return { project: { id: project.id, title: project.title }, ...(linked ? { linked: true } : {}) };
 });
 
 on('GET', '/api/shots/:name', async ({ user, params, response }) => {
