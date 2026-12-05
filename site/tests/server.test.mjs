@@ -1632,6 +1632,11 @@ test('cloud per task: the chosen model and level of reasoning, what the task cos
   assert.ok(sheet.models[0].input > 4, 'our price per million is above the list price');
   assert.ok(sheet.usage.some(line => line.id === 'claude-sonnet-5-5' && line.requests === 1 && line.input === 1000));
   assert.equal(sheet.tasks[0].id, made.body.task.id);
+  // The spending dashboard's «by project»: the month's task spend summed per folder.
+  const folderLine = sheet.projects.find(line => line.workspaceId === workspaceId);
+  assert.equal(folderLine.tasks, 1);
+  assert.ok(Math.abs(folderLine.usd - task.cloud.usd) < 1e-4, `the project costs what its tasks cost: ${folderLine.usd} vs ${task.cloud.usd}`);
+  assert.ok(folderLine.folder, 'the project comes with its folder name');
   const broke = await call('NO_CREDIT');
   assert.equal(broke.status, 400);
   assert.equal((await owner('GET', `/api/workspaces/${workspaceId}?chat=${made.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id).cloudIssue, 'credit');

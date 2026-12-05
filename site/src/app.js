@@ -812,18 +812,46 @@ function renderChrome(view, current) {
       : view === 'me' && (!online || me) ? `<span class="top-actions">${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
     topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}<span class="top-title">${escapeHtml(title)}</span>${end}`;
   }
-  const unread = unreadCount();
+  const items = dockItems(view, current, isService);
+  dock.dataset.service = isService ? view : lastService;
+  dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
+    ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}<span class="label">${item.label}</span></button>`
+    : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
+}
+
+// The bottom bar (the left rail on a computer) belongs to the service on screen: the feed keeps its own (home,
+// explore, publish, inbox, profile); ИИ-мир has its projects, connecting, a new project in the middle and the
+// spending dashboard; Steam has its overview, services, an application in the middle and the applications sent.
+// Shared pages (profile, settings) keep the bar of the service they were opened from.
+function dockItems(view, current, isService) {
+  const service = isService ? view : lastService;
+  const page = current?.page || '';
   const profileLabel = online && !me ? 'Войти' : 'Профиль';
-  const items = [
-    ['home', `#/${lastService}`, 'Главная', 'home', isService],
-    ['search', '#/search', 'Обзор', 'search', view === 'search'],
-    ['publish'],
-    ['inbox', '#/inbox', 'Входящие', 'inbox', view === 'inbox', unread],
-    ['me', '#/me', profileLabel, 'user', view === 'me']
+  if (service === 'ai') {
+    return [
+      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && !page },
+      { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
+      { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
+      { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс облака', icon: 'chart' },
+      { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
+    ];
+  }
+  if (service === 'steam') {
+    return [
+      { id: 'home', href: '#/steam', label: 'Главная', icon: 'home', active: view === 'steam' && !page },
+      { id: 'services', href: '#/steam/services', label: 'Услуги', icon: 'briefcase', active: view === 'steam' && page === 'services' },
+      { button: 'application', center: true, label: 'Заявка', aria: 'Подать заявку в Steam', icon: 'plus' },
+      { id: 'applications', href: '#/me/applications', label: 'Мои заявки', icon: 'doc', active: view === 'me' && page === 'applications' },
+      { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' && page !== 'applications' }
+    ];
+  }
+  return [
+    { id: 'home', href: `#/${lastService}`, label: 'Главная', icon: 'home', active: isService, home: true },
+    { id: 'search', href: '#/search', label: 'Обзор', icon: 'search', active: view === 'search' },
+    { button: 'publish', center: true, label: 'Опубликовать', aria: 'Опубликовать проект', icon: 'plus' },
+    { id: 'inbox', href: '#/inbox', label: 'Входящие', icon: 'inbox', active: view === 'inbox', badge: unreadCount() },
+    { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
   ];
-  dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(([id, href, label, iconName, active, badge]) => id === 'publish'
-    ? `<button class="dock-item dock-publish" data-action="publish" aria-label="Опубликовать проект">${icon('plus')}<span class="label">Опубликовать</span></button>`
-    : `<a class="dock-item ${active ? 'active' : ''}" href="${href}" ${active ? 'aria-current="page"' : ''} ${id === 'home' ? 'data-action="home"' : ''}>${id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(iconName)}<span class="label">${label}</span>${badge ? `<i class="badge" aria-label="Непрочитанных: ${badge}">${badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
 }
 
 let servicesBarX = null;
@@ -3984,8 +4012,9 @@ function fileIcon(path) {
   return 'code';
 }
 
+// Projects and connecting live in ИИ-мир's bottom bar now; only the local copy keeps tabs, for its editor.
 function aiNav(active) {
-  return subnav('ai', [['', 'Проекты'], ['connect', 'Подключить'], ...(online ? [] : [['editor', 'Редактор']])], active);
+  return online ? '' : subnav('ai', [['', 'Проекты'], ['connect', 'Подключить'], ['editor', 'Редактор']], active);
 }
 
 // Coming back to ИИ-мир from the feed or Steam: what changed meanwhile (a cloud computer that came up, a
@@ -4044,13 +4073,20 @@ async function refreshCloudSpend() {
   document.querySelectorAll?.('.cloud-chip span').forEach(chip => { chip.textContent = moneyText(cloudMonthUsd(remote.cloud)); });
 }
 
-// The cloud this month: what was spent and on what, prices per million tokens, the balance and the last tasks.
+// ИИ-мир's spending dashboard: the balance and the month at a glance, then what the cloud spent on — by model and
+// by project — the last tasks, and the prices folded away. On a computer it slides in from the side, on a phone it
+// is a sheet from the bottom. Opened from the bar («Расходы»), the engines sheet and the cloud chip.
 async function openCloudUsage() {
-  if (!online || !me) return;
-  showDialog(`<div class="sheet-body usage-sheet"><h2 id="modal-title">Расход облака</h2><div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div></div>`, { kind: 'cloud-usage' });
+  if (needLogin('Войди, чтобы видеть расходы и баланс') || !online) return;
+  showDialog(`<div class="sheet-body usage-sheet spend"><h2 id="modal-title">Расходы</h2><div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div></div>`, { kind: 'cloud-usage', side: true });
   let cloud = remote?.cloud;
   try { cloud = (await apiCall('GET', '/api/cloud')).cloud; if (remote) remote.cloud = cloud; } catch {}
   if (!modal.open || dialogContext?.kind !== 'cloud-usage') return;
+  const body = modal.querySelector?.('.usage-sheet');
+  if (body) body.innerHTML = spendHtml(cloud);
+}
+
+function spendHtml(cloud) {
   const monthName = new Date().toLocaleDateString(uiLocale(), { month: 'long' });
   const usage = cloud?.usage || [];
   const ours = usage.reduce((sum, line) => sum + line.usd, 0);
@@ -4058,23 +4094,35 @@ async function openCloudUsage() {
   const total = { input: 0, output: 0, cacheRead: 0, requests: 0 };
   for (const line of usage) { total.input += line.input + line.cacheWrite; total.output += line.output; total.cacheRead += line.cacheRead; total.requests += line.requests; }
   const plusShare = cloud?.limitUsd ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
-  const cards = [
-    [icon('coins'), 'Потрачено', moneyText(ours), `в ${monthName} · по ценам облака`],
-    ...(cloud?.limitUsd ? [[icon('crown'), cloud.plus ? 'Из Плюса' : 'Бесплатно', `${plusShare}%`, `включено в месяц · дальше списывается с баланса`]] : []),
-    [icon('sparkle'), 'Баланс', moneyText(cloud?.balanceUsd), cloud?.topup ? '<button class="text-link inline" data-action="cloud-topup">пополнить</button>' : 'на оплату облака'],
-    ...(own ? [[icon('lock'), 'Свой ключ', moneyText(own), 'платишь провайдеру напрямую']] : [])
-  ].map(([mark, label, value, hint]) => `<div class="usage-card">${mark}<small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
-  const rows = usage.length ? `<table class="usage-table"><thead><tr><th>Модель</th><th>Запросов</th><th>Вход</th><th>Выход</th><th>Из кэша</th><th>Стоимость</th></tr></thead><tbody>${usage.map(line => `<tr><td>${escapeHtml(shortModel(line.name))}</td><td>${line.requests}</td><td>${tokensText(line.input + line.cacheWrite)}</td><td>${tokensText(line.output)}</td><td>${tokensText(line.cacheRead)}</td><td>${moneyText(line.usd + line.ownUsd)}${line.ownUsd && !line.usd ? '<small> свой ключ</small>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td>Всего</td><td>${total.requests}</td><td>${tokensText(total.input)}</td><td>${tokensText(total.output)}</td><td>${tokensText(total.cacheRead)}</td><td>${moneyText(ours + own)}</td></tr></tfoot></table>` : '<p class="muted-line">В этом месяце облако ещё не работало.</p>';
+  const plusLine = cloud?.limitUsd ? `<div class="spend-plus"><span><b>${icon('crown')} ${cloud.plus ? 'Из Плюса' : 'Бесплатно'}</b><small>${moneyText(cloud.usedUsd)} из ${moneyText(cloud.limitUsd)} в месяц — дальше с баланса</small></span><i class="spend-meter" style="--p:${plusShare}%" role="img" aria-label="Использовано ${plusShare}%"></i></div>` : '';
+  const balance = `<section class="spend-balance"><div class="spend-balance-top"><span><small>Баланс облака</small><b>${moneyText(cloud?.balanceUsd)}</b></span>${cloud?.topup ? `<button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('coins')} Пополнить</button>` : ''}</div>${plusLine}</section>`;
+  const kpis = [['Потрачено', moneyText(ours), `за ${monthName}`], ...(own ? [['Свой ключ', moneyText(own), 'платишь провайдеру']] : []), ['Запросов', String(total.requests), `${tokensText(total.input + total.output)} токенов`]]
+    .map(([label, value, hint]) => `<div class="spend-kpi"><small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
+  // A row per model or project: the name, what it cost, and a bar against the biggest one.
+  const rowsHtml = lines => {
+    const top = Math.max(...lines.map(line => line.value), 0.0001);
+    return lines.map(line => {
+      const inner = `<span class="spend-name"><b>${escapeHtml(line.name)}</b><small>${escapeHtml(line.sub)}</small></span><em>${moneyText(line.value)}</em><i class="spend-bar" style="--w:${Math.max(2, Math.round((line.value / top) * 100))}%" aria-hidden="true"></i>`;
+      return line.href ? `<a class="spend-row" href="${line.href}" data-action="close-modal">${inner}</a>` : `<div class="spend-row">${inner}</div>`;
+    }).join('');
+  };
+  const byModel = usage.map(line => ({ name: shortModel(line.name), value: line.usd + line.ownUsd, sub: [`${line.requests} ${plural(line.requests, 'запрос', 'запроса', 'запросов')}`, `${tokensText(line.input + line.cacheWrite + line.output)} токенов`, line.ownUsd && !line.usd ? 'свой ключ' : ''].filter(Boolean).join(' · ') }));
+  const projects = (cloud?.projects || []).map(line => ({ name: line.folder || 'Проект', value: line.usd + line.ownUsd, href: `#/ai/w/${encodeURIComponent(line.workspaceId)}`, sub: [`${line.tasks} ${plural(line.tasks, 'задача', 'задачи', 'задач')}`, `${tokensText(line.input + line.output)} токенов`, line.ownUsd && !line.usd ? 'свой ключ' : ''].filter(Boolean).join(' · ') }));
+  // What no project's tasks account for: the chat and key checks.
+  const rest = ours + own - projects.reduce((sum, line) => sum + line.value, 0);
+  if (projects.length && rest > 0.005) projects.push({ name: 'Вне проектов', value: rest, sub: 'чат и проверки ключей' });
+  const tasks = (cloud?.tasks || []).map(task => `<a class="usage-task" href="#/ai/w/${encodeURIComponent(task.workspaceId)}" data-action="close-modal"><span><b>${escapeHtml(task.prompt || 'Задача')}</b><small>${escapeHtml([task.folder, shortModel(task.model), effortNames[task.effort] ? effortNames[task.effort].toLowerCase() : '', `${tokensText(task.input + task.output)} токенов`, timeAgo(task.at)].filter(Boolean).join(' · '))}</small></span><em>${moneyText(task.usd)}</em></a>`).join('');
+  const table = usage.length ? `<table class="usage-table"><thead><tr><th>Модель</th><th>Запросов</th><th>Вход</th><th>Выход</th><th>Из кэша</th><th>Стоимость</th></tr></thead><tbody>${usage.map(line => `<tr><td>${escapeHtml(shortModel(line.name))}</td><td>${line.requests}</td><td>${tokensText(line.input + line.cacheWrite)}</td><td>${tokensText(line.output)}</td><td>${tokensText(line.cacheRead)}</td><td>${moneyText(line.usd + line.ownUsd)}${line.ownUsd && !line.usd ? '<small> свой ключ</small>' : ''}</td></tr>`).join('')}</tbody><tfoot><tr><td>Всего</td><td>${total.requests}</td><td>${tokensText(total.input)}</td><td>${tokensText(total.output)}</td><td>${tokensText(total.cacheRead)}</td><td>${moneyText(ours + own)}</td></tr></tfoot></table>` : '';
   // Claude's models and GPT in one table; a row on a person's own key shows the provider's price.
   const chatPriced = Object.values(cloud?.chat || {}).filter(item => item.available).flatMap(item => (item.models || []).filter(model => model.input !== undefined).slice(0, 3).map(model => ({ name: model.name, input: model.input, output: model.output, cacheRead: model.cacheRead, cacheWrite: null, own: item.own })));
   const priced = [...(cloud?.models || []), ...(cloud?.gptModels || []), ...chatPriced];
   const ownKey = priced.some(item => item.own);
   const cell = value => (value === null || value === undefined ? '—' : `$${value}`);
   const prices = priced.length ? `<table class="usage-table prices"><thead><tr><th>Модель</th><th>Вход</th><th>Выход</th><th>Чтение кэша</th><th>Запись в кэш</th></tr></thead><tbody>${priced.map(item => `<tr><td>${escapeHtml(shortModel(item.name))}${item.own ? ' <small>свой ключ</small>' : ''}</td><td>${cell(item.input)}</td><td>${cell(item.output)}</td><td>${cell(item.cacheRead)}</td><td>${cell(item.cacheWrite)}</td></tr>`).join('')}</tbody></table><p class="hub-hint">Цены за миллион токенов${ownKey ? '. Строки «свой ключ» — цены провайдера: деньги списывает он, а не облако.' : ', с наценкой облака.'} Повторно прочитанный контекст (кэш) стоит в разы дешевле обычного входа; у GPT запись в кэш бесплатна. Чем выше уровень рассуждений, тем больше выходных токенов и выше цена задачи.</p>` : '';
-  const tasks = (cloud?.tasks || []).map(task => `<a class="usage-task" href="#/ai/w/${encodeURIComponent(task.workspaceId)}" data-action="close-modal"><span><b>${escapeHtml(task.prompt || 'Задача')}</b><small>${escapeHtml([task.folder, shortModel(task.model), effortNames[task.effort] ? effortNames[task.effort].toLowerCase() : '', `${tokensText(task.input + task.output)} токенов`, timeAgo(task.at)].filter(Boolean).join(' · '))}</small></span><em>${moneyText(task.usd)}</em></a>`).join('');
   const paused = cloud?.paused?.claude || cloud?.paused?.gpt ? `<p class="run-issue">${icon('coins')}<span><b>Облако на паузе:</b> у ключа сервиса закончились деньги у ${cloud.paused.claude ? 'Anthropic' : 'OpenAI'}. Это не твой баланс.</span></p>` : '';
-  const body = modal.querySelector?.('.usage-sheet');
-  if (body) body.innerHTML = `<h2 id="modal-title">Расход облака</h2><p class="hub-hint">Сколько облако dotop потратило в ${monthName}, на какие модели и задачи. Сначала тратится то, что включено в Плюс, потом — баланс.</p>${paused}<div class="usage-cards">${cards}</div><h3 class="set-title">По моделям</h3>${rows}${prices ? `<h3 class="set-title">Цены</h3>${prices}` : ''}${tasks ? `<h3 class="set-title">Последние задачи</h3><div class="usage-tasks">${tasks}</div>` : ''}`;
+  const empty = usage.length ? '' : `<div class="spend-empty">${icon('chart')}<p>В этом месяце облако ещё не работало. Поставь задачу в проекте — здесь появится, на какие модели и проекты ушли деньги.</p></div>`;
+  const section = (title, html) => (html ? `<h3 class="set-title">${title}</h3>${html}` : '');
+  return `<h2 id="modal-title">Расходы</h2><p class="hub-hint">Облако dotop за ${monthName}: сначала тратится то, что включено в Плюс, потом — баланс.</p>${paused}${balance}<div class="spend-kpis">${kpis}</div>${empty}${section('По моделям', byModel.length ? `<div class="spend-rows">${rowsHtml(byModel)}</div>` : '')}${section('По проектам', projects.length ? `<div class="spend-rows">${rowsHtml(projects)}</div>` : '')}${section('Последние задачи', tasks ? `<div class="usage-tasks">${tasks}</div>` : '')}${table ? `<details class="spend-more"><summary>Подробно: токены по моделям</summary>${table}</details>` : ''}${prices ? `<details class="spend-more"><summary>Цены за 1 млн токенов</summary>${prices}</details>` : ''}`;
 }
 
 // What this computer can run and, for everything it cannot, why and what to do.
@@ -5633,6 +5681,7 @@ function showDialog(content, context = null) {
   dialogContext = context;
   modal.dataset.kind = context?.kind || '';
   delete modal.dataset.topupView;
+  modal.classList?.toggle?.('side', Boolean(context?.side));
   modal.innerHTML = `<div class="grabber" aria-hidden="true"></div><button class="modal-close" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>${content}`;
   // A post opens at full height. On a phone a swipe down drops it to 70%, the next one closes it; a post
   // that re-renders while open keeps where it was.
@@ -8948,8 +8997,9 @@ function closeAnimated() {
   modal.classList.add('sheet-closing');
   muteFeedWheel(1000);
   const phone = isPhone();
+  const side = !phone && modal.classList.contains('side');
   modal.style.transition = phone ? 'transform .24s var(--ease)' : 'transform .18s ease-in, opacity .18s ease-in';
-  modal.style.transform = phone ? `translateY(${innerHeight}px)` : 'translateY(18px) scale(.98)';
+  modal.style.transform = phone ? `translateY(${innerHeight}px)` : side ? 'translateX(48px)' : 'translateY(18px) scale(.98)';
   if (!phone) modal.style.opacity = '0';
   setTimeout(() => {
     if (!modal.classList.contains('sheet-closing')) return;

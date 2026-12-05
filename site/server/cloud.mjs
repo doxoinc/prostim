@@ -343,7 +343,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
       balanceUsd: Math.max(0, round(balanceOf(user), 2)), paidUsd: round(entry.paidUsd || 0, 2),
       includedUsd: round(ours(limits.plus()), 2), trialUsd: round(ours(limits.trial()), 2), prices: priceList(), catalog: catalog(),
       own: ownView(user.id), ownRequests: entry.ownRequests || 0, ownUsd: Math.round((entry.ownUsd || 0) * 100) / 100,
-      models: modelList(user.id), gptModels: gptModelList(user.id), chat: chatView(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id),
+      models: modelList(user.id), gptModels: gptModelList(user.id), chat: chatView(user.id), efforts: CLOUD_EFFORTS, usage: usageLines(entry), tasks: recentTasks(user.id), projects: projectSpend(user.id),
       paused: { claude: outOfCredit('claude'), gpt: outOfCredit('gpt'), deepseek: outOfCredit('deepseek'), gemini: outOfCredit('gemini') }
     };
   }
@@ -443,6 +443,23 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const since = Date.parse(`${month()}-01T00:00:00Z`);
     return Object.values(D.tasks || {}).filter(task => task.userId === userId && task.cloud && task.createdAt >= since).sort((left, right) => right.createdAt - left.createdAt).slice(0, 12)
       .map(task => ({ id: task.id, workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', prompt: String(task.prompt || '').split('\n')[0].slice(0, 90), model: MODEL_NAMES[task.cloud.model] || chatNames[task.cloud.model] || task.cloud.model || '', effort: task.effort || '', usd: round(task.cloud.usd, 4), input: task.cloud.input, output: task.cloud.output, own: Boolean(task.cloud.own), at: task.createdAt }));
+  }
+
+  // This month's cloud spend by project (the folder its tasks ran in), for the spending dashboard: what each one
+  // cost on the cloud and on the person's own key, how many tasks and tokens.
+  function projectSpend(userId) {
+    const since = Date.parse(`${month()}-01T00:00:00Z`);
+    const lines = new Map();
+    for (const task of Object.values(D.tasks || {})) {
+      if (task.userId !== userId || !task.cloud || task.createdAt < since) continue;
+      const line = lines.get(task.workspaceId) || { workspaceId: task.workspaceId, folder: D.workspaces?.[task.workspaceId]?.name || '', usd: 0, ownUsd: 0, tasks: 0, input: 0, output: 0 };
+      if (task.cloud.own) line.ownUsd += Number(task.cloud.usd) || 0; else line.usd += Number(task.cloud.usd) || 0;
+      line.tasks += 1;
+      line.input += Number(task.cloud.input) || 0;
+      line.output += Number(task.cloud.output) || 0;
+      lines.set(task.workspaceId, line);
+    }
+    return [...lines.values()].map(line => ({ ...line, usd: round(line.usd, 4), ownUsd: round(line.ownUsd, 4) })).sort((left, right) => (right.usd + right.ownUsd) - (left.usd + left.ownUsd));
   }
 
   // Every model the balance can pay for, by family, at our prices per million tokens; «ready» — dotop's own key
