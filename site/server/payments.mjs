@@ -50,10 +50,17 @@ const base = {
 const cents = amount => (Math.round(amount * 100) / 100).toFixed(2);
 const enough = (paid, asked) => Number(paid) + 0.005 >= Number(asked);
 
+// The provider's own words about a refusal ({ message }, { error }, a list of them), short, for the log and admins.
+function providerReason(data) {
+  const pick = value => (Array.isArray(value) ? value.map(pick).filter(Boolean).join('; ') : value && typeof value === 'object' ? pick(value.message || value.description || value.error || value.detail) : String(value || ''));
+  const text = pick(data?.message || data?.error || data?.description || data?.detail || data?.errors).replace(/\s+/g, ' ').trim();
+  return text ? `: ${text.slice(0, 240)}` : '';
+}
+
 async function call(url, options, who) {
   const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(20000) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(`${who} ответил ${response.status}`), { status: response.status, data });
+  if (!response.ok) throw Object.assign(new Error(`${who} ответил ${response.status}${providerReason(data)}`), { status: response.status, data });
   return data;
 }
 

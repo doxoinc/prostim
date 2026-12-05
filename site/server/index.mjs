@@ -1124,7 +1124,8 @@ async function startPayment(request, user, { kind, amount, description, title = 
       Object.assign(payment, await createProviderPayment(payment.method, payment, { returnUrl: `${origin}/?payment=${payment.id}${back}`, origin }));
     } catch (error) {
       console.error(`payment ${payment.method}:`, error.message);
-      fail(502, 'Платёжный сервис не ответил, попробуй ещё раз или выбери другой способ');
+      // An admin sees what the service said, to fix the setup without the server log; others get the plain words.
+      fail(502, admin.isAdmin(user) ? `Платёжный сервис отказал: ${error.message}` : 'Платёжный сервис не ответил, попробуй ещё раз или выбери другой способ');
     }
   }
   D.payments[payment.id] = payment;
