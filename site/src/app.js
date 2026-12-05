@@ -151,12 +151,20 @@ const canReachServer = typeof fetch === 'function' && /^https?:$/.test(globalThi
 const TAB_ID = `t${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 
 async function apiCall(method, path, body) {
-  const response = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
-    body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
+    });
+  } catch {
+    // No answer at all: the browser's own words («Failed to fetch», «Load failed») mean nothing to a person.
+    const error = new Error(globalThis.navigator?.onLine === false ? 'Нет интернета — проверь связь' : 'Нет связи с сервером — попробуй ещё раз');
+    error.status = 0;
+    throw error;
+  }
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok) {
@@ -8880,6 +8888,14 @@ window.addEventListener('hashchange', event => {
 document.addEventListener('error', event => {
   if (event.target.matches?.('.scene.photo img')) event.target.parentElement.classList.add('image-unavailable');
 }, true);
+// The connection drops and comes back: a word about it instead of taps that fail one by one, and on its return
+// the screen catches up with what happened meanwhile.
+globalThis.addEventListener?.('offline', () => toast('Нет интернета — всё обновится, когда связь вернётся'));
+globalThis.addEventListener?.('online', () => {
+  toast('Связь вернулась');
+  if (online && me) syncAll();
+});
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     endView();
