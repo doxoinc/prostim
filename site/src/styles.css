@@ -793,6 +793,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .tstep.posted > .i { color: var(--accent); }
 .tstep.posted b { display: block; margin-top: 2px; font-size: 14.5px; }
 .tstep.posted .fix-link { margin-top: 6px; }
+.tstep.posted a.fix-link { text-decoration: none; }
 .tstep.meta { color: var(--dim); font-size: 12px; font-weight: 650; padding-top: 4px; padding-bottom: 4px; }
 .tstep.meta > .i { font-size: 14px; margin-top: 1px; }
 /* Steps as in Claude Code and Codex: a tool call is one line (what, with what, +/− lines, how it went) and its

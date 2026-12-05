@@ -88,3 +88,16 @@ test('avatar ring colours: ten tiers, a glow from level 5, a shimmer from 14, a 
   assert.equal(levelTier(0).tier, 1, 'missing levels count as the first');
   assert.equal(levelTier(10).to, 13);
 });
+
+test('what the AI did with GitHub from the chat shows as a step: the repository, the push, Pages and the demo', () => {
+  const made = runBlocks({ id: 'gh1', status: 'done', events: [{ kind: 'github', created: true, private: false, committed: true, pushed: true, url: 'https://github.com/octo/kosmo', fullName: 'octo/kosmo', pages: 'https://octo.github.io/kosmo/', demo: true, projectId: 'p1' }] })[0].html;
+  assert.match(made, /Создан публичный репозиторий на GitHub/);
+  assert.match(made, /<b>octo\/kosmo<\/b>/);
+  assert.match(made, /Сайт на GitHub Pages появится через минуту-две/);
+  assert.match(made, /<a class="fix-link" href="https:\/\/github\.com\/octo\/kosmo" target="_blank" rel="noopener">Репозиторий<\/a>/);
+  assert.match(made, /href="https:\/\/octo\.github\.io\/kosmo\/"[^>]*>Открыть сайт/);
+  assert.match(made, /data-action="open-project" data-id="p1">Открыть пост/);
+  const pushed = runBlocks({ id: 'gh2', status: 'done', events: [{ kind: 'github', committed: true, pushed: true, url: 'javascript:alert(1)' }] })[0].html;
+  assert.match(pushed, /Отправлено на GitHub/);
+  assert.doesNotMatch(pushed, /javascript:/, 'only GitHub addresses become links');
+});

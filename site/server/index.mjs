@@ -617,6 +617,17 @@ function agentPage(project) {
   return page;
 }
 
+// GitHub for the task's AI: the folder's repository and Pages; for the owner's task outside «Анализ» also whether
+// the owner's GitHub is connected, so the AI can ask dotop to save, push, make a repository and turn on Pages.
+function githubCommand(task, workspace) {
+  const repo = githubRepoOf(workspace.remote) ? workspace.remote : '';
+  const actions = task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
+  if (!repo && !actions) return {};
+  const author = D.users[task.userId];
+  const view = githubView(author);
+  return { github: { repo, pages: workspace.pages || '', ...(actions ? { actions: true, ready: Boolean(view?.repo), login: view?.login || '', remote: workspace.remote || '', identity: gitIdentity(author) } : {}) } };
+}
+
 function deliverTask(task) {
   const workspace = D.workspaces[task.workspaceId];
   const device = workspace && D.devices[workspace.deviceId];
@@ -626,7 +637,7 @@ function deliverTask(task) {
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
   // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
   const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}), ...(githubRepoOf(workspace.remote) ? { github: { repo: workspace.remote, pages: workspace.pages || '' } } : {}) });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}), ...githubCommand(task, workspace) });
   return true;
 }
 
@@ -1048,6 +1059,13 @@ const isCloudDevice = device => Boolean(device && (device.cloud || device.platfo
 // Who commits: GitHub's private address when GitHub is connected (commits count on the profile), else dotop's.
 const gitIdentity = person => ({ name: cleanText(person?.name, 60) || person?.handle || 'dotop', email: person?.github?.id && person?.github?.login ? `${person.github.id}+${person.github.login}@users.noreply.github.com` : `${person?.handle || 'user'}@users.noreply.dotop.app` });
 
+// A repository name from the project's name: Cyrillic in Latin letters, the rest as GitHub allows.
+const cyrillicLatin = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' };
+const repoNameOf = name => String(name || '').replace(/[а-яёіїєґ]/gi, letter => {
+  const latin = cyrillicLatin[letter.toLowerCase()] ?? '';
+  return letter === letter.toLowerCase() ? latin : latin.charAt(0).toUpperCase() + latin.slice(1);
+}).normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 90) || 'project';
+
 async function githubApi(person, method, apiPath, body) {
   const secret = githubToken(person) || fail(409, 'Сначала подключи GitHub');
   const response = await fetch(`${githubApiBase()}${apiPath}`, { method, headers: { Authorization: `Bearer ${secret}`, Accept: 'application/vnd.github+json', 'User-Agent': 'dotop', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) }).catch(() => null);
@@ -1055,6 +1073,41 @@ async function githubApi(person, method, apiPath, body) {
   const data = await response.json().catch(() => ({}));
   if (response.status === 401) { delete person.github; db.save(); fail(409, 'GitHub отозвал доступ — подключи его снова'); }
   return { status: response.status, data };
+}
+
+// A new repository on the person's GitHub for this folder (the push is the computer's).
+async function createGithubRepo(person, workspace, { name, private: closed, description } = {}) {
+  const view = githubView(person);
+  if (!view) fail(409, 'Сначала подключи GitHub');
+  if (!view.repo) fail(409, 'Подключи GitHub ещё раз и разреши доступ к репозиториям');
+  if (githubRepoOf(workspace.remote)) fail(409, 'Проект уже на GitHub');
+  const slug = repoNameOf(name || workspace.name);
+  const made = await githubApi(person, 'POST', '/user/repos', { name: slug, private: closed === true, description: cleanText(description, 300), auto_init: false });
+  if (made.status === 422) fail(409, `На GitHub уже есть ${view.login}/${slug} — выбери другое имя`);
+  if (made.status >= 300 || !made.data.clone_url) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'GitHub не создал репозиторий');
+  return { url: made.data.html_url, cloneUrl: made.data.clone_url, fullName: made.data.full_name, private: Boolean(made.data.private) };
+}
+
+// GitHub Pages from the branch: its root or docs/ (where a build goes). `where` empty keeps what is set already.
+async function enableGithubPages(person, workspace, where = '') {
+  const repo = githubRepoOf(workspace.remote) || fail(409, 'Проект ещё не на GitHub');
+  const base = `/repos/${encodeURIComponent(repo[0])}/${encodeURIComponent(repo[1])}/pages`;
+  const source = { branch: workspace.branch || 'main', path: where || '/' };
+  let made = await githubApi(person, 'POST', base, { source });
+  if (made.status === 409) {
+    made = await githubApi(person, 'GET', base);
+    if (where && made.status < 300 && (made.data.source?.path !== where || made.data.source?.branch !== source.branch)) {
+      await githubApi(person, 'PUT', base, { source });
+      made = await githubApi(person, 'GET', base);
+    }
+  }
+  if (made.status === 422) fail(409, /plan|private/i.test(made.data.message || '') ? 'Pages у приватного репозитория — только на платном GitHub: сделай репозиторий публичным' : `GitHub: ${made.data.message || 'Pages не включились'}`);
+  if (made.status === 404) fail(404, 'GitHub не нашёл репозиторий или у тебя нет прав на него');
+  if (made.status >= 300) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'Pages не включились');
+  workspace.pages = made.data.html_url || `https://${repo[0].toLowerCase()}.github.io/${repo[1]}/`;
+  db.save();
+  pushTo(workspaceAudience(workspace), 'workspaces', {});
+  return workspace.pages;
 }
 
 on('GET', '/api/github/connect', async ({ request, response, user, query }) => {
@@ -1143,34 +1196,64 @@ on('POST', '/api/workspaces/:id/git/:action', async ({ user, params, body }) => 
 on('POST', '/api/workspaces/:id/github/create', async ({ user, params, body }) => {
   needUser(user);
   const { workspace, device } = requireWorkspace(params.id, user, 'owner');
-  const view = githubView(user);
-  if (!view) fail(409, 'Сначала подключи GitHub');
-  if (!view.repo) fail(409, 'Подключи GitHub ещё раз и разреши доступ к репозиториям');
+  if (!githubView(user)) fail(409, 'Сначала подключи GitHub');
   if (githubRepoOf(workspace.remote)) fail(409, 'Проект уже на GitHub');
   if (!versionAtLeast(device?.version, GIT_SYNC_AGENT)) fail(409, `Нужен агент ${GIT_SYNC_AGENT} или новее: обнови агент на компьютере (облачный ПК обновится при перезапуске)`);
-  const name = String(body.name || workspace.name || 'project').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 90) || 'project';
-  const made = await githubApi(user, 'POST', '/user/repos', { name, private: body.private === true, description: cleanText(body.description, 300), auto_init: false });
-  if (made.status === 422) fail(409, `На GitHub уже есть ${view.login}/${name} — выбери другое имя`);
-  if (made.status >= 300 || !made.data.clone_url) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'GitHub не создал репозиторий');
-  const git = await gitSync(workspace, device, user, 'publish', { url: made.data.clone_url, message: cleanText(body.message, 200) || 'Первая версия из dotop' });
-  return { repo: { url: made.data.html_url, fullName: made.data.full_name, private: Boolean(made.data.private) }, git };
+  const repo = await createGithubRepo(user, workspace, body);
+  const git = await gitSync(workspace, device, user, 'publish', { url: repo.cloneUrl, message: cleanText(body.message, 200) || 'Первая версия из dotop' });
+  return { repo: { url: repo.url, fullName: repo.fullName, private: repo.private }, git };
 });
 
 // GitHub Pages: the repository's branch as a site, so a web game plays in the browser.
-on('POST', '/api/workspaces/:id/github/pages', async ({ user, params }) => {
+on('POST', '/api/workspaces/:id/github/pages', async ({ user, params, body }) => {
   needUser(user);
   const { workspace } = requireWorkspace(params.id, user, 'owner');
-  const repo = githubRepoOf(workspace.remote) || fail(409, 'Проект ещё не на GitHub');
-  const base = `/repos/${encodeURIComponent(repo[0])}/${encodeURIComponent(repo[1])}/pages`;
-  let made = await githubApi(user, 'POST', base, { source: { branch: workspace.branch || 'main', path: '/' } });
-  if (made.status === 409) made = await githubApi(user, 'GET', base);
-  if (made.status === 422) fail(409, /plan|private/i.test(made.data.message || '') ? 'Pages у приватного репозитория — только на платном GitHub: сделай репозиторий публичным' : `GitHub: ${made.data.message || 'Pages не включились'}`);
-  if (made.status === 404) fail(404, 'GitHub не нашёл репозиторий или у тебя нет прав на него');
-  if (made.status >= 300) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'Pages не включились');
-  workspace.pages = made.data.html_url || `https://${repo[0].toLowerCase()}.github.io/${repo[1]}/`;
+  return { url: await enableGithubPages(user, workspace, ['/', '/docs'].includes(body.path) ? body.path : '') };
+});
+
+/* The AI does the same from the chat: it leaves .prostim/github.json, and after the task the agent asks for these
+   short steps — the token for its own push, a new repository, Pages (and the post's web demo) — while the push,
+   which may be long, runs on the computer. Only a task of the folder's owner, not in «Анализ». */
+function githubTask(device, body) {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const task = D.tasks[String(body.taskId || '')];
+  const workspace = task && D.workspaces[task.workspaceId];
+  if (!workspace || workspace.deviceId !== device.id) fail(404, 'Задача не найдена');
+  const owner = D.users[task.userId] || fail(403, 'У задачи нет автора');
+  if (roleFor(workspace, owner.id) !== 'owner') fail(403, 'С GitHub из чата работает только хозяин папки');
+  if (task.mode === 'read') fail(403, 'В режиме «Анализ» ИИ ничего не отправляет');
+  if (Date.now() - (task.createdAt || 0) > 12 * 3600 * 1000) fail(410, 'Задача слишком старая');
+  const view = githubView(owner);
+  if (!view) fail(409, 'GitHub не подключён к dotop — подключи его на вкладке «Изменения» проекта');
+  if (!view.repo) fail(409, 'GitHub подключён только для входа — разреши доступ к репозиториям на вкладке «Изменения» проекта');
+  return { task, workspace, owner };
+}
+
+on('POST', '/api/agent/github/access', async ({ device, body }) => {
+  const { workspace, owner } = githubTask(device, body);
+  return { token: githubToken(owner), identity: gitIdentity(owner), login: owner.github.login, repo: githubRepoOf(workspace.remote) ? workspace.remote : '' };
+});
+
+on('POST', '/api/agent/github/repo', async ({ device, body }) => {
+  const { task, workspace, owner } = githubTask(device, body);
+  if (task.agentRepo) fail(429, 'Задача уже создала репозиторий');
+  const repo = await createGithubRepo(owner, workspace, body);
+  task.agentRepo = repo.fullName;
+  // The folder is on GitHub from now on: Pages can follow right after the push.
+  workspace.remote = repo.url;
+  workspace.isGit = true;
   db.save();
   pushTo(workspaceAudience(workspace), 'workspaces', {});
-  return { url: workspace.pages };
+  return { repo };
+});
+
+on('POST', '/api/agent/github/pages', async ({ device, body, request }) => {
+  const { workspace, owner } = githubTask(device, body);
+  const url = await enableGithubPages(owner, workspace, ['/', '/docs'].includes(body.path) ? body.path : '');
+  // The address as the web demo of the folder's post.
+  const project = body.demo ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === owner.id) : null;
+  if (project) applyDemo(project, cleanDemoUrl(url) || url, owner, request);
+  return { url, projectId: project?.id || '' };
 });
 
 function freshSignIn(request) {
@@ -3569,7 +3652,11 @@ on('POST', '/api/projects/:id/demo', async ({ request, user, params, body }) => 
     db.save();
     return { project: projectView(project, user.id) };
   }
-  const url = cleanDemoUrl(body.url) || fail(400, 'Нужна ссылка https:// на веб-версию');
+  applyDemo(project, cleanDemoUrl(body.url) || fail(400, 'Нужна ссылка https:// на веб-версию'), user, request);
+  return { project: projectView(project, user.id) };
+});
+
+function applyDemo(project, url, user, request) {
   const changed = project.demo !== url;
   project.demo = url;
   delete project.demoBlocked;
@@ -3577,8 +3664,7 @@ on('POST', '/api/projects/:id/demo', async ({ request, user, params, body }) => 
   checkDemo(project, request);
   if (changed) for (const id of project.watchers || []) notifier.notify(id, { type: 'update', actorId: user.id, projectId: project.id, snippet: 'новая версия демо — можно играть в браузере', url: `/#/project/${project.id}` });
   db.save();
-  return { project: projectView(project, user.id) };
-});
+}
 
 on('POST', '/api/projects/:id/digest-task', async ({ user, params, body }) => {
   needUser(user);

@@ -44,7 +44,8 @@ function startMock() {
         const full = `octo/${call.body.name}`;
         return json({ full_name: full, html_url: `https://github.com/${full}`, clone_url: `https://github.com/${full}.git`, private: call.body.private }, 201);
       }
-      if (call.method === 'POST' && call.path === '/repos/octo/igra/pages') return json({ html_url: 'https://octo.github.io/igra/', source: call.body.source }, 201);
+      const pages = /^\/repos\/octo\/([\w.-]+)\/pages$/.exec(call.path);
+      if (pages && call.method === 'POST') return json({ html_url: `https://octo.github.io/${pages[1]}/`, source: call.body.source }, 201);
       return json({ message: 'Not Found' }, 404);
     }
     response.writeHead(404);
@@ -309,6 +310,138 @@ test('the agent saves a version in a folder without Git, pushes, pulls, and expl
     assert.equal(refused.ok, false);
     assert.match(refused.error, /сначала «Забрать»/);
     assert.equal(refused.committed, true, 'the version is saved here all the same');
+  } finally {
+    agent.kill('SIGTERM');
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+const agentCall = (token, step, body) => fetch(`${base}/api/agent/github/${step}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async response => ({ status: response.status, body: await response.json().catch(() => ({})) }));
+const waitFor = async (check, label) => {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const value = await check();
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(`timed out: ${label}`);
+};
+
+test('the AI asks dotop for GitHub from the chat: the task knows what it may do; the owner gets a repository, Pages and the demo', async () => {
+  const owner = await person('ghaiowner');
+  const pc = await computer(owner, '0.19.0', () => ({ ok: true }));
+  const id = pc.workspace.id;
+  const task = async mode => {
+    const made = await owner('POST', `/api/workspaces/${id}/tasks`, { prompt: 'Выложи игру на GitHub Pages', mode });
+    assert.equal(made.status, 200, made.text);
+    const command = await waitFor(() => pc.commands.find(item => item.type === 'task' && item.taskId === made.body.task.id), 'task delivered');
+    return { id: made.body.task.id, command };
+  };
+  try {
+    // Not connected yet: the AI is told so, and dotop refuses the token.
+    const before = await task('edit');
+    assert.deepEqual(before.command.github, { repo: '', pages: '', actions: true, ready: false, login: '', remote: '', identity: { name: 'ghaiowner', email: 'ghaiowner@users.noreply.dotop.app' } });
+    const refused = await agentCall(pc.token, 'access', { taskId: before.id });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /не подключён/);
+
+    await connectGithub(owner, 'gh-repo');
+    // «Анализ» does nothing: no GitHub part in the task, and no token.
+    const reading = await task('read');
+    assert.equal(reading.command.github, undefined);
+    assert.equal((await agentCall(pc.token, 'access', { taskId: reading.id })).status, 403);
+
+    const asked = await task('edit');
+    assert.deepEqual([asked.command.github.ready, asked.command.github.login, asked.command.github.identity.email], [true, 'octo', '4242+octo@users.noreply.github.com']);
+    const access = await agentCall(pc.token, 'access', { taskId: asked.id });
+    assert.deepEqual([access.status, access.body.token, access.body.repo], [200, 'gho_secret_repo', '']);
+
+    // A post of this folder: Pages become its web demo.
+    const post = await owner('POST', '/api/projects', { title: 'Космо Ёжик', summary: 'Ёжик в космосе', category: 'games' });
+    assert.equal(post.status, 200, post.text);
+    assert.equal((await owner('POST', `/api/projects/${post.body.project.id}/link`, { workspaceId: id })).status, 200);
+
+    // A new repository named after the project in Latin letters, once per task.
+    const made = await agentCall(pc.token, 'repo', { taskId: asked.id, name: 'Космо Ёжик', private: false });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    assert.deepEqual(made.body.repo, { url: 'https://github.com/octo/Kosmo-Ezhik', cloneUrl: 'https://github.com/octo/Kosmo-Ezhik.git', fullName: 'octo/Kosmo-Ezhik', private: false });
+    assert.equal((await agentCall(pc.token, 'repo', { taskId: asked.id, name: 'again' })).status, 429);
+    assert.equal((await owner('GET', '/api/workspaces')).body.workspaces.find(item => item.id === id).remote, 'https://github.com/octo/Kosmo-Ezhik');
+
+    // Pages from docs/, and the address becomes the post's demo.
+    const pages = await agentCall(pc.token, 'pages', { taskId: asked.id, path: '/docs', demo: true });
+    assert.equal(pages.status, 200, JSON.stringify(pages.body));
+    assert.deepEqual(pages.body, { url: 'https://octo.github.io/Kosmo-Ezhik/', projectId: post.body.project.id });
+    assert.deepEqual(githubCalls.find(call => call.path === '/repos/octo/Kosmo-Ezhik/pages').body, { source: { branch: 'main', path: '/docs' } });
+    assert.equal((await owner('GET', `/api/projects/${post.body.project.id}`)).body.project.demo, 'https://octo.github.io/Kosmo-Ezhik/');
+
+    // The next task knows the repository and the site.
+    const after = await task('edit');
+    assert.deepEqual([after.command.github.repo, after.command.github.pages], ['https://github.com/octo/Kosmo-Ezhik', 'https://octo.github.io/Kosmo-Ezhik/']);
+
+    // Another computer cannot use this task, nor can a task of somebody else's folder.
+    const other = await person('ghaiother');
+    const theirs = await computer(other, '0.19.0', () => ({ ok: true }));
+    assert.equal((await agentCall(theirs.token, 'access', { taskId: asked.id })).status, 404);
+    theirs.close();
+  } finally {
+    pc.close();
+  }
+});
+
+// A stand-in Claude Code that, asked for anything, adds a level and asks dotop to save and push it.
+const fakeClaude = `#!/usr/bin/env node
+const fs = require('fs'); const path = require('path'); const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('2.1.332 (Claude Code)'); process.exit(0); }
+if (args[0] === '--help') { console.log('  --effort <level>'); process.exit(0); }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(0); }
+fs.writeFileSync(path.join(process.env.FAKE_DIR, 'claude-args.json'), JSON.stringify(args));
+fs.writeFileSync('level2.json', '{"n":2}\\n');
+fs.mkdirSync('.prostim', { recursive: true });
+fs.writeFileSync('.prostim/github.json', JSON.stringify({ commit: 'ИИ: второй уровень', push: true }));
+console.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-opus-5-5', session_id: 's-gh' }));
+console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Уровень добавлен и отправлен', num_turns: 1, session_id: 's-gh' }));
+`;
+
+test('the real agent does what the AI left in .prostim/github.json: a saved version, pushed', async t => {
+  if (process.platform === 'win32') { t.skip('stand-in programs are scripts with a shebang'); return; }
+  try { execFileSync('git', ['--version'], { stdio: 'ignore' }); } catch { t.skip('git is not installed'); return; }
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-aigit-'));
+  const dir = path.join(home, 'game');
+  const bare = path.join(home, 'remote.git');
+  await mkdir(dir);
+  await writeFile(path.join(home, 'claude'), fakeClaude, { mode: 0o755 });
+  await writeFile(path.join(home, 'codex'), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codex-cli 0.0.0"; else echo "Not logged in"; fi\n', { mode: 0o755 });
+  const isolated = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=QA', '-c', 'user.email=qa@example.test', ...args], { cwd, env: isolated, encoding: 'utf8' }).trim();
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  git(dir, 'init', '-q', '-b', 'main');
+  await writeFile(path.join(dir, 'index.html'), '<h1>Игра</h1>\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'Первая версия');
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', 'origin', 'main');
+  const owner = await person('ghaipush');
+  const { code } = (await owner('POST', '/api/devices/pair-code')).body;
+  const agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--server', base, '--code', code, '--dir', dir, '--allow', 'edit', '--name', 'Тест'], { env: { ...isolated, PROSTIM_AGENT_CONFIG: path.join(home, '.prostim', 'agent.json'), PROSTIM_CLAUDE: path.join(home, 'claude'), PROSTIM_CODEX: path.join(home, 'codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), FAKE_DIR: home }, stdio: 'ignore' });
+  try {
+    const folder = await waitFor(async () => (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'game' && item.device.engines?.some(engine => engine.id === 'claude' && engine.ok)), 'agent online');
+    const made = await owner('POST', `/api/workspaces/${folder.id}/tasks`, { prompt: 'Добавь второй уровень и отправь', mode: 'edit', engine: 'claude' });
+    assert.equal(made.status, 200, made.text);
+    const task = await waitFor(async () => {
+      const found = (await owner('GET', `/api/workspaces/${folder.id}?chat=${made.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === made.body.task.id);
+      return ['done', 'error'].includes(found?.status) ? found : null;
+    }, 'task done');
+    assert.equal(task.status, 'done', JSON.stringify(task.events));
+    const step = task.events.find(event => event.kind === 'github');
+    assert.ok(step, `a GitHub step in the chat: ${JSON.stringify(task.events.filter(event => event.kind === 'notice'))}`);
+    assert.deepEqual([step.committed, step.pushed], [true, true]);
+    assert.equal(git(bare, 'log', '-1', '--format=%s', 'main'), 'ИИ: второй уровень', 'the version is on the remote');
+    assert.equal(git(bare, 'show', 'main:level2.json'), '{"n":2}');
+    assert.equal(git(dir, 'status', '--porcelain'), '', 'nothing left uncommitted; dotop\'s folder is not committed');
+    const args = JSON.parse(await readFile(path.join(home, 'claude-args.json'), 'utf8'));
+    const note = args[args.indexOf('--append-system-prompt') + 1];
+    assert.match(note, /\.prostim\/github\.json/, 'the AI is told how to ask for it');
+    assert.match(note, /GitHub человека не подключён к dotop/);
   } finally {
     agent.kill('SIGTERM');
     await rm(home, { recursive: true, force: true });

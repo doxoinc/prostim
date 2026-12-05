@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.18.0';
+const VERSION = '0.19.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -653,8 +653,10 @@ async function gitSync(workspace, command) {
     if (!hasCommits) throw new Error('В проекте ещё нет файлов — нечего отправлять');
     // A fresh repository gets «main», the branch GitHub and Pages expect.
     if (branch === 'master') { await git(['branch', '-M', 'main']); branch = 'main'; }
-    const had = await git(['remote', 'get-url', 'origin']);
-    await git(had.ok ? ['remote', 'set-url', 'origin', url] : ['remote', 'add', 'origin', url]);
+    // An origin the person set is never replaced: the new repository is only for a folder without one.
+    const had = (await git(['remote', 'get-url', 'origin'])).stdout.trim();
+    if (had && had.replace(/\.git$/, '') !== url.replace(/\.git$/, '')) throw new Error('У папки уже есть свой удалённый репозиторий (origin) — новый не подключаю');
+    if (!had) await git(['remote', 'add', 'origin', url]);
   }
   if (!(await git(['remote', 'get-url', 'origin'])).ok) throw new Error('У проекта нет удалённого репозитория (origin)');
   if (action === 'pull') {
@@ -1026,7 +1028,19 @@ function projectNote(project) {
 // The note travels with every task: the outbox for pictures; when the folder has a post — how to write its
 // update and its page; when it has none and the site allows it (`newPost`) — how to make the post. A folder
 // the AI cannot publish from (someone else's, «Анализ») gets no such part: it is not told about a place it cannot use.
-const githubNote = command => command.github?.repo ? `\n\nGitHub. Проект связан с ${command.github.repo}${command.github.pages ? `, сайт на GitHub Pages: ${command.github.pages}` : ''}.${IS_BOX ? ' Доступ к GitHub на этом компьютере настроен: когда человек просит отправить код на GitHub, сделай git add, git commit и git push.' : ' Отправляй на GitHub (git push), только когда человек просит.'} GitHub Pages показывает index.html из корня ветки: для веб-версии собери её так, чтобы index.html лежал в корне (или попроси человека включить Pages кнопкой на вкладке «Изменения»).` : '';
+const githubNote = command => {
+  const github = command.github;
+  if (!github) return '';
+  const where = github.repo ? `Проект на GitHub: ${github.repo}${github.pages ? `, сайт на GitHub Pages: ${github.pages}` : ''}.` : github.remote ? `Удалённый репозиторий проекта: ${github.remote}.` : 'У проекта ещё нет репозитория на GitHub.';
+  if (!github.actions) return `\n\nGitHub. ${where}`;
+  return `\n\n${[
+    `GitHub. ${where} ${github.ready ? `GitHub человека подключён к dotop (@${github.login}).` : 'GitHub человека не подключён к dotop: когда просят выложить на GitHub, отправить изменения или включить Pages, скажи, что сначала нужно подключить GitHub — вкладка «Изменения» проекта → «Подключить». Сохранить версию (commit) можно и без него.'}`,
+    'Git и GitHub из чата: когда человек просит сохранить версию, выложить проект на GitHub, отправить изменения, включить GitHub Pages или выложить игру или сайт в браузер по ссылке — напиши .prostim/github.json, и dotop сделает это сразу после задачи. git commit и git push сам не запускай.',
+    '{"commit":"что изменилось, до 200 знаков","push":true,"create":{"name":"латиница-через-дефис","private":false,"description":"одна строка"},"pages":{"path":"/"},"demo":true}',
+    'Пиши только нужные поля. commit — сохранить всё в коммит (без push — только на этом компьютере). push — сохранить и отправить. create — новый репозиторий на GitHub человека и первая отправка, только если репозитория ещё нет; публичный, если человек не просил приватный; без create при первой отправке репозиторий назовётся по папке. pages — включить GitHub Pages: path "/" — корень ветки, "/docs" — папка docs. demo — поставить адрес Pages веб-демо поста.',
+    'GitHub Pages — статический сайт по адресу https://логин.github.io/репозиторий/. Нужен index.html в корне ветки или в docs/. Веб-игру или сайт сначала собери в docs/ (для Vite: base "./", build.outDir "docs"), пути к файлам — относительные, рядом с index.html положи пустой .nojekyll. Сайт появляется через минуту-две после отправки: так и скажи человеку.'
+  ].join('\n')}`;
+};
 const baseNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
 const systemNote = command => `${baseNote(command)}${githubNote(command)}`;
 
@@ -1084,6 +1098,7 @@ function watchOutbox(command, workspace, emitter) {
 
 const UPDATE_FILE = 'update.json';
 const POST_FILE = 'post.json';
+const GITHUB_FILE = 'github.json';
 const UPDATE_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 const UPDATE_IMAGE_LIMIT = 8 * 1024 * 1024;
 
@@ -1093,7 +1108,7 @@ async function takeAiFile(workspace, name) {
   const file = path.join(workspace.dir, '.prostim', name);
   const raw = await fs.readFile(file, 'utf8').catch(() => null);
   if (raw === null) return null;
-  const dir = path.join(workspace.dir, '.prostim', name === POST_FILE ? 'posts' : 'updates');
+  const dir = path.join(workspace.dir, '.prostim', { [POST_FILE]: 'posts', [GITHUB_FILE]: 'github' }[name] || 'updates');
   await fs.mkdir(dir, { recursive: true }).catch(() => {});
   await fs.rename(file, path.join(dir, `${Date.now().toString(36)}.json`)).catch(() => fs.rm(file, { force: true }));
   try {
@@ -1186,6 +1201,67 @@ async function publishAiPost(command, workspace, emitter) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.project?.id) return refuse(data.error || 'сайт не ответил');
   emitter.push({ kind: 'update', post: true, ...(data.created ? { created: true } : { edited: true }), title: data.project.title || '', projectId: data.project.id });
+}
+
+// The AI left .prostim/github.json: save a version, push, make a repository on the owner's GitHub, turn on
+// Pages and make them the post's web demo. The site does the short steps (the token, the repository, Pages);
+// the push runs here, so a big project is not cut off by a request that waits too long.
+async function publishAiGithub(command, workspace, emitter) {
+  const taken = await takeAiFile(workspace, GITHUB_FILE);
+  if (!taken) return;
+  const refuse = text => emitter.push({ kind: 'notice', text: `GitHub: ${text}` });
+  if (taken.error) return refuse(taken.error);
+  const github = command.github || {};
+  if (!github.actions) return refuse('из этой задачи dotop ничего не отправляет');
+  const { spec } = taken;
+  const asked = value => (value === true ? {} : value && typeof value === 'object' && !Array.isArray(value) ? value : null);
+  const create = asked(spec.create);
+  const pages = asked(spec.pages);
+  const message = String(typeof spec.commit === 'string' ? spec.commit : typeof spec.message === 'string' ? spec.message : '').trim().slice(0, 200);
+  // The folder's own origin, as git has it (an SSH address or a path the site never sees counts too). With none,
+  // putting it on GitHub means a new repository: public, named after the folder unless the AI named it.
+  const origin = (await run('git', ['remote', 'get-url', 'origin'], { cwd: workspace.dir, timeout: 5000 })).stdout.trim();
+  const making = !origin && (create || spec.push || pages || spec.demo) ? (create || {}) : null;
+  const push = Boolean(making || spec.push);
+  const site = async (step, body = {}) => {
+    const response = await fetch(`${config.server}/api/agent/github/${step}`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, ...body }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'сайт не ответил');
+    return data;
+  };
+  const done = { kind: 'github' };
+  try {
+    let result = null;
+    if (making) {
+      const access = await site('access');
+      const { repo } = await site('repo', { name: String(making.name || ''), private: making.private === true, description: String(making.description || '') });
+      Object.assign(done, { created: true, url: repo.url, fullName: repo.fullName, private: repo.private });
+      result = await gitSync(workspace, { action: 'publish', url: repo.cloneUrl, token: access.token, identity: access.identity, message: message || 'Первая версия из dotop' });
+    } else if (push) {
+      // GitHub's token only for github.com over https; SSH and other hosts use this computer's own sign-in.
+      const access = /^https:\/\/([^@/]+@)?github\.com\//i.test(origin) ? await site('access') : null;
+      result = await gitSync(workspace, { action: 'push', token: access?.token || '', identity: access?.identity || github.identity, message });
+    } else if (message || spec.commit !== undefined) {
+      result = await gitSync(workspace, { action: 'commit', identity: github.identity, message });
+    }
+    if (result) {
+      Object.assign(done, { committed: Boolean(result.committed), pushed: Boolean(result.pushed) });
+      if (result.ok === false) {
+        if (done.created) emitter.push(done);
+        return refuse(result.error);
+      }
+    }
+    if (pages || spec.demo === true) {
+      const turned = await site('pages', { ...(pages && ['/', '/docs'].includes(pages.path) ? { path: pages.path } : {}), demo: spec.demo === true });
+      Object.assign(done, { pages: turned.url, demo: Boolean(turned.projectId), projectId: turned.projectId || '' });
+    }
+    if (!done.url && (github.repo || result?.remote)) done.url = github.repo || result.remote;
+    if (done.url && !done.fullName) done.fullName = done.url.replace(/^https:\/\/(github\.com\/)?/, '');
+    emitter.push(done);
+  } catch (error) {
+    if (done.created) emitter.push(done);
+    refuse(error.message);
+  }
 }
 
 /* The agent's own loop: a chat model through the OpenAI Chat Completions API — DeepSeek, Gemini, a model of
@@ -1555,6 +1631,8 @@ async function runTask(command, workspace, emitter) {
   // The AI may have rewritten the post or written an update: they go out when the task is done, before the answer.
   if (status === 'done') {
     await publishAiPost(command, workspace, emitter).catch(error => emitter.push({ kind: 'notice', text: `Пост не изменён: ${error.message}` }));
+    // After the post: a new post can get the Pages address as its web demo.
+    await publishAiGithub(command, workspace, emitter).catch(error => emitter.push({ kind: 'notice', text: `GitHub: ${error.message}` }));
     await publishAiUpdate(command, workspace, emitter).catch(error => emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${error.message}` }));
   }
   const after = await folderSnapshot(workspace.dir);

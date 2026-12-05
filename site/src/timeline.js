@@ -180,6 +180,21 @@ function postedStep(step) {
   return `<div class="tstep posted">${icon(step.post ? 'pen' : 'send')}<div class="tstep-main"><p>${head}</p><b>${escapeHtml(step.title || '')}</b>${kind}${link}</div></div>`;
 }
 
+// What the AI did with git and GitHub from the chat (.prostim/github.json): a new repository, a saved version,
+// the push, Pages and the post's web demo, with links to the repository and the site.
+const githubLink = (url, label) => (/^https:\/\/(github\.com\/[\w.-]+\/[\w.-]+|[\w-]+\.github\.io\/[\w./-]*)\/?$/.test(url || '') ? `<a class="fix-link" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : '');
+function githubStep(step) {
+  const head = step.created ? `Создан ${step.private ? 'приватный' : 'публичный'} репозиторий на GitHub` : step.pushed ? 'Отправлено на GitHub' : step.pages ? 'GitHub Pages' : 'Версия сохранена';
+  const lines = [
+    step.created && step.pushed ? 'Проект отправлен' : '',
+    !step.created && step.pushed && step.committed ? 'Новая версия сохранена и отправлена' : '',
+    step.pages ? 'Сайт на GitHub Pages появится через минуту-две' : '',
+    step.demo ? 'Адрес Pages стал веб-демо поста' : ''
+  ].filter(Boolean);
+  const links = [githubLink(step.url, 'Репозиторий'), githubLink(step.pages, 'Открыть сайт'), step.demo && step.projectId ? `<button type="button" class="fix-link" data-action="open-project" data-id="${escapeHtml(step.projectId)}">Открыть пост</button>` : ''].join('');
+  return `<div class="tstep posted">${icon('branch')}<div class="tstep-main"><p>${head}</p>${step.fullName ? `<b>${escapeHtml(step.fullName)}</b>` : ''}${lines.map(line => `<small class="tstep-kind">${line}</small>`).join('')}${links}</div></div>`;
+}
+
 function stepHtml(step, key = '', open = false) {
   if (step.kind === 'start') return keyed(`<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`, key);
   if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
@@ -188,6 +203,7 @@ function stepHtml(step, key = '', open = false) {
   if (step.kind === 'notice') return keyed(`<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`, key);
   if (step.kind === 'image') return shotsHtml([step], '', key);
   if (step.kind === 'update') return keyed(postedStep(step), key);
+  if (step.kind === 'github') return keyed(githubStep(step), key);
   if (step.kind === 'changes') return keyed(`<div class="tstep changed">${icon('branch')}<div class="tstep-main"><p>Файлы, изменённые задачей · ${step.files.length}</p><ul class="file-list">${step.files.slice(0, 30).map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b>${escapeHtml(file.path)}<small>${escapeHtml(fileStatus[file.status] || '')}</small></li>`).join('')}</ul></div></div>`, key);
   if (step.kind === 'error') return keyed(`<div class="tstep failure">${icon('close')}<div class="tstep-main"><p>${inlineMarkdown(step.text || 'Ошибка')}</p>${step.hint ? `<p class="hint">${escapeHtml(step.hint)}</p>` : ''}${fixButton(step.hint)}</div></div>`, key);
   return '';
