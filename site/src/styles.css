@@ -950,7 +950,7 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
 .viewer-empty { height: 100%; min-height: 40dvh; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--dim); font-size: 14px; text-align: center; }
 .viewer-empty .i { font-size: 34px; }
 .compact-only { display: none; }
-.changes { display: grid; gap: 12px; }
+.changes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .changes-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 14px; font-weight: 700; }
 .changes-head span { display: inline-flex; align-items: center; gap: 6px; }
 .changes > .file-list { padding: 12px 14px; border-radius: 16px; background: var(--surface); }
@@ -984,8 +984,8 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
 .git-hint a { color: var(--blue); }
 .git-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .git-note.error { color: var(--danger, #ff6b7d); }
-.commit-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.commit-list li { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: 14px; }
+.commit-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.commit-list li { display: flex; min-width: 0; align-items: baseline; gap: 10px; color: var(--muted); font-size: 14px; }
 .commit-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .commit-list small { color: var(--dim); font-size: 12px; white-space: nowrap; }
 .access { display: grid; gap: 12px; }
