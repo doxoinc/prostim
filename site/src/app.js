@@ -10920,8 +10920,8 @@ const adminGuides = {
   },
   creem: {
     intro: 'Оплата картой, Apple Pay и Google Pay через Creem. Creem сам продавец и платит налоги — компания не нужна, хватит паспорта. Нужны три ключа.',
-    steps: [['Зарегистрируйся на creem.io и пройди проверку магазина (Store → Verification)', 'https://www.creem.io/dashboard', 'Creem'], ['Products → Create product: название «Баланс dotop», валюта USD, цена $1, тип One-time — сумму каждой оплаты сервер подставит сам'], ['Скопируй Product ID товара (prod_…) во второе поле'], ['Developers → API Keys → скопируй ключ в первое поле'], ['Developers → Webhooks → Add webhook: адрес ниже → скопируй Webhook secret в третье поле']],
-    keys: { CREEM_API_KEY: 'Developers → API Keys', CREEM_PRODUCT_ID: 'Products → товар → Product ID (prod_…)', CREEM_WEBHOOK_SECRET: 'Developers → Webhooks → Webhook secret' },
+    steps: [['Зарегистрируйся на creem.io и пройди проверку магазина', 'https://www.creem.io/dashboard', 'Creem'], ['Товары → New product → «Простой продукт»: название «Баланс dotop», цена $1, One-time, USD — сумму каждой оплаты сервер подставит сам'], ['Скопируй ID товара (prod_…) из ссылки оплаты во второе поле'], ['Настройки → API ключи → Новый API ключ: выключи «Полный доступ», отметь Checkouts — чтение и запись, Products — чтение → скопируй ключ в первое поле', 'https://www.creem.io/dashboard/settings/api-keys', 'Ключи'], ['Настройки → Вебхуки → Новый вебхук: адрес ниже → открой вебхук → «Секретный ключ подписи» → Показать → скопируй в третье поле', 'https://www.creem.io/dashboard/settings/webhooks', 'Вебхуки']],
+    keys: { CREEM_API_KEY: 'Настройки → API ключи', CREEM_PRODUCT_ID: 'Товары → товар → ID (prod_…)', CREEM_WEBHOOK_SECRET: 'Настройки → Вебхуки → вебхук → Секретный ключ подписи (whsec_…)' },
     hook: 'creem',
     after: 'Ключи из Test mode — только для проверки: включи для них «Песочница». Сумма от $1.'
   }
