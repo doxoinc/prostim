@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, stat, statfs } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -28,6 +28,7 @@ import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chat
 import { vapidKeys } from './push.mjs';
 import { createVisits, isBotAgent } from './visits.mjs';
 import { cleanSource, createAnalytics, statPeriod, viewerPlace } from './analytics.mjs';
+import { VIDEO_UPLOAD_LIMIT } from '../src/compress.js';
 import { countryOf } from './geo.mjs';
 import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
@@ -1884,7 +1885,8 @@ async function storeUpload(name, bytes) {
   }
 }
 
-const RANGE_SLICE = 2 * 1024 * 1024;
+const RANGE_SLICE = 4 * 1024 * 1024;
+// One request carries a picture, a voice comment or a short video; a bigger video goes up in parts (below).
 const uploadLimits = { image: 4 * 1024 * 1024, gif: 8 * 1024 * 1024, video: 40 * 1024 * 1024, audio: 3 * 1024 * 1024 };
 const uploadLimit = limiter(60, 60 * 60 * 1000);
 
@@ -1920,7 +1922,7 @@ on('POST', '/api/uploads', async ({ user, request }) => {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > limit) fail(413, kind === 'video' ? 'Видео больше 40 МБ — сожми его или дай ссылку на YouTube' : kind === 'audio' ? 'Голосовое длиннее двух минут' : limit === uploadLimits.gif ? 'GIF больше 8 МБ' : 'Картинка больше 4 МБ');
+    if (size > limit) fail(413, kind === 'video' ? 'Видео больше 40 МБ — обнови страницу: большие видео загружаются частями' : kind === 'audio' ? 'Голосовое длиннее двух минут' : limit === uploadLimits.gif ? 'GIF больше 8 МБ' : 'Картинка больше 4 МБ');
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks);
@@ -1932,6 +1934,159 @@ on('POST', '/api/uploads', async ({ user, request }) => {
   D.uploads[name] = { userId: user.id, type: sniffed[0], size: bytes.length, createdAt: Date.now() };
   db.save();
   return { url: `/uploads/${name}`, type: sniffed[0] };
+});
+
+// A video up to 300 MB (VIDEO_UPLOAD_LIMIT in src/compress.js) goes up in parts of up to 8 MB, the way Telegram and
+// TikTok upload: POST /api/uploads/parts { type, size } → { id }; PUT /api/uploads/parts/:id?offset=… with the bytes;
+// GET …/:id says how much has arrived; POST …/:id/finish → { url }. A dropped connection costs one part, and the phone
+// carries on from where the server stopped — after a restart too: the parts land in a file in DATA_DIR/incoming with
+// its description beside it, and the finished file is moved in among the uploads, never read into memory.
+const INCOMING_DIR = path.join(DATA_DIR, 'incoming');
+const UPLOAD_PART_MAX = 8 * 1024 * 1024;
+const PART_UPLOAD_TTL = 6 * 3600 * 1000;
+const partUploads = new Map();
+const partFile = id => path.join(INCOMING_DIR, `${id}.part`);
+const partInfo = id => path.join(INCOMING_DIR, `${id}.json`);
+
+async function dropPartUpload(upload) {
+  partUploads.delete(upload.id);
+  await unlink(partFile(upload.id)).catch(() => {});
+  await unlink(partInfo(upload.id)).catch(() => {});
+}
+
+// Unfinished uploads idle for six hours are dropped, and so are files nobody describes.
+async function sweepPartUploads(now = Date.now()) {
+  for (const upload of [...partUploads.values()]) if (now - upload.at > PART_UPLOAD_TTL) await dropPartUpload(upload);
+  for (const name of await readdir(INCOMING_DIR).catch(() => [])) {
+    if (!partUploads.has(name.replace(/\.(part|json)$/, ''))) await unlink(path.join(INCOMING_DIR, name)).catch(() => {});
+  }
+}
+
+async function loadPartUploads() {
+  await mkdir(INCOMING_DIR, { recursive: true });
+  for (const name of await readdir(INCOMING_DIR).catch(() => [])) {
+    if (!name.endsWith('.json')) continue;
+    try {
+      const saved = JSON.parse(await readFile(path.join(INCOMING_DIR, name), 'utf8'));
+      const info = await stat(partFile(saved.id));
+      partUploads.set(saved.id, { id: saved.id, userId: saved.userId, type: saved.type, size: saved.size, received: Math.min(info.size, saved.size), at: Date.now() });
+    } catch {}
+  }
+  await sweepPartUploads();
+}
+await loadPartUploads();
+setInterval(() => sweepPartUploads().catch(() => {}), 3600 * 1000).unref();
+
+function partUploadOf(user, id) {
+  const upload = partUploads.get(String(id || ''));
+  if (!upload || upload.userId !== user.id) fail(404, 'Загрузка не найдена — начни её заново');
+  return upload;
+}
+
+const storageFullText = 'Место для файлов на сервере закончилось. Мы уже чистим старые файлы — попробуй позже, а видео пока можно дать ссылкой на YouTube или VK';
+
+on('POST', '/api/uploads/parts', async ({ user, body }) => {
+  needUser(user);
+  const type = String(body.type || 'video/mp4');
+  if (!type.startsWith('video/')) fail(415, 'Частями загружается только видео');
+  const size = Math.floor(Number(body.size) || 0);
+  if (size <= 0) fail(400, 'Пустой файл');
+  if (size > VIDEO_UPLOAD_LIMIT) fail(413, `Видео больше ${VIDEO_UPLOAD_LIMIT / 1024 / 1024} МБ — выбери качество пониже, обрежь его или дай ссылку на YouTube`);
+  if ([...partUploads.values()].filter(upload => upload.userId === user.id).length >= 8) fail(429, 'Слишком много загрузок сразу, подожди немного');
+  if (!uploadLimit(user.id)) fail(429, 'Слишком много загрузок, подожди немного');
+  // Room for the parts and then for the moved-in file, with a margin for everything else on the disk.
+  const roomy = async () => { const disk = await statfs(DATA_DIR).catch(() => null); return !disk || disk.bavail * disk.bsize > size + 512 * 1024 * 1024; };
+  if (!(await roomy())) {
+    await cleanStorage('перед загрузкой видео', { grace: 6 * 3600 * 1000 }).catch(() => {});
+    if (!(await roomy())) fail(507, storageFullText);
+  }
+  const upload = { id: randomUUID(), userId: user.id, type, size, received: 0, at: Date.now() };
+  partUploads.set(upload.id, upload);
+  try {
+    await writeFile(partFile(upload.id), '');
+    await writeFile(partInfo(upload.id), JSON.stringify({ id: upload.id, userId: upload.userId, type, size }));
+  } catch (error) {
+    await dropPartUpload(upload);
+    if (storageFull(error)) fail(507, storageFullText);
+    throw error;
+  }
+  return { id: upload.id, received: 0, part: UPLOAD_PART_MAX };
+});
+
+on('GET', '/api/uploads/parts/:id', async ({ user, params }) => {
+  needUser(user);
+  const upload = partUploadOf(user, params.id);
+  return { id: upload.id, received: upload.received, size: upload.size };
+});
+
+// One part: its bytes are written at their place in the file once all of them have arrived, so a part cut off
+// halfway leaves nothing behind, and the same part sent twice (its answer was lost) is simply written again.
+on('PUT', '/api/uploads/parts/:id', async ({ user, params, query, request }) => {
+  needUser(user);
+  const upload = partUploadOf(user, params.id);
+  const offset = Number(query.get('offset'));
+  if (!Number.isInteger(offset) || offset < 0) fail(400, 'Нужно место куска в файле');
+  if (offset > upload.received) fail(409, 'Не хватает куска перед этим — загрузка продолжится с места остановки');
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request) {
+    length += chunk.length;
+    if (length > UPLOAD_PART_MAX) fail(413, 'Кусок больше 8 МБ');
+    chunks.push(chunk);
+  }
+  if (!length) fail(400, 'Пустой кусок');
+  if (offset + length > upload.size) fail(400, 'Файл больше, чем было сказано');
+  if (!partUploads.has(upload.id)) fail(404, 'Загрузка не найдена — начни её заново');
+  let handle;
+  try {
+    handle = await open(partFile(upload.id), 'r+');
+    await handle.write(Buffer.concat(chunks), 0, length, offset);
+  } catch (error) {
+    if (storageFull(error)) {
+      await cleanStorage('после ошибки', { grace: 6 * 3600 * 1000 }).catch(() => {});
+      fail(507, storageFullText);
+    }
+    if (error.code === 'ENOENT') { partUploads.delete(upload.id); fail(404, 'Загрузка не найдена — начни её заново'); }
+    throw error;
+  } finally {
+    await handle?.close();
+  }
+  upload.received = Math.max(upload.received, offset + length);
+  upload.at = Date.now();
+  return { received: upload.received };
+});
+
+on('POST', '/api/uploads/parts/:id/finish', async ({ user, params }) => {
+  needUser(user);
+  const upload = partUploadOf(user, params.id);
+  if (upload.received < upload.size) fail(409, 'Видео загрузилось не до конца — нажми «Повторить»');
+  const head = Buffer.alloc(16);
+  const handle = await open(partFile(upload.id), 'r+');
+  try {
+    await handle.truncate(upload.size);
+    await handle.read(head, 0, head.length, 0);
+  } finally {
+    await handle.close();
+  }
+  const sniffed = sniffMedia(head);
+  if (!sniffed || sniffed[0] !== 'video') {
+    await dropPartUpload(upload);
+    fail(400, 'Нужен MP4, MOV или WebM');
+  }
+  const name = `v-${randomUUID().slice(0, 18)}.${sniffed[1]}`;
+  partUploads.delete(upload.id);
+  try {
+    await db.adoptUpload(name, partFile(upload.id));
+  } catch (error) {
+    await dropPartUpload(upload);
+    if (storageFull(error)) fail(507, storageFullText);
+    if (databaseDown(error)) fail(503, 'Сервер с файлами перезапускается — попробуй ещё раз через минуту');
+    throw error;
+  }
+  await unlink(partInfo(upload.id)).catch(() => {});
+  D.uploads[name] = { userId: user.id, type: 'video', size: upload.size, createdAt: Date.now() };
+  db.save();
+  return { url: `/uploads/${name}`, type: 'video' };
 });
 
 // Attachments for AI tasks: any file up to 25 MB, private to its owner and to the computer that runs the task.
@@ -4252,7 +4407,8 @@ const server = http.createServer(async (request, response) => {
     try {
       const isAgent = pathname.startsWith('/api/agent/');
       const formPost = request.method === 'POST' && /^\/api\/auth\/oauth\/[^/]+\/callback$/.test(pathname);
-      if (!isAgent && !formPost && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
+      const rawPart = request.method === 'PUT' && /^\/api\/uploads\/parts\/[^/]+$/.test(pathname);
+      if (!isAgent && !formPost && !rawPart && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
       const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
       // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
@@ -4288,8 +4444,8 @@ const server = http.createServer(async (request, response) => {
     if (!/^[\w.-]+$/.test(name) || name.startsWith('f-') || name.startsWith('s-')) return sendJson(response, 404, { error: 'Файл не найден' });
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '');
     const headers = { 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes' };
-    // Video comes in slices of up to 2 MB: the player asks for the rest itself, and the server never
-    // holds a whole 40 MB file in memory for one request.
+    // Video comes in slices of up to 4 MB: the player asks for the rest itself, and the server never
+    // holds a whole 300 MB file in memory for one request.
     if (range && (range[1] || range[2])) {
       const head = await db.getUploadRange(name, 0, 0).catch(() => null);
       if (!head) return sendJson(response, 404, { error: 'Файл не найден' });
@@ -4303,10 +4459,17 @@ const server = http.createServer(async (request, response) => {
       response.writeHead(206, { ...headers, 'Content-Type': part.type, 'Content-Range': `bytes ${start}-${start + part.bytes.length - 1}/${total}`, 'Content-Length': part.bytes.length });
       return response.end(part.bytes);
     }
-    const upload = await db.getUpload(name).catch(() => null);
-    if (!upload) return sendJson(response, 404, { error: 'Файл не найден' });
-    response.writeHead(200, { ...headers, 'Content-Type': upload.type, 'Content-Length': upload.bytes.length });
-    return response.end(upload.bytes);
+    // The whole file is sent slice by slice too.
+    const head = await db.getUploadRange(name, 0, 0).catch(() => null);
+    if (!head) return sendJson(response, 404, { error: 'Файл не найден' });
+    response.writeHead(200, { ...headers, 'Content-Type': head.type, 'Content-Length': head.size });
+    if (request.method === 'HEAD') return response.end();
+    for (let offset = 0; offset < head.size; offset += RANGE_SLICE) {
+      const part = await db.getUploadRange(name, offset, RANGE_SLICE).catch(() => null);
+      if (!part?.bytes.length || response.destroyed) return response.destroy();
+      if (!response.write(part.bytes)) await new Promise(resolve => { response.once('drain', resolve); response.once('close', resolve); });
+    }
+    return response.end();
   }
   const file = inside(staticRoot, pathname === '/' ? '/index.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });
@@ -4326,8 +4489,8 @@ on('GET', '/api/events', async ({ request, response, user }) => {
   return null;
 });
 
-// A 40 MB video from a phone on a slow connection can take longer than Node's default five minutes for
-// one whole request; CloudFront streams the upload body straight through to here.
+// A 40 MB upload in one request (an old page) from a phone on a slow connection can take longer than Node's
+// default five minutes; CloudFront streams the upload body straight through to here.
 server.requestTimeout = 15 * 60 * 1000;
 
 // WebSocket for the screens of cloud computers: the page of the owner (signed in, from this site) and the agent

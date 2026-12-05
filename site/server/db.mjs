@@ -68,6 +68,8 @@ async function openFile(directory) {
     save() { if (!timer) timer = setTimeout(flush, 250); },
     flush,
     async putUpload(name, bytes) { await writeFile(path.join(uploadsDir, name), bytes); },
+    // A video uploaded in parts sits in a file next to the uploads: it is moved in, never read into memory.
+    async adoptUpload(name, file) { await rename(file, path.join(uploadsDir, path.basename(name))); },
     async getUpload(name) {
       try { return { bytes: await readFile(path.join(uploadsDir, path.basename(name))), type: uploadTypes[name.split('.').pop()] || 'application/octet-stream' }; } catch { return null; }
     },
@@ -187,6 +189,29 @@ async function openPostgres(url) {
       } finally {
         client.release();
       }
+    },
+    // A video uploaded in parts goes in from its file 1 MB at a time.
+    async adoptUpload(name, file) {
+      const handle = await open(file);
+      const client = await pool.connect();
+      try {
+        const { size } = await handle.stat();
+        await client.query('begin');
+        await client.query('insert into prostim_files (name, type, size) values ($1, $2, $3) on conflict (name) do nothing', [name, typeOf(name), size]);
+        for (let part = 0; part * PART < size || part === 0; part += 1) {
+          const bytes = Buffer.alloc(Math.max(0, Math.min(PART, size - part * PART)));
+          if (bytes.length) await handle.read(bytes, 0, bytes.length, part * PART);
+          await client.query('insert into prostim_file_parts (name, part, data) values ($1, $2, $3) on conflict (name, part) do nothing', [name, part, bytes]);
+        }
+        await client.query('commit');
+      } catch (error) {
+        await client.query('rollback').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+        await handle.close();
+      }
+      await unlink(file).catch(() => {});
     },
     async getUpload(name) {
       const found = await fileRange(name, 0, Number.MAX_SAFE_INTEGER);

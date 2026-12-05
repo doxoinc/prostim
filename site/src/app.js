@@ -9,7 +9,7 @@ import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, mode
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
-import { VIDEO_UPLOAD_LIMIT, compressVideo } from './compress.js';
+import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, canCompressVideo, compressVideo, probeVideo, videoBytes } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
@@ -5967,7 +5967,7 @@ function imagePickerHtml() {
   if (!publishMedia.length) return `<label class="drop">${input}<span class="drop-icon">${icon('upload')}</span><b>Добавь фото, GIF или видео</b><small>${isCompact() ? 'Нажми, чтобы выбрать' : 'Перетащи сюда или нажми'} · до 8 файлов</small><span class="drop-hint">Первое станет обложкой. Без файлов обложкой будет название на цвете страницы</span></label>`;
   const [cover, ...rest] = publishMedia;
   const thumbs = rest.map((item, index) => `<span class="pick-thumb" data-media="${item.id}" data-look="${escapeHtml(mediaLook(item))}">${mediaVisual(item)}${mediaStateHtml(item)}<button type="button" class="pick-make-cover" data-action="media-cover" data-index="${index + 1}" aria-label="Сделать обложкой"></button><button type="button" class="pick-remove" data-action="remove-image" data-index="${index + 1}" aria-label="Убрать">${icon('close')}</button></span>`).join('');
-  return `<div class="pick-cover" data-media="${cover.id}" data-look="${escapeHtml(mediaLook(cover))}">${mediaVisual(cover)}<em>${icon('image')} Обложка</em><button type="button" class="pick-focus" data-action="media-focus" data-index="0">${icon('eye')} Кадр в ленте</button>${mediaStateHtml(cover, true)}<button type="button" class="pick-remove" data-action="remove-image" data-index="0" aria-label="Убрать">${icon('close')}</button></div><div class="pick-strip">${thumbs}${publishMedia.length < 8 ? `<label class="pick-add">${input}${icon('plus')}<small>Ещё</small></label>` : ''}</div>${pickStatusHtml()}`;
+  return `<div class="pick-cover" data-media="${cover.id}" data-look="${escapeHtml(mediaLook(cover))}">${mediaVisual(cover)}<em>${icon('image')} Обложка</em><button type="button" class="pick-focus" data-action="media-focus" data-index="0">${icon('eye')} Кадр в ленте</button>${mediaStateHtml(cover, true)}<button type="button" class="pick-remove" data-action="remove-image" data-index="0" aria-label="Убрать">${icon('close')}</button></div><div class="pick-strip">${thumbs}${publishMedia.length < 8 ? `<label class="pick-add">${input}${icon('plus')}<small>Ещё</small></label>` : ''}</div>${videoQualityHtml()}${pickStatusHtml()}`;
 }
 
 function plural(count, one, few, many) {
@@ -5995,7 +5995,10 @@ function renderPicker() {
     if (html && anchor) anchor.insertAdjacentHTML('beforebegin', html);
   });
   const status = wrap.querySelector('.pick-status');
-  if (status) status.outerHTML = pickStatusHtml();
+  const quality = wrap.querySelector('.vq');
+  if (quality) quality.outerHTML = videoQualityHtml();
+  else if (status) status.insertAdjacentHTML('beforebegin', videoQualityHtml());
+  if (status) wrap.querySelector('.pick-status').outerHTML = pickStatusHtml();
   savePublishDraft();
 }
 
@@ -6081,6 +6084,56 @@ const MB = 1024 * 1024;
 let mediaSeq = 0;
 let mediaQueue = Promise.resolve();
 
+// The video quality, like Telegram's choice when sending: SD 480p, HD 720p, Full HD 1080p (the default) or «Оригинал»
+// (the video's own frame up to 4K and 60 fps). The choice is remembered on this device (src/compress.js has the numbers).
+const VIDEO_QUALITY_KEY = 'dotop-video-quality';
+const videoQualityNames = { sd: ['SD', '480p'], hd: ['HD', '720p'], fhd: ['Full HD', '1080p'], max: ['Оригинал', 'до 4K'] };
+let videoQuality = DEFAULT_VIDEO_QUALITY;
+try { const saved = storage.getItem(VIDEO_QUALITY_KEY); if (VIDEO_QUALITIES.includes(saved)) videoQuality = saved; } catch {}
+
+// Under the picked files when there is a video: four choices, each with about how much the post's videos will weigh.
+function videoQualityHtml() {
+  const videos = publishMedia.filter(item => item.kind === 'video' && item.file);
+  if (!videos.length || !canCompressVideo()) return '';
+  const known = videos.every(item => item.source);
+  const options = VIDEO_QUALITIES.map(quality => {
+    const [name, frame] = videoQualityNames[quality];
+    const sizes = known ? videos.map(item => videoBytes(item.source, quality, VIDEO_UPLOAD_LIMIT)) : [];
+    const bytes = sizes.length && sizes.every(size => size > 0) ? sizes.reduce((sum, size) => sum + size, 0) : 0;
+    const on = quality === videoQuality;
+    return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-action="video-quality" data-quality="${quality}"><b>${escapeHtml(name)}</b><small>${escapeHtml(frame)}</small><small class="vq-size">${bytes ? sizeText(bytes) : ''}</small></button>`;
+  }).join('');
+  return `<div class="vq"><span class="vq-head">${icon('film')} Качество видео</span><div class="seg vq-seg" role="radiogroup" aria-label="Качество видео">${options}</div></div>`;
+}
+
+// A new quality: videos already compressed or uploaded at another one are prepared again from their files; one
+// still waiting in the queue simply takes the new quality when its turn comes.
+function setVideoQuality(quality) {
+  if (!VIDEO_QUALITIES.includes(quality) || quality === videoQuality) return;
+  videoQuality = quality;
+  try { storage.setItem(VIDEO_QUALITY_KEY, quality); } catch {}
+  for (const item of publishMedia) {
+    if (item.kind !== 'video' || !item.file || item.waiting || item.quality === quality) continue;
+    if (item.status === 'processing' && !item.running) continue;
+    item.redo = true;
+    item.cancel?.();
+    item.request?.abort?.();
+    item.blob = null;
+    item.url = '';
+    item.parts = null;
+    item.quality = '';
+    item.status = 'processing';
+    item.progress = 0;
+    queueMedia(item);
+  }
+  renderPicker();
+}
+
+function queueMedia(item) {
+  item.waiting = true;
+  item.task = mediaQueue = mediaQueue.then(() => prepareMedia(item));
+}
+
 function mediaKind(file) {
   if (file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm)$/i.test(file.name || '')) return 'video';
   if (file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif|avif)$/i.test(file.name || '')) return 'image';
@@ -6100,11 +6153,23 @@ function addPublishFiles(fileList) {
   if (!added.length) return;
   publishMedia.push(...added);
   renderPicker();
-  for (const item of added) item.task = mediaQueue = mediaQueue.then(() => prepareMedia(item));
+  // A video's frame and length are read at once (without decoding it), so the quality choice shows sizes.
+  for (const item of added) if (item.kind === 'video') probeVideo(item.file).then(source => {
+    if (!source || !publishMedia.includes(item)) return;
+    item.source = source;
+    renderPicker();
+  });
+  for (const item of added) queueMedia(item);
 }
 
 async function prepareMedia(item) {
+  item.waiting = false;
   if (!publishMedia.includes(item)) return;
+  // A newer preparation (another quality) makes this one stale: it stops at its next step and says nothing.
+  const run = item.run = (item.run || 0) + 1;
+  item.redo = false;
+  item.running = true;
+  const stale = () => !publishMedia.includes(item) || item.run !== run || item.redo;
   item.status = 'processing';
   item.error = '';
   item.retry = false;
@@ -6117,18 +6182,21 @@ async function prepareMedia(item) {
         // Like TikTok and Reels: the phone compresses the video before it goes up (see src/compress.js).
         item.status = 'compressing';
         renderPicker();
-        const result = await compressVideo(item.file, { holder: item, onProgress: progress => {
+        const quality = videoQuality;
+        const result = await compressVideo(item.file, { holder: item, quality, onProgress: progress => {
+          if (stale()) return;
           item.progress = progress;
           const state = modal.querySelector?.(`[data-media="${item.id}"] .tile-state`);
           if (state) state.outerHTML = mediaStateHtml(item, item === publishMedia[0]);
         } });
-        if (!publishMedia.includes(item)) return;
+        if (stale()) return;
         if (result.blob.size > VIDEO_UPLOAD_LIMIT) {
           const error = new Error(`Видео ${sizeText(result.blob.size)}, можно до ${VIDEO_UPLOAD_LIMIT / MB} МБ${result.reason === 'prores' ? '. Это ProRes — браузер не умеет его сжимать. Сохрани ролик в H.264 или HEVC (на iPhone: Настройки → Камера → Форматы → «Высокая эффективность») или дай ссылку на YouTube' : result.reason === 'unsupported' || result.reason === 'failed' ? '. Этот браузер не смог его сжать — открой сайт в свежем Chrome или Safari, обрежь ролик или дай ссылку на YouTube' : '. Обрежь его или дай ссылку на YouTube'}`);
           error.final = true;
           throw error;
         }
         item.blob = result.blob;
+        item.quality = quality;
         item.progress = 0;
         if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
       }
@@ -6146,28 +6214,33 @@ async function prepareMedia(item) {
       URL.revokeObjectURL(item.preview);
       item.preview = URL.createObjectURL(item.blob);
     }
-    if (!publishMedia.includes(item)) return;
+    if (stale()) return;
     item.status = 'uploading';
     renderPicker();
-    item.url = await uploadBlob(item.blob, item.kind, progress => {
+    const url = await uploadBlob(item.blob, item.kind, progress => {
+      if (stale()) return;
       item.progress = progress;
       const state = modal.querySelector?.(`[data-media="${item.id}"] .tile-state`);
       if (state) state.outerHTML = mediaStateHtml(item, item === publishMedia[0]);
     }, item);
+    if (stale()) return;
+    item.url = url;
     item.status = 'done';
   } catch (error) {
-    if (!publishMedia.includes(item)) return;
+    if (stale()) return;
     item.status = 'error';
     item.error = error.message || 'Не загрузилось';
     item.retry = !error.final && !/можно до|не фото|не похож|Нужн/i.test(item.error);
     toast(item.error);
+  } finally {
+    if (item.run === run) item.running = false;
   }
-  renderPicker();
+  if (!stale()) renderPicker();
 }
 
 // Upload with progress (fetch cannot report it). The server checks the real file type.
 const UPLOAD_STALL_MS = 45000;
-function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
+function sendUpload(method, url, body, type, onProgress = null, holder = null) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     if (holder) holder.request = request;
@@ -6175,22 +6248,72 @@ function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
     let stalled = false;
     const watch = setInterval(() => { if (Date.now() - moved > UPLOAD_STALL_MS) { stalled = true; request.abort(); } }, 5000);
     const stop = () => clearInterval(watch);
-    request.open('POST', '/api/uploads');
+    request.open(method, url);
     request.withCredentials = true;
-    request.setRequestHeader('Content-Type', blob.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'));
-    request.upload.onprogress = event => { moved = Date.now(); if (event.lengthComputable) onProgress?.(event.loaded / event.total); };
+    request.setRequestHeader('Content-Type', type);
+    request.upload.onprogress = event => { moved = Date.now(); if (event.lengthComputable) onProgress?.(event.loaded, event.total); };
     request.upload.onload = () => { moved = Date.now(); };
     request.onloadend = stop;
     request.onload = () => {
       let data = {};
       try { data = JSON.parse(request.responseText || '{}'); } catch { data = {}; }
-      if (request.status >= 200 && request.status < 300 && data.url) resolve(data.url);
-      else reject(new Error(data.error || (request.status === 413 ? 'Файл слишком большой' : `Ошибка загрузки ${request.status}`)));
+      if (request.status >= 200 && request.status < 300) return resolve(data);
+      const error = new Error(data.error || (request.status === 413 ? 'Файл слишком большой' : `Ошибка загрузки ${request.status}`));
+      error.status = request.status;
+      error.final = [400, 401, 403, 413, 415, 507].includes(request.status);
+      reject(error);
     };
     request.onerror = () => reject(new Error('Нет связи — нажми «Повторить»'));
-    request.onabort = () => reject(new Error(stalled ? 'Загрузка зависла — нажми «Повторить»' : 'Загрузка отменена'));
-    request.send(blob);
+    request.onabort = () => reject(Object.assign(new Error(stalled ? 'Загрузка зависла — нажми «Повторить»' : 'Загрузка отменена'), { final: !stalled }));
+    request.send(body);
   });
+}
+
+function uploadBlob(blob, kind = '', onProgress = null, holder = null) {
+  if (kind === 'video' && blob.size > UPLOAD_PART) return uploadInParts(blob, onProgress, holder);
+  return sendUpload('POST', '/api/uploads', blob, blob.type || (kind === 'video' ? 'video/mp4' : 'image/jpeg'), (loaded, total) => onProgress?.(loaded / total), holder)
+    .then(data => data.url || Promise.reject(new Error('Ошибка загрузки')));
+}
+
+// A video over 8 MB goes up in parts, like in Telegram (the server side is next to /api/uploads/parts): a dropped
+// connection costs one part — the page waits a little, asks the server how much it has and carries on, and
+// «Повторить» after a failure carries on from there too, the same upload, as long as the server keeps it (6 hours).
+const UPLOAD_PART = 8 * MB;
+async function uploadInParts(blob, onProgress = null, holder = null) {
+  const begin = async () => ({ id: (await apiCall('POST', '/api/uploads/parts', { type: blob.type || 'video/mp4', size: blob.size })).id, blob });
+  const where = async parts => (await apiCall('GET', `/api/uploads/parts/${encodeURIComponent(parts.id)}`)).received;
+  let parts = holder?.parts?.blob === blob ? holder.parts : null;
+  let offset = 0;
+  if (parts) offset = await where(parts).catch(() => { parts = null; return 0; });
+  if (!parts) parts = await begin();
+  if (holder) holder.parts = parts;
+  let failures = 0;
+  while (offset < blob.size) {
+    if (holder?.cancelled) throw Object.assign(new Error('Загрузка отменена'), { final: true });
+    const start = offset;
+    const part = blob.slice(start, Math.min(blob.size, start + UPLOAD_PART));
+    try {
+      const data = await sendUpload('PUT', `/api/uploads/parts/${encodeURIComponent(parts.id)}?offset=${start}`, part, 'application/octet-stream', loaded => onProgress?.(Math.min(1, (start + loaded) / blob.size)), holder);
+      offset = Number(data.received) || start + part.size;
+      failures = 0;
+    } catch (error) {
+      if ((error.final && error.status !== 409) || holder?.cancelled || ++failures > 5) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.min(15000, 1000 * 2 ** failures)));
+      try {
+        offset = await where(parts);
+      } catch (lost) {
+        // The server no longer has this upload (it was idle for hours): it starts over.
+        if (lost.status !== 404) continue;
+        parts = await begin();
+        if (holder) holder.parts = parts;
+        offset = 0;
+      }
+    }
+  }
+  const done = await apiCall('POST', `/api/uploads/parts/${encodeURIComponent(parts.id)}/finish`, {});
+  if (holder) holder.parts = null;
+  onProgress?.(1);
+  return done.url;
 }
 
 async function waitForMedia(submit) {
@@ -6477,7 +6600,7 @@ function addBlock(type) {
 async function addPageMedia(file, type) {
   if (!file || !postDraft) return;
   const kind = mediaKind(file) || type;
-  const limit = kind === 'video' ? 40 : file.type === 'image/gif' ? 8 : 25;
+  const limit = kind === 'video' ? VIDEO_UPLOAD_LIMIT / MB : file.type === 'image/gif' ? 8 : 25;
   // A video is compressed first (src/compress.js), so only a picture is held to the limit right away.
   if (kind !== 'video' && file.size > limit * MB) { toast(`${kind === 'video' ? 'Видео' : 'Файл'} ${sizeText(file.size)}, можно до ${limit} МБ`); return; }
   const block = addBlock(kind === 'video' ? 'video' : 'image');
@@ -6490,7 +6613,7 @@ async function addPageMedia(file, type) {
     const label = () => modal.querySelector?.(`.peb[data-block="${postDraft?.blocks.indexOf(block)}"] .pe-uploading`);
     let blob = kind === 'image' && file.type !== 'image/gif' ? await imageToBlob(file, 2000) : file;
     if (kind === 'video') {
-      const result = await compressVideo(file, { onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
+      const result = await compressVideo(file, { quality: videoQuality, onProgress: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сжимаем… ${Math.round(progress * 100)}%`; } });
       if (result.blob.size > VIDEO_UPLOAD_LIMIT) throw new Error(`Видео ${sizeText(result.blob.size)}, можно до ${limit} МБ — ${result.reason === 'prores' ? 'это ProRes, браузер не умеет его сжимать: сохрани ролик в H.264 или HEVC' : 'обрежь его'} или дай ссылку на YouTube`);
       blob = result.blob;
       if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
@@ -7292,7 +7415,9 @@ document.addEventListener('click', async event => {
     if (!event.target.closest('.tile-retry')) toast(publishMedia.find(entry => entry.id === id)?.error || 'Не загрузилось');
   } else if (action === 'media-retry') {
     const item = publishMedia.find(entry => entry.id === id);
-    if (item) item.task = mediaQueue = mediaQueue.then(() => prepareMedia(item));
+    if (item && !item.waiting && !item.running) queueMedia(item);
+  } else if (action === 'video-quality') {
+    setVideoQuality(target.dataset.quality);
   } else if (action === 'remove-image') {
     const [removed] = publishMedia.splice(Number(target.dataset.index), 1);
     removed?.request?.abort?.();

@@ -1650,6 +1650,16 @@ body.scrolling .lvl::before, body.scrolling .lvl-orbit { animation-play-state: p
 .pick-summary:not(.done):not(.error) .i { animation: spin .9s linear infinite; }
 .pick-summary.done { color: var(--brand); }
 .pick-summary.error { color: #ff8f80; }
+/* The video quality under the picked files: SD, HD, Full HD, Оригинал — each with what the post's videos will weigh. */
+.vq { display: grid; gap: 8px; margin: 12px 0 10px; }
+.vq-head { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.vq-head .i { font-size: 16px; }
+.vq-seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 58px; padding: 5px 2px; line-height: 1.2; }
+.vq-seg button > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.vq-seg button b { font-size: 13px; }
+.vq-seg button small { color: var(--dim); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.vq-seg .vq-size:empty::before { content: "\00a0"; }
+.vq-seg button.on small { color: var(--muted); }
 .pe-upload-error { display: flex; align-items: center; gap: 6px; color: #ff8f80; font-size: 13px; font-weight: 650; }
 .pb-media.failed img, .pb-media.failed video { opacity: .4; }
 .pb-media img { cursor: zoom-in; }
