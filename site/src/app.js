@@ -5657,7 +5657,7 @@ function isPhone() {
 }
 
 function closeDialog() {
-  if (swapPlayerForReview() || topupStepBack()) return;
+  if (swapPlayerForReview() || payStepBack() || topupStepBack()) return;
   connectionVersion += 1;
   if (dialogContext?.kind === 'publish' && dialogContext.id && projectById(dialogContext.id)) {
     const id = dialogContext.id;
@@ -5902,34 +5902,129 @@ function openPlus() {
   showDialog(`<div class="sheet-body plus-sheet"><span class="plus-mark big">${icon('crown')}</span><h2 id="modal-title">${plusPlan.title}</h2><p class="plus-price"><b>${usd(plusPlan.price)}</b> в месяц</p><ul class="plus-perks">${plusPlan.perks.slice(0, 3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul>${plusPlan.perks.length > 3 ? `<details class="plus-more"><summary>Ещё ${plusPlan.perks.length - 3}</summary><ul class="plus-perks">${plusPlan.perks.slice(3).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('')}</ul></details>` : ''}<details class="plus-more"><summary>Без Плюса и с Плюсом</summary>${plusCompareHtml()}</details>${until}${sparksBalance() >= sparkPrices.plusWeek ? `<button class="gift-row" data-action="plus-sparks"><span class="row-mark">${icon('sparkle')}</span><span><b>Неделя Плюса за ${sparkPrices.plusWeek} искр</b><small>У тебя ${sparksBalance()} искр</small></span>${icon('chevronRight')}</button>` : ''}${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<button class="btn btn-grad btn-block" data-action="plus-pay" ${mode ? '' : 'disabled'}>${mode ? `Продлить на месяц за ${usd(remote?.account?.plusPrice || plusPlan.price)}` : 'Оплата скоро появится'}</button></div>`, { kind: 'plus' });
 }
 
-// The methods the server has on: with one there is nothing to choose; with several a small menu asks.
-let payPick = null;
-function pickPayMethod(anchor) {
-  const methods = remote?.config?.payMethods || [];
-  if (methods.length <= 1) return Promise.resolve(methods[0]?.id || '');
-  return new Promise(resolve => {
-    payPick = resolve;
-    const host = menuHost('Чем заплатить');
-    const main = `<div class="cmenu-preview"><b>Чем заплатить</b><p>Цены в долларах; сервис оплаты пересчитает в свою валюту.</p></div><div class="cmenu-group">${methods.map(method => `<button role="menuitem" data-action="pay-method" data-method="${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}<span>${escapeHtml(method.label)}<small>${escapeHtml(method.hint || '')}</small></span></button>`).join('')}</div>`;
-    host.panels = { main };
-    host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
-    host.addEventListener('close', () => setTimeout(() => { if (payPick === resolve) { payPick = null; resolve(''); } }, 0), { once: true });
-    if (!host.open) host.showModal();
-    commentMenuAt = Date.now();
-    const rect = anchor?.getBoundingClientRect?.();
-    host.point = rect ? { x: rect.left, y: rect.top - 8 } : null;
-    placeCommentMenu();
-  });
+// Paying: with several methods they open in place of the panel that asked (the Plus panel, the top-up, the
+// boost) with «Назад» back to it — no menu on top of it. The card leads as a wide tile, the rest sit in a grid.
+// A refusal shows right there, and another method can be tried at once. One method: nothing to choose.
+const payNames = { creem: 'Карта', stars: 'Telegram Stars', cryptobot: 'CryptoBot', nowpayments: 'NOWPayments', paypal: 'PayPal' };
+let payView = null;
+
+function payTileHtml(method, wide = false) {
+  const name = payNames[method.id] || method.label || method.id;
+  const via = wide && method.id === 'creem' ? '<span class="pay-via">Creem</span>' : '';
+  return `<button type="button" class="pay-tile ${wide ? 'wide' : ''}" data-action="pay-method" data-method="${escapeHtml(method.id)}"><span class="pay-logo ${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}</span><span class="pay-name"><b>${escapeHtml(name)}</b><small>${escapeHtml(method.hint || '')}</small></span>${via}</button>`;
 }
 
-// Buys through the server: asks the method when there is a choice, then follows the payment.
-async function buy(anchor, path, body = {}) {
+function payViewHtml(methods, what, withBack) {
+  const wide = methods.find(method => method.id === 'creem');
+  const rest = methods.filter(method => method !== wide);
+  const summary = what?.title ? `<p class="pay-what"><span>${escapeHtml(what.title)}</span>${Number(what.amount) > 0 ? `<b>${usd(what.amount)}</b>` : ''}</p>` : '';
+  return `<div class="pay-view" data-pay-view>${withBack ? `<button type="button" class="pay-back" data-action="pay-back">${icon('chevronLeft')} Назад</button>` : ''}<h2 class="pay-title" tabindex="-1">Способ оплаты</h2>${summary}<div class="pay-grid">${wide ? payTileHtml(wide, true) : ''}${rest.map(method => payTileHtml(method)).join('')}</div><p class="pay-error" role="alert" hidden></p><p class="pay-note">Цены в долларах — сервис оплаты пересчитает в свою валюту.</p></div>`;
+}
+
+function openPayView(anchor, methods, what) {
+  const surface = anchor?.closest?.('dialog[open]') || null;
+  let saved = null;
+  if (surface) {
+    // What was there stays as it was (the typed sum, the chosen plan), only hidden, and comes back on «Назад».
+    saved = document.createElement('div');
+    saved.className = 'pay-saved';
+    saved.hidden = true;
+    for (const node of [...surface.childNodes]) if (!node.classList?.contains?.('grabber') && !node.classList?.contains?.('modal-close') && node.id !== 'publish-bars') saved.append(node);
+    surface.append(saved);
+    surface.insertAdjacentHTML('beforeend', payViewHtml(methods, what, true));
+    surface.scrollTop = 0;
+  } else showDialog(payViewHtml(methods, what, false), { kind: 'payment' });
+  const host = surface || modal;
+  const view = host.querySelector('[data-pay-view]');
+  const state = { host, view, saved, waiting: null };
+  const finish = () => { if (payView === state) payView = null; host.removeEventListener('close', onClose); host.removeEventListener('cancel', onCancel); };
+  const onClose = () => { const resolve = state.waiting; state.waiting = null; finish(); resolve?.(''); };
+  // Esc on a second layer (the Plus offer) steps back too; the main sheet does it through closeAnimated.
+  const onCancel = event => { if (host === modal || event.target !== host || payView !== state) return; event.preventDefault(); payBack(); };
+  host.addEventListener('close', onClose);
+  host.addEventListener('cancel', onCancel);
+  payView = state;
+  // Focus on the heading, not a tile: a lit tile would look already chosen.
+  view.querySelector('.pay-title')?.focus?.({ preventScroll: true });
+  return {
+    next: () => new Promise(resolve => { state.waiting = resolve; }),
+    alive: () => payView === state && view.isConnected,
+    busy(method) {
+      view.querySelector('.pay-error').hidden = true;
+      view.querySelector('.pay-grid').classList.add('busy');
+      view.querySelectorAll('.pay-tile').forEach(tile => { tile.disabled = true; const on = tile.dataset.method === method; tile.classList.toggle('busy', on); if (on) tile.insertAdjacentHTML('beforeend', '<i class="spin" aria-hidden="true"></i>'); });
+    },
+    fail(message) {
+      view.querySelector('.pay-grid').classList.remove('busy');
+      view.querySelectorAll('.pay-tile').forEach(tile => { tile.disabled = false; tile.classList.remove('busy'); tile.querySelector('.spin')?.remove(); });
+      const line = view.querySelector('.pay-error');
+      line.textContent = message;
+      line.hidden = false;
+      haptic('warn');
+    },
+    // The payment is on its way (another page or the Telegram wait): this view is done, its sheet stays as is.
+    done: finish
+  };
+}
+
+function payChoose(method) {
+  const resolve = payView?.waiting;
+  if (!resolve || !method) return;
+  payView.waiting = null;
+  resolve(method);
+}
+
+// «Назад»: the panel that asked comes back as it was; the purchase is called off.
+function payBack() {
+  const state = payView;
+  if (!state) return false;
+  const { host, view, saved } = state;
+  if (!saved || !view.isConnected) return false;
+  view.remove();
+  for (const node of [...saved.childNodes]) saved.before(node);
+  saved.remove();
+  host.scrollTop = 0;
+  const resolve = state.waiting;
+  state.waiting = null;
+  payView = null;
+  resolve?.('');
+  return true;
+}
+
+// A swipe, the X or Esc on the methods inside the main sheet: back to what was there instead of closing.
+function payStepBack() {
+  if (!payView || payView.host !== modal || !payView.saved || !modal.open) return false;
+  modal.classList?.remove?.('sheet-closing');
+  resetSheet();
+  return payBack();
+}
+
+// Buys through the server: asks the method when there is a choice, then follows the payment. Resolves to
+// null when the buyer goes back without paying.
+async function buy(anchor, path, body = {}, what = null) {
   const mode = remote?.config?.payments;
-  const method = mode === 'live' ? await pickPayMethod(anchor) : '';
-  if (mode === 'live' && !method) return null;
-  const { payment } = await apiCall('POST', path, { ...body, ...(method ? { method } : {}) });
-  handlePayment(payment);
-  return payment;
+  const methods = mode === 'live' ? remote?.config?.payMethods || [] : [];
+  if (methods.length <= 1) {
+    const method = methods[0]?.id || '';
+    const { payment } = await apiCall('POST', path, { ...body, ...(method ? { method } : {}) });
+    handlePayment(payment);
+    return payment;
+  }
+  const view = openPayView(anchor, methods, what);
+  for (;;) {
+    const method = await view.next();
+    if (!method) return null;
+    view.busy(method);
+    try {
+      const { payment } = await apiCall('POST', path, { ...body, method });
+      view.done();
+      handlePayment(payment);
+      return payment;
+    } catch (error) {
+      if (!view.alive()) throw error;
+      view.fail(error.message);
+    }
+  }
 }
 
 // A payment in Telegram (Stars, CryptoBot) opens there; the page waits and checks until it settles.
@@ -7453,9 +7548,10 @@ document.addEventListener('click', async event => {
   else if (action === 'pay-test') payTest(id, target);
   else if (action === 'plus-pay') {
     target.disabled = true;
-    buy(target, '/api/plus').then(payment => { target.disabled = false; if (payment) closeLayer(); }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/plus', {}, { title: plusPlan.title, amount: remote?.account?.plusPrice || plusPlan.price }).then(payment => { target.disabled = false; if (payment) closeLayer(); }).catch(error => { target.disabled = false; toast(error.message); });
   }
-  else if (action === 'pay-method') { const resolve = payPick; payPick = null; resolve?.(target.dataset.method); }
+  else if (action === 'pay-method') payChoose(target.dataset.method);
+  else if (action === 'pay-back') payBack();
   else if (action === 'home') {
     const feed = document.querySelector('#feed');
     if (route().section === 'feed' && feed) {
@@ -7629,7 +7725,7 @@ document.addEventListener('click', async event => {
   else if (action === 'sparks-buy') {
     if (needLogin('Чтобы купить искры, войди в аккаунт')) return;
     target.disabled = true;
-    buy(target, '/api/sparks/buy', { sparks: Number(target.dataset.sparks) }).catch(error => toast(error.message)).finally(() => { target.disabled = false; });
+    buy(target, '/api/sparks/buy', { sparks: Number(target.dataset.sparks) }, { title: `Искры · ${Number(target.dataset.sparks)}`, amount: sparkPacks.find(pack => pack.sparks === Number(target.dataset.sparks))?.price }).catch(error => toast(error.message)).finally(() => { target.disabled = false; });
   }
   else if (action === 'sparks-sheet') openSparks();
   else if (action === 'shop-buy') shopBuy(target);
@@ -8016,7 +8112,7 @@ document.addEventListener('click', async event => {
     const amount = topupAmount();
     if (!(amount >= 1 && amount <= 500)) { toast('Сумма — от $1 до $500'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
     target.disabled = true;
-    buy(target, '/api/cloud/topup', { amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/cloud/topup', { amount }, { title: 'Баланс облака', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -8119,7 +8215,8 @@ document.addEventListener('submit', async event => {
   if (form.id === 'boost-form') {
     if (submit) submit.disabled = true;
     try {
-      await buy(submit, '/api/promotions', { projectId: form.dataset.id, plan: data.get('plan') });
+      const plan = boostPlans.find(item => item.id === data.get('plan'));
+      await buy(submit, '/api/promotions', { projectId: form.dataset.id, plan: data.get('plan') }, plan ? { title: `Продвижение · ${plan.title}`, amount: boostPrice(plan, hasPlusNow()) } : null);
       if (submit) submit.disabled = false;
     } catch (error) {
       formError(form, error.message);
@@ -8840,7 +8937,7 @@ function dismissSheet() {
 
 // The X, the backdrop and swipes close with motion: the sheet slides down on phones, the card fades on computers.
 function closeAnimated() {
-  if (swapPlayerForReview() || topupStepBack()) return;
+  if (swapPlayerForReview() || payStepBack() || topupStepBack()) return;
   const backToPost = dialogContext?.kind === 'publish' && dialogContext.id;
   if (!modal.open || backToPost || modal.classList.contains('sheet-closing') || !modal.style) { if (!modal.classList?.contains('sheet-closing')) closeDialog(); return; }
   modal.classList.add('sheet-closing');
@@ -11069,7 +11166,7 @@ function adminPayHtml(data) {
     // While a method is not working its steps stay open; once it works they fold away.
     const howTo = `<details class="adm-guide" ${provider.live ? '' : 'open'}><summary>${icon('question')} Как подключить</summary>${steps}${hook}${guide.after ? `<p class="fine">${escapeHtml(guide.after)}</p>` : ''}</details>`;
     const checkLine = check ? `<p class="adm-check ${check.ok ? 'ok' : 'bad'}">${icon(check.ok ? 'check' : 'close')}<span>${escapeHtml(check.text)}${check.hook && !location.host.endsWith(check.hook) ? ` · webhook бота сейчас ведёт на ${escapeHtml(check.hook)}` : ''}</span></p>` : '';
-    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${brandMark(provider.id)}${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно убрать способ из меню «Чем заплатить»', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
+    return `<section class="adm-card adm-pay"><div class="adm-card-head"><h2>${brandMark(provider.id)}${escapeHtml(provider.label)}</h2>${status}</div>${guide.intro ? `<p class="adm-lead">${escapeHtml(guide.intro)}</p>` : ''}${howTo}<form class="adm-keys" data-admin-keys="${provider.id}">${fields}<div class="adm-actions"><button class="btn btn-primary btn-sm" type="submit">Сохранить</button><button class="btn btn-ghost btn-sm" type="button" data-action="admin-check" data-method="${provider.id}" ${provider.ready ? '' : 'disabled'}>Проверить</button>${fromPage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="admin-clear" data-method="${provider.id}">Убрать ключи</button>` : ''}</div></form>${checkLine}${provider.ready ? adminToggle(`data-admin-toggle="method" data-method="${provider.id}"`, 'Принимать оплату', 'Выключи, чтобы временно не предлагать этот способ при оплате', provider.on, 'coins') : ''}${provider.sandbox !== null ? adminToggle(`data-admin-toggle="sandbox" data-method="${provider.id}"`, 'Песочница', 'Тестовые ключи и тестовая сеть: настоящие деньги не приходят', provider.sandbox, 'bug') : ''}</section>`;
   }).join('');
   return `<div class="adm-intro">${head}<div class="adm-how">${how.map(([name, title, text], index) => `<div><span>${index + 1}</span>${icon(name)}<b>${title}</b><small>${text}</small></div>`).join('')}</div><p class="fine">Ключи хранятся на сервере в зашифрованном виде; здесь видны только последние 4 символа. Покупатель выбирает, чем платить, из всех способов, что «Работает».</p></div>${cards}<section class="adm-card">${adminToggle('data-admin-toggle="test-payments"', 'Тестовые платежи, пока нет ключей', 'Кнопка «Оплатить (тест)» без денег. Как только есть хоть один ключ, оплата настоящая', pay.testPayments, 'lock')}</section>`;
 }
