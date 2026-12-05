@@ -5450,7 +5450,7 @@ const pricePer = value => `$${Number(value) < 1 ? Number(value).toFixed(2) : Num
 
 function topupGoLabel() {
   const amount = topupAmount();
-  return amount >= 1 && amount <= 500 ? `Пополнить на ${usdShort(amount)}` : 'Пополнить';
+  return amount >= 0.01 && amount <= 500 ? `Пополнить на ${usdShort(amount)}` : 'Пополнить';
 }
 
 // The cheapest model with dotop's own key (or of all, when none runs yet): «from» on the models line.
@@ -5466,7 +5466,7 @@ function topupMainHtml(cloud, mode) {
   const first = pcs[0];
   const cheap = cheapestModel(cloud.catalog || []);
   const packs = cloudPacks.map(amount => `<button type="button" class="topup-pack ${!topup.own && topup.amount === amount ? 'on' : ''}" data-action="topup-amount" data-amount="${amount}" aria-pressed="${!topup.own && topup.amount === amount}" ${off}>${usdShort(amount)}</button>`).join('');
-  const own = `<label class="topup-pack topup-own ${topup.own ? 'on' : ''}"><span class="topup-own-sign" aria-hidden="true">$</span><input name="topup-own" type="text" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="Своя" aria-label="Своя сумма в долларах, от $1 до $500" value="${escapeHtml(topup.own)}" ${off}></label>`;
+  const own = `<label class="topup-pack topup-own ${topup.own ? 'on' : ''}"><span class="topup-own-sign" aria-hidden="true">$</span><input name="topup-own" type="text" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="Своя" aria-label="Своя сумма в долларах, до $500" value="${escapeHtml(topup.own)}" ${off}></label>`;
   const pcLine = first ? `<button type="button" class="topup-use" data-action="topup-view" data-view="pcs">${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от ${priceHour(first.priceUsdHour)} — минимальный «${escapeHtml(first.label)}», ${first.cpu} ядра · ${first.memory} ГБ</small></span>${icon('chevronRight')}</button>` : '';
   const modelLine = cheap ? `<button type="button" class="topup-use" data-action="topup-view" data-view="models">${icon('sparkle')}<span><b>Модели ИИ</b><small>от ${pricePer(cheap.input)} за 1 млн токенов — ${escapeHtml(cheap.name)}</small></span>${icon('chevronRight')}</button>` : '';
   return `<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК и модели ИИ, не сгорает.</p><div class="topup-amounts" role="group" aria-label="Сумма">${packs}${own}</div><div class="topup-uses">${pcLine}${modelLine}</div><p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}<button type="button" class="btn btn-grad btn-block topup-go" data-action="topup-go" ${off}>${icon('coins')} <span>${topupGoLabel()}</span></button></div>`;
@@ -8114,7 +8114,8 @@ document.addEventListener('click', async event => {
   } else if (action === 'topup-view') openCloudTopup(target.dataset.view || 'main');
   else if (action === 'topup-go') {
     const amount = topupAmount();
-    if (!(amount >= 1 && amount <= 500)) { toast('Сумма — от $1 до $500'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
+    // Any sum: a method that can't carry it (the card below $1) is greyed out in the payment view.
+    if (!(amount >= 0.01 && amount <= 500)) { toast(amount > 500 ? 'Сумма — до $500' : 'Введи сумму'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
     target.disabled = true;
     buy(target, '/api/cloud/topup', { amount }, { title: 'Баланс облака', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {

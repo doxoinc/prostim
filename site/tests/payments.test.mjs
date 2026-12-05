@@ -134,6 +134,11 @@ test('Creem takes $1 and up: the first month of Plus ($0.99) is refused in plain
   assert.equal(refused.status, 400);
   assert.match(refused.body.error, /от \$1/);
   assert.equal((await buyer('GET', '/api/bootstrap')).body.account.plusUntil, 0);
+  // Any sum tops up the cloud: crypto carries 15 cents, only the card is refused below its floor.
+  assert.equal((await buyer('POST', '/api/cloud/topup', { amount: 0.15, method: 'creem' })).status, 400);
+  const small = await buyer('POST', '/api/cloud/topup', { amount: 0.15, method: 'cryptobot' });
+  assert.equal(small.status, 200);
+  assert.equal(small.body.payment.amount, 0.15);
 });
 
 test('Telegram Stars: the invoice in stars, the check before paying, Plus after successful_payment', async () => {

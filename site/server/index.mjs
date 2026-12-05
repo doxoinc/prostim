@@ -1287,9 +1287,10 @@ on('GET', '/api/cloud', async ({ request, user }) => {
 
 on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   needUser(user);
-  // A pack or any sum from $1 to $500, in cents.
+  // A pack or any sum up to $500, in cents: a method that can't carry a small sum is refused in startPayment.
   const amount = Math.round(Number(body.amount) * 100) / 100;
-  if (!(cloudPacks.includes(amount) || (amount >= MIN_PAYMENT_USD && amount <= 500))) fail(400, `Сумма — от $${MIN_PAYMENT_USD} до $500`);
+  if (!(amount >= MIN_PAYMENT_USD)) fail(400, 'Введи сумму');
+  if (!(cloudPacks.includes(amount) || amount <= 500)) fail(400, 'Сумма — до $500');
   // A test payment would hand out real model calls for nothing.
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');

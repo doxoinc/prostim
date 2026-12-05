@@ -27,8 +27,9 @@ const METHODS = {
   creem: { label: 'Карта · Creem', hint: 'Visa, Mastercard, Apple Pay, Google Pay', icon: 'coins', min: 1, ready: env => Boolean(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID) }
 };
 
-// The smallest sum a buyer can type in (a cloud top-up): every method carries it, Creem included.
-export const MIN_PAYMENT_USD = 1;
+// The smallest sum a buyer can type in (a cloud top-up): a cent. Crypto, PayPal and Stars carry any sum;
+// a method with a floor of its own (Creem, $1) is greyed out below it on the page and refused here.
+export const MIN_PAYMENT_USD = 0.01;
 // The smallest sum a method takes, 0 when it has no floor of its own.
 export const methodMin = id => METHODS[id]?.min || 0;
 

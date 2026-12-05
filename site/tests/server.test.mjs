@@ -1101,7 +1101,7 @@ test('cloud balance: a top-up through the payment, then calls past the included 
   const owner = client();
   const ip = { 'X-Forwarded-For': '10.9.6.1' };
   await owner('POST', '/api/auth/register', { handle: 'balanceuser', name: 'Баланс', password: 'secret12' }, ip);
-  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 0.5 })).status, 400, 'not below $1');
+  assert.equal((await owner('POST', '/api/cloud/topup', { amount: 0 })).status, 400, 'not nothing');
   assert.equal((await owner('POST', '/api/cloud/topup', { amount: 501 })).status, 400, 'not above $500');
   assert.equal((await owner('POST', '/api/cloud/topup', { amount: 10 }, { 'X-Forwarded-For': '77.88.55.88' })).status, 403, 'not from a region the cloud does not serve');
   const { payment } = (await owner('POST', '/api/cloud/topup', { amount: 10 }, ip)).body;
