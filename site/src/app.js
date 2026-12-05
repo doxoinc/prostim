@@ -8010,6 +8010,13 @@ if (typeof document.addEventListener === 'function') {
   const release = () => {
     if (micPress?.starting && Date.now() - micPress.at > MIC_HOLD) dictation?.stop();
   };
+  // Safari on iPhone starts selecting text and shows its menu on a long press: the microphone keeps the press.
+  document.addEventListener('touchstart', event => {
+    if (SpeechRecognitionApi && event.target?.closest?.('[data-action="dictate"]')) event.preventDefault();
+  }, { passive: false, capture: true });
+  document.addEventListener('contextmenu', event => {
+    if (event.target?.closest?.('[data-action="dictate"]')) event.preventDefault();
+  }, true);
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);
 }
@@ -8680,18 +8687,22 @@ document.addEventListener('click', async event => {
   }
 });
 
-// Phones: the mode switch in the task field shows only the chosen mode. A tap opens all of them as a menu
-// standing above the chip (a spacer keeps its place in the line, so the clip, the microphone and «Отправить» do
-// not move or hide); choosing one, or a tap elsewhere, closes it.
+// The mode switch in the task field (phones and computers) shows only the chosen mode. A tap opens the others
+// straight above it: the chip stays where it was (its place, size and distance from the bottom go to CSS, and a
+// spacer holds its place in the line, so the clip, the microphone and «Отправить» do not move); choosing one,
+// or a tap elsewhere, folds them back.
 document.addEventListener('click', event => {
   const label = event.target?.closest?.('.task-composer .mode-pick label');
   const pick = label?.closest?.('.mode-pick');
   const closeModes = item => { item.classList?.remove('open'); item.closest?.('.composer-row')?.classList?.remove('modes-open'); };
   if (!pick?.classList) { document.querySelectorAll?.('.task-composer .mode-pick.open')?.forEach?.(closeModes); return; }
-  if (!window.matchMedia?.('(max-width: 760px)').matches) return;
   if (!pick.classList.contains('open')) {
     event.preventDefault();
-    pick.closest?.('.composer-row')?.style?.setProperty('--mode-w', `${pick.offsetWidth || 0}px`);
+    const row = pick.closest?.('.composer-row');
+    row?.style?.setProperty('--mode-w', `${pick.offsetWidth || 0}px`);
+    row?.style?.setProperty('--mode-h', `${pick.offsetHeight || 0}px`);
+    row?.style?.setProperty('--mode-x', `${pick.offsetLeft || 0}px`);
+    row?.style?.setProperty('--mode-b', `${Math.max(0, (row.offsetHeight || 0) - (pick.offsetTop || 0) - (pick.offsetHeight || 0))}px`);
     pick.classList.add('open');
     pick.closest?.('.composer-row')?.classList?.add('modes-open');
     return;

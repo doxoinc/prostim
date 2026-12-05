@@ -5278,10 +5278,6 @@ details.own-keys > .fine { margin: 10px 14px 0; padding-bottom: 14px; }
 /* Phones: the task field's mode switch is one chip with the chosen mode; open, it takes the place of «?» and the
    file and voice buttons, and the send button always stays in view. */
 @media (max-width: 760px) {
-  .task-composer .mode-pick:not(.open) label:not(:has(input:checked)) { display: none; }
-  .task-composer .mode-pick:not(.open) input:checked + span::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 1px 2px 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); opacity: .65; }
-  .task-composer .composer-row.modes-open .mode-pick { grid-column: 1 / 3; }
-  .task-composer .mode-pick.open span { padding: 6px 9px; }
   .task-composer .composer-end { min-width: 0; }
   .task-composer .send { flex: none; }
 }
@@ -5838,9 +5834,6 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
   .task-composer .composer-end { gap: 10px; }
   .task-composer .composer-tools { gap: 8px; }
   .task-composer .composer-tools .cbtn { width: 36px; height: 36px; }
-  .task-composer .composer-row.modes-open::before { content: ""; flex: none; order: -1; width: var(--mode-w, 80px); height: 34px; }
-  .task-composer .mode-pick.open { position: absolute; z-index: 6; left: 0; bottom: calc(100% + 8px); flex-direction: column; align-items: stretch; gap: 4px; min-width: 190px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); box-shadow: 0 14px 36px rgba(0, 0, 0, .4); animation: orb-in .18s var(--ease) both; }
-  .task-composer .mode-pick.open span { max-width: none; padding: 11px 12px; border-radius: 11px; font-size: 14px; }
 }
 
 /* Computers: the task field keeps everything on one line under the text — mode, where it runs, the model, «?»,
@@ -5854,3 +5847,20 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
   .task-composer .engine-chip > span, .task-composer .tune-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .task-composer .composer-end { flex: none; margin-left: auto; }
 }
+
+/* The mode switch, on phones and computers alike: one chip with the chosen mode and a small arrow. A tap opens
+   the other modes straight above it — the chosen one stays where it was, as it was — and choosing one, or a tap
+   elsewhere, folds them back. A spacer keeps the chip's place in the line, so nothing else moves. */
+.task-composer .composer-row { position: relative; }
+.task-composer .mode-pick { flex: none; }
+.task-composer .mode-pick label:not(:has(input:checked)) { display: none; }
+.task-composer .mode-pick input:checked + span::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 1px 2px 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); opacity: .65; transition: transform .15s; }
+.task-composer .composer-row.modes-open::before { content: ""; flex: none; order: -1; width: var(--mode-w, 90px); height: var(--mode-h, 36px); }
+.task-composer .mode-pick.open { position: absolute; z-index: 6; left: var(--mode-x, 0px); bottom: var(--mode-b, 0px); flex-direction: column-reverse; align-items: stretch; gap: 3px; box-shadow: 0 14px 36px rgba(0, 0, 0, .4); }
+.task-composer .mode-pick.open label, .task-composer .mode-pick.open label:not(:has(input:checked)) { display: block; }
+.task-composer .mode-pick.open label:has(input:checked) { order: -1; }
+.task-composer .mode-pick.open label:not(:has(input:checked)) span { animation: orb-in .16s var(--ease) both; }
+.task-composer .mode-pick.open input:checked + span::after { transform: translateY(3px) rotate(-135deg); }
+/* The microphone is held on phones: no text selection, no callout, no double-tap zoom */
+.cbtn.mic { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.cbtn.mic * { pointer-events: none; }
