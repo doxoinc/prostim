@@ -1062,6 +1062,24 @@ test('the author\'s Steam tab is compact: stage icons, tiles with short words, t
   assert.doesNotMatch(html, /ready-row/, 'no full-width rows any more');
   const hub = runInContext(`online = true; me = { handle: 'me' }; isMine = () => true; hubTab = 'steam'; projectHubHtml({ id: 'p1', title: 'Игра', handle: 'me', category: 'games', comments: [], steam: { status: 'none' } })`, app.context);
   assert.match(hub, /aria-selected="true" class="on"[^>]*data-tab="steam" aria-label="Steam"/, 'tabs keep their names for screen readers while they show only icons');
+  assert.match(hub, /<div class="hub-name">[\s\S]*?<b>Пульт автора<\/b>/, 'the panel has its name');
+  assert.match(hub, /class="btn btn-grad btn-sm hub-apply" data-action="application"/, 'the application button is a compact one');
+  const app2 = runInContext(`hubTab = 'steam'; projectHubHtml({ id: 'p2', title: 'Заметки', handle: 'me', category: 'apps', comments: [], steam: { status: 'none' } })`, app.context);
+  assert.doesNotMatch(app2, /data-tab="steam"/, 'an app or a tool has no Steam tab');
+  assert.match(app2, /aria-selected="true" class="on"[^>]*data-tab="feed"/, 'and falls back to the feed tab');
+  const out = runInContext(`hubSteamHtml({ id: 'p3', title: 'Вышла', handle: 'me', category: 'games', comments: [], links: ['https://store.steampowered.com/app/10/'], steam: { status: 'released' } })`, app.context);
+  assert.match(out, /Игра уже вышла в Steam/);
+  assert.doesNotMatch(out, /data-action="hub-check"|data-action="application"/, 'a released game has no checklist to tick and no application');
+  assert.match(out, /class="seg steam-steps locked"[\s\S]*?disabled/, 'the stage follows the Steam page');
+});
+
+test('the author calculator takes any typed number of sales; the slider follows to the nearest step', () => {
+  const app = createApp();
+  const html = runInContext(`calculator.copies = 5000; calculatorHtml()`, app.context);
+  assert.match(html, /<input class="calc-num" data-calc="copies-out" name="calc-copies-num" type="text" inputmode="numeric"/, 'the sales number is a field');
+  assert.equal(runInContext(`calculator.copies = 1234567; calcValues().gross`, app.context), runInContext('calculator.price', app.context) * 1234567);
+  assert.equal(runInContext(`copiesStep(1234567)`, app.context), 9, 'past the last step the handle stays at the end');
+  assert.equal(runInContext(`copiesStep(3000)`, app.context), 4, 'between steps it takes the nearer one');
 });
 
 test('the service is dotop: page title, the dock, and cloud labels from older agents still read short', () => {

@@ -102,8 +102,10 @@ let soundBlocked = false;
 let avatarDraft = null;
 let liveEvents = null;
 const reviewsCache = new Map();
-const calculator = { price: 15, copiesIndex: 5 };
+// Sales: the slider walks the usual steps; the number above it takes any count typed in, up to COPIES_MAX.
+const calculator = { price: 15, copies: 5000 };
 const copySteps = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
+const COPIES_MAX = 100000000;
 let lastTap = { time: 0, id: '', count: 0 };
 let tapTimer;
 let pointerStart = null;
@@ -3724,7 +3726,7 @@ function openEditProfile() {
 
 // Steam keeps 30% and pays the rest for the game; the publisher's 2% comes out of that payout first.
 function calcValues() {
-  const copies = copySteps[calculator.copiesIndex];
+  const copies = calculator.copies;
   const gross = calculator.price * copies;
   const steam = gross * 0.3;
   const payout = gross - steam;
@@ -3734,23 +3736,37 @@ function calcValues() {
 
 const feePercent = `${Math.round(PUBLISHER_FEE * 100)}%`;
 
-function slider(name, label, value, min, max, step, current) {
-  return `<label class="slider"><span>${label}<b data-calc="${name}-out">${value}</b></span><input type="range" name="calc-${name}" min="${min}" max="${max}" step="${step}" value="${current}" style="--fill:${((current - min) / (max - min)) * 100}%"></label>`;
+function slider(name, label, value, min, max, step, current, out = `<b data-calc="${name}-out">${value}</b>`) {
+  return `<div class="slider"><span>${label}${out}</span><input type="range" name="calc-${name}" min="${min}" max="${max}" step="${step}" value="${current}" aria-label="${label}" style="--fill:${((current - min) / (max - min)) * 100}%"></div>`;
+}
+
+// The slider's step nearest to a typed count, so the handle follows the number.
+function copiesStep(copies) {
+  let best = 0;
+  copySteps.forEach((step, index) => { if (Math.abs(Math.log(step) - Math.log(copies)) < Math.abs(Math.log(copySteps[best]) - Math.log(copies))) best = index; });
+  return best;
+}
+
+function copiesField(copies) {
+  return `<input class="calc-num" data-calc="copies-out" name="calc-copies-num" type="text" inputmode="numeric" autocomplete="off" maxlength="11" value="${number.format(copies)}" aria-label="Продажи, копий — можно ввести своё число">`;
 }
 
 function calculatorHtml() {
   const values = calcValues();
   const publisherShare = 70 * PUBLISHER_FEE;
-  return `<section class="block calc"><h2 class="block-title">Сколько получит автор</h2><div class="calc-result"><strong data-calc="author">${money(values.author)}</strong><small>из <span data-calc="gross">${money(values.gross)}</span> продаж</small></div><div class="split-bar" aria-hidden="true"><i class="seg-steam" style="flex-grow:30"></i><i class="seg-pub" style="flex-grow:${publisherShare}"></i><i class="seg-author" style="flex-grow:${70 - publisherShare}"></i></div><div class="split-legend"><span><i class="dot seg-steam"></i>Steam 30%</span><span><i class="dot seg-pub"></i>Издатель ${feePercent} · <b data-calc="publisher">${money(values.publisher)}</b></span><span><i class="dot seg-author"></i>Автор 98%</span></div>${slider('price', 'Цена', `$${calculator.price}`, 1, 60, 1, calculator.price)}${slider('copies', 'Продажи', number.format(values.copies), 0, copySteps.length - 1, 1, calculator.copiesIndex)}<p class="fine">${feePercent} берутся с выплаты Steam первыми. Банковские комиссии, конвертация и налоги — после, с твоей части.</p></section>`;
+  return `<section class="block calc"><h2 class="block-title">Сколько получит автор</h2><div class="calc-result"><strong data-calc="author">${money(values.author)}</strong><small>из <span data-calc="gross">${money(values.gross)}</span> продаж</small></div><div class="split-bar" aria-hidden="true"><i class="seg-steam" style="flex-grow:30"></i><i class="seg-pub" style="flex-grow:${publisherShare}"></i><i class="seg-author" style="flex-grow:${70 - publisherShare}"></i></div><div class="split-legend"><span><i class="dot seg-steam"></i>Steam 30%</span><span><i class="dot seg-pub"></i>Издатель ${feePercent} · <b data-calc="publisher">${money(values.publisher)}</b></span><span><i class="dot seg-author"></i>Автор 98%</span></div>${slider('price', 'Цена', `$${calculator.price}`, 1, 60, 1, calculator.price)}${slider('copies', 'Продажи', '', 0, copySteps.length - 1, 1, copiesStep(values.copies), copiesField(values.copies))}<p class="fine">${feePercent} берутся с выплаты Steam первыми. Банковские комиссии, конвертация и налоги — после, с твоей части.</p></section>`;
 }
 
 function updateCalculator() {
   const values = calcValues();
-  const text = { author: money(values.author), gross: money(values.gross), publisher: money(values.publisher), 'price-out': `$${calculator.price}`, 'copies-out': number.format(values.copies) };
+  const text = { author: money(values.author), gross: money(values.gross), publisher: money(values.publisher), 'price-out': `$${calculator.price}` };
   for (const [key, value] of Object.entries(text)) {
     const element = document.querySelector(`[data-calc="${key}"]`);
     if (element) element.textContent = value;
   }
+  // The typed number stays as typed while its field is in use; the slider rewrites it.
+  const field = document.querySelector('[data-calc="copies-out"]');
+  if (field && field !== document.activeElement) field.value = number.format(values.copies);
 }
 
 // Advantages in accent: the 2% fee is the headline, the rest backs it up.
@@ -3832,11 +3848,10 @@ function publisherMineHtml() {
 }
 
 // Each service has a colour of its own, so the cards read apart at a glance.
-const offerHues = { review: 210, page: 265, trailer: 330, localization: 170, playtest: 25, nextfest: 285, press: 45, audit: 150, port: 195 };
 const offerPrice = offer => (offer.price ? `от ${usd(offer.price)}` : 'по запросу');
 
 function offerCardHtml(offer, big = false) {
-  return `<article class="offer ${big ? 'big' : ''}" style="--hue:${offerHues[offer.id] ?? 210}"><span class="offer-ico">${icon(offer.icon)}</span><b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offerPrice(offer)}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span><button class="btn btn-sm offer-order" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon('send')} Заказать</button></article>`;
+  return `<article class="offer ${big ? 'big' : ''}"><span class="offer-ico">${icon(offer.icon)}</span><b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offerPrice(offer)}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span><button class="btn btn-sm offer-order" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon('send')} Заказать</button></article>`;
 }
 
 // On the Steam overview: the services in one row that scrolls sideways, high on the page.
@@ -6197,7 +6212,18 @@ async function payTest(paymentId, button) {
   }
 }
 
+// A gift that ran short of sparks and sent its giver to buy them: where to come back after the purchase.
+let giftResume = null;
+
 async function afterPayment(payment) {
+  const resume = payment.kind === 'sparks' && giftResume && layer?.open && layer.dataset.kind === 'gift' ? giftResume : null;
+  giftResume = null;
+  if (resume) {
+    await reloadAll({ rerender: false });
+    openGift(resume.projectId, resume.giftId, resume.options);
+    toast(`Готово: +${String(payment.description).replace(/ для dotop$/, '')} — теперь можно подарить`);
+    return;
+  }
   await reloadAll({ rerender: false });
   if (modal.open) { modal.close(); dialogContext = null; }
   feedOrder = null;
@@ -7825,7 +7851,8 @@ document.addEventListener('click', async event => {
     closeLayer();
     rerenderHub(id);
   }
-  else if (action === 'triage-keys') { closeLayer(); closeDialog(); }
+  // Straight to the keys, as a step: closing the post first sent the page back to the feed instead.
+  else if (action === 'triage-keys') { event.preventDefault(); closeLayer(); stepInto('#/ai/connect/pc'); }
   else if (action === 'fb-open') { feedbackOpenOnly = !feedbackOpenOnly; rerenderHub(id); }
   else if (action === 'fb-helpers') { helpersAll = !helpersAll; rerenderHub(id); }
   else if (action === 'comment-menu') {
@@ -8701,11 +8728,24 @@ document.addEventListener('input', event => {
     const authors = document.querySelector('#search-authors');
     if (authors) authors.innerHTML = creatorsHtml();
   }
-  if (target.name?.startsWith?.('calc-')) {
+  if (target.name === 'calc-copies-num') {
+    // Any count of copies: digits only, from 1 to COPIES_MAX; the slider's handle moves to the nearest step.
+    const digits = String(target.value).replace(/\D/g, '');
+    const copies = Math.min(COPIES_MAX, Math.max(1, Number(digits) || 1));
+    if (digits) {
+      calculator.copies = copies;
+      const range = document.querySelector('input[name="calc-copies"]');
+      if (range) {
+        range.value = String(copiesStep(copies));
+        range.style?.setProperty('--fill', `${(Number(range.value) / (copySteps.length - 1)) * 100}%`);
+      }
+      updateCalculator();
+    }
+  } else if (target.name?.startsWith?.('calc-')) {
     const key = target.name.slice(5);
     const amount = Number(target.value);
     if (key === 'price') calculator.price = amount;
-    else if (key === 'copies') calculator.copiesIndex = amount;
+    else if (key === 'copies') calculator.copies = copySteps[amount] || copySteps[0];
     target.style?.setProperty('--fill', `${((amount - Number(target.min)) / (Number(target.max) - Number(target.min))) * 100}%`);
     updateCalculator();
   }
@@ -8742,6 +8782,8 @@ document.addEventListener('change', async event => {
   if (changed?.dataset?.adminToggle) { adminSwitch(changed); return; }
   if (changed?.dataset?.steamDate) { hubCall(changed.dataset.steamDate, 'steam', { releaseAt: changed.value ? new Date(`${changed.value}T12:00:00`).getTime() : 0 }, 'Дата выхода сохранена'); return; }
   if (changed?.dataset?.demoInput !== undefined) { checkDemoField(changed); return; }
+  // Typed sales settle into the same «5 000» look once the field is left.
+  if (changed?.name === 'calc-copies-num') { changed.value = number.format(calculator.copies); return; }
   const target = event.target;
   if (target.name === 'pair-allow') { ai.pairAllow = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-os') { ai.pairOs = target.value; renderKeepingInput(); }
@@ -9462,11 +9504,17 @@ const readyShort = { build: 'Билд', trailer: 'Трейлер', shots: 'Ск�
 const steamStageIcons = { none: 'ban', preparing: 'flag', applied: 'send', coming: 'clock', released: 'rocket' };
 const steamStageShort = { none: 'Без Steam', preparing: 'Готовлюсь', applied: 'Заявка', coming: 'Скоро', released: 'Вышла' };
 
+// The post links to the game's own Steam page: then the store says whether it is coming or out.
+function steamLinked(project) {
+  return (project.links || []).some(link => /^https:\/\/store\.steampowered\.com\/app\/\d+/.test(String(link?.url || link || '')));
+}
+
 function steamStagesHtml(project) {
   const pid = escapeHtml(project.id);
   const status = project.steam?.status || 'none';
   const at = steamStatuses.findIndex(([key]) => key === status);
-  return `<div class="seg steam-steps" role="radiogroup" aria-label="Путь в Steam">${steamStatuses.map(([key, label], index) => `<button role="radio" aria-checked="${status === key}" class="${status === key ? 'on' : index > 0 && index < at ? 'past' : ''}" data-action="hub-steam" data-id="${pid}" data-status="${key}" aria-label="${label}" title="${label}">${icon(steamStageIcons[key] || 'gamepad')}<span>${steamStageShort[key] || label}</span></button>`).join('')}</div>`;
+  const locked = steamLinked(project) && ['coming', 'released'].includes(status);
+  return `<div class="seg steam-steps${locked ? ' locked' : ''}" role="radiogroup" aria-label="Путь в Steam">${steamStatuses.map(([key, label], index) => `<button role="radio" aria-checked="${status === key}" class="${status === key ? 'on' : index > 0 && index < at ? 'past' : ''}" data-action="hub-steam" data-id="${pid}" data-status="${key}" aria-label="${label}" title="${label}" ${locked ? 'disabled' : ''}>${icon(steamStageIcons[key] || 'gamepad')}<span>${steamStageShort[key] || label}</span></button>`).join('')}</div>${locked ? '<p class="hub-hint small">Этап берётся со страницы игры в Steam и обновляется сам.</p>' : ''}`;
 }
 
 // One tile of the way to Steam: an icon, a short word and a tick once it is done. The author ticks the
@@ -9499,9 +9547,11 @@ function hubSteamHtml(project) {
   const noticed = project.publisherNoticed ? `<div class="hub-notice">${icon('sparkle')}<span><b>Издатель заметил проект</b><small>Интерес в ленте высокий — подай заявку, её посмотрят первой</small></span></div>` : '';
   const apply = project.applicationId
     ? `<div class="hub-notice done">${icon('check')}<span><b>Заявка у издателя</b><small>Ответ придёт в чат от dotop${hasPlusNow() ? ' · с Плюсом смотрят первой' : ''}</small></span></div>`
-    : `<button class="btn btn-grad btn-block" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '<p class="hub-hint">С Плюсом заявку смотрят первой и бесплатно проверяют документы.</p>' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> заявку смотрят первой и бесплатно проверяют документы.</p>`}`;
+    : `<button class="btn btn-grad btn-sm hub-apply" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '<p class="hub-hint">С Плюсом заявку смотрят первой и бесплатно проверяют документы.</p>' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> заявку смотрят первой и бесплатно проверяют документы.</p>`}`;
   const head = `<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total} · чек-лист, лента${project.repo ? ', репозиторий' : ''}</small></span></div>`;
   const tools = `<div class="ready-group"><div class="hub-actions">${repoButton}<button class="btn btn-ghost btn-sm" data-action="hub-steam-texts" data-id="${pid}">${icon('wand')} ${texts ? 'Тексты заново' : 'Тексты для Steam'}</button></div>${repoNote}${project.workspaceId ? '' : '<p class="hub-hint small">Свяжи пост с папкой во вкладке «Код и ИИ» — и репозиторий проверится сам.</p>'}${textBlock}</div>`;
+  // Already out: the checklist and the application are for the way to a release, so only the texts stay.
+  if (steam.status === 'released') return `${steamStagesHtml(project)}<div class="hub-notice done">${icon('rocket')}<span><b>Игра уже вышла в Steam</b><small>Чек-лист подготовки и заявка издателю нужны до релиза. Здесь остаются тексты для страницы и обновлений.</small></span></div>${tools}`;
   return `${noticed}${steamStagesHtml(project)}${date}${head}${group('manual', 'Чек-лист')}${group('feed', 'Что показывает лента')}${group('repo', 'Репозиторий')}${tools}${apply}`;
 }
 
@@ -9509,9 +9559,21 @@ function projectHubHtml(project) {
   if (!online || !me || !isMine(project.handle)) return '';
   const fresh = playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked).length;
   const newReports = testReports(project).filter(comment => comment.test?.current && !comment.accepted && !comment.tasked && !comment.resolved).length;
-  const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ['steam', 'gamepad', 'Steam']];
-  const body = hubTab === 'code' ? hubCodeHtml(project) : hubTab === 'steam' ? hubSteamHtml(project) : hubTab === 'reviews' ? hubFeedbackHtml(project) : hubTab === 'testers' ? hubTestersHtml(project) : hubFeedHtml(project);
-  return `<section class="hub" data-hub="${escapeHtml(project.id)}"><div class="hub-tabs" role="tablist" aria-label="Проект">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${hubTab === key}" class="${hubTab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${demoDraftHtml(project)}${body}</div></section>`;
+  const game = project.category === 'games';
+  const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ...(game ? [['steam', 'gamepad', 'Steam']] : [])];
+  const tab = tabs.some(([key]) => key === hubTab) ? hubTab : 'feed';
+  const body = tab === 'code' ? hubCodeHtml(project) : tab === 'steam' ? hubSteamHtml(project) : tab === 'reviews' ? hubFeedbackHtml(project) : tab === 'testers' ? hubTestersHtml(project) : hubFeedHtml(project);
+  return `<section class="hub" data-hub="${escapeHtml(project.id)}" aria-label="Пульт автора"><div class="hub-name">${icon('gear')}<b>Пульт автора</b><small>видишь только ты</small></div><div class="hub-tabs" role="tablist" aria-label="Пульт автора">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${tab === key}" class="${tab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${reviewNoticeHtml(project)}${demoDraftHtml(project)}${body}</div></section>`;
+}
+
+// Why the post is not in the feed now: the same game posted earlier by someone else (an admin looks), taken
+// down after the check, or hidden by reports. Only its author sees this.
+function reviewNoticeHtml(project) {
+  const chat = '<a class="text-link inline" href="#/inbox/dotop">напиши в чат dotop</a>';
+  if (project.review?.state === 'removed') return `<div class="hub-notice warn">${icon('ban')}<span><b>Пост снят после проверки</b><small>Его видишь только ты. Если это ошибка — ${chat}.</small></span></div>`;
+  if (project.review?.reason === 'duplicate') return `<div class="hub-notice warn">${icon('eye')}<span><b>Пост на проверке</b><small>${project.review.other ? `Эту игру в Steam раньше опубликовал @${escapeHtml(project.review.other)}.` : 'Эту игру в Steam раньше опубликовал другой автор.'} Пока проверяем, пост видишь только ты. Если игра твоя — ${chat}.</small></span></div>`;
+  if (project.flagged) return `<div class="hub-notice warn">${icon('eye')}<span><b>Пост скрыт после жалоб</b><small>Его проверит команда dotop и вернёт в ленту, если всё в порядке. Вопросы — ${chat}.</small></span></div>`;
+  return '';
 }
 
 // A web build the agent finished: one tap puts it into the post.
@@ -10111,8 +10173,20 @@ function openGift(projectId, giftId, options = {}) {
   }).join('')}</div>` : '';
   const contact = reward?.kind === 'physical' ? '<textarea class="field gift-contact" rows="2" maxlength="400" placeholder="Куда отправить: имя, адрес, телефон — увидит только автор" aria-label="Куда отправить награду"></textarea>' : '';
   const sendText = price => `${icon('send')} Подарить за ${number.format(price)} ${plural(price, 'искру', 'искры', 'искр')}`;
-  const noteText = price => (balance >= price ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - price}.` : `Нужно ${price}, у тебя ${balance}. Искры дают за помощь авторам: отчёты, тест-задания, полезные отзывы.`);
-  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}${hero}${picks}${rewardRows}${contact}<textarea class="field gift-note" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${enough ? '' : 'disabled'}>${sendText(gift.price)}</button><p class="support-note">${noteText(gift.price)}</p>${extras}</div>`, 'gift');
+  const canBuy = Boolean(remote?.config?.sparksBuy);
+  const topupText = `${icon('plus')} Пополнить искры`;
+  const noteText = price => (balance >= price ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - price}.` : (canBuy ? `Нужно ${price}, у тебя ${balance}. Пополни искры — с баланса или картой — и подари.` : `Нужно ${price}, у тебя ${balance}.`));
+  const short = price => price > balance && canBuy;
+  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}${hero}${picks}${rewardRows}${contact}<textarea class="field gift-note" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${short(gift.price) ? 'data-topup="1"' : enough ? '' : 'disabled'}>${short(gift.price) ? topupText : sendText(gift.price)}</button><div class="gift-packs" hidden></div><p class="support-note">${noteText(gift.price)}</p>${extras}</div>`, 'gift');
+  // The packs, the smallest one that covers the gift marked; buying one comes back to this gift.
+  const showPacks = () => {
+    const need = Math.max(1, currentPrice() - balance);
+    const fit = sparkPacks.find(pack => pack.sparks >= need) || sparkPacks[sparkPacks.length - 1];
+    const box = dialog.querySelector('.gift-packs');
+    box.innerHTML = `<p class="gift-packs-h">${icon('sparkle')} Не хватает ${number.format(need)} ${plural(need, 'искры', 'искр', 'искр')}</p><div class="spark-packs">${sparkPacks.map(pack => `<button type="button" class="spark-pack ${pack === fit ? 'best' : ''}" data-action="sparks-buy" data-sparks="${pack.sparks}">${pack === fit ? '<i class="plan-best">Хватит</i>' : ''}<span class="spark-pack-n">${icon('sparkle')}<b>${pack.sparks}</b></span><small>${plural(pack.sparks, 'искра', 'искры', 'искр')}</small><strong>${usd(pack.price)}</strong></button>`).join('')}</div>`;
+    box.hidden = false;
+    giftResume = { projectId, giftId: gift.id, options: { reward: reward?.id, amount: currentPrice() } };
+  };
   const note = () => dialog.querySelector('.gift-note').value;
   const keepNote = value => { const field = layer?.querySelector?.('.gift-sheet .gift-note'); if (field) field.value = value; };
   const amountField = dialog.querySelector('.gift-amount input');
@@ -10121,8 +10195,12 @@ function openGift(projectId, giftId, options = {}) {
     const price = currentPrice();
     const button = dialog.querySelector('.gift-send');
     const tooLow = reward && price < reward.sparks;
-    button.innerHTML = sendText(Math.max(0, price));
-    button.disabled = price < 1 || price > GIFT_CUSTOM_MAX || price > balance || tooLow;
+    const topup = !tooLow && price >= 1 && price <= GIFT_CUSTOM_MAX && short(price);
+    button.innerHTML = topup ? topupText : sendText(Math.max(0, price));
+    if (topup) button.dataset.topup = '1';
+    else delete button.dataset.topup;
+    button.disabled = !topup && (price < 1 || price > GIFT_CUSTOM_MAX || price > balance || tooLow);
+    if (!topup) dialog.querySelector('.gift-packs').hidden = true;
     dialog.querySelector('.support-note').textContent = tooLow ? `Для награды «${reward.title}» — от ${reward.sparks} искр` : noteText(Math.max(0, price));
   });
   dialog.querySelectorAll('[data-pick]').forEach(button => button.addEventListener('click', () => {
@@ -10138,6 +10216,7 @@ function openGift(projectId, giftId, options = {}) {
   }));
   dialog.querySelector('.gift-send').addEventListener('click', async event => {
     const button = event.currentTarget;
+    if (button.dataset.topup) { showPacks(); return; }
     button.disabled = true;
     try {
       const price = currentPrice();
@@ -11118,7 +11197,7 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
-const adminTabs = [['', 'Обзор', 'grid'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminTabs = [['', 'Обзор', 'grid'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
@@ -11254,9 +11333,24 @@ function renderAdmin(tab = '') {
   // Shown at once from the last load, and asked again in the background when it is older than half a minute.
   if (!adminState.loading && Date.now() - (adminState.at || 0) > 30000) setTimeout(() => loadAdmin(), 0);
   const current = adminTabs.some(([id]) => id === tab) ? tab : '';
-  const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`).join('')}</nav>`;
-  const body = current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  const held = (data.checks || []).filter(item => item.hidden).length;
+  const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span>${id === 'check' && held ? `<i class="tab-count">${held}</i>` : ''}</a>`).join('')}</nav>`;
+  const body = current === 'check' ? adminChecksHtml(data) : current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
   return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
+}
+
+// «Проверка»: posts are published at once and checked after. Here are the new posts with a game on Steam and
+// the posts reports hid; «Всё верно» keeps one in the feed, «Снять» leaves it to its author only.
+function adminChecksHtml(data) {
+  const items = data.checks || [];
+  const why = item => {
+    if (item.reason === 'reports') return `Скрыт после жалоб: ${item.reports}${item.reasons.length ? ` · ${item.reasons.map(key => reportReasons.find(([id]) => id === key)?.[1] || key).join(', ')}` : ''}`;
+    if (item.reason === 'duplicate') return `Эту игру раньше опубликовал @${item.other || '—'} — пост скрыт до решения`;
+    if (!item.makers.length) return 'Ссылка на игру в Steam, разработчик ещё не известен';
+    return item.match ? 'Имя автора есть среди разработчиков в Steam' : 'Имени автора нет среди разработчиков в Steam';
+  };
+  const rows = items.map(item => `<article class="adm-review ${item.hidden ? 'held' : ''}"><div class="adm-review-head"><a href="#/project/${encodeURIComponent(item.id)}"><b>${escapeHtml(item.title)}</b></a>${item.hidden ? adminChip('wait', 'скрыт') : adminChip('ok', 'в ленте')}</div><small>@${escapeHtml(item.handle)}${item.name ? ` · ${escapeHtml(item.name)}` : ''} · ${adminDate(item.at)}</small><p>${escapeHtml(why(item))}</p>${item.makers.length ? `<p class="fine">В Steam: ${escapeHtml(item.makers.join(', '))}</p>` : ''}${item.appid ? `<a class="ext-link" href="https://store.steampowered.com/app/${encodeURIComponent(item.appid)}/" target="_blank" rel="noopener noreferrer">${icon('external')} Страница в Steam</a>` : ''}<div class="adm-actions"><button class="btn btn-ghost btn-sm" data-action="admin-review" data-id="${escapeHtml(item.id)}" data-decision="ok">${icon('check')} Всё верно</button><button class="btn btn-ghost btn-sm adm-danger" data-action="admin-review" data-id="${escapeHtml(item.id)}" data-decision="remove">${icon('ban')} Снять пост</button></div></article>`).join('');
+  return `<section class="adm-card"><h2>Проверка постов</h2><p class="fine">Посты выходят сразу, проверка идёт следом. Сюда попадает каждый новый пост со ссылкой на игру в Steam и каждый пост, скрытый жалобами. Сразу скрывается только повтор: ту же игру раньше опубликовал другой аккаунт.</p>${rows || '<p class="muted-line">Проверять нечего.</p>'}</section>`;
 }
 
 function adminOverviewHtml(data) {
@@ -11437,6 +11531,12 @@ async function adminAction(action, target) {
     if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.classList.add('armed'); target.title = 'Нажми ещё раз, чтобы удалить'; toast('Нажми ещё раз, чтобы удалить'); return; }
     adminCall('DELETE', `/api/admin/codes/${encodeURIComponent(target.dataset.code)}`, null, 'Код удалён');
   } else if (action === 'admin-remove') adminCall('DELETE', `/api/admin/admins/${encodeURIComponent(target.dataset.id)}`, null, 'Админ убран');
+  else if (action === 'admin-review') {
+    // Taking a post down asks twice; keeping it does not.
+    if (target.dataset.decision === 'remove' && target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно снять?'; return; }
+    target.disabled = true;
+    adminCall('POST', `/api/admin/checks/${encodeURIComponent(target.dataset.id)}`, { decision: target.dataset.decision }, target.dataset.decision === 'ok' ? 'Пост в ленте' : 'Пост снят — автор получил уведомление');
+  }
 }
 
 /* A second layer above the sheet: cropping a picture, choosing what stays in view */

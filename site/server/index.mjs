@@ -23,6 +23,7 @@ import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ad
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
+import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
@@ -140,7 +141,14 @@ const blockedEither = (left, right) => blockedBy(left, right) || blockedBy(right
 
 function visibleTo(project, meId) {
   if (project.ownerId === meId) return true;
-  return !project.flagged && !blockedEither(meId, project.ownerId);
+  return !project.flagged && !heldBack(project) && !blockedEither(meId, project.ownerId);
+}
+
+// A post the check holds back: the same game claimed earlier by someone else (until an admin decides), or one
+// an admin took down. Its author still sees it, with a note why.
+function heldBack(project) {
+  const review = project.review;
+  return Boolean(review && (review.state === 'removed' || (review.state === 'open' && review.hidden)));
 }
 
 /* Seed: official account, demo authors and their sample projects */
@@ -271,6 +279,7 @@ function projectView(project, meId) {
     reposts: (project.reposts || []).length,
     reposters: (project.reposts || []).filter(id => id === meId || privacyOf(D.users[id]).reposts).slice(-30).map(id => D.users[id]?.handle).filter(Boolean),
     flagged: project.ownerId === meId && Boolean(project.flagged),
+    review: project.ownerId === meId && project.review && (heldBack(project) || project.review.state === 'removed') ? { state: project.review.state, reason: project.review.reason, other: project.review.other || '' } : null,
     steam: { status: project.steam?.status || 'none', releaseAt: project.steam?.releaseAt || 0, price: project.steam?.price || null, ...(project.ownerId === meId ? { checklist: project.steam?.checklist || {} } : {}) },
     ...(project.ownerId === meId ? { workspaceId: project.workspaceId || '', repo: project.repo || null, publisherNoticed: project.publisherNoticed || 0, applicationId: project.applicationId || '', demoDraft: project.demoDraft?.url !== project.demo ? project.demoDraft || null : null } : {}),
     comments: project.comments.filter(comment => !comment.hidden && !blockedEither(meId, comment.userId)).map(comment => ({
@@ -1419,6 +1428,28 @@ on('POST', '/api/payments/telegram', async ({ request }) => {
 const needAdmin = user => { needUser(user); if (!admin.isAdmin(user)) fail(403, 'Это страница для админов dotop'); return user; };
 const adminFail = error => fail(error.status || 500, error.message);
 
+// The admin's check list: posts with a Steam game not looked at yet (a held duplicate first), and posts that
+// reports hid. Newest first, up to 60.
+function adminChecks() {
+  const reportsOf = id => D.reports.filter(item => item.kind === 'project' && item.targetId === id && item.status === 'open');
+  return D.projects
+    .filter(project => project.review?.state === 'open' || (project.flagged && project.review?.state !== 'removed'))
+    .map(project => {
+      const owner = D.users[project.ownerId];
+      const reports = reportsOf(project.id);
+      const reasons = [...new Set(reports.map(item => item.reason))];
+      const review = project.review?.state === 'open' ? project.review : null;
+      return {
+        id: project.id, title: project.title, handle: owner?.handle || '', name: owner?.name || '', at: review?.at || project.createdAt || 0,
+        reason: project.flagged ? 'reports' : review.reason, hidden: Boolean(project.flagged || review?.hidden), other: review?.other || '',
+        appid: review?.appid || (project.links || []).map(steamAppId).find(Boolean) || '', makers: review?.makers || [], match: Boolean(review?.match),
+        reports: reports.length, reasons
+      };
+    })
+    .sort((left, right) => Number(right.hidden) - Number(left.hidden) || right.at - left.at)
+    .slice(0, 60);
+}
+
 function adminView(request) {
   const now = Date.now();
   const origin = siteOrigin(request);
@@ -1442,6 +1473,7 @@ function adminView(request) {
   }
   const personCard = user => (user ? { id: user.id, handle: user.handle, name: user.name } : null);
   return {
+    checks: adminChecks(),
     overview: {
       users: people.length,
       newWeek: people.filter(user => now - (user.createdAt || 0) < 7 * 864e5).length,
@@ -1665,6 +1697,25 @@ on('DELETE', '/api/admin/codes/:code', async ({ request, user, params }) => {
 });
 
 // The admin credits someone by handle: dollars on the balance, sparks or days of Plus; the person is told.
+// The admin's word on a checked post: keep it (back in the feed, reports closed) or take it down (seen by its
+// author only). The author is told when the post comes back or goes.
+on('POST', '/api/admin/checks/:id', async ({ request, user, params, body }) => {
+  needAdmin(user);
+  const project = requireProject(params.id);
+  const keep = body.decision === 'ok';
+  if (!keep && body.decision !== 'remove') fail(400, 'Выбери: оставить пост или снять');
+  const wasHidden = heldBack(project) || Boolean(project.flagged);
+  const appid = (project.links || []).map(steamAppId).find(Boolean) || project.review?.appid || '';
+  project.review = { ...(project.review || {}), appid, state: keep ? 'ok' : 'removed', hidden: false, by: user.handle, decidedAt: Date.now() };
+  if (keep) project.flagged = false;
+  for (const report of D.reports) if (report.kind === 'project' && report.targetId === project.id && report.status === 'open') report.status = keep ? 'dismissed' : 'upheld';
+  const ownerHandle = D.users[project.ownerId]?.handle || '';
+  admin.record(user, keep ? `Проверен пост «${project.title}» @${ownerHandle}` : `Снят пост «${project.title}» @${ownerHandle}`);
+  db.save();
+  if (!keep || wasHidden) notifier.notify(project.ownerId, { type: 'check', projectId: project.id, snippet: keep ? 'ok' : 'removed', url: `/#/project/${project.id}` });
+  return adminView(request);
+});
+
 on('POST', '/api/admin/grant', async ({ request, user, body }) => {
   needAdmin(user);
   const target = userByHandle(String(body.handle || '').replace(/^@/, '').trim());
@@ -2520,6 +2571,7 @@ on('POST', '/api/projects', async ({ user, request }) => {
     ...(['coming', 'released'].includes(body.steam?.status) ? { steam: cleanSteam({ status: body.steam.status, releaseAt: Number(body.steam.releaseAt) || 0, price: body.steam.price }) } : {})
   };
   D.projects.push(project);
+  claimCheck(project);
   db.save();
   checkDemo(project, request);
   syncSteam(project);
@@ -2574,6 +2626,7 @@ on('PATCH', '/api/projects/:id', async ({ user, params, request }) => {
     updatedAt: Date.now(), ...fields
   });
   if (fields.demo !== previousDemo) { delete project.demoBlocked; checkDemo(project, request); }
+  claimCheck(project);
   db.save();
   syncSteam(project, true);
   return { project: projectView(project, user.id) };
@@ -2593,6 +2646,11 @@ async function syncSteam(project, force = false) {
   let state = null;
   try { state = await steamState(appid, process.env); } catch {}
   if (!state) return;
+  // Who made the game, for the check list: the author's name among them or not.
+  if (project.review?.appid === appid && state.makers?.length) {
+    project.review.makers = state.makers;
+    project.review.match = makerMatch(D.users[project.ownerId], state.makers);
+  }
   const current = project.steam || {};
   const releaseAt = state.releaseAt || (state.status === 'coming' ? current.releaseAt || 0 : 0);
   const samePrice = JSON.stringify(cleanSteamPrice(current.price)) === JSON.stringify(cleanSteamPrice(state.price));
@@ -2600,6 +2658,26 @@ async function syncSteam(project, force = false) {
   project.steam = cleanSteam({ status: state.status, releaseAt, price: state.price }, current);
   db.save();
 }
+// Publish at once, check after. A post that links a game on Steam goes on the admin's check list the moment it
+// is made, and stays in the feed meanwhile — like a post on any social network. Only one case is held back at
+// once: another account posted the same game earlier, so this post waits for an admin, seen by its author only.
+// The background Steam sync adds who made the game; reports (REPORT_HIDE) hide a post by themselves; an admin
+// keeps it or takes it down, and the author gets a notification either way.
+function claimCheck(project) {
+  const appid = (project.links || []).map(steamAppId).find(Boolean);
+  const review = project.review;
+  if (!appid) {
+    if (review?.state === 'open') delete project.review;
+    return;
+  }
+  if (review && (review.appid === appid || review.state === 'removed')) return;
+  const earlier = D.projects.find(other => other !== project && other.ownerId !== project.ownerId && !other.flagged && !heldBack(other)
+    && (other.createdAt || 0) <= (project.createdAt || 0) && (other.links || []).map(steamAppId).includes(appid));
+  const owner = D.users[earlier?.ownerId];
+  project.review = { appid, state: 'open', reason: earlier ? 'duplicate' : 'steam', hidden: Boolean(earlier), other: owner?.handle || '', makers: [], match: false, at: Date.now() };
+  if (earlier) notifier.notify(project.ownerId, { type: 'check', projectId: project.id, snippet: 'hold', url: `/#/project/${project.id}` });
+}
+
 async function syncAllSteam() {
   for (const project of D.projects) {
     if (!(project.links || []).some(steamAppId)) continue;
@@ -3567,7 +3645,7 @@ on('POST', '/api/reports', async ({ user, body }) => {
   if (D.reports.some(item => item.reporterId === user.id && item.kind === kind && item.targetId === targetId)) return { ok: true, duplicate: true };
   const report = { id: randomUUID(), kind, targetId, projectId, offenderId, reporterId: user.id, reason, note: cleanText(body.note, 500), at: Date.now(), status: 'open' };
   D.reports.push(report);
-  const reporters = new Set(D.reports.filter(item => item.kind === kind && item.targetId === targetId).map(item => item.reporterId)).size;
+  const reporters = new Set(D.reports.filter(item => item.kind === kind && item.targetId === targetId && item.status === 'open').map(item => item.reporterId)).size;
   let hidden = false;
   if (kind === 'project' && reporters >= REPORT_HIDE) { requireProject(projectId).flagged = true; hidden = true; }
   if (kind === 'comment' && reporters >= Math.max(2, REPORT_HIDE - 2)) { requireComment(requireProject(projectId), targetId).hidden = true; hidden = true; }

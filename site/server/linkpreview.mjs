@@ -231,9 +231,10 @@ export function steamAppId(url) {
 
 // Just the release of a game, for posts that already link to it.
 export async function steamState(appid, env = {}) {
-  const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us&filters=release_date,price_overview`, { env, accept: 'application/json', timeout: 8000 });
+  const api = await safeFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=english&cc=us&filters=release_date,price_overview,developers,publishers`, { env, accept: 'application/json', timeout: 8000 });
   const data = JSON.parse(api.bytes.toString('utf8'))?.[appid];
-  return data?.success && data.data ? { ...steamRelease(data.data), price: steamPrice(data.data) } : null;
+  const makers = [...new Set([...(data?.data?.developers || []), ...(data?.data?.publishers || [])].map(name => String(name).trim()).filter(Boolean))].slice(0, 8);
+  return data?.success && data.data ? { ...steamRelease(data.data), price: steamPrice(data.data), makers } : null;
 }
 
 // Steam categories → how the game is played (ids: 2 single-player, 1 multi-player, 49 PvP, 9 co-op, 24/37/39

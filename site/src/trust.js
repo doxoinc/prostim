@@ -64,6 +64,15 @@ export function trustSummary({ scores = [], projects = 0, votesReceived = 0, fol
 
 /* Help: what a person did for other people's projects, apart from how much people trust them */
 
+// Whether a person's handle or name is part of a game's developer or publisher name on Steam: @warkuda or
+// «Warkuda» in «Warkuda Games». Only letters and digits count, case aside, and a part needs 3 of them.
+// Anyone can pick a name, so this only sorts the admin's check list; it proves nothing.
+export function makerMatch(person = {}, makers = []) {
+  const clean = value => String(value || '').toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu, '');
+  const own = [person.handle, person.name].map(clean).filter(value => value.length >= 3);
+  return makers.map(clean).filter(Boolean).some(maker => own.some(value => maker === value || maker.includes(value)));
+}
+
 export const helpLevels = [
   { from: 0, name: 'Зритель' },
   { from: 10, name: 'Помощник' },

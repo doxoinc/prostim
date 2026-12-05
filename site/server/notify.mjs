@@ -11,7 +11,7 @@ export const noticeGroups = {
   comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
-  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready'] },
+  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready', 'check'] },
   stats: { label: 'Статистика', hint: 'Когда пост набирает просмотры, а у тебя становится больше подписчиков', types: ['views', 'followers'] },
   account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral', 'grant'] }
 };
@@ -82,6 +82,9 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'plus-ending': return `Плюс закончится ${item.snippet || 'скоро'}. Продли, чтобы не потерять оформление, ленту без рекламы и облако ИИ-мира — сам он не продлевается и денег не списывает`;
     case 'plus-ended': return 'Плюс закончился: оформление профиля, лента без рекламы и облако Плюса выключены. Продлить можно в любой момент';
     case 'grant': return `dotop начисляет тебе ${item.snippet || 'подарок'}`;
+    case 'check': return item.snippet === 'hold' ? `«${title}» на проверке: эту игру в Steam раньше опубликовал другой автор. Пока проверяем, пост видишь только ты`
+      : item.snippet === 'removed' ? `«${title}» снят после проверки и виден только тебе. Если это ошибка — напиши в чат dotop`
+        : `«${title}» прошёл проверку и снова в ленте`;
     case 'referral': return item.snippet ? `${who} оплатил dotop — тебе за приглашение ${item.snippet}` : `${who} зарегистрировался по твоей ссылке`;
     default: return item.snippet || 'Новое событие';
   }

@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trustSummary } from '../src/trust.js';
+import { makerMatch, trustSummary } from '../src/trust.js';
 import { buildSteps, renderRun, runBlocks, inlineMarkdown, summarizeTask } from '../src/timeline.js';
+
+test('the author among a Steam game’s makers: a handle or name inside the studio name, not the other way round', () => {
+  assert.equal(makerMatch({ handle: 'warkuda', name: 'Эдуард' }, ['Warkuda Games']), true);
+  assert.equal(makerMatch({ handle: 'ed', name: 'Eduard Ivanov' }, ['Eduard Ivanov']), true, 'a full name, case and spaces aside');
+  assert.equal(makerMatch({ handle: 'valvefan', name: 'Фан' }, ['Valve']), false, 'a handle that only contains the studio name is not a match');
+  assert.equal(makerMatch({ handle: 'ab', name: 'Al' }, ['Alabama Games']), false, 'two letters are too few');
+  assert.equal(makerMatch({ handle: 'warkuda' }, []), false);
+});
 
 test('trust needs several ratings before it says reliable or caution', () => {
   assert.equal(trustSummary({ scores: [] }).trust, 'new');

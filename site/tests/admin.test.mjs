@@ -379,6 +379,37 @@ test('support with a sum of one’s own and the author’s rewards; a project re
   assert.deepEqual(forgot.forget, [], 'once it forgot, the mark goes');
 });
 
+test('publish at once, check after: a Steam game posted again by another account is held for the admin, who keeps or takes posts down', async () => {
+  const dev = await person('realdev');
+  const copycat = await person('copycat');
+  const fan = await person('watcher1');
+  const link = 'https://store.steampowered.com/app/4242/';
+  const first = (await dev('POST', '/api/projects', { title: 'Луна', summary: 'Моя игра в Steam', category: 'games', links: [link] })).body.project;
+  const copy = (await copycat('POST', '/api/projects', { title: 'Луна (моя)', summary: 'Чужая игра', category: 'games', links: [link] })).body.project;
+  const plain = (await copycat('POST', '/api/projects', { title: 'Без ссылки', summary: 'Просто пост', category: 'apps' })).body.project;
+  assert.equal(first.review, null, 'the first post of a game is out at once');
+  assert.deepEqual(copy.review, { state: 'open', reason: 'duplicate', other: 'realdev' }, 'its author sees why the copy waits');
+  const seen = (await fan('GET', '/api/bootstrap')).body.projects.map(item => item.id);
+  assert.ok(seen.includes(first.id) && seen.includes(plain.id));
+  assert.ok(!seen.includes(copy.id), 'the copy is held back from everyone else');
+  assert.equal((await fan('GET', `/api/projects/${copy.id}`)).status, 404);
+  assert.match(JSON.stringify((await copycat('GET', '/api/notifications')).body), /на проверке/);
+
+  let checks = (await boss('GET', '/api/admin')).body.checks;
+  assert.deepEqual(checks.map(item => [item.id, item.reason, item.hidden]).slice(0, 2), [[copy.id, 'duplicate', true], [first.id, 'steam', false]], 'held first, then the rest');
+  assert.ok(!checks.some(item => item.id === plain.id), 'a post without a game on Steam is not on the list');
+  assert.equal((await other('POST', `/api/admin/checks/${copy.id}`, { decision: 'ok' })).status, 403);
+
+  checks = (await boss('POST', `/api/admin/checks/${first.id}`, { decision: 'ok' })).body.checks;
+  assert.ok(!checks.some(item => item.id === first.id), 'a kept post leaves the list');
+  checks = (await boss('POST', `/api/admin/checks/${copy.id}`, { decision: 'remove' })).body.checks;
+  assert.ok(!checks.some(item => item.id === copy.id));
+  assert.match(JSON.stringify((await copycat('GET', '/api/notifications')).body), /снят после проверки/);
+  const edited = await copycat('PATCH', `/api/projects/${copy.id}`, { title: 'Луна (моя)', summary: 'Чужая игра', category: 'games', links: ['https://store.steampowered.com/app/777/'] });
+  assert.equal(edited.body.project.review.state, 'removed', 'a new link does not bring a taken-down post back');
+  assert.ok(!(await fan('GET', '/api/bootstrap')).body.projects.some(item => item.id === copy.id));
+});
+
 test('the admin page counts visitors who did something on the page, not admins, not bots', async () => {
   const visit = (headers, body) => new Promise((resolve, reject) => {
     const text = JSON.stringify(body);
