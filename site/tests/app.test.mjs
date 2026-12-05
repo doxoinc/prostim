@@ -382,13 +382,49 @@ test('the agent orb: what the agent does now, from the feed or Steam, and a chec
   app.navigate('#/ai/w/w1');
   assert.equal(shown(), null);
   app.navigate('#/steam');
-  assert.equal(shown().status, 'done', 'the check waits until it is opened');
-  runInContext(`agentRuns.get('t1').seen = true`, app.context);
-  assert.equal(shown(), null);
+  assert.equal(shown(), null, 'opening the project is having seen it: the check does not come back');
   // Someone else's task in a shared project does not light my orb.
   app.context.payload = { workspaceId: 'w1', task: { id: 't2', handle: 'other', status: 'running' }, events: [] };
   runInContext('onTaskEvent(payload)', app.context);
   assert.equal(shown(), null);
+  // A task I stop myself just goes; one the computer interrupted says so, not «Думает».
+  app.context.payload = { workspaceId: 'w1', task: { id: 't3', handle: 'nika', status: 'running' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  app.context.payload = { workspaceId: 'w1', task: { id: 't3', handle: 'nika', status: 'cancelled' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(shown(), null);
+  app.context.payload = { workspaceId: 'w1', task: { id: 't4', handle: 'nika', status: 'running' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  app.context.payload = { workspaceId: 'w1', task: { id: 't4', handle: 'nika', status: 'interrupted' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(shown().label, 'Прервано — открыть');
+  runInContext(`agentRuns.clear()`, app.context);
+  // The end of a task the page did not hear (the phone slept) comes from the projects list.
+  app.context.payload = { workspaceId: 'w1', task: { id: 't5', handle: 'nika', status: 'running' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  runInContext(`reconcileAgentRuns([{ id: 'w1', lastTask: { id: 't5', handle: 'nika', status: 'done' } }], Date.now() + 1)`, app.context);
+  assert.equal(shown().label, 'Готово — открыть');
+  // A newer task in the folder: the old one ended unheard and goes; the new one is the orb now.
+  app.context.payload = { workspaceId: 'w1', task: { id: 't6', handle: 'nika', status: 'running' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  runInContext(`agentRuns.delete('t5'); ai.workspaces = [{ id: 'w1', name: 'Мини-игра', lastTask: { id: 't7', handle: 'nika', status: 'running' } }]; seedAgentRuns(Date.now() + 1)`, app.context);
+  assert.equal(runInContext(`agentRuns.has('t6')`, app.context), false);
+  assert.equal(shown().status, 'running');
+  assert.equal(runInContext(`agentRunShown().run.id`, app.context), 't7');
+});
+
+test('ИИ-мир choices: the account\'s mode, model and level come back, a new project starts as the last one went', () => {
+  const app = createApp();
+  runInContext(`applyAiPrefs({ mode: 'full', engine: { w1: 'claude' }, model: { 'w1|claude': 'opus', '*|claude': 'opus' }, effort: { '*|claude': 'medium' } })`, app.context);
+  assert.equal(runInContext('ai.mode', app.context), 'full');
+  assert.equal(runInContext('ai.engine.w1', app.context), 'claude');
+  assert.equal(runInContext(`prefOf(ai.model, 'w2|claude', 'claude')`, app.context), 'opus', 'a project without its own choice takes the last one for the engine');
+  assert.equal(runInContext(`prefOf(ai.effort, 'w2|claude', 'claude')`, app.context), 'medium');
+  runInContext(`rememberChoice('effort', 'w2|claude', 'claude', 'high')`, app.context);
+  assert.equal(runInContext(`prefOf(ai.effort, 'w9|claude', 'claude')`, app.context), 'high');
+  assert.equal(runInContext(`prefOf(ai.model, 'w2|codex', 'codex')`, app.context), undefined);
+  runInContext(`resetAccountState()`, app.context);
+  assert.equal(runInContext('ai.mode', app.context), 'edit', 'another account starts from its own choices');
 });
 
 test('the Files tab shows what the agent made: the list is asked again on opening and after a task', () => {
@@ -429,50 +465,72 @@ test('the task field: the clip opens files only from a press that began on it, a
   assert.doesNotMatch(css, /\.task-composer \.composer-tools \.mic \{ display: none; \}/);
 });
 
-test('the microphone: a tap turns it on, a pause does not end it, the text stays in the field, the next tap turns it off', async () => {
+test('the microphone: one recognizer listens through pauses, the text stays in the field, a stuck one is replaced', async () => {
   const app = createApp();
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-  runInContext(`
-    sessions = []; Event = class { constructor(type) { this.type = type; } };
-    SpeechRecognitionApi = class { constructor() { sessions.push(this); } start() { this.started = true; } stop() { this.onend?.(); } abort() { this.aborted = true; } };
+  const run = code => runInContext(code, app.context);
+  run(`
+    recognizers = []; starts = 0; Event = class { constructor(type) { this.type = type; } };
+    SpeechRecognitionApi = class { constructor() { recognizers.push(this); } start() { starts += 1; } stop() { this.onend?.(); } abort() { this.aborted = true; } };
     field = { value: 'Сделай', tagName: 'INPUT', attrs: { placeholder: 'Что сделать?' }, getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, dispatchEvent() {}, focus() {} };
     mic = { classList: { add() { this.on = true; }, remove() { this.on = false; } }, closest: () => ({ querySelector: () => field }) };
-    say = (session, text) => { session.onstart?.(); session.onresult({ results: [[{ transcript: text }]] }); };
+    say = text => { const rec = recognizers.at(-1); rec.onstart?.(); rec.onresult({ results: [[{ transcript: text }]] }); };
+    end = () => recognizers.at(-1).onend();
     toasts = []; toast = text => toasts.push(text);
     toggleDictation(mic);
-  `, app.context);
-  assert.equal(runInContext('sessions.length', app.context), 1);
-  assert.match(runInContext('field.attrs.placeholder', app.context), /^Говори/);
-  runInContext(`say(sessions[0], 'игру'); sessions[0].onend();`, app.context);
-  assert.equal(runInContext('field.value', app.context), 'Сделай игру');
-  await pause(300);
-  assert.equal(runInContext('sessions.length', app.context), 2, 'the browser ended the session at a pause: the next one starts by itself');
-  runInContext(`say(sessions[1], 'про кота'); toggleDictation(mic);`, app.context);
-  assert.equal(runInContext('field.value', app.context), 'Сделай игру про кота', 'nothing is sent: the text waits in the field');
-  assert.equal(runInContext('dictation', app.context), null);
-  assert.equal(runInContext('field.attrs.placeholder', app.context), 'Что сделать?');
-  await pause(300);
-  assert.equal(runInContext('sessions.length', app.context), 2, 'the second tap ends it for good');
+  `);
+  assert.equal(run('starts'), 1);
+  assert.match(run('field.attrs.placeholder'), /^Говори/);
+  run(`say('игру'); end();`);
+  assert.equal(run('field.value'), 'Сделай игру');
+  await pause(250);
+  assert.equal(run('starts'), 2, 'the browser ended the turn at a pause: the next one starts by itself');
+  assert.equal(run('recognizers.length'), 1, 'with the same recognizer, not a new one each time');
+  run(`say('про кота'); toggleDictation(mic);`);
+  assert.equal(run('field.value'), 'Сделай игру про кота', 'nothing is sent: the text waits in the field');
+  assert.equal(run('dictation'), null);
+  assert.equal(run('field.attrs.placeholder'), 'Что сделать?');
+  await pause(250);
+  assert.equal(run('starts'), 2, 'the second tap ends it for good');
 
-  // iPhone got stuck: stop() never ends the session. The tap still turns the microphone off, and the next tap
-  // starts a new session after letting the stuck one go — it does not just try to stop it again.
-  runInContext(`SpeechRecognitionApi.prototype.stop = function () {}; toggleDictation(mic);`, app.context);
-  assert.equal(runInContext('sessions.length', app.context), 3);
-  runInContext(`toggleDictation(mic);`, app.context);
-  assert.equal(runInContext('dictation', app.context), null, 'off at once, though the browser said nothing');
-  runInContext(`toggleDictation(mic);`, app.context);
-  assert.equal(runInContext('sessions.length', app.context), 4, 'the next tap listens again');
-  assert.equal(runInContext('sessions[2].aborted', app.context), true, 'the stuck one let go of the microphone first');
-  runInContext(`toggleDictation(mic);`, app.context);
+  // iPhone got stuck: stop() never ends the turn. The tap still turns the microphone off at once; the next tap
+  // waits, and when the stuck recognizer is replaced, a new one listens.
+  run(`SpeechRecognitionApi.prototype.stop = function () {}; toggleDictation(mic);`);
+  assert.equal(run('starts'), 3);
+  run(`toggleDictation(mic);`);
+  assert.equal(run('dictation'), null, 'off at once, though the browser said nothing');
+  run(`toggleDictation(mic);`);
+  assert.equal(run('starts'), 3, 'the next tap waits for the stuck turn');
+  await pause(1600);
+  assert.equal(run('recognizers.length'), 2);
+  assert.equal(run('recognizers[0].aborted'), true, 'the stuck recognizer let go of the microphone');
+  assert.equal(run('starts'), 4, 'and the waiting tap listens with a new one');
+  run(`SpeechRecognitionApi.prototype.stop = function () { this.onend?.(); }; toggleDictation(mic);`);
+  assert.equal(run('dictation'), null);
 
-  // A browser that will not give the microphone ends every session at once: three in a row, and it says so.
-  runInContext(`SpeechRecognitionApi.prototype.stop = function () { this.onend?.(); }; toggleDictation(mic); sessions.at(-1).onend();`, app.context);
+  // A browser that will not give the microphone ends every turn at once: three in a row, and it says so.
+  run(`toggleDictation(mic); end();`);
   await pause(700);
-  runInContext(`sessions.at(-1).onend();`, app.context);
+  run(`end();`);
   await pause(700);
-  runInContext(`sessions.at(-1).onend();`, app.context);
-  assert.equal(runInContext('dictation', app.context), null);
-  assert.match(runInContext('toasts.join()', app.context), /не запустился/);
+  run(`end();`);
+  assert.equal(run('dictation'), null);
+  assert.match(run('toasts.join()'), /не запустился/);
+});
+
+test('the post page editor: a background picture with its layout and veil, and the page wears it', () => {
+  const app = createApp();
+  runInContext(`postDraft = { theme: { bg: '#101820', font: 'sans' }, blocks: [], links: [] };`, app.context);
+  assert.match(runInContext('backdropControlsHtml()', app.context), /data-pe-backdrop="1"/, 'no picture yet: a button to pick one');
+  assert.equal(runInContext('backdropHtml(postDraft.theme)', app.context), '');
+  runInContext(`postDraft.theme.image = '/uploads/bg.png'; postDraft.theme.imageMode = 'tile';`, app.context);
+  const controls = runInContext('backdropControlsHtml()', app.context);
+  assert.match(controls, /data-key="imageMode" data-value="tile">Узор/);
+  assert.match(controls, /class="on" data-action="pe-theme" data-key="imageMode" data-value="tile"/);
+  assert.match(controls, /data-key="image" data-value=""/, 'and a way to take it off');
+  const layer = runInContext('backdropHtml(postDraft.theme)', app.context);
+  assert.match(layer, /class="page-backdrop tile dim-mid" style="background-image:url\('\/uploads\/bg\.png'\)"/);
+  assert.equal(runInContext(`backdropHtml({ image: 'javascript:alert(1)' })`, app.context), '');
 });
 
 test('switching accounts: the device remembers who signed in, the profile has «@ник ⌄», the sign-in card lists them', () => {

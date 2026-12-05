@@ -278,6 +278,26 @@ test('the AI puts a folder without a post into the feed: a new post linked to th
   assert.equal((await agent('/api/agent/post', { taskId: reading, title: 'Заметки', summary: 'Нельзя' })).status, 403);
 });
 
+test('the post page gets a background picture, as on itch.io: the author\'s own, laid out and veiled as chosen', async () => {
+  const { author, project } = await authorWithPost('backdrop');
+  const own = await picture(author);
+  const base = { title: project.title, summary: project.summary, category: 'games' };
+  const saved = await author('PATCH', `/api/projects/${project.id}`, { ...base, theme: { bg: '#101820', font: 'display', image: own, imageMode: 'tile', imageDim: 'high' } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual({ ...saved.body.project.theme }, { bg: '#101820', accent: '', font: 'display', image: own, imageMode: 'tile', imageDim: 'high' });
+  // Saved again with the same picture: it stays; an unknown layout becomes «cover».
+  const again = await author('PATCH', `/api/projects/${project.id}`, { ...base, theme: { image: own, imageMode: 'spiral' } });
+  assert.equal(again.body.project.theme.imageMode, 'cover');
+  // Somebody else's picture never becomes the background.
+  const stranger = client();
+  await stranger('POST', '/api/auth/register', { handle: 'backdropx', name: 'Чужой', password: 'secret12' });
+  const foreign = await picture(stranger);
+  const taken = await author('PATCH', `/api/projects/${project.id}`, { ...base, theme: { bg: '#101820', image: foreign } });
+  assert.equal(taken.status, 200);
+  assert.equal(taken.body.project.theme.image, undefined);
+  assert.equal((await author('PATCH', `/api/projects/${project.id}`, { ...base, theme: { image: 'https://evil.example/x.png' } })).body.project.theme.image, undefined);
+});
+
 test('the capsule is the author\'s choice: a picture of its own, on or off, never one from the update', async () => {
   const { author, project } = await authorWithPost('capsuler');
   const capsule = await picture(author);

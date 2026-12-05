@@ -257,6 +257,16 @@ test('a post can be sent to a chat as a card, feed preferences are kept', async 
   assert.deepEqual((await bob('GET', '/api/bootstrap')).body.feedPrefs, prefs);
 });
 
+test('ИИ-мир keeps the account\'s choices: mode, engine, model and level survive a reload', async () => {
+  const dev = await person('prefsdev');
+  const saved = (await dev('POST', '/api/me/ai-prefs', { mode: 'full', engine: { w1: 'claude' }, model: { 'w1|claude': 'opus', '*|claude': 'opus', bad: 7 }, effort: { 'w1|claude': 'medium' }, extra: 'x' })).body.aiPrefs;
+  assert.deepEqual(saved, { mode: 'full', engine: { w1: 'claude' }, model: { 'w1|claude': 'opus', '*|claude': 'opus' }, effort: { 'w1|claude': 'medium' } });
+  assert.deepEqual((await dev('GET', '/api/bootstrap')).body.aiPrefs, saved);
+  assert.equal((await dev('POST', '/api/me/ai-prefs', { mode: 'root' })).body.aiPrefs.mode, '', 'an unknown mode is not kept');
+  const stranger = await person('prefsother');
+  assert.equal((await stranger('GET', '/api/bootstrap')).body.aiPrefs.mode, '', 'each account has its own');
+});
+
 test('a post is drafted from a page, its pictures are copied, a demo is checked', async () => {
   const dev = await person('linkdev');
   const { draft } = (await dev('POST', '/api/link-preview', { url: `${mockUrl}/game` })).body;

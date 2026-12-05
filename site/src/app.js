@@ -198,9 +198,10 @@ function applyBootstrap(data) {
   // A list asked for after this bootstrap was sent is newer: an older answer does not put it back.
   if (!data.workspacesStale) { ai.workspaces = data.workspaces || []; ai.workspacesAt = Date.now(); }
   remote.feedPrefs = cleanFeedPrefs(data.feedPrefs);
+  if (me && data.aiPrefs && ai.prefsFor !== me.handle) { ai.prefsFor = me.handle; applyAiPrefs(data.aiPrefs); }
   remote.activity ||= { unread: 0 };
   rememberAccount(me);
-  seedAgentRuns();
+  seedAgentRuns(0);
 }
 
 async function loadBootstrap() {
@@ -550,6 +551,15 @@ function isCompact() {
 function uploadUrl(value) {
   return /^\/uploads\/[\w.-]+$/.test(value || '') ? value : '';
 }
+
+// The post's background picture (theme.image): a layer that stays put behind the page while it scrolls.
+function backdropHtml(theme) {
+  const clean = cleanTheme(theme);
+  const url = uploadUrl(clean.image);
+  if (!url) return '';
+  return `<div class="page-backdrop ${clean.imageMode} dim-${clean.imageDim}" style="background-image:url('${escapeHtml(url)}')" aria-hidden="true"></div>`;
+}
+const backdropClass = theme => cleanTheme(theme).image ? ' has-backdrop' : '';
 
 function avatar(person, className = '') {
   const color = /^#[0-9a-f]{6}$/i.test(person?.color || '') ? person.color : '#cfd9c4';
@@ -3203,28 +3213,124 @@ function voiceButton(always = false) {
   return SpeechRecognitionApi || always ? `<button type="button" class="cbtn mic" data-action="dictate" aria-label="Голосовой ввод" title="Голосовой ввод">${icon('mic')}</button>` : '';
 }
 
-// The one recognition that may hold the microphone. A new one never starts while an old one is still alive:
-// iPhone gives the microphone to only one, and a new one next to a stuck old one hears nothing.
-let liveRecognition = null;
+// One recognizer for the page, made at the first tap and used for every turn after it. iPhone gives the
+// microphone to a recognizer it already knows far more reliably than to a new one each time, and a recognizer
+// thrown away with abort() can leave the microphone busy, so the next one hears nothing until the page reloads.
+// A turn is one start() … end of it; a new turn starts only after the last one has ended.
+let recognizer = null;
 
-function dropRecognition(recognition = liveRecognition) {
-  if (!recognition) return;
-  if (liveRecognition === recognition) liveRecognition = null;
-  recognition.onresult = recognition.onerror = recognition.onend = recognition.onstart = recognition.onaudiostart = recognition.onspeechstart = recognition.onspeechend = null;
-  try { recognition.abort(); } catch {}
+function makeRecognizer() {
+  const rec = new SpeechRecognitionApi();
+  rec.interimResults = true;
+  // iPhone Safari repeats words in one long turn: there each phrase is its own short turn.
+  rec.continuous = !appleTouch();
+  const lively = hearing => {
+    const turn = rec.turn;
+    if (!turn) return;
+    turn.alive = true;
+    if (rec.continuous) clearTimeout(turn.d.watch);
+    else watchTurn(rec, turn, DICTATION_STALL);
+    if (hearing) voiceVeil(true, 'hear');
+  };
+  rec.onstart = () => lively(false);
+  rec.onaudiostart = () => lively(false);
+  rec.onspeechstart = () => lively(true);
+  rec.onspeechend = () => voiceVeil(true, 'listen');
+  rec.onresult = event => {
+    const turn = rec.turn;
+    if (!turn) return;
+    turn.heard = true;
+    turn.d.heardAt = Date.now();
+    lively(true);
+    // The last words after the second tap still land in the field.
+    const field = turn.d.field;
+    field.value = turn.base + Array.from(event.results).map(result => result[0].transcript).join('');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (field.tagName === 'TEXTAREA') autosize(field);
+  };
+  rec.onerror = event => { if (rec.turn) rec.turn.error = event.error; };
+  rec.onend = () => {
+    const turn = rec.turn;
+    rec.turn = null;
+    endTurn(turn);
+  };
+  return rec;
+}
+
+// A recognizer that does not even end when asked is let go of and replaced; its turn ends here instead.
+function replaceRecognizer(rec) {
+  const turn = rec.turn;
+  rec.turn = null;
+  rec.onstart = rec.onaudiostart = rec.onspeechstart = rec.onspeechend = rec.onresult = rec.onerror = rec.onend = null;
+  try { rec.abort(); } catch {}
+  if (recognizer === rec) recognizer = null;
+  if (turn) turn.stuck = true;
+  endTurn(turn);
+}
+
+// No sign of life: no start in 4 s, or a short turn that says nothing at all for a while — ask it to stop.
+function watchTurn(rec, turn, delay) {
+  clearTimeout(turn.d.watch);
+  turn.d.watch = setTimeout(() => {
+    if (rec.turn !== turn) return;
+    turn.stuck = true;
+    try { rec.stop(); } catch {}
+    turn.d.watch = setTimeout(() => { if (rec.turn === turn) replaceRecognizer(rec); }, 1500);
+  }, delay);
+}
+
+function beginTurn(d) {
+  if (dictation !== d || !d.wanted) return;
+  recognizer ||= makeRecognizer();
+  const rec = recognizer;
+  // The last turn is still ending (the second tap a moment ago): this one starts as soon as it has.
+  if (rec.turn) { d.waiting = true; return; }
+  d.waiting = false;
+  rec.lang = uiLocale();
+  const turn = { d, base: d.field.value ? `${d.field.value.replace(/\s+$/, '')} ` : '', startedAt: Date.now(), heard: false, alive: false };
+  rec.turn = turn;
+  watchTurn(rec, turn, 4000);
+  try { rec.start(); } catch {
+    // It was still running after all: this recognizer is out of step, a new one takes over.
+    replaceRecognizer(rec);
+  }
+}
+
+// The turn is over: hand the microphone to a tap that waits for it, listen on, or say why it is off.
+function endTurn(turn) {
+  if (dictation?.waiting && dictation !== turn?.d) return beginTurn(dictation);
+  if (!turn) return;
+  const d = turn.d;
+  clearTimeout(d.watch);
+  if (dictation !== d || !d.wanted) return;
+  if (['not-allowed', 'service-not-allowed'].includes(turn.error)) {
+    toast(isStandalone() ? 'Нет доступа к микрофону. Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Разреши доступ к микрофону в настройках браузера');
+    return endDictation();
+  }
+  if (turn.error && !['aborted', 'no-speech', 'network', 'audio-capture'].includes(turn.error)) { toast('Голосовой ввод сейчас недоступен'); return endDictation(); }
+  d.quick = !turn.heard && (turn.stuck ? !turn.alive : Date.now() - turn.startedAt < 1500) ? d.quick + 1 : 0;
+  if (d.quick >= 3) {
+    toast(isStandalone() ? 'Голосовой ввод не запустился в приложении с экрана «Домой». Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Голосовой ввод не запустился — нажми микрофон на клавиатуре');
+    return endDictation();
+  }
+  if (Date.now() - d.heardAt > DICTATION_QUIET) { toast('Микрофон выключился: долго было тихо'); return endDictation(); }
+  voiceVeil(true, 'listen');
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => beginTurn(d), d.quick ? 600 : 150);
 }
 
 // The second tap: the microphone is off at once, whatever the browser does. The last words still land in the
-// field for a moment, then the recognition is let go of for sure — so the next tap always starts afresh.
+// field; a recognizer that has not ended 1.5 s later is replaced, so the next tap is always heard.
 function stopDictation() {
   const d = dictation;
   if (!d) return;
   d.wanted = false;
   endDictation();
-  const recognition = d.recognition;
-  if (!recognition) return;
-  try { recognition.stop(); } catch { dropRecognition(recognition); return; }
-  setTimeout(() => dropRecognition(recognition), 1500);
+  const rec = recognizer;
+  const turn = rec?.turn;
+  if (!turn || turn.d !== d) return;
+  try { rec.stop(); } catch { replaceRecognizer(rec); return; }
+  setTimeout(() => { if (rec.turn === turn) replaceRecognizer(rec); }, 1500);
 }
 
 function endDictation() {
@@ -3251,87 +3357,21 @@ function toggleDictation(button) {
     toast('Этот браузер не распознаёт голос — нажми микрофон на клавиатуре');
     return;
   }
-  dropRecognition();
   dictation = { field, wanted: true, quick: 0, heardAt: Date.now(), placeholder: field.getAttribute?.('placeholder') || '' };
   field.setAttribute?.('placeholder', 'Говори… Нажми микрофон ещё раз, чтобы закончить');
   button.classList.add('on');
   voiceVeil(true);
-  listen(dictation);
+  beginTurn(dictation);
 }
 
 const DICTATION_QUIET = 60000; // a minute without a word turns the microphone off
-const DICTATION_STALL = 12000; // a short session that says nothing at all this long is stuck
+const DICTATION_STALL = 12000; // a short turn that says nothing at all this long is stuck
 
-// One listening session. Browsers end a session by themselves — iPhone Safari at every pause, Chrome after a
-// while — so while the microphone is on, the next session starts after a short breath (the old one lets go of
-// the microphone first) and adds to the text. A session that never starts, or sticks without a word, is
-// dropped and replaced. Sessions that end at once without a word, three in a row, mean the browser will not
-// give the microphone (iPhone's home-screen app does not).
-function listen(d) {
-  if (dictation !== d || !d.wanted) return;
-  dropRecognition();
-  const recognition = new SpeechRecognitionApi();
-  recognition.lang = uiLocale();
-  recognition.interimResults = true;
-  // iPhone Safari repeats words in one long session: there each phrase is its own short session.
-  recognition.continuous = !appleTouch();
-  const base = d.field.value ? `${d.field.value.replace(/\s+$/, '')} ` : '';
-  const startedAt = Date.now();
-  let heard = false;
-  let alive = false;
-  const mine = () => d.recognition === recognition;
-  // No sign of life: no start in 4 s, or (short sessions) nothing at all for a while — drop it and go on.
-  const watch = delay => {
-    clearTimeout(d.watch);
-    d.watch = setTimeout(() => { if (mine() && dictation === d) next(true); }, delay);
-  };
-  const lively = () => { alive = true; if (!recognition.continuous) watch(DICTATION_STALL); else clearTimeout(d.watch); };
-  recognition.onstart = lively;
-  recognition.onaudiostart = lively;
-  recognition.onspeechstart = () => { lively(); voiceVeil(true, 'hear'); };
-  recognition.onspeechend = () => voiceVeil(true, 'listen');
-  recognition.onresult = event => {
-    if (!mine()) return;
-    heard = true;
-    d.heardAt = Date.now();
-    if (dictation === d) { lively(); voiceVeil(true, 'hear'); }
-    d.field.value = base + Array.from(event.results).map(result => result[0].transcript).join('');
-    d.field.dispatchEvent(new Event('input', { bubbles: true }));
-    if (d.field.tagName === 'TEXTAREA') autosize(d.field);
-  };
-  recognition.onerror = event => {
-    if (!mine()) return;
-    if (['not-allowed', 'service-not-allowed'].includes(event.error)) d.blocked = true;
-    else if (!['aborted', 'no-speech', 'network', 'audio-capture'].includes(event.error)) d.failed = true;
-  };
-  // The session is over: start the next one, or say why the microphone is off.
-  const next = stuck => {
-    if (!mine()) return;
-    clearTimeout(d.watch);
-    dropRecognition(recognition);
-    d.recognition = null;
-    if (dictation !== d || !d.wanted) return;
-    if (d.blocked) {
-      toast(isStandalone() ? 'Нет доступа к микрофону. Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Разреши доступ к микрофону в настройках браузера');
-      return endDictation();
-    }
-    if (d.failed) { toast('Голосовой ввод сейчас недоступен'); return endDictation(); }
-    d.quick = !heard && (stuck ? !alive : Date.now() - startedAt < 1500) ? d.quick + 1 : 0;
-    if (d.quick >= 3) {
-      toast(isStandalone() ? 'Голосовой ввод не запустился в приложении с экрана «Домой». Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Голосовой ввод не запустился — нажми микрофон на клавиатуре');
-      return endDictation();
-    }
-    if (Date.now() - d.heardAt > DICTATION_QUIET) { toast('Микрофон выключился: долго было тихо'); return endDictation(); }
-    voiceVeil(true, 'listen');
-    clearTimeout(d.timer);
-    d.timer = setTimeout(() => listen(d), d.quick ? 600 : 250);
-  };
-  recognition.onend = () => next(false);
-  d.recognition = recognition;
-  liveRecognition = recognition;
-  watch(4000);
-  try { recognition.start(); } catch { next(true); }
-}
+// Leaving the page (another app, the lock screen) ends the browser's listening anyway: the microphone goes off
+// with it, and a tap on return starts afresh instead of a string of failed restarts in the background.
+if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') stopDictation();
+});
 
 // While the microphone is on, the top of the screen darkens and a wave moves there: calm while it listens,
 // livelier while it hears a voice. It lets taps through, so the microphone can still be tapped off.
@@ -3339,7 +3379,7 @@ let voiceVeilQuiet = 0;
 function voiceVeil(on, state = 'listen') {
   if (typeof document.createElement !== 'function' || !document.body) return;
   let veil = document.querySelector?.('#voice-veil');
-  if (!on) { veil?.classList.remove('on'); return; }
+  if (!on || !dictation?.wanted) { clearTimeout(voiceVeilQuiet); veil?.classList.remove('on', 'hear'); return; }
   if (!veil) {
     veil = document.createElement('div');
     veil.id = 'voice-veil';
@@ -3463,6 +3503,8 @@ function resetAccountState() {
   ai.workspaces = [];
   ai.trees?.clear?.();
   ai.git?.clear?.();
+  // Another account has its own mode, engines, models and levels.
+  Object.assign(ai, { prefsFor: '', mode: 'edit', engine: {}, model: {}, effort: {} });
   agentRuns.clear();
 }
 
@@ -4776,6 +4818,7 @@ async function refreshWorkspaces() {
     ai.workspaces = workspaces;
     ai.workspacesAt = askedAt;
     ai.workspacesListedAt = askedAt;
+    seedAgentRuns(askedAt);
     for (const workspace of workspaces) {
       const detail = ai.details.get(workspace.id);
       if (!detail) continue;
@@ -5034,9 +5077,36 @@ function cloudMonthUsd(cloud = remote?.cloud) {
 // GPT through Codex has three levels of reasoning (the Responses API); Claude has all five.
 const effortLevels = engine => engine === 'cloud-gpt' ? ['low', 'medium', 'high'] : Object.keys(effortNames);
 
+// A choice of this folder, or else the last one made for the same engine anywhere: a new project starts the
+// way the last one went on. Kept on the account (POST /api/me/ai-prefs), so a reload changes nothing.
+const prefOf = (map, key, engine) => map?.[key] ?? map?.[`*|${engine}`];
+
+function rememberChoice(kind, key, engine, value) {
+  ai[kind] = { ...(ai[kind] || {}), [key]: value, ...(engine ? { [`*|${engine}`]: value } : {}) };
+  saveAiPrefs();
+}
+
+let aiPrefsTimer = 0;
+function saveAiPrefs() {
+  if (!online || !me) return;
+  clearTimeout(aiPrefsTimer);
+  aiPrefsTimer = setTimeout(() => {
+    apiCall('POST', '/api/me/ai-prefs', { mode: ai.mode, engine: ai.engine, model: ai.model || {}, effort: ai.effort || {} }).catch(() => {});
+  }, 600);
+}
+
+// The account's choices arrive with the first bootstrap of the account; later ones do not undo a fresh choice.
+function applyAiPrefs(prefs) {
+  if (!prefs) return;
+  if (modeNames[prefs.mode]) ai.mode = prefs.mode;
+  ai.engine = { ...(prefs.engine || {}), ...ai.engine };
+  ai.model = { ...(prefs.model || {}), ...(ai.model || {}) };
+  ai.effort = { ...(prefs.effort || {}), ...(ai.effort || {}) };
+}
+
 function effortOf(detail, engine) {
   const levels = effortLevels(engine);
-  const chosen = ai.effort?.[detail.id];
+  const chosen = prefOf(ai.effort, detail.id, engine);
   if (levels.includes(chosen)) return chosen;
   return effortNames[chosen] && levels.length < 5 ? levels[levels.length - 1] : 'high';
 }
@@ -5044,7 +5114,8 @@ function effortOf(detail, engine) {
 function cloudChoiceOf(detail, engine) {
   const models = engine === 'cloud' ? remote?.cloud?.models || [] : [];
   const fresh = agentAtLeast(detail.device?.version, CLOUD_CHOICE_AGENT);
-  const model = models.some(item => item.id === ai.model?.[detail.id]) ? ai.model[detail.id] : models[0]?.id || '';
+  const saved = prefOf(ai.model, detail.id, engine);
+  const model = models.some(item => item.id === saved) ? saved : models[0]?.id || '';
   const effort = effortOf(detail, engine);
   return { models, fresh, model, effort, levels: effortLevels(engine), modelName: models.find(item => item.id === model)?.name || '' };
 }
@@ -5073,10 +5144,11 @@ function localChoiceOf(detail, engine) {
   // A model of the agent's own loop has no «program settings» to fall back on: its first model is the default.
   const api = isApiEngine(engine);
   const models = api ? listed : [{ id: '', name: `Как в ${programName(engine)}`, note: reported.model ? `сейчас ${current?.name || reported.model}` : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
-  const model = models.some(item => item.id === ai.model?.[key]) ? ai.model[key] : api ? (models.some(item => item.id === reported.model) ? reported.model : models[0]?.id || '') : '';
+  const saved = prefOf(ai.model, key, engine);
+  const model = models.some(item => item.id === saved) ? saved : api ? (models.some(item => item.id === reported.model) ? reported.model : models[0]?.id || '') : '';
   const picked = models.find(item => item.id === model);
   const levels = engine === 'claude' ? reported.efforts || [] : api ? (picked?.efforts?.length ? picked.efforts : reported.efforts || []) : picked?.efforts?.length ? picked.efforts : reported.efforts?.length ? reported.efforts : ['low', 'medium', 'high'];
-  const chosen = ai.effort?.[key];
+  const chosen = prefOf(ai.effort, key, engine);
   // A level the model does not have becomes the strongest one below it; nothing chosen — what the program runs.
   const below = effortNames[chosen] ? levels.filter(level => Object.keys(effortNames).indexOf(level) <= Object.keys(effortNames).indexOf(chosen)).pop() : '';
   const effort = levels.includes(chosen) ? chosen : below || (levels.includes(reported.effort) ? reported.effort : levels.includes('high') ? 'high' : levels[levels.length - 1] || '');
@@ -5164,7 +5236,7 @@ function toggleTune(workspaceId, open = ai.tuneOpen !== workspaceId) {
 }
 
 function chooseTuneModel(workspaceId, model, engine = '') {
-  ai.model = { ...(ai.model || {}), [tuneKey(workspaceId, engine)]: model || '' };
+  rememberChoice('model', tuneKey(workspaceId, engine), engine, model || '');
   renderKeepingInput();
 }
 
@@ -5172,7 +5244,7 @@ function chooseTuneModel(workspaceId, model, engine = '') {
 function setTuneEffort(workspaceId, engine, effort) {
   const levels = tuneLevels(workspaceId, engine);
   if (!levels.includes(effort)) return;
-  ai.effort = { ...(ai.effort || {}), [tuneKey(workspaceId, engine)]: effort };
+  rememberChoice('effort', tuneKey(workspaceId, engine), engine, effort);
   const at = levels.indexOf(effort);
   const form = document.querySelector?.(`#task-form[data-id="${workspaceId}"]`);
   if (!form) return;
@@ -5228,7 +5300,8 @@ function openEnginePicker(workspaceId) {
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
 function chooseEngine(workspaceId, engine, model) {
   ai.engine[workspaceId] = engine;
-  if (model) ai.model = { ...(ai.model || {}), [workspaceId]: model };
+  if (model) rememberChoice('model', workspaceId, engine, model);
+  else saveAiPrefs();
   const detail = ai.details.get(workspaceId);
   if (!detail || !tunable(detail, engine)) ai.tuneOpen = null;
   closeAnimated();
@@ -5806,12 +5879,42 @@ function noteAgentRun(workspaceId, task, events = []) {
   const was = entry.status;
   Object.assign(entry, { status: task.status, workspaceId, name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {});
   if (!isActive(task.status) && !entry.finishedAt) entry.finishedAt = Date.now();
+  // Stopped by the person: nothing to tell, the orb just goes.
+  if (task.status === 'cancelled') entry.seen = true;
   agentRuns.set(task.id, entry);
-  updateAgentOrb(was && isActive(was) && task.status === 'done' ? 'done' : was && isActive(was) && task.status === 'error' ? 'error' : '');
+  const ended = was && isActive(was) ? task.status === 'done' ? 'done' : ['error', 'interrupted'].includes(task.status) ? 'error' : '' : '';
+  updateAgentOrb(ended);
+}
+
+// What the orb knows is checked against the projects list: an end the page did not hear (the phone slept, the
+// channel dropped) still turns the orb into «Готово» or «Ошибка» instead of «Думает» for ever.
+function reconcileAgentRuns(workspaces = [], askedAt = Date.now()) {
+  for (const run of [...agentRuns.values()]) {
+    // A list asked for before the run was first heard of knows nothing about it yet.
+    if (!isActive(run.status) || run.startedAt > askedAt) continue;
+    const task = workspaces.find(item => item.id === run.workspaceId)?.lastTask;
+    if (!task) continue;
+    if (task.id === run.id) { if (task.status !== run.status) noteAgentRun(run.workspaceId, task); }
+    // A newer task of the folder: this one ended unheard, and how is not known — it just goes.
+    else agentRuns.delete(run.id);
+  }
+}
+
+let agentCheckAt = 0;
+async function checkAgentRuns() {
+  if (!online || !me || document.visibilityState === 'hidden' || ![...agentRuns.values()].some(run => isActive(run.status))) return;
+  if (Date.now() - agentCheckAt < 10000) return;
+  const askedAt = agentCheckAt = Date.now();
+  try {
+    const { workspaces } = await apiCall('GET', '/api/workspaces');
+    reconcileAgentRuns(workspaces, askedAt);
+  } catch {}
+  updateAgentOrb();
 }
 
 // Runs already going when the page opens (after a reload): their orb comes back from the projects list.
-function seedAgentRuns() {
+function seedAgentRuns(askedAt) {
+  reconcileAgentRuns(ai.workspaces || [], askedAt);
   for (const workspace of ai.workspaces || []) {
     const task = workspace.lastTask;
     if (task?.id && isActive(task.status) && (!task.handle || isMine(task.handle)) && !agentRuns.has(task.id)) agentRuns.set(task.id, { id: task.id, workspaceId: workspace.id, name: workspace.name || '', status: task.status, startedAt: Date.now() });
@@ -5823,6 +5926,8 @@ function agentRunShown() {
   const current = route();
   const here = id => current.section === 'ai' && current.page === 'w' && current.extra === id;
   const now = Date.now();
+  // A finished run is told once: opening its project (by the orb or any other way) is having seen it.
+  for (const run of agentRuns.values()) if (here(run.workspaceId) && run.finishedAt) run.seen = true;
   for (const [id, run] of agentRuns) if (run.seen || (run.finishedAt && now - run.finishedAt > AGENT_KEEP)) agentRuns.delete(id);
   const runs = [...agentRuns.values()].filter(run => !here(run.workspaceId));
   const active = runs.filter(run => isActive(run.status));
@@ -5833,6 +5938,7 @@ function agentStepLabel(run) {
   const file = run.step?.path ? run.step.path.split('/').pop() : '';
   if (run.status === 'done') return 'Готово — открыть';
   if (run.status === 'error') return 'Ошибка — открыть';
+  if (run.status === 'interrupted') return 'Прервано — открыть';
   if (run.status === 'cancelled') return 'Остановлено';
   if (['waiting', 'sent', 'queued'].includes(run.status)) return 'Ждёт компьютер';
   const labels = { write: name => `Создаёт ${name}`, edit: name => `Изменяет ${name}`, delete: name => `Удаляет ${name}`, read: name => `Читает ${name}` };
@@ -5878,7 +5984,8 @@ function updateAgentOrb(ended = '') {
 // A short soft chime from two notes, made on the spot (no sound file). Only while the page is in front.
 function agentChime() {
   try {
-    if (document.visibilityState === 'hidden') return;
+    // While dictating, no sound: on iPhone it takes the audio over and the microphone goes deaf.
+    if (document.visibilityState === 'hidden' || dictation) return;
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Context) return;
     const context = new Context();
@@ -5898,7 +6005,9 @@ function agentChime() {
   } catch {}
 }
 
-if (typeof setInterval === 'function') setInterval(() => { if (agentRuns.size) updateAgentOrb(); }, 30000);
+if (typeof setInterval === 'function') setInterval(() => { if (agentRuns.size) { updateAgentOrb(); checkAgentRuns(); } }, 30000);
+// Back on the page (the phone woke up): what happened meanwhile is checked at once.
+if (typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkAgentRuns(); });
 
 if (typeof setInterval === 'function') setInterval(() => {
   const current = route();
@@ -6150,6 +6259,7 @@ async function submitTask(form) {
   const engines = (detail.device?.engines || []).filter(engine => engine.ok);
   const engine = String(data.get('task-engine') || ai.engine[id] || engines[0]?.id || 'demo');
   ai.engine[id] = engine;
+  saveAiPrefs();
   const fresh = ai.chat?.[id] === 'new' || !detail.chat;
   const publish = data.get('task-publish') === 'on';
   // The model and the level from the second button: the cloud's, or Claude Code's and Codex's on the computer.
@@ -6354,7 +6464,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}" style="${themeVars(theme)}"><div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   freshProject(project.id);
@@ -7710,6 +7820,34 @@ function themeSwatches(key, colors) {
   return `<div class="swatches"><button type="button" class="swatch none ${current ? '' : 'on'}" data-action="pe-theme" data-key="${key}" data-value="" aria-label="Как в dotop" title="Как в dotop"></button>${colors.map(color => `<button type="button" class="swatch ${current === color ? 'on' : ''}" style="--sw:${color}" data-action="pe-theme" data-key="${key}" data-value="${color}" aria-label="Цвет ${color}"></button>`).join('')}<label class="swatch custom ${custom ? 'on' : ''}" ${custom ? `style="--sw:${current}"` : ''} title="Свой цвет"><input type="color" data-pe-theme="${key}" value="${current || '#888888'}" aria-label="Свой цвет"></label></div>`;
 }
 
+// The background picture of the page: pick one, then how it lies (fills the screen or repeats) and how much the
+// page's colour veils it. «Фон» above stays the colour of the veil and of the page where there is no picture.
+function backdropControlsHtml() {
+  const theme = cleanTheme(postDraft.theme);
+  if (postDraft.backdropUploading) return `<span class="pe-backdrop-state">${icon('refresh')} Загружаем картинку…</span>`;
+  const pick = label => `<label class="pe-backdrop-pick">${icon('upload')}<span>${label}</span><input class="file-cover" type="file" accept="image/*" data-pe-backdrop="1"></label>`;
+  if (!theme.image) return `<div class="pe-backdrop">${pick('Выбрать картинку')}<small class="fine">Как на itch.io: картинка за всей страницей</small></div>`;
+  const chip = (key, value, label) => `<button type="button" class="${theme[key] === value ? 'on' : ''}" data-action="pe-theme" data-key="${key}" data-value="${value}">${label}</button>`;
+  return `<div class="pe-backdrop"><span class="pe-backdrop-thumb" style="background-image:url('${escapeHtml(uploadUrl(theme.image))}')"></span><div class="pe-seg">${chip('imageMode', 'cover', 'Заполнить')}${chip('imageMode', 'tile', 'Узор')}</div><div class="pe-seg" title="Затемнение">${chip('imageDim', 'low', 'Ярко')}${chip('imageDim', 'mid', 'Средне')}${chip('imageDim', 'high', 'Тихо')}</div><div class="pe-backdrop-more">${pick('Другая')}<button type="button" class="pe-backdrop-off" data-action="pe-theme" data-key="image" data-value="">${icon('trash')} Убрать</button></div></div>`;
+}
+
+async function addBackdropImage(file) {
+  if (!file || !postDraft) return;
+  if (mediaKind(file) !== 'image') { toast('Нужна картинка'); return; }
+  if (file.size > 25 * MB) { toast(`Файл ${sizeText(file.size)}, можно до 25 МБ`); return; }
+  postDraft.backdropUploading = true;
+  renderPageEditor();
+  try {
+    const blob = file.type === 'image/gif' ? file : await imageToBlob(file, 2400);
+    postDraft.theme.image = await uploadBlob(blob, 'image', () => {});
+    postDraft.theme.imageMode ||= 'cover';
+    postDraft.theme.imageDim ||= 'mid';
+  } catch (error) { toast(error.message); }
+  delete postDraft.backdropUploading;
+  renderPageEditor();
+  savePublishDraft();
+}
+
 function fontChips(current, action, index = '') {
   const own = action === 'pe-style';
   return `<div class="pe-fonts">${own ? `<button type="button" class="pe-font ${current ? '' : 'on'}" data-action="pe-style" data-key="font" data-value="" data-index="${index}"><b>Аа</b><small>Как у страницы</small></button>` : ''}${Object.entries(pageFonts).map(([key, font]) => `<button type="button" class="pe-font pf-${key} ${current === key ? 'on' : ''}" data-action="${action}" data-key="font" data-value="${key}" ${own ? `data-index="${index}"` : ''}><b>Аа</b><small>${font.label}</small></button>`).join('')}</div>`;
@@ -7770,7 +7908,7 @@ function pageEditorHtml() {
     ? `<label class="pe-add-btn">${icon(type.icon)}<span>${type.label}</span><input class="file-cover" type="file" data-pe-file="${key}" accept="${key === 'video' ? 'video/mp4,video/quicktime,video/webm' : 'image/*'}"></label>`
     : `<button type="button" class="pe-add-btn" data-action="pe-add" data-type="${key}">${icon(type.icon)}<span>${type.label}</span></button>`).join('');
   if (postDraft.update) return `<div class="pe-canvas pe-update ${themeClass(postDraft.theme)}" style="${themeVars(postDraft.theme)}"><div class="pe-blocks">${blocks || `<div class="pe-empty">${icon('sparkle')}<b>Расскажи, что нового</b><span>Заголовки, текст, картинки, списки изменений и кнопки — в цветах поста</span></div>`}</div></div><p class="pe-add-title">Добавить блок</p><div class="pe-add">${add}</div>`;
-  return `<div class="pe-theme"><div class="pe-row"><span>${icon('palette')} Фон</span>${themeSwatches('bg', pageBackgrounds)}</div><div class="pe-row"><span>${icon('sparkle')} Акцент</span>${themeSwatches('accent', pageColors)}</div><div class="pe-row"><span>${icon('text')} Шрифт</span>${fontChips(postDraft.theme.font, 'pe-theme')}</div></div><div class="pe-canvas ${themeClass(postDraft.theme)}" style="${themeVars(postDraft.theme)}"><div class="pe-preview-head"><b class="store-title">${escapeHtml(title)}</b>${summary ? `<p class="store-summary">${escapeHtml(summary)}</p>` : ''}<span class="pe-fake-cta">${icon('external')} Кнопка ссылки</span></div><div class="pe-blocks">${blocks || `<div class="pe-empty">${icon('sparkle')}<b>Собери страницу проекта</b><span>Добавь текст, фото, GIF, видео и кнопки. Каждый блок можно покрасить, выбрать шрифт и размер</span></div>`}</div></div><p class="pe-add-title">Добавить блок</p><div class="pe-add">${add}</div>`;
+  return `<div class="pe-theme"><div class="pe-row"><span>${icon('palette')} Фон</span>${themeSwatches('bg', pageBackgrounds)}</div><div class="pe-row"><span>${icon('image')} Картинка фона</span>${backdropControlsHtml()}</div><div class="pe-row"><span>${icon('sparkle')} Акцент</span>${themeSwatches('accent', pageColors)}</div><div class="pe-row"><span>${icon('text')} Шрифт</span>${fontChips(postDraft.theme.font, 'pe-theme')}</div></div><div class="pe-canvas ${themeClass(postDraft.theme)}${backdropClass(postDraft.theme)}" style="${themeVars(postDraft.theme)}">${backdropHtml(postDraft.theme)}<div class="pe-preview-head"><b class="store-title">${escapeHtml(title)}</b>${summary ? `<p class="store-summary">${escapeHtml(summary)}</p>` : ''}<span class="pe-fake-cta">${icon('external')} Кнопка ссылки</span></div><div class="pe-blocks">${blocks || `<div class="pe-empty">${icon('sparkle')}<b>Собери страницу проекта</b><span>Добавь текст, фото, GIF, видео и кнопки. Каждый блок можно покрасить, выбрать шрифт и размер</span></div>`}</div></div><p class="pe-add-title">Добавить блок</p><div class="pe-add">${add}</div>`;
 }
 
 function renderPageEditor() {
@@ -9286,10 +9424,10 @@ document.addEventListener('change', async event => {
   else if (target.name === 'pair-awake') { ai.pairAwake = target.checked; renderKeepingInput(); }
   else if (target.name === 'box-size') { ai.boxSize = target.value; renderKeepingInput(); }
   else if (target.name === 'pair-godot') { ai.pairGodot = target.checked; renderKeepingInput(); }
-  else if (target.name === 'task-mode') ai.mode = target.value;
-  else if (target.name === 'task-engine') { ai.engine[route().extra] = target.value; renderKeepingInput(); }
-  else if (target.name === 'task-model') ai.model = { ...(ai.model || {}), [route().extra]: target.value };
-  else if (target.name === 'task-effort') { ai.effort = { ...(ai.effort || {}), [route().extra]: target.value }; target.title = effortHints[target.value] || ''; }
+  else if (target.name === 'task-mode') { ai.mode = target.value; saveAiPrefs(); }
+  else if (target.name === 'task-engine') { ai.engine[route().extra] = target.value; saveAiPrefs(); renderKeepingInput(); }
+  else if (target.name === 'task-model') rememberChoice('model', route().extra, ai.engine[route().extra] || '', target.value);
+  else if (target.name === 'task-effort') { rememberChoice('effort', route().extra, ai.engine[route().extra] || '', target.value); target.title = effortHints[target.value] || ''; }
   else if (target.name === 'task-publish') {
     const id = target.closest?.('form')?.dataset.id;
     if (id) { ai.publish = { ...(ai.publish || {}), [id]: target.checked }; target.closest('.to-update')?.classList.toggle('on', target.checked); }
@@ -9307,6 +9445,7 @@ document.addEventListener('change', async event => {
     } catch (error) { toast(error.message); }
   }
   else if (target.dataset?.taskFiles && target.files?.length) { addTaskFiles(target.dataset.taskFiles, target.files); target.value = ''; }
+  else if (target.dataset?.peBackdrop && target.files?.[0]) { const file = target.files[0]; target.value = ''; await addBackdropImage(file); }
   else if (target.dataset?.peFile && target.files?.[0]) { const file = target.files[0]; target.value = ''; await addPageMedia(file, target.dataset.peFile); }
   else if (target.dataset?.peTheme && postDraft) { postDraft.theme[target.dataset.peTheme] = target.value; renderPageEditor(); }
   else if (target.dataset?.peColor !== undefined && postDraft) styleBlock(Number(target.dataset.peColor), 'color', target.value);
@@ -12583,7 +12722,7 @@ function openUpdatesPage(projectId) {
     const lead = (updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '').replace(/^•\s*/, '').slice(0, 200);
     return `<button class="upd-row" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${cover ? `<img class="upd-thumb" src="${cover}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, update.kind === 'major')}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
   }).join('');
-  showDialog(`<article class="store updates-page ${themeClass(theme)}" style="${themeVars(theme)}"><div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="post-back" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'updates-page', id: project.id });
+  showDialog(`<article class="store updates-page ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="post-back" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'updates-page', id: project.id });
 }
 
 // The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,
@@ -12604,7 +12743,7 @@ function openUpdatePage(projectId, updateId) {
   const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   // Opened from the list of all updates, «back» says where it leads.
   const fromList = projectTrail.length > 1 && projectTrail.at(-1) === location.hash && /\/updates$/.test(projectTrail.at(-2));
-  showDialog(`<article class="store update-full ${themeClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="to-post" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
+  showDialog(`<article class="store update-full ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${backdropHtml(theme)}${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="to-post" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
 }
 
 /* Statistics: a post's (#/project/<id>/stats) and the whole account's (#/me/stats), for the author.

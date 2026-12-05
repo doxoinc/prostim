@@ -145,9 +145,18 @@ function compact(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== '' && value !== 0 && value !== undefined));
 }
 
+// A background picture behind the whole page, as on itch.io: it fills the screen (cover) or repeats as a
+// pattern (tile), under a veil of the page's colour — low, mid or high — so the text stays readable.
+export const backdropModes = ['cover', 'tile'];
+export const backdropDims = ['low', 'mid', 'high'];
+
 export function cleanTheme(theme) {
   const source = theme && typeof theme === 'object' ? theme : {};
-  return { bg: cleanColor(source.bg), accent: cleanColor(source.accent), font: pageFonts[source.font] ? source.font : 'sans' };
+  const clean = { bg: cleanColor(source.bg), accent: cleanColor(source.accent), font: pageFonts[source.font] ? source.font : 'sans' };
+  if (/^\/uploads\/[\w.-]{1,160}$/.test(source.image || '')) {
+    Object.assign(clean, { image: source.image, imageMode: backdropModes.includes(source.imageMode) ? source.imageMode : 'cover', imageDim: backdropDims.includes(source.imageDim) ? source.imageDim : 'mid' });
+  }
+  return clean;
 }
 
 function cleanStyle(block) {

@@ -96,7 +96,7 @@ const triage = createTriage({
 
 // Keys and lists added after the first pilot data was written.
 function migrate() {
-  for (const key of ['notifications', 'pushSubs', 'blocks', 'feedPrefs', 'secrets']) D[key] ||= {};
+  for (const key of ['notifications', 'pushSubs', 'blocks', 'feedPrefs', 'aiPrefs', 'secrets']) D[key] ||= {};
   D.reports ||= [];
   for (const project of D.projects) {
     for (const comment of project.comments) comment.id ||= randomUUID();
@@ -1959,6 +1959,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],
     blocked: meId ? (D.blocks[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     feedPrefs: meId ? cleanFeedPrefs(D.feedPrefs[meId]) : null,
+    aiPrefs: meId ? cleanAiPrefs(D.aiPrefs[meId]) : null,
     ads: adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen(), pcs: boxes.enabled ? boxes.sizes() : [] } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
@@ -2605,7 +2606,7 @@ on('POST', '/api/agent/post', async ({ device, body, request }) => {
     project.summary = summary;
   }
   if (typeof body.description === 'string') project.description = cleanText(body.description, 2400);
-  if (body.theme && typeof body.theme === 'object') project.theme = cleanTheme({ ...(project.theme || {}), ...body.theme });
+  if (body.theme && typeof body.theme === 'object') project.theme = themeWithImage(cleanTheme({ ...(project.theme || {}), ...body.theme }), owner, project.theme?.image);
   // New pictures for the feed card: the screenshots take the place of the old pictures, videos stay after them.
   if (Array.isArray(body.media) && body.media.length) {
     const current = projectMedia(project);
@@ -2663,10 +2664,20 @@ on('POST', '/api/projects', async ({ user, request }) => {
   return { project: projectView(project, user.id) };
 });
 
+// The page's background picture: the author's own upload, or the one the post already has; any other is dropped.
+function themeWithImage(theme, user, current = '') {
+  if (!theme?.image || theme.image === current) return theme;
+  try { ownedUpload(theme.image, user, 'image'); return theme; } catch {
+    const { image, imageMode, imageDim, ...rest } = theme;
+    return rest;
+  }
+}
+
 // A new post: from the author's form, or from the AI of a folder (then linked to it). Followers hear of it.
 function createPost(user, body, { id = `p-${randomUUID().slice(0, 12)}`, media = [], workspaceId = '', checkMedia }) {
   const { title, summary } = body;
   const fields = cleanPostFields(body, checkMedia);
+  fields.theme = themeWithImage(fields.theme, user);
   const project = {
     id, ownerId: user.id, ...(workspaceId ? { workspaceId } : {}), title, summary, description: cleanText(body.description, 2400),
     category: ['games', 'apps', 'tools'].includes(body.category) ? body.category : 'apps',
@@ -2724,6 +2735,7 @@ on('PATCH', '/api/projects/:id', async ({ user, params, request }) => {
   const media = postMedia(body.media, user, current);
   const pageFiles = new Set(Array.isArray(project.page) ? project.page.map(block => block?.url).filter(Boolean) : []);
   const fields = cleanPostFields(body, block => pageFiles.has(block.url) ? { url: block.url, type: block.type } : ownedUpload(block.url, user));
+  fields.theme = themeWithImage(fields.theme, user, project.theme?.image);
   Object.assign(project, {
     title, summary, category: ['games', 'apps', 'tools'].includes(body.category) ? body.category : project.category,
     url: fields.links[0] || '', media, images: media.filter(item => item.type === 'image').map(item => item.url), video: videoLink(body.video), tags: postTags(body.tags),
@@ -3802,6 +3814,21 @@ on('POST', '/api/me/onboarding', async ({ user, body }) => {
   }
   db.save();
   return { ok: true, taste };
+});
+
+// ИИ-мир remembers the account's choices: the mode, the engine of each folder, the model and how hard it thinks.
+function cleanAiPrefs(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const map = (input, limit) => Object.fromEntries(Object.entries(input && typeof input === 'object' && !Array.isArray(input) ? input : {})
+    .filter(([key, item]) => key.length <= 120 && typeof item === 'string' && item.length <= 80).slice(-limit));
+  return { mode: ['read', 'edit', 'full'].includes(source.mode) ? source.mode : '', engine: map(source.engine, 80), model: map(source.model, 160), effort: map(source.effort, 160) };
+}
+
+on('POST', '/api/me/ai-prefs', async ({ user, body }) => {
+  needUser(user);
+  D.aiPrefs[user.id] = cleanAiPrefs(body);
+  db.save();
+  return { aiPrefs: D.aiPrefs[user.id] };
 });
 
 on('POST', '/api/me/feed-prefs', async ({ user, body }) => {

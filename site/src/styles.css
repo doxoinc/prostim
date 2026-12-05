@@ -5889,3 +5889,21 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
   .voice-wave i, #voice-veil.hear .voice-wave i { animation: none; }
   #voice-veil.hear .voice-wave i { transform: scaleY(var(--h, .8)); }
 }
+
+/* The post's background picture, as on itch.io: a layer that stays put behind the whole page while it scrolls,
+   filling the screen or repeating as a pattern, under a veil of the page's colour so the text stays readable. */
+.store.has-backdrop, .pe-canvas.has-backdrop { position: relative; isolation: isolate; }
+.page-backdrop { position: sticky; z-index: -1; top: 0; height: 100vh; height: 100dvh; margin-bottom: -100vh; margin-bottom: -100dvh; background-position: center; background-size: cover; background-repeat: no-repeat; pointer-events: none; }
+.page-backdrop.tile { background-size: auto; background-repeat: repeat; background-position: 0 0; }
+.page-backdrop::after { content: ""; position: absolute; inset: 0; background: var(--page-bg, #0c0d0f); opacity: .55; }
+.page-backdrop.dim-low::after { opacity: .3; }
+.page-backdrop.dim-high::after { opacity: .8; }
+.pe-canvas.has-backdrop { overflow: hidden; }
+.pe-canvas .page-backdrop { position: absolute; inset: 0; height: auto; margin: 0; }
+.pe-backdrop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pe-backdrop-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 12px; background: var(--surface-3); color: var(--text); font-size: 13px; font-weight: 750; cursor: pointer; }
+.pe-backdrop-pick .file-cover { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.pe-backdrop-thumb { width: 56px; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong); background-size: cover; background-position: center; }
+.pe-backdrop-more { display: flex; gap: 6px; }
+.pe-backdrop-off { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 12px; color: var(--muted); font-size: 13px; font-weight: 750; }
+.pe-backdrop-state { color: var(--muted); font-size: 13px; font-weight: 700; }
