@@ -9,7 +9,7 @@ import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, mode
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
-import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoQualities } from './compress.js';
+import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
@@ -6358,9 +6358,37 @@ function setVideoQuality(quality) {
   if (quality === currentVideoQuality() && quality === videoQuality) return;
   videoQuality = quality;
   try { storage.setItem(VIDEO_QUALITY_KEY, quality); } catch {}
+  renderPicker();
+  // Like Instagram: the choice shows at once, the videos are compressed again only once it settles — tapping
+  // through the qualities starts no work, and «Опубликовать» right away applies it (see applyVideoQuality).
+  clearTimeout(qualityTimer);
+  qualityTimer = setTimeout(applyVideoQuality, QUALITY_SETTLE_MS);
+}
+
+const QUALITY_SETTLE_MS = 1200;
+let qualityTimer = null;
+
+// The same output in both qualities: kept as it is in both (a clip within both), or compressed to the same frame,
+// frame rate and bitrate. Such a video keeps what is done — the compression and the upload.
+function sameVideoOutput(source, from, to) {
+  if (!source || !from) return false;
+  const key = quality => {
+    const plan = videoPlan(source, { quality });
+    return plan.ready ? 'as-is' : `${plan.transcode}:${plan.width}x${plan.height}@${plan.fps}:${plan.bitrate}:${plan.tooLong}`;
+  };
+  return key(from) === key(to);
+}
+
+function applyVideoQuality() {
+  clearTimeout(qualityTimer);
+  qualityTimer = null;
+  const quality = currentVideoQuality();
+  let changed = false;
   for (const item of publishMedia) {
     if (item.kind !== 'video' || !item.file || item.waiting || item.quality === quality) continue;
     if (item.status === 'processing' && !item.running) continue;
+    if (sameVideoOutput(item.source, item.quality, quality)) { item.quality = quality; continue; }
+    changed = true;
     item.redo = true;
     item.cancel?.();
     item.request?.abort?.();
@@ -6372,7 +6400,7 @@ function setVideoQuality(quality) {
     item.progress = 0;
     queueMedia(item);
   }
-  renderPicker();
+  if (changed) renderPicker();
 }
 
 function queueMedia(item) {
@@ -6401,7 +6429,7 @@ function addPublishFiles(fileList) {
   renderPicker();
   // A video's frame and length are read at once (without decoding it), so the quality choice shows sizes.
   for (const item of added) if (item.kind === 'video') probeVideo(item.file).then(source => {
-    if (!source || !publishMedia.includes(item)) return;
+    if (!source || !liveMedia(item)) return;
     item.source = source;
     renderPicker();
   });
@@ -6410,12 +6438,12 @@ function addPublishFiles(fileList) {
 
 async function prepareMedia(item) {
   item.waiting = false;
-  if (!publishMedia.includes(item)) return;
+  if (!liveMedia(item)) return;
   // A newer preparation (another quality) makes this one stale: it stops at its next step and says nothing.
   const run = item.run = (item.run || 0) + 1;
   item.redo = false;
   item.running = true;
-  const stale = () => !publishMedia.includes(item) || item.run !== run || item.redo;
+  const stale = () => !liveMedia(item) || item.run !== run || item.redo;
   item.status = 'processing';
   item.error = '';
   item.retry = false;
@@ -6447,7 +6475,7 @@ async function prepareMedia(item) {
         if (result.compressed) toast(`Видео сжато: ${sizeText(result.from)} → ${sizeText(result.to)}`);
       }
       if (!item.poster) videoPoster(item.file).then(poster => {
-        if (!poster || !publishMedia.includes(item)) return;
+        if (!poster || !liveMedia(item)) return;
         item.poster = poster;
         item.posterPreview = URL.createObjectURL(poster);
         renderPicker();
@@ -6587,13 +6615,6 @@ async function uploadInParts(blob, onProgress = null, holder = null, { quality =
   return state.url;
 }
 
-async function waitForMedia(submit) {
-  const pending = publishMedia.filter(item => item.task && MEDIA_BUSY.includes(item.status));
-  if (!pending.length) return;
-  if (submit) submit.textContent = 'Дожидаемся загрузки файлов…';
-  await Promise.all(pending.map(item => item.task));
-}
-
 function clearPublishMedia() {
   for (const item of publishMedia) {
     item.request?.abort?.();
@@ -6604,6 +6625,241 @@ function clearPublishMedia() {
   }
   publishMedia = [];
 }
+
+/* Publishing in the background, like Instagram and Reels. «Опубликовать» does not wait for videos that are
+   still being compressed, uploaded or processed by the server: the editor closes at once, the files carry on
+   behind, a slim bar under the top bar shows how far along they are (it moves into an open window, like the
+   toast), and the post appears when they are ready — «Смотреть» opens it. A failure keeps everything:
+   «Повторить» carries on from where the upload stopped, «Изменить» opens the editor again with the text and files.
+   The tab has to stay open until then: closing it asks first. */
+
+const publishJobs = [];
+let publishJobSeq = 0;
+let publishBarTimer = null;
+
+function liveMedia(item) {
+  return publishMedia.includes(item) || publishJobs.some(job => job.items.includes(item));
+}
+
+const mediaBusyNow = () => publishMedia.some(item => MEDIA_BUSY.includes(item.status)) || Boolean(postDraft?.blocks.some(block => block.uploading));
+
+function startPublishJob({ editing, fields, video, steam, snapshot }) {
+  const job = {
+    id: `j${++publishJobSeq}`, editing, fields, video, steam, snapshot, title: fields.title,
+    preset: postDraft.workspaceId && !editing ? { workspaceId: postDraft.workspaceId, folder: postDraft.folder || '' } : null,
+    items: publishMedia, blocks: postDraft.blocks, status: 'running', phase: '', error: '', projectId: ''
+  };
+  publishJobs.push(job);
+  // The editor lets go of the files without stopping them, and closes.
+  publishMedia = [];
+  postDraft = null;
+  dialogContext = null;
+  if (editing && projectById(editing)) openProject(editing);
+  else {
+    closeDialog();
+    if (route().section !== 'feed') go('#/feed');
+  }
+  runPublishJob(job);
+}
+
+function itemShare(item) {
+  const part = Math.max(0, Math.min(1, Number(item.progress) || 0));
+  if (item.status === 'done') return 1;
+  if (item.status === 'compressing') return part * 0.45;
+  if (item.status === 'uploading') return item.kind === 'video' ? 0.45 + part * 0.45 : part * 0.95;
+  if (item.status === 'server') return 0.9 + part * 0.1;
+  return 0;
+}
+
+function jobShare(job) {
+  if (job.status === 'done') return 1;
+  const parts = [...job.items.map(itemShare), ...job.blocks.filter(block => ['image', 'video'].includes(block.type)).map(block => (block.uploading ? (Number(block.progress) || 0) * 0.9 : 1))];
+  const share = parts.length ? parts.reduce((sum, value) => sum + value, 0) / parts.length : 1;
+  return job.phase === 'post' ? Math.max(share, 0.97) : Math.min(share, 0.96);
+}
+
+function jobText(job) {
+  if (job.status === 'error') return job.error;
+  if (job.status === 'done') return job.editing ? 'Сохранено' : 'Опубликовано';
+  if (job.phase === 'post') return job.editing ? 'Сохраняем…' : 'Публикуем…';
+  if (job.items.some(item => item.status === 'compressing')) return 'Сжимаем видео';
+  if (job.items.some(item => item.status === 'server')) return 'Сервер обрабатывает видео';
+  return 'Загружаем';
+}
+
+function publishBarHtml(job) {
+  const cover = job.items[0];
+  const still = cover?.posterPreview || (cover?.kind === 'image' ? cover.preview : '');
+  const picture = still ? `<img src="${still}" alt="">` : cover?.kind === 'video' && cover.preview ? `<video src="${cover.preview}#t=0.1" muted playsinline preload="metadata"></video>` : icon(job.editing ? 'pen' : 'send');
+  const jid = escapeHtml(job.id);
+  const actions = job.status === 'error'
+    ? `<button class="pbar-btn" data-action="job-retry" data-job="${jid}">Повторить</button><button class="pbar-btn" data-action="job-edit" data-job="${jid}">Изменить</button>`
+    : job.status === 'done' ? (job.projectId ? `<button class="pbar-btn" data-action="job-open" data-job="${jid}">Смотреть</button>` : '')
+      : '<b class="pbar-pct"></b>';
+  const close = job.status === 'done' ? '' : `<button class="pbar-x" data-action="job-drop" data-job="${jid}" aria-label="${job.status === 'error' ? 'Убрать' : 'Отменить публикацию'}">${icon('close')}</button>`;
+  return `<div class="pbar ${job.status}" data-job="${jid}" data-state="${job.status}"><span class="pbar-pic">${picture}</span><span class="pbar-copy"><b>${escapeHtml(job.title || 'Пост')}</b><small class="pbar-text"></small></span>${actions}${close}<i class="pbar-line"></i></div>`;
+}
+
+// The bars are patched in place (the percent, the words), so the cover does not blink every half a second.
+function renderPublishBar() {
+  let host = document.querySelector?.('#publish-bars');
+  if (!publishJobs.length) {
+    host?.remove?.();
+    clearInterval(publishBarTimer);
+    publishBarTimer = null;
+    return;
+  }
+  if (typeof document.createElement !== 'function') return;
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'publish-bars';
+    host.setAttribute('role', 'status');
+    host.setAttribute('aria-live', 'polite');
+  }
+  const dialogs = (() => { try { return [commentMenuHost, layer, modal]; } catch { return [modal]; } })();
+  const parent = dialogs.find(dialog => dialog?.open) || document.body;
+  if (host.parentNode !== parent) parent.appendChild(host);
+  for (const element of [...host.children]) if (!publishJobs.some(job => job.id === element.dataset.job)) element.remove();
+  for (const job of publishJobs) {
+    let element = host.querySelector(`[data-job="${job.id}"]`);
+    if (!element || element.dataset.state !== job.status) {
+      const fresh = htmlElement(publishBarHtml(job));
+      // A new state (done, failed) swaps the bar's content without sliding it in again.
+      if (element) { fresh.style.animation = 'none'; element.replaceWith(fresh); } else host.appendChild(fresh);
+      element = fresh;
+    }
+    const percent = Math.round(jobShare(job) * 100);
+    element.style.setProperty('--p', `${percent}%`);
+    const text = element.querySelector('.pbar-text');
+    const words = jobText(job);
+    if (text && text.textContent !== words) text.textContent = words;
+    const count = element.querySelector('.pbar-pct');
+    if (count) count.textContent = `${percent}%`;
+  }
+  if (publishJobs.some(job => job.status === 'running') && !publishBarTimer) publishBarTimer = setInterval(renderPublishBar, 500);
+  if (!publishJobs.some(job => job.status === 'running') && publishBarTimer) { clearInterval(publishBarTimer); publishBarTimer = null; }
+}
+
+const pause = time => new Promise(resolve => setTimeout(resolve, time));
+
+async function runPublishJob(job) {
+  job.status = 'running';
+  job.error = '';
+  job.phase = '';
+  renderPublishBar();
+  try {
+    while (job.items.some(item => MEDIA_BUSY.includes(item.status)) || job.blocks.some(block => block.uploading)) {
+      await pause(400);
+      if (job.cancelled) return;
+    }
+    const failed = job.items.find(item => item.status === 'error' || !item.url);
+    if (failed) throw new Error(failed.error ? `Файл не загрузился: ${failed.error}` : 'Файл не загрузился');
+    job.phase = 'post';
+    renderPublishBar();
+    const media = [];
+    for (const [index, item] of job.items.entries()) {
+      const poster = item.type === 'video' ? item.posterUrl || (item.poster ? (item.posterUrl = await uploadBlob(item.poster, 'image').catch(() => '')) : '') : '';
+      const thumb = index === 0 ? await coverThumb(item) : '';
+      media.push({ url: item.url, ...(poster ? { poster } : {}), ...(thumb ? { thumb } : {}), ...(item.focus ? { focus: item.focus } : {}) });
+    }
+    if (job.cancelled) return;
+    const page = job.blocks.filter(block => !block.uploading && !block.error && (!['image', 'video'].includes(block.type) || block.url)).map(({ uploading, preview, progress, error, ...block }) => block);
+    const body = { ...job.fields, page, media, video: job.video, ...(job.steam ? { steam: job.steam } : {}) };
+    const { project } = await apiCall(job.editing ? 'PATCH' : 'POST', job.editing ? `/api/projects/${encodeURIComponent(job.editing)}` : '/api/projects', body);
+    replaceProject(project);
+    job.projectId = project.id;
+    finishPublishJob(job);
+  } catch (error) {
+    if (job.cancelled) return;
+    job.status = 'error';
+    job.error = error.message || 'Не получилось опубликовать';
+    renderPublishBar();
+    haptic('warn');
+  }
+}
+
+function releaseJobFiles(job) {
+  for (const item of job.items) {
+    if (item.file && item.preview) URL.revokeObjectURL(item.preview);
+    if (item.posterPreview) URL.revokeObjectURL(item.posterPreview);
+  }
+}
+
+function finishPublishJob(job) {
+  job.status = 'done';
+  if (!postDraft) forgetPublishDraft();
+  const id = job.projectId;
+  if (job.editing) {
+    slides.delete(id);
+    redrawCards(id);
+    refresh();
+    if (modal.open && dialogContext?.kind === 'project' && dialogContext.id === id) openProject(id);
+  } else {
+    pinnedProjectId = id;
+    // At the top of the feed the new post takes the first place; deeper in, the reader is not moved.
+    const feed = document.querySelector?.('#feed');
+    if (document.body.dataset.view === 'feed' && route().section === 'feed' && !modal.open && feed && feed.scrollTop < 40) {
+      feedOrder = null;
+      feedScrollTop = 0;
+      render();
+    }
+  }
+  renderPublishBar();
+  haptic('success');
+  setTimeout(() => dropPublishJob(job, { quiet: true }), 6000);
+}
+
+function dropPublishJob(job, { quiet = false } = {}) {
+  const index = publishJobs.indexOf(job);
+  if (index < 0) return;
+  publishJobs.splice(index, 1);
+  if (job.status !== 'done') {
+    job.cancelled = true;
+    for (const item of job.items) { item.cancelled = true; item.request?.abort?.(); item.cancel?.(); }
+    if (!postDraft) forgetPublishDraft();
+    if (!quiet) toast(job.editing ? 'Изменения не сохранены' : 'Публикация отменена');
+  }
+  releaseJobFiles(job);
+  renderPublishBar();
+}
+
+// «Изменить» after a failure: the editor opens again with the text, the files (a failed one can be retried or
+// removed there) and the page as they were.
+function editPublishJob(job) {
+  const index = publishJobs.indexOf(job);
+  if (index < 0) return;
+  if (job.editing && !projectById(job.editing)) { toast('Пост уже удалён'); dropPublishJob(job, { quiet: true }); return; }
+  publishJobs.splice(index, 1);
+  renderPublishBar();
+  openPublish(job.editing || '', job.preset);
+  if (!postDraft) return;
+  applyPublishSnapshot({ ...job.snapshot, media: null, blocks: null });
+  postDraft.blocks = job.blocks;
+  publishMedia = job.items;
+  renderPicker();
+  renderPageEditor();
+  showWizardStep(1);
+}
+
+function publishJobAction(action, jobId) {
+  const job = publishJobs.find(item => item.id === jobId);
+  if (!job) return;
+  if (action === 'job-open') {
+    dropPublishJob(job, { quiet: true });
+    if (job.projectId && projectById(job.projectId)) openProject(job.projectId);
+  } else if (action === 'job-drop') dropPublishJob(job);
+  else if (action === 'job-edit') editPublishJob(job);
+  else if (action === 'job-retry') {
+    for (const item of job.items) if (item.status === 'error' && !item.waiting && !item.running) queueMedia(item);
+    runPublishJob(job);
+  }
+}
+
+globalThis.addEventListener?.('beforeunload', event => {
+  if (!publishJobs.some(job => job.status === 'running')) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
 
 /* Publishing: three short steps — files and name, facts and links, the page */
 
@@ -6633,8 +6889,15 @@ function savePublishDraft() {
 }
 
 function writePublishDraft() {
+  if (postDraft?.saving) return;
+  const snapshot = publishSnapshot();
+  if (!snapshot) return;
+  try { globalThis.sessionStorage?.setItem(PUBLISH_DRAFT_KEY, JSON.stringify(snapshot)); } catch {}
+}
+
+function publishSnapshot() {
   const form = modal.querySelector?.('#publish-form');
-  if (!form || !postDraft || postDraft.saving || dialogContext?.kind !== 'publish' || !me) return;
+  if (!form || !postDraft || dialogContext?.kind !== 'publish' || !me) return null;
   const fields = {};
   const checks = [];
   for (const element of Array.from(form.elements || [])) {
@@ -6647,7 +6910,7 @@ function writePublishDraft() {
     .map(({ preview, progress, uploading, error, ...block }) => block);
   const media = publishMedia.filter(item => item.status === 'done' && item.url).map(item => ({ type: item.type, url: item.url, posterUrl: item.posterUrl || '', ...(item.focus ? { focus: item.focus } : {}) }));
   const snapshot = { at: Date.now(), user: me.id, id: postDraft.id, workspaceId: postDraft.workspaceId || '', folder: postDraft.folder || '', step: postDraft.step, fields, checks, links: postDraft.links, theme: postDraft.theme, blocks, media };
-  try { globalThis.sessionStorage?.setItem(PUBLISH_DRAFT_KEY, JSON.stringify(snapshot)); } catch {}
+  return snapshot;
 }
 
 function forgetPublishDraft() {
@@ -6662,8 +6925,19 @@ function restorePublishDraft() {
   const usable = online && me && snapshot.user === me.id && Date.now() - (snapshot.at || 0) < PUBLISH_DRAFT_TTL && (!snapshot.id || projectById(snapshot.id));
   if (!usable) { forgetPublishDraft(); return false; }
   openPublish(snapshot.id || '', snapshot.workspaceId ? { workspaceId: snapshot.workspaceId, folder: snapshot.folder } : null);
+  if (!applyPublishSnapshot(snapshot)) return false;
+  renderPicker();
+  autosizeFields(modal);
+  showWizardStep(Number(snapshot.step) || 1);
+  writePublishDraft();
+  toast('Вернули черновик публикации');
+  return true;
+}
+
+// The text, the choices, the links, the look, the page and the uploaded files of a draft, put into the open editor.
+function applyPublishSnapshot(snapshot) {
   const form = modal.querySelector?.('#publish-form');
-  if (!form || !postDraft) return false;
+  if (!form || !postDraft || !snapshot) return false;
   for (const [name, value] of Object.entries(snapshot.fields || {})) {
     const field = form.elements?.[name];
     if (field && field.tagName && typeof value === 'string') field.value = value;
@@ -6679,11 +6953,7 @@ function restorePublishDraft() {
   if (Array.isArray(snapshot.media)) publishMedia = snapshot.media.filter(item => uploadUrl(item.url)).map(item => ({ id: `m${++mediaSeq}`, type: item.type, kind: item.type, url: item.url, preview: item.url, posterUrl: item.posterUrl || '', status: 'done', ...(item.focus ? { focus: item.focus } : {}) }));
   const rows = modal.querySelector?.('.link-rows');
   if (rows) rows.innerHTML = linkRowsHtml();
-  renderPicker();
   autosizeFields(modal);
-  showWizardStep(Number(snapshot.step) || 1);
-  writePublishDraft();
-  toast('Вернули черновик публикации');
   return true;
 }
 
@@ -7170,6 +7440,7 @@ document.addEventListener('click', async event => {
   const adItem = ['open-project', 'media'].includes(action) ? target.closest?.('.feed-item.is-boosted') : null;
   if (adItem) reportAd(adItem.dataset.boost, 'click');
   if (action === 'close-modal') closeAnimated();
+  else if (action.startsWith('job-')) publishJobAction(action, target.dataset.job);
   else if (action === 'boost-skip') skipAd(target);
   else if (action === 'boost-info') openAdInfo(target.dataset.id);
   else if (action === 'boost') openBoost(id);
@@ -7885,7 +8156,6 @@ document.addEventListener('submit', async event => {
     if (postDraft.step < 3) { setWizardStep(postDraft.step + 1, { fromSubmit: true }); return; }
     if (Date.now() - (postDraft.stepAt || 0) < WIZARD_TAP_GAP * 1.5) return;
     if (!stepOneValid(form)) return;
-    if (postDraft.blocks.some(block => block.uploading)) { formError(form, 'Подожди, файлы ещё загружаются'); return; }
     const brokenButton = postDraft.blocks.findIndex(block => block.type === 'button' && !linkKind(block.url));
     if (brokenButton >= 0) {
       showWizardStep(3);
@@ -7906,11 +8176,14 @@ document.addEventListener('submit', async event => {
     const label = `${icon(editing ? 'check' : 'send')} ${editing ? 'Сохранить' : 'Опубликовать'}`;
     let savedId = editing;
     if (online) {
+      if (qualityTimer) applyVideoQuality();
+      if (publishMedia.some(item => item.status === 'error')) { showWizardStep(1); formError(form, 'Убери файлы с ошибкой или нажми «Повторить»'); return; }
+      // Files still on their way: the post is published in the background and the editor closes now.
+      if (mediaBusyNow()) { startPublishJob({ editing, fields, video: value('video'), steam: editing ? null : postDraft.steam || null, snapshot: publishSnapshot() }); return; }
       if (submit) submit.disabled = true;
       draft.saving = true;
       try {
-        await waitForMedia(submit);
-        if (publishMedia.some(item => item.status === 'error' || !item.url)) {
+        if (publishMedia.some(item => !item.url)) {
           showWizardStep(1);
           throw new Error('Убери файлы с ошибкой или нажми «Повторить»');
         }

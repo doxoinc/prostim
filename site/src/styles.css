@@ -542,6 +542,33 @@ dialog[data-kind="project"] .sheet-body h2 { padding-right: 0; }
 #toast { position: fixed; z-index: 100; left: 50%; bottom: 28px; width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgba(34, 40, 36, .96); color: var(--text); font-size: 14px; font-weight: 650; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); opacity: 0; pointer-events: none; transform: translate(-50%, 16px); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: opacity .2s, transform .25s var(--ease); }
 #toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
+/* A post being published in the background (publishJobs in src/app.js): a slim bar under the top bar */
+#publish-bars { position: fixed; z-index: 45; top: calc(var(--top-h) + 6px); left: var(--dock-w); right: 0; display: grid; justify-items: center; gap: 6px; padding: 0 12px; pointer-events: none; }
+dialog #publish-bars { left: 0; top: calc(env(safe-area-inset-top, 0px) + 10px); }
+/* While another post is being written the editor stays clear; the bar shows again once it closes. */
+dialog:has(#publish-form) #publish-bars { display: none; }
+.pbar { position: relative; display: flex; align-items: center; gap: 10px; width: min(420px, 100%); min-height: 52px; padding: 6px 8px 6px 6px; overflow: hidden; border-radius: 14px; border: 1px solid var(--line-strong); background: rgba(34, 40, 36, .96); color: var(--text); box-shadow: 0 12px 40px rgba(0, 0, 0, .4); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: auto; animation: pbar-in .25s var(--ease); }
+@keyframes pbar-in { from { opacity: 0; transform: translateY(-8px); } }
+.pbar-pic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 9px; background: var(--surface-2); color: var(--muted); }
+.pbar-pic :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
+.pbar-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.pbar-copy b { overflow: hidden; font-size: 13px; font-weight: 750; white-space: nowrap; text-overflow: ellipsis; }
+.pbar-copy small { overflow: hidden; color: var(--muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.pbar.error .pbar-copy small { color: var(--danger, #ff6b7d); white-space: normal; }
+/* A failure keeps its words readable: the two buttons go to a row of their own. */
+.pbar.error { flex-wrap: wrap; row-gap: 8px; padding-bottom: 8px; }
+.pbar.error .pbar-copy { flex: 1 1 calc(100% - 98px); }
+.pbar.error .pbar-x { order: 1; }
+.pbar.error .pbar-btn { order: 2; flex: 1 1 0; }
+.pbar-pct { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.pbar-btn { flex: none; height: 30px; padding: 0 11px; border-radius: 99px; background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 750; }
+.pbar-btn:first-of-type { background: var(--brand); color: var(--brand-ink, #0c0e0d); }
+.pbar-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--muted); }
+.pbar-x .i { width: 15px; height: 15px; }
+.pbar-line { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p, 0%); background: var(--brand); transition: width .4s var(--ease); }
+.pbar.error .pbar-line { width: 100%; background: var(--danger, #ff6b7d); }
+.pbar.done .pbar-line { width: 100%; }
+
 /* Shared bits added with accounts and the AI world */
 .boot { position: relative; min-height: 100dvh; display: grid; place-items: center; overflow: hidden; }
 .boot-waves { position: absolute; left: 0; right: 0; bottom: 0; height: 180px; }
@@ -1164,6 +1191,9 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   .composer.sticky { margin: 8px -18px -24px; padding-left: 18px; padding-right: 18px; }
     #toast { bottom: calc(var(--tab-h) + var(--safe-b) + 14px); }
   dialog #toast { bottom: calc(env(safe-area-inset-bottom) + 90px); }
+  #publish-bars { top: calc(var(--top-h) + var(--safe-t) + 4px); }
+  /* A full-screen sheet keeps its handle and ✕ at the top: the bar goes below them. */
+  dialog #publish-bars { top: calc(env(safe-area-inset-top, 0px) + 70px); }
 }
 
 @media (max-width: 1100px) {
