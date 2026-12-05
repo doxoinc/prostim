@@ -533,6 +533,46 @@ test('the post page editor: a background picture with its layout and veil, and t
   assert.equal(runInContext(`backdropHtml({ image: 'javascript:alert(1)' })`, app.context), '');
 });
 
+test('git on the «Изменения» tab: save a version, connect GitHub, a new public repository, push and Pages', () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  run(`online = true; me = { handle: 'nika', name: 'Ника' };
+    remote = { projects: [], userMap: new Map(), config: { providers: [{ id: 'github', label: 'GitHub' }] }, account: { github: null } };
+    ai.details.set('w1', { id: 'w1', name: 'Космо Ёжик', role: 'owner', device: { allow: 'edit' }, remote: '', pages: '' });`);
+  // A folder without Git: the first version turns it on.
+  const bare = run(`ai.git.set('w1', { isGit: false }); changesHtml('w1')`);
+  assert.match(bare, /«Сохранить версию» включит его/);
+  assert.match(bare, /data-action="git-commit" data-id="w1" >/, 'saving is open when there is anything at all');
+  assert.match(bare, /href="\/api\/github\/connect\?w=w1">Подключить/, 'GitHub is not connected yet');
+  // Connected for sign-in only: asked again for repositories.
+  run(`remote.account.github = { login: 'octo', repo: false }; ai.git.set('w1', { isGit: true, branch: 'main', files: [], log: [] });`);
+  const login = run(`changesHtml('w1')`);
+  assert.match(login, /Подключён только для входа/);
+  assert.match(login, /data-action="git-commit" data-id="w1" disabled/, 'nothing to save');
+  // With access: a new repository, named from the project, public unless chosen otherwise.
+  run(`remote.account.github = { login: 'octo', repo: true }; ai.git.set('w1', { isGit: true, branch: 'main', files: [{ path: 'a.js', status: 'M' }], log: [] });`);
+  const fresh = run(`changesHtml('w1')`);
+  assert.match(fresh, /name="github-repo-name" value="kosmo-ezhik"/);
+  assert.match(fresh, /class="git-chip on" data-action="github-private" data-id="w1" data-private="0"/);
+  assert.match(fresh, /data-action="github-create"/);
+  assert.equal(run(`repoNameOf('My Game!! 2')`), 'my-game-2');
+  // On GitHub: push and pull, and Pages to turn on.
+  run(`ai.details.get('w1').remote = 'https://github.com/octo/kosmo-ezhik';`);
+  const linked = run(`changesHtml('w1')`);
+  assert.match(linked, /data-action="git-push" data-id="w1" >.*Отправить на GitHub/);
+  assert.match(linked, /data-action="git-pull"/);
+  assert.match(linked, /data-action="github-pages"/);
+  assert.doesNotMatch(linked, /github-create/);
+  // Pages on, and a post of the project: the address can become the post's web demo.
+  run(`ai.details.get('w1').pages = 'https://octo.github.io/kosmo-ezhik/'; remote.projects = [{ id: 'p1', handle: 'nika', workspaceId: 'w1', demo: '' }];`);
+  const live = run(`changesHtml('w1')`);
+  assert.match(live, /octo\.github\.io\/kosmo-ezhik\//);
+  assert.match(live, /data-action="demo-apply" data-id="p1" data-url="https:\/\/octo\.github\.io\/kosmo-ezhik\/"/);
+  // Somebody who only looks gets no buttons.
+  run(`ai.details.get('w1').role = 'view';`);
+  assert.doesNotMatch(run(`changesHtml('w1')`), /git-sync/);
+});
+
 test('switching accounts: the device remembers who signed in, the profile has «@ник ⌄», the sign-in card lists them', () => {
   const app = createApp();
   runInContext(`online = true;`, app.context);

@@ -128,7 +128,7 @@ try {
   localTaste = cleanTaste(savedTaste.taste);
   localStats = Object.fromEntries(Object.entries(savedTaste.stats || {}).map(([id, value]) => [id, cleanStats(value)]));
 } catch {}
-const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, chat: {}, expanded: new Set(), treeFilter: '', sending: false };
+const ai = { pairAwake: true, pairGodot: false, pairEngine: 'claude', attachments: {}, workspaces: [], details: new Map(), trees: new Map(), git: new Map(), errors: new Map(), failedAt: new Map(), loading: new Set(), pairError: '', ownKeyOpen: '', ownKeySaving: false, file: null, pair: null, pairAllow: 'edit', pairOs: /Win/.test(globalThis.navigator?.userAgent || '') ? 'win' : 'unix', paired: null, draft: '', mode: 'edit', engine: {}, chat: {}, expanded: new Set(), treeFilter: '', sending: false, gitBusy: new Map(), gitNotes: new Map(), githubPrivate: new Set(), repoNames: new Map() };
 // The task chat of a project: whether it follows its end, where the page was, whether the bars are folded.
 const chatView = { stick: true, lastY: 0, reading: false };
 
@@ -4751,6 +4751,18 @@ function codeBlock(text, label = 'Скопировать') {
   return `<div class="code-block"><pre>${escapeHtml(text)}</pre><button class="icon-btn" data-action="copy" data-copy="${escapeHtml(text)}" aria-label="${label}">${icon('doc')}</button></div>`;
 }
 
+function githubAccountHtml() {
+  if (!online || !me || !githubReady()) return '';
+  const account = githubAccount();
+  const text = !account ? 'Свои проекты из ИИ-мира — в свои репозитории: отправлять, забирать изменения и открывать игру в браузере на GitHub Pages'
+    : account.repo ? 'Доступ к репозиториям есть: на вкладке «Изменения» проекта можно создать репозиторий, отправлять и забирать. Облачный ПК делает git push сам'
+    : 'Подключён только для входа — разреши доступ к репозиториям';
+  const button = !account ? `<a class="btn btn-primary btn-sm" href="${githubConnectHref('')}">Подключить GitHub</a>`
+    : account.repo ? `<button class="btn btn-ghost btn-sm" data-action="github-disconnect">Отключить</button>`
+    : `<a class="btn btn-primary btn-sm" href="${githubConnectHref('')}">Разрешить</a>`;
+  return `<section class="block github-account"><div class="git-github"><span class="gh-mark">${brandMarks.github}</span><span class="git-pages-text"><b>${account ? `Твой GitHub · @${escapeHtml(account.login)}` : 'Твой GitHub'}</b><small>${text}</small></span>${button}</div></section>`;
+}
+
 function renderConnect(method = '') {
   const active = connectMethod(method);
   const [badgeFor, badge] = connectBadge[deviceKind()];
@@ -4762,7 +4774,7 @@ function renderConnect(method = '') {
   } else if (active === 'folder') {
     body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('folder')} Папка в браузере</h2></div><p class="cstep-hint">Chrome и Edge на компьютере · без ИИ-задач</p><div class="hero-actions"><button class="btn btn-primary" data-action="local-folder">${icon('folder')} Выбрать папку</button><button class="btn btn-ghost" data-action="demo-source" data-provider="local">Пример</button></div></section>`;
   } else if (active === 'github') {
-    body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('branch')} GitHub</h2></div><form id="github-form" class="form"><input name="repository" type="url" placeholder="https://github.com/автор/проект" aria-label="Адрес публичного репозитория" required><button type="submit" class="btn btn-primary btn-block">${icon('download')} Открыть</button><p id="github-status" class="fine" role="status">Публичный репозиторий · только чтение</p></form></section>`;
+    body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('branch')} GitHub</h2></div><form id="github-form" class="form"><input name="repository" type="url" placeholder="https://github.com/автор/проект" aria-label="Адрес публичного репозитория" required><button type="submit" class="btn btn-primary btn-block">${icon('download')} Открыть</button><p id="github-status" class="fine" role="status">Публичный репозиторий · только чтение</p></form></section>${githubAccountHtml()}`;
   } else if (active === 'cloud') {
     body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('drive')} Google Drive и Яндекс Диск</h2></div><p class="cstep-hint">Скоро. Пока — синхронизированная папка на компьютере</p><div class="hero-actions"><button class="btn btn-ghost" data-action="demo-source" data-provider="google">${icon('drive')} Пример Drive</button><button class="btn btn-ghost" data-action="demo-source" data-provider="yandex">${icon('cloud')} Пример Яндекс</button></div></section>`;
   } else if (!online) {
@@ -4824,7 +4836,7 @@ async function refreshWorkspaces() {
       if (!detail) continue;
       // The composer depends on the computer: online or not, and which engines it has.
       const before = engineSignature(detail.device);
-      Object.assign(detail, { device: workspace.device, branch: workspace.branch, dirty: workspace.dirty, present: workspace.present, name: workspace.name, isGit: workspace.isGit, remote: workspace.remote, role: workspace.role });
+      Object.assign(detail, { device: workspace.device, branch: workspace.branch, dirty: workspace.dirty, present: workspace.present, name: workspace.name, isGit: workspace.isGit, remote: workspace.remote, pages: workspace.pages, role: workspace.role });
       if (before !== engineSignature(detail.device)) detail.engineChanged = true;
     }
   } catch {
@@ -5018,15 +5030,104 @@ function fileViewerHtml(detail) {
   return `<div class="viewer"><div class="viewer-head"><button class="icon-btn compact-only" data-action="close-ws-file" aria-label="К файлам">${icon('chevronLeft')}</button><span class="file-name">${escapeHtml(file.path)}</span>${dirty ? `<button class="btn btn-primary btn-xs" data-action="save-ws-file">${icon('check')} Сохранить</button>` : editable ? '<small class="tag">можно править</small>' : '<small class="tag">чтение</small>'}</div>${content}</div>`;
 }
 
+/* Git from the site: save a version (commit), send it to GitHub and take changes back, a new repository on the
+   person's GitHub and GitHub Pages, where a web game plays in the browser. The GitHub is connected on the account
+   (the same OAuth app as the sign-in, with access to repositories). */
+const githubAccount = () => (online && me ? remote?.account?.github || null : null);
+const githubReady = () => online && (remote?.config?.providers || []).some(provider => provider.id === 'github');
+const githubRepoOf = url => /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(url || ''))?.slice(1) || null;
+const cyrillicLatin = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g' };
+const repoNameOf = name => String(name || '').toLowerCase().replace(/[а-яёіїєґ]/g, letter => cyrillicLatin[letter] ?? '').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 90) || 'project';
+const githubConnectHref = id => `/api/github/connect${id ? `?w=${encodeURIComponent(id)}` : ''}`;
+
+function gitSyncHtml(id, git) {
+  const detail = ai.details.get(id);
+  if (!canRun(detail) || detail.device?.allow === 'read') return '';
+  const owner = detail.role === 'owner';
+  const busy = ai.gitBusy.get(id) || '';
+  const note = ai.gitNotes.get(id);
+  const url = git.remote || detail.remote || '';
+  const repo = githubRepoOf(url);
+  const account = githubAccount();
+  const pending = git.isGit ? (git.files?.length || 0) : 1;
+  const off = busy ? 'disabled' : '';
+  const wait = action => (busy === action ? '<span class="dots"><i></i><i></i><i></i></span>' : '');
+  const key = `data-id="${escapeHtml(id)}"`;
+  const rows = [`<div class="git-row"><input name="git-message" maxlength="200" placeholder="Что изменилось (можно пусто)" aria-label="Что изменилось" autocomplete="off"><button class="btn btn-primary btn-xs" data-action="git-commit" ${key} ${busy || !pending ? 'disabled' : ''}>${wait('commit') || icon('check')} Сохранить версию</button></div>`];
+  if (url) {
+    rows.push(`<div class="git-row"><button class="btn btn-ghost btn-xs" data-action="git-push" ${key} ${off}>${wait('push') || icon('upload')} ${repo ? 'Отправить на GitHub' : 'Отправить'}</button><button class="btn btn-ghost btn-xs" data-action="git-pull" ${key} ${off}>${wait('pull') || icon('download')} Забрать</button></div>`);
+    if (repo && !account && githubReady()) rows.push(`<p class="git-hint">Чтобы отправлять на GitHub без пароля, <a href="${githubConnectHref(id)}">подключи свой GitHub</a></p>`);
+  }
+  if (repo) {
+    const pages = detail.pages || '';
+    const post = projects().find(item => item.workspaceId === id && isMine(item.handle));
+    if (pages) rows.push(`<div class="git-pages"><span class="git-pages-mark">${icon('globe')}</span><span class="git-pages-text"><b>Сайт на GitHub Pages</b>${externalLink(pages, 'git-pages-link', escapeHtml(pages.replace(/^https:\/\//, '')))}<small>Обновляется через минуту-две после каждой отправки</small></span>${post && post.demo !== pages ? `<button class="btn btn-ghost btn-xs" data-action="demo-apply" data-id="${escapeHtml(post.id)}" data-url="${escapeHtml(pages)}">${icon('play')} В пост как веб-демо</button>` : ''}</div>`);
+    else if (owner && account?.repo) rows.push(`<div class="git-pages"><span class="git-pages-mark">${icon('globe')}</span><span class="git-pages-text"><b>GitHub Pages</b><small>Игра откроется в браузере по ссылке. Нужен index.html в корне проекта; у приватного репозитория — только на платном GitHub</small></span><button class="btn btn-ghost btn-xs" data-action="github-pages" ${key} ${off}>${wait('pages') || icon('rocket')} Включить</button></div>`);
+  } else if (!url && owner && githubReady()) {
+    if (!account) rows.push(`<div class="git-github"><span class="gh-mark">${brandMarks.github}</span><span class="git-pages-text"><b>Свой GitHub</b><small>Проект уйдёт в твой репозиторий: работать вместе, хранить историю и открыть игру в браузере на GitHub Pages</small></span><a class="btn btn-ghost btn-xs" href="${githubConnectHref(id)}">Подключить</a></div>`);
+    else if (!account.repo) rows.push(`<div class="git-github"><span class="gh-mark">${brandMarks.github}</span><span class="git-pages-text"><b>GitHub @${escapeHtml(account.login)}</b><small>Подключён только для входа — разреши доступ к репозиториям</small></span><a class="btn btn-ghost btn-xs" href="${githubConnectHref(id)}">Разрешить</a></div>`);
+    else {
+      const closed = ai.githubPrivate.has(id);
+      rows.push(`<div class="git-github new-repo"><span class="gh-mark">${brandMarks.github}</span><span class="git-pages-text"><b>Новый репозиторий на GitHub</b><small>@${escapeHtml(account.login)} / </small></span><input name="github-repo-name" value="${escapeHtml(ai.repoNames.get(id) ?? repoNameOf(detail.name))}" maxlength="90" aria-label="Имя репозитория" autocomplete="off" spellcheck="false"><div class="git-row"><button class="git-chip ${closed ? '' : 'on'}" data-action="github-private" ${key} data-private="0" aria-pressed="${!closed}">${icon('globe')} Публичный</button><button class="git-chip ${closed ? 'on' : ''}" data-action="github-private" ${key} data-private="1" aria-pressed="${closed}">${icon('lock')} Приватный</button><button class="btn btn-primary btn-xs" data-action="github-create" ${key} ${off}>${wait('create') || icon('upload')} Создать и отправить</button></div></div>`);
+    }
+  }
+  if (note) rows.push(`<p class="git-note ${note.error ? 'error' : ''}" role="status">${escapeHtml(note.text)}</p>`);
+  return `<section class="git-sync" aria-label="Git">${rows.join('')}</section>`;
+}
+
+async function gitAction(id, action, target) {
+  if (ai.gitBusy.get(id)) return;
+  const field = name => String(main.querySelector?.(`[name="${name}"]`)?.value || '').trim();
+  // Read before the busy state redraws the panel.
+  const message = field('git-message');
+  const name = field('github-repo-name');
+  const base = `/api/workspaces/${encodeURIComponent(id)}`;
+  ai.gitBusy.set(id, action);
+  ai.gitNotes.delete(id);
+  renderKeepingInput();
+  try {
+    let result;
+    if (action === 'create') {
+      result = await apiCall('POST', `${base}/github/create`, { name, private: ai.githubPrivate.has(id), message });
+      const detail = ai.details.get(id);
+      if (detail) detail.remote = result.repo.url;
+      ai.repoNames.delete(id);
+      ai.gitNotes.set(id, { text: result.git?.ok === false ? result.git.error : `Готово: ${result.repo.fullName}${result.repo.private ? ' (приватный)' : ''}` , error: result.git?.ok === false });
+    } else if (action === 'pages') {
+      result = await apiCall('POST', `${base}/github/pages`);
+      const detail = ai.details.get(id);
+      if (detail) detail.pages = result.url;
+      ai.gitNotes.set(id, { text: 'Pages включены: GitHub соберёт сайт за минуту-две' });
+    } else {
+      ({ git: result } = await apiCall('POST', `${base}/git/${action}`, { message }));
+      const said = result?.ok === false ? result.error
+        : action === 'commit' ? (result?.committed ? 'Версия сохранена' : 'Нечего сохранять — всё уже в версии')
+        : action === 'push' ? (result?.committed ? 'Версия сохранена и отправлена' : 'Отправлено')
+        : 'Изменения забраны';
+      ai.gitNotes.set(id, { text: said, error: result?.ok === false });
+    }
+    if (result?.ok !== false && action !== 'pull' && action !== 'pages') { const input = main.querySelector?.('[name="git-message"]'); if (input) input.value = ''; }
+  } catch (error) {
+    ai.gitNotes.set(id, { text: error.message, error: true });
+  }
+  ai.gitBusy.delete(id);
+  ai.trees.delete(id);
+  await loadGit(id, true);
+  refreshWorkspaces();
+}
+
 function changesHtml(id) {
   const git = ai.git.get(id);
   if (!git || git.loading) return '<div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div>';
   if (git.error) return `<div class="tree-error">${escapeHtml(git.error)}<button class="text-link" data-action="refresh-git" data-id="${escapeHtml(id)}">Повторить</button></div>`;
-  if (!git.isGit) return emptyState('branch', 'Папка без Git', '', 'Изменения видны в шагах задач. Чтобы видеть diff и историю, выполни в папке <code>git init</code>.');
+  if (!git.isGit) {
+    const sync = gitSyncHtml(id, git);
+    return sync ? `<div class="changes"><p class="muted-line">В папке ещё нет Git. «Сохранить версию» включит его и запомнит всё, что есть сейчас: дальше здесь видны изменения и история.</p>${sync}</div>` : emptyState('branch', 'Папка без Git', '', 'Изменения видны в шагах задач. Чтобы видеть diff и историю, выполни в папке <code>git init</code>.');
+  }
   const filesList = git.files.length ? `<ul class="file-list">${git.files.map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b><button class="text-link inline" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(file.path)}">${escapeHtml(file.path)}</button></li>`).join('')}</ul>` : '<p class="muted-line">Нет незакоммиченных изменений</p>';
   const log = git.log?.length ? `<h3 class="sheet-sub">Последние коммиты</h3><ul class="commit-list">${git.log.map(commit => `<li><code>${escapeHtml(commit.hash)}</code><span>${escapeHtml(commit.subject)}</span><small>${escapeHtml(commit.when)}</small></li>`).join('')}</ul>` : '';
   const remote = git.remote || ai.details.get(id)?.remote || '';
-  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="icon-btn git-refresh" data-action="refresh-git" data-id="${escapeHtml(id)}" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
+  return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="icon-btn git-refresh" data-action="refresh-git" data-id="${escapeHtml(id)}" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${gitSyncHtml(id, git)}${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
 }
 
 function accessHtml(detail) {
@@ -8877,6 +8978,21 @@ document.addEventListener('click', async event => {
       target.disabled = false;
     }
   } else if (action === 'refresh-git') loadGit(id, true);
+  else if (action === 'git-commit' || action === 'git-push' || action === 'git-pull') gitAction(id, action.slice(4), target);
+  else if (action === 'github-create') gitAction(id, 'create', target);
+  else if (action === 'github-pages') gitAction(id, 'pages', target);
+  else if (action === 'github-private') {
+    if (target.dataset.private === '1') ai.githubPrivate.add(id); else ai.githubPrivate.delete(id);
+    renderKeepingInput();
+  } else if (action === 'github-disconnect') {
+    target.disabled = true;
+    try {
+      await apiCall('POST', '/api/github/disconnect');
+      if (remote?.account) remote.account.github = null;
+      toast('GitHub отключён от dotop');
+    } catch (error) { toast(error.message); }
+    renderKeepingInput();
+  }
   else if (action === 'refresh-tree') loadTree(id, true);
   else if (action === 'remove-share') {
     try {
@@ -9385,6 +9501,7 @@ document.addEventListener('input', event => {
   if (target.id === 'file-editor' && selectedFile) selectedFile.content = target.value;
   if (target.id === 'prompt') promptDraft = target.value;
   if (target.name === 'task-prompt') ai.draft = target.value;
+  if (target.name === 'github-repo-name') ai.repoNames.set(route().extra, target.value);
   if (target.name === 'tree-filter') {
     ai.treeFilter = target.value;
     const tree = target.closest?.('.files-tree')?.querySelector?.('.tree');
@@ -14466,6 +14583,8 @@ async function boot() {
   const params = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '') : null;
   if (params?.has('auth_error')) toast(params.get('auth_error'));
   if (params?.has('payment') && online) checkReturnedPayment(params.get('payment'));
+  const github = params?.get('github');
+  if (github) toast({ connected: 'GitHub подключён — можно отправлять проекты в свои репозитории', cancelled: 'GitHub не подключён: доступ не выдан', failed: 'GitHub не подключился, попробуй ещё раз', off: 'Вход через GitHub на сайте пока не настроен' }[github] || 'GitHub');
   // An invitation (/?ref=<handle>): remembered for 30 days in a cookie the server reads when the account is made.
   const invitedBy = String(params?.get('ref') || '').replace(/[^\w]/g, '').slice(0, 20);
   if (invitedBy && online) {
@@ -14473,7 +14592,7 @@ async function boot() {
     if (!me && remote?.config?.referrals) toast(`Тебя пригласил @${invitedBy} — зарегистрируйся, и тебя ждёт подарок`);
   }
   if (online && me) openPlusFromLink();
-  if (params?.has('auth_error') || params?.has('payment') || params?.has('ref')) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
+  if (params?.has('auth_error') || params?.has('payment') || params?.has('ref') || github) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
 }
 
 /* Visitors for the admin page: one note per page load, sent only once a person has done something here — a real

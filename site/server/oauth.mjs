@@ -107,11 +107,13 @@ export function oauthLabel(id) {
   return providers[id]?.label || id;
 }
 
-export function authorizeUrl(id, { redirectUri, state }, env = process.env) {
+// `scope` asks for more than the sign-in does: GitHub with access to repositories for ИИ-мир.
+export function authorizeUrl(id, { redirectUri, state, scope = '' }, env = process.env) {
   const provider = providers[id];
   const base = env.OAUTH_MOCK_URL;
   const url = new URL(base ? `${base}/${id}/authorize` : provider.authorize);
-  const params = { client_id: env[`${id.toUpperCase()}_CLIENT_ID`], redirect_uri: redirectUri, response_type: 'code', state, ...(provider.scope ? { scope: provider.scope } : {}), ...provider.extra };
+  const asked = scope || provider.scope;
+  const params = { client_id: env[`${id.toUpperCase()}_CLIENT_ID`], redirect_uri: redirectUri, response_type: 'code', state, ...(asked ? { scope: asked } : {}), ...provider.extra };
   // Spaces as %20, not "+": that is how Apple expects "name email".
   url.search = Object.entries(params).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
   return url.href;
@@ -128,7 +130,8 @@ export async function oauthProfile(id, { code, redirectUri, name = '' }, env = p
   if (!response.ok || !(data.access_token || data.id_token)) throw new Error(`Вход через ${provider.label} не удался`);
   const profile = await provider.profile(data, base, env);
   if (!profile.id) throw new Error(`${provider.label} не вернул профиль`);
-  return { ...profile, name: profile.name || String(name || '').trim(), email: String(profile.email || '').trim().toLowerCase() };
+  // The token and what it may do go along for GitHub connected to ИИ-мир; the sign-in itself keeps neither.
+  return { ...profile, name: profile.name || String(name || '').trim(), email: String(profile.email || '').trim().toLowerCase(), accessToken: data.access_token || '', scopes: data.scope || '' };
 }
 
 // Whether a Client ID and secret are right, before anyone tries them: the token address is asked to trade a

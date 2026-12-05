@@ -449,7 +449,7 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
   const owner = D.users[workspace.ownerId];
   const tasks = folderTasks(workspace.id);
   const view = {
-    id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '',
+    id: workspace.id, name: workspace.name, present: workspace.present !== false, branch: workspace.branch || '', dirty: workspace.dirty || 0, isGit: Boolean(workspace.isGit), remote: workspace.remote || '', pages: workspace.pages || '',
     role: roleFor(workspace, userId), ownerHandle: owner?.handle || '', ownerName: owner?.name || '',
     device: deviceView(device, userId),
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
@@ -626,7 +626,7 @@ function deliverTask(task) {
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
   // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
   const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}) });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true } : {}), ...(githubRepoOf(workspace.remote) ? { github: { repo: workspace.remote, pages: workspace.pages || '' } } : {}) });
   return true;
 }
 
@@ -1008,8 +1008,9 @@ on('POST', '/api/auth/oauth/:provider/callback', async ({ response, params, body
 on('GET', '/api/auth/oauth/:provider/callback', async ({ request, response, params, query, user }) => {
   const provider = params.provider;
   const clear = oauthCookie(request, '', 0);
-  const [state, expected] = String(parseCookies(request.headers.cookie).ps_oauth || '').split('.');
+  const [state, expected, purpose, back] = String(parseCookies(request.headers.cookie).ps_oauth || '').split('.');
   if (!oauthProviders().includes(provider) || !state || expected !== provider || query.get('state') !== state) return redirect(response, authError('Вход не удался: начни заново'), [clear]);
+  if (purpose === 'connect' && provider === 'github') return connectGithub({ request, response, query, user, back, clear });
   if (query.get('error') || !query.get('code')) return redirect(response, authError(`Вход через ${oauthLabel(provider)} отменён`), [clear]);
   let profile;
   try {
@@ -1031,6 +1032,145 @@ on('GET', '/api/auth/oauth/:provider/callback', async ({ request, response, para
   }
   const session = await startSession(request, account, 'oauth');
   return redirect(response, '/#/me', [clear, ...[].concat(session['Set-Cookie'])]);
+});
+
+/* GitHub in ИИ-мир: the account's GitHub with access to repositories — the same OAuth app as the sign-in, asked
+   again with the `repo` scope. The token is kept sealed. The site makes repositories and turns on Pages through
+   the API; the agent pushes and pulls with the token passed in that one command (never written to disk); a cloud
+   computer asks for it through a git credential helper, so git push works there in the terminal and for the AI. */
+const GITHUB_REPO_SCOPE = 'read:user user:email repo';
+const GIT_SYNC_AGENT = '0.18.0';
+const githubApiBase = () => (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
+const githubToken = person => (person?.github?.token ? cloud.unseal(person.github.token) : '');
+const githubView = person => (person?.github?.login ? { login: person.github.login, repo: /(^|\s|,)repo(\s|,|$)/.test(person.github.scopes || '') } : null);
+const githubRepoOf = remote => /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(remote || ''))?.slice(1) || null;
+const isCloudDevice = device => Boolean(device && (device.cloud || device.platform === 'dotop-cloud' || boxes.byDevice(device.id)));
+// Who commits: GitHub's private address when GitHub is connected (commits count on the profile), else dotop's.
+const gitIdentity = person => ({ name: cleanText(person?.name, 60) || person?.handle || 'dotop', email: person?.github?.id && person?.github?.login ? `${person.github.id}+${person.github.login}@users.noreply.github.com` : `${person?.handle || 'user'}@users.noreply.dotop.app` });
+
+async function githubApi(person, method, apiPath, body) {
+  const secret = githubToken(person) || fail(409, 'Сначала подключи GitHub');
+  const response = await fetch(`${githubApiBase()}${apiPath}`, { method, headers: { Authorization: `Bearer ${secret}`, Accept: 'application/vnd.github+json', 'User-Agent': 'dotop', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) }).catch(() => null);
+  if (!response) fail(502, 'GitHub не ответил, попробуй ещё раз');
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) { delete person.github; db.save(); fail(409, 'GitHub отозвал доступ — подключи его снова'); }
+  return { status: response.status, data };
+}
+
+on('GET', '/api/github/connect', async ({ request, response, user, query }) => {
+  if (!user) return redirect(response, authError('Сначала войди в аккаунт'));
+  if (!oauthProviders().includes('github')) return redirect(response, '/?github=off#/ai/connect/github');
+  const state = token(18);
+  const back = /^[\w-]{1,48}$/.test(query.get('w') || '') ? query.get('w') : '';
+  const url = authorizeUrl('github', { redirectUri: `${siteOrigin(request)}/api/auth/oauth/github/callback`, state, scope: GITHUB_REPO_SCOPE });
+  return redirect(response, url, [oauthCookie(request, `${state}.github.connect.${back}`, 600)]);
+});
+
+async function connectGithub({ request, response, query, user, back, clear }) {
+  const where = result => `/?github=${result}#${back ? `/ai/w/${back}/changes` : '/ai/connect/github'}`;
+  if (!user) return redirect(response, authError('Сначала войди в аккаунт, потом подключай GitHub'), [clear]);
+  if (query.get('error') || !query.get('code')) return redirect(response, where('cancelled'), [clear]);
+  let profile;
+  try {
+    profile = await oauthProfile('github', { code: query.get('code'), redirectUri: `${siteOrigin(request)}/api/auth/oauth/github/callback` });
+  } catch (error) {
+    console.error('github connect:', error.message);
+    return redirect(response, where('failed'), [clear]);
+  }
+  if (!profile.accessToken) return redirect(response, where('failed'), [clear]);
+  user.github = { id: profile.id, login: profile.login, scopes: profile.scopes, token: cloud.seal(profile.accessToken), at: Date.now() };
+  // The same GitHub signs in to this account too, unless it already signs in to another one.
+  if (!Object.values(D.users).some(item => item !== user && item.oauth?.github === profile.id)) user.oauth = { ...(user.oauth || {}), github: profile.id };
+  db.save();
+  return redirect(response, where('connected'), [clear]);
+}
+
+on('GET', '/api/github', async ({ user }) => {
+  needUser(user);
+  return { github: githubView(user), available: oauthProviders().includes('github') };
+});
+
+on('POST', '/api/github/disconnect', async ({ user }) => {
+  needUser(user);
+  delete user.github;
+  db.save();
+  return { github: null };
+});
+
+// The cloud computer's git credential helper: the owner's GitHub token for github.com, nothing when there is none.
+on('GET', '/api/agent/github/credential', async ({ device, response }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  if (!isCloudDevice(device)) fail(403, 'Только для облачного ПК');
+  const secret = githubToken(D.users[device.ownerId]);
+  response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(secret ? `username=x-access-token\npassword=${secret}\n` : '');
+  return null;
+});
+
+// Who commits on the cloud computer.
+on('GET', '/api/agent/box/git', async ({ device }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  return gitIdentity(D.users[device.ownerId]);
+});
+
+// One git step on the computer: commit, push, pull, or the first push to a new repository. The token goes only
+// for a GitHub remote, only in this command.
+async function gitSync(workspace, device, person, action, extra = {}) {
+  if (MODES.indexOf(device?.allow || 'edit') < 1) fail(403, 'Компьютер открыт только для чтения');
+  if (!versionAtLeast(device?.version, GIT_SYNC_AGENT)) fail(409, `Нужен агент ${GIT_SYNC_AGENT} или новее: обнови агент на компьютере (облачный ПК обновится при перезапуске)`);
+  const secret = githubRepoOf(extra.url || workspace.remote) ? githubToken(person) : '';
+  const result = await callAgent(device, 'git-sync', { workspaceKey: workspace.key, action, identity: gitIdentity(person), ...(secret ? { token: secret } : {}), ...extra }, 180000);
+  // The folder's git as it is now: the list of projects shows the branch, the link and what is not committed.
+  if (result && typeof result === 'object') {
+    if (typeof result.remote === 'string') workspace.remote = result.remote;
+    if (typeof result.branch === 'string' && result.branch) workspace.branch = result.branch;
+    if (Number.isFinite(result.dirty)) workspace.dirty = result.dirty;
+    workspace.isGit = true;
+    db.save();
+    pushTo(workspaceAudience(workspace), 'workspaces', {});
+  }
+  return result;
+}
+
+on('POST', '/api/workspaces/:id/git/:action', async ({ user, params, body }) => {
+  needUser(user);
+  if (!['commit', 'push', 'pull'].includes(params.action)) fail(404, 'Нет такого действия');
+  const { workspace, device } = requireWorkspace(params.id, user, 'run');
+  return { git: await gitSync(workspace, device, user, params.action, { message: cleanText(body.message, 200) }) };
+});
+
+// A new repository on the person's GitHub, and the project's first push there.
+on('POST', '/api/workspaces/:id/github/create', async ({ user, params, body }) => {
+  needUser(user);
+  const { workspace, device } = requireWorkspace(params.id, user, 'owner');
+  const view = githubView(user);
+  if (!view) fail(409, 'Сначала подключи GitHub');
+  if (!view.repo) fail(409, 'Подключи GitHub ещё раз и разреши доступ к репозиториям');
+  if (githubRepoOf(workspace.remote)) fail(409, 'Проект уже на GitHub');
+  if (!versionAtLeast(device?.version, GIT_SYNC_AGENT)) fail(409, `Нужен агент ${GIT_SYNC_AGENT} или новее: обнови агент на компьютере (облачный ПК обновится при перезапуске)`);
+  const name = String(body.name || workspace.name || 'project').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 90) || 'project';
+  const made = await githubApi(user, 'POST', '/user/repos', { name, private: body.private === true, description: cleanText(body.description, 300), auto_init: false });
+  if (made.status === 422) fail(409, `На GitHub уже есть ${view.login}/${name} — выбери другое имя`);
+  if (made.status >= 300 || !made.data.clone_url) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'GitHub не создал репозиторий');
+  const git = await gitSync(workspace, device, user, 'publish', { url: made.data.clone_url, message: cleanText(body.message, 200) || 'Первая версия из dotop' });
+  return { repo: { url: made.data.html_url, fullName: made.data.full_name, private: Boolean(made.data.private) }, git };
+});
+
+// GitHub Pages: the repository's branch as a site, so a web game plays in the browser.
+on('POST', '/api/workspaces/:id/github/pages', async ({ user, params }) => {
+  needUser(user);
+  const { workspace } = requireWorkspace(params.id, user, 'owner');
+  const repo = githubRepoOf(workspace.remote) || fail(409, 'Проект ещё не на GitHub');
+  const base = `/repos/${encodeURIComponent(repo[0])}/${encodeURIComponent(repo[1])}/pages`;
+  let made = await githubApi(user, 'POST', base, { source: { branch: workspace.branch || 'main', path: '/' } });
+  if (made.status === 409) made = await githubApi(user, 'GET', base);
+  if (made.status === 422) fail(409, /plan|private/i.test(made.data.message || '') ? 'Pages у приватного репозитория — только на платном GitHub: сделай репозиторий публичным' : `GitHub: ${made.data.message || 'Pages не включились'}`);
+  if (made.status === 404) fail(404, 'GitHub не нашёл репозиторий или у тебя нет прав на него');
+  if (made.status >= 300) fail(502, made.data.message ? `GitHub: ${made.data.message}` : 'Pages не включились');
+  workspace.pages = made.data.html_url || `https://${repo[0].toLowerCase()}.github.io/${repo[1]}/`;
+  db.save();
+  pushTo(workspaceAudience(workspace), 'workspaces', {});
+  return { url: workspace.pages };
 });
 
 function freshSignIn(request) {
@@ -1953,7 +2093,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     taste: meId ? D.tastes[meId] || null : null,
     myRatings: meId ? Object.fromEntries(D.ratings.filter(rating => rating.raterId === meId).map(rating => [D.users[rating.targetId]?.handle, { score: rating.score, text: rating.text }])) : {},
     workspaces: meId ? Object.values(D.workspaces).filter(workspace => roleFor(workspace, meId)).map(workspace => workspaceView(workspace, meId)) : [],
-    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user) } : null,
+    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user), github: githubView(user) } : null,
     activity: meId ? { unread: notifier.unread(meId) } : { unread: 0 },
     watching: meId ? D.projects.filter(project => (project.watchers || []).includes(meId)).map(project => project.id) : [],
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],

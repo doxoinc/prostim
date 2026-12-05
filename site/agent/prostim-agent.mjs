@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.17.0';
+const VERSION = '0.18.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -140,9 +140,9 @@ function keyFor(dir) {
 
 /* Helpers */
 
-function run(command, args, { cwd, timeout = 15000, maxBuffer = 4 * 1024 * 1024 } = {}) {
+function run(command, args, { cwd, timeout = 15000, maxBuffer = 4 * 1024 * 1024, env } = {}) {
   return new Promise(resolve => {
-    execFile(command, args, { cwd, timeout, maxBuffer, windowsHide: true }, (error, stdout, stderr) => {
+    execFile(command, args, { cwd, timeout, maxBuffer, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) }, (error, stdout, stderr) => {
       resolve({ ok: !error, code: error?.code ?? 0, stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
   });
@@ -603,6 +603,71 @@ async function gitReport(workspace) {
   };
 }
 
+// Commit, push and pull from the site, and the first push to a new GitHub repository. The site's token for
+// GitHub comes in the command and goes to git as a header of this one call: it is never written to disk or to
+// the remote's address. git never asks in a terminal (GIT_TERMINAL_PROMPT=0): a refusal comes back as text.
+async function gitSync(workspace, command) {
+  if (config.allow === 'read') throw new Error('На этом компьютере разрешено только чтение: запусти агент с --allow edit');
+  const dir = workspace.dir;
+  const action = String(command.action || '');
+  if (!['commit', 'push', 'pull', 'publish'].includes(action)) throw new Error('Неизвестное действие git');
+  const auth = command.token ? ['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${command.token}`).toString('base64')}`] : [];
+  const git = (args, timeout = 60000) => run('git', args, { cwd: dir, timeout, env: { GIT_TERMINAL_PROMPT: '0' } });
+  const said = result => clip((result.stderr || result.stdout || '').replace(/x-access-token:[^@\s]+/g, 'x-access-token:***').trim(), 600);
+  // GitHub refused the token or there is none here: what to do, not git's own words.
+  const refusedAccess = result => (/could not read Username|Authentication failed|Invalid username or (password|token)|Permission to \S+ denied|returned error: 40[13]/i.test(result.stderr || '')
+    ? (command.token ? 'GitHub не принял доступ: подключи GitHub на dotop заново или проверь права на этот репозиторий' : 'GitHub просит войти: подключи свой GitHub на dotop (страница «Подключить» → GitHub)')
+    : '');
+  gitCache.delete(dir);
+  if (!(await gitInfo(dir)).isGit) {
+    const made = await git(['init', '-b', 'main']);
+    if (!made.ok && !(await git(['init'])).ok) throw new Error(`git init не получился: ${said(made)}`);
+  }
+  // Who commits: the person's own setting if there is one, else the name the site gives (GitHub's private address).
+  const identity = command.identity || {};
+  for (const [key, value] of [['user.name', identity.name], ['user.email', identity.email]]) {
+    if (value && !(await git(['config', key])).stdout.trim()) await git(['config', key, String(value).slice(0, 120)]);
+  }
+  // Never commit dotop's own folder or installed packages, even in a project without a .gitignore.
+  if (existsSync(path.join(dir, '.prostim'))) await fs.writeFile(path.join(dir, '.prostim', '.gitignore'), '*\n').catch(() => {});
+  if (!existsSync(path.join(dir, '.gitignore')) && existsSync(path.join(dir, 'node_modules'))) await fs.writeFile(path.join(dir, '.gitignore'), 'node_modules/\n').catch(() => {});
+  let committed = false;
+  if (action !== 'pull' && (await git(['status', '--porcelain'])).stdout.trim()) {
+    await git(['add', '-A']);
+    const commit = await git(['commit', '-m', String(command.message || 'Изменения из dotop').slice(0, 200)]);
+    if (!commit.ok) throw new Error(`Коммит не получился: ${said(commit)}`);
+    committed = true;
+  }
+  const hasCommits = (await git(['rev-parse', '--verify', 'HEAD'])).ok;
+  let branch = (await git(['rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim() || 'main';
+  const done = async (extra = {}) => {
+    gitCache.delete(dir);
+    const info = await gitInfo(dir);
+    hello().catch(() => {});
+    return { ok: true, committed, branch: info.branch || branch, remote: info.remote, dirty: info.dirty, ...extra };
+  };
+  if (action === 'commit') return done();
+  if (action === 'publish') {
+    const url = String(command.url || '');
+    if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\.git$/.test(url)) throw new Error('Неверный адрес репозитория');
+    if (!hasCommits) throw new Error('В проекте ещё нет файлов — нечего отправлять');
+    // A fresh repository gets «main», the branch GitHub and Pages expect.
+    if (branch === 'master') { await git(['branch', '-M', 'main']); branch = 'main'; }
+    const had = await git(['remote', 'get-url', 'origin']);
+    await git(had.ok ? ['remote', 'set-url', 'origin', url] : ['remote', 'add', 'origin', url]);
+  }
+  if (!(await git(['remote', 'get-url', 'origin'])).ok) throw new Error('У проекта нет удалённого репозитория (origin)');
+  if (action === 'pull') {
+    const pull = await git([...auth, 'pull', '--ff-only', 'origin', branch], 120000);
+    if (!pull.ok) return done({ ok: false, error: refusedAccess(pull) || `Не получилось забрать изменения: ${said(pull)}` });
+    return done({ pulled: true, output: said(pull) });
+  }
+  if (!hasCommits) throw new Error('В проекте ещё нет коммитов — нечего отправлять');
+  const push = await git([...auth, 'push', '-u', 'origin', `HEAD:refs/heads/${branch}`], 150000);
+  if (!push.ok) return done({ ok: false, error: /rejected|non-fast-forward|fetch first/i.test(push.stderr) ? 'На GitHub есть изменения, которых здесь нет: сначала «Забрать», потом отправь снова' : refusedAccess(push) || `Не получилось отправить: ${said(push)}` });
+  return done({ pushed: true });
+}
+
 // «Своя версия» on the site: the original's public repository is cloned into a new folder next to the
 // other projects (~/prostim-projects/…), which becomes a project of this computer. Nothing is run.
 const CLONE_HOSTS = /^https:\/\/(github\.com|gitlab\.com|codeberg\.org)\/[\w.-]+\/[\w.-]+$/;
@@ -820,6 +885,7 @@ async function handleCommand(command) {
     if (command.type === 'read') return reply(true, await readProjectFile(workspace, command.path));
     if (command.type === 'write') return reply(true, await writeProjectFile(workspace, command.path, command.content, command.baseHash));
     if (command.type === 'git') return reply(true, await gitReport(workspace));
+    if (command.type === 'git-sync') return reply(true, await gitSync(workspace, command));
     return reply(false, null, 'Неизвестная команда');
   } catch (error) {
     return reply(false, null, error.message);
@@ -960,7 +1026,9 @@ function projectNote(project) {
 // The note travels with every task: the outbox for pictures; when the folder has a post — how to write its
 // update and its page; when it has none and the site allows it (`newPost`) — how to make the post. A folder
 // the AI cannot publish from (someone else's, «Анализ») gets no such part: it is not told about a place it cannot use.
-const systemNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
+const githubNote = command => command.github?.repo ? `\n\nGitHub. Проект связан с ${command.github.repo}${command.github.pages ? `, сайт на GitHub Pages: ${command.github.pages}` : ''}.${IS_BOX ? ' Доступ к GitHub на этом компьютере настроен: когда человек просит отправить код на GitHub, сделай git add, git commit и git push.' : ' Отправляй на GitHub (git push), только когда человек просит.'} GitHub Pages показывает index.html из корня ветки: для веб-версии собери её так, чтобы index.html лежал в корне (или попроси человека включить Pages кнопкой на вкладке «Изменения»).` : '';
+const baseNote = command => `${OUTBOX_NOTE}${command.project ? `\n\n${UPDATE_NOTE}\n\n${POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}${projectNote(command.project)}` : command.newPost ? `\n\n${NEW_POST_NOTE}\n\n${BLOCKS_NOTE}\n\n${SHOTS_NOTE}` : ''}`;
+const systemNote = command => `${baseNote(command)}${githubNote(command)}`;
 
 function shotType(bytes) {
   if (bytes.subarray(0, 4).toString('hex') === '89504e47') return 'image/png';

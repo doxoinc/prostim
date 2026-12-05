@@ -1025,5 +1025,5 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     }
   }
 
-  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey, complete, siteModels };
+  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey, complete, siteModels, seal, unseal };
 }

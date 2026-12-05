@@ -959,6 +959,30 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
 .diff-file summary span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diff-file summary small { color: var(--dim); font-family: "SF Mono", ui-monospace, monospace; }
 .diff-file .diff { margin: 0; border-radius: 0; max-height: 520px; }
+/* Git from the site: save a version, send to GitHub, Pages */
+.git-sync { display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--surface); }
+.git-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.git-row input, .git-github input { flex: 1 1 180px; min-width: 0; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; }
+.git-row input:focus, .git-github input:focus { outline: none; border-color: var(--accent); }
+.git-row .dots, .git-pages .dots { transform: scale(.7); }
+.git-pages, .git-github { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.github-account .git-github { padding-top: 0; border-top: 0; }
+.git-pages-mark, .gh-mark { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-3); color: var(--text); }
+.gh-mark svg { width: 18px; height: 18px; }
+.git-pages-text { display: grid; flex: 1 1 200px; gap: 2px; min-width: 0; }
+.git-pages-text b { font-size: 14px; }
+.git-pages-text small { color: var(--dim); font-size: 12.5px; line-height: 1.35; }
+.git-pages-link { overflow: hidden; color: var(--blue); font-size: 13px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; text-decoration: none; }
+.git-github.new-repo input { flex-basis: 100%; }
+.git-github.new-repo .git-row { flex-basis: 100%; }
+.git-github.new-repo .git-row .btn { margin-left: auto; }
+.git-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.git-chip .i { font-size: 14px; }
+.git-chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.git-hint { margin: 0; color: var(--dim); font-size: 13px; }
+.git-hint a { color: var(--blue); }
+.git-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.git-note.error { color: var(--danger, #ff6b7d); }
 .commit-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .commit-list li { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: 14px; }
 .commit-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

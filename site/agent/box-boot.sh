@@ -40,6 +40,13 @@ if [ -n "${DOTOP_GPU:-}" ] && [ -z "${DOTOP_SKIP_INSTALL:-}" ]; then
   fi
 fi
 
+# 1b. Everyday tools for the AI and the terminal, in the background while the engines install: jq, zip and unzip,
+# ripgrep, Python's pip and venv (git, curl and Python come with the image; git is put in if it is ever missing).
+if [ -z "${DOTOP_SKIP_INSTALL:-}" ] && command -v apt-get >/dev/null 2>&1; then
+  command -v git >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git; } >/tmp/dotop-git.log 2>&1
+  ( export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq --no-install-recommends jq zip unzip ripgrep python3-pip python3-venv ) >/tmp/dotop-tools.log 2>&1 &
+fi
+
 # 2. AI engines: Claude Code and Codex work through the cloud of dotop with no account, or on the person's
 # own account after a sign-in from the site
 if [ -z "${DOTOP_SKIP_INSTALL:-}" ]; then
@@ -95,6 +102,36 @@ if [ -n "${DOTOP_GPU:-}" ] && command -v Xvnc >/dev/null 2>&1; then
   launcher "Godot" "dotop-tools godot >/dev/null && ${gl}\$HOME/tools/godot" applications-games godot
   launcher "Unity Hub" "dotop-tools unity >/dev/null && ${gl}unityhub --no-sandbox" applications-development unity
   echo "dotop: рабочий стол готов, видеокарта: $(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null || echo нет)"
+fi
+
+# 3b. git: who commits (the person's name; GitHub's private address once GitHub is connected on the site), «main»
+# for new repositories, and github.com through the GitHub connected to the dotop account — git push and pull work
+# in the terminal and for the AI with no sign-in here. The helper asks the site each time, so a GitHub connected or
+# disconnected later counts at once; the token is never written to disk.
+if command -v git >/dev/null 2>&1; then
+  git config --global init.defaultBranch main
+  git config --global pull.ff only
+  ident=$(api "$DOTOP_SERVER/api/agent/box/git" 2>/dev/null)
+  if [ -n "$ident" ]; then
+    field() { printf '%s' "$ident" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s)[process.argv[1]]||""))}catch{}})' "$1"; }
+    current=$(git config --global user.email 2>/dev/null)
+    # The person's own setting stays; dotop's address is replaced by GitHub's once GitHub is connected.
+    if [ -z "$current" ] || [[ "$current" == *@users.noreply.dotop.app ]]; then
+      git config --global user.name "$(field name)"
+      git config --global user.email "$(field email)"
+    fi
+  fi
+  if [ -w /usr/local/bin ]; then
+    cat > /usr/local/bin/dotop-git-credential <<HELPER
+#!/bin/bash
+# git asks for github.com: the token of the GitHub connected to the dotop account (nothing when none is)
+[ "\$1" = get ] || exit 0
+cat >/dev/null
+curl -fsS -H "Authorization: Bearer $DOTOP_TOKEN" "$DOTOP_SERVER/api/agent/github/credential" 2>/dev/null
+HELPER
+    chmod 700 /usr/local/bin/dotop-git-credential
+    git config --global credential.https://github.com.helper /usr/local/bin/dotop-git-credential
+  fi
 fi
 
 # 4. The agent, set up from the environment: the same program as on a person's computer
