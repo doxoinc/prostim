@@ -199,7 +199,41 @@ test('invitations: the friend gets a gift at once, the inviter when the friend f
 
   await boss('POST', '/api/admin/referral', { inviter: { kind: 'cloud', amount: 2 }, friend: { kind: 'sparks', amount: 0 } });
   mine = (await boss('GET', '/api/referrals')).body;
-  assert.deepEqual([mine.inviter, mine.friend], ['$2 на баланс облака', '']);
+  assert.deepEqual([mine.inviter, mine.friend], ['$2 на баланс', '']);
+});
+
+test('the admin credits a person by hand; the balance then pays for sparks and Plus at once', async () => {
+  const tester = await person('walletuser');
+  assert.equal((await other('POST', '/api/admin/grant', { handle: 'walletuser', kind: 'cloud', amount: 5 })).status, 403, 'only admins');
+  assert.equal((await boss('POST', '/api/admin/grant', { handle: 'nobody-here', kind: 'cloud', amount: 5 })).status, 404);
+  assert.equal((await boss('POST', '/api/admin/grant', { handle: 'walletuser', kind: 'cloud', amount: 0 })).status, 400);
+  const made = await boss('POST', '/api/admin/grant', { handle: '@walletuser', kind: 'cloud', amount: 5, note: 'тест облачного ПК' });
+  assert.equal(made.status, 200, made.text);
+  assert.deepEqual(made.body.granted, { handle: 'walletuser', text: '$5 на баланс' });
+  assert.match(JSON.stringify(made.body.log), /Начислено @walletuser: \$5 на баланс — тест облачного ПК/);
+  let boot = (await tester('GET', '/api/bootstrap')).body;
+  assert.equal(boot.account.balanceUsd, 5);
+  assert.match(JSON.stringify((await tester('GET', '/api/notifications')).body), /dotop начисляет тебе \$5 на баланс/);
+  assert.equal((await boss('POST', '/api/admin/grant', { handle: 'walletuser', kind: 'sparks', amount: 30 })).status, 200);
+
+  // Sparks from the balance come at once; more than the balance holds is refused in plain words.
+  const pack = await tester('POST', '/api/sparks/buy', { sparks: 100, method: 'balance' });
+  assert.equal(pack.status, 200, pack.text);
+  assert.equal(pack.body.payment.status, 'succeeded');
+  boot = (await tester('GET', '/api/bootstrap')).body;
+  assert.deepEqual([boot.account.sparks, boot.account.balanceUsd], [130, 3.01]);
+  const big = await tester('POST', '/api/sparks/buy', { sparks: 500, method: 'balance' });
+  assert.equal(big.status, 402);
+  assert.match(big.body.error, /На балансе \$3\.01/);
+  // The balance is not topped up from itself.
+  assert.notEqual((await tester('POST', '/api/cloud/topup', { amount: 1, method: 'balance' })).status, 200);
+
+  // Plus from what is left.
+  const plus = await tester('POST', '/api/plus', { method: 'balance' });
+  assert.equal(plus.status, 200, plus.text);
+  boot = (await tester('GET', '/api/bootstrap')).body;
+  assert.ok(boot.account.plusUntil > Date.now() + 29 * 864e5);
+  assert.ok(boot.account.balanceUsd < 3.01);
 });
 
 test('features: the cloud PC can be switched off; admins can add and remove admins', async () => {

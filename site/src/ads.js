@@ -5,9 +5,9 @@
 export const AD_EVERY = 5;
 
 export const boostPlans = [
-  { id: 'day', title: '1 день', days: 1, impressions: 300, price: 1.99 },
-  { id: 'week', title: '7 дней', days: 7, impressions: 3000, price: 7.99, best: true },
-  { id: 'month', title: '30 дней', days: 30, impressions: 15000, price: 24.99 }
+  { id: 'day', title: '1 день', days: 1, impressions: 300, price: 9.99 },
+  { id: 'week', title: '7 дней', days: 7, impressions: 3000, price: 39.99, best: true },
+  { id: 'month', title: '30 дней', days: 30, impressions: 15000, price: 124.99 }
 ];
 
 export const PLUS_DISCOUNT = 0.2;

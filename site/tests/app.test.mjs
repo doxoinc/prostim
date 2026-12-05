@@ -771,6 +771,24 @@ test('own ad cards: Steam shows the Steam logo, ИИ-мир the sparkle, Plus th
   }
 });
 
+test('tips: five how-to cards with a scene of their own take turns with the own ads, never for Plus', () => {
+  const app = createApp();
+  runInContext('online = true;', app.context);
+  const order = runInContext('houseAds()', app.context);
+  for (const id of ['plus', 'house-ai', 'house-steam', 'tip-sparks', 'tip-looks', 'tip-boost', 'tip-ai', 'tip-pc']) assert.ok(order.includes(id), `${id} is in the rotation`);
+  for (const id of ['tip-sparks', 'tip-looks', 'tip-boost', 'tip-ai', 'tip-pc']) {
+    const html = runInContext(`houseFeedItem('${id}')`, app.context);
+    assert.match(html, /class="card-media plus-promo house-tip tip-[a-z]+" data-action="house-tap"/);
+    assert.match(html, /class="tip-stage ts-[a-z]+"/, 'a scene instead of a mark');
+    assert.match(html, /<b>Подсказка<\/b>/, 'signed as a tip, not as an ad');
+    assert.doesNotMatch(html, /<animate|hero-ring|hero-orbit/, 'moves on the compositor, no orbits');
+  }
+  assert.match(runInContext(`houseFeedItem('tip-sparks')`, app.context), /\+50/, 'the scene shows what a shipped fix pays');
+  assert.match(runInContext(`houseFeedItem('tip-boost')`, app.context), /за 500 искр/, 'the day of promotion at its price in sparks');
+  runInContext('remote = { ...(remote || {}), account: { ...(remote?.account || {}), plusUntil: Date.now() + 864e5 } };', app.context);
+  assert.equal(runInContext('houseAds().length', app.context), 0, 'Plus means a feed without them');
+});
+
 test('familiar icons instead of words: sun and moon beside a wide «Как на устройстве», globe / people / lock', () => {
   const app = createApp();
   const theme = runInContext(`iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], 'dark')`, app.context);

@@ -32,11 +32,11 @@ export const FEATURES = {
   demoAds: { label: 'Примеры рекламы', hint: 'Рекламные карточки демо-проектов в ленте, пока нет настоящей', env: 'DEMO_ADS', off: '0' }
 };
 
-// What a code or an invitation gives: days of Plus, sparks or dollars on the cloud balance.
+// What a code, an invitation or the admin's own hand gives: dollars on the balance, sparks or days of Plus.
 export const REWARDS = {
-  plus: { label: 'Дни Плюса', max: 365, step: 1 },
+  cloud: { label: 'Баланс, $', max: 1000, step: 0.01 },
   sparks: { label: 'Искры', max: 100000, step: 1 },
-  cloud: { label: 'Баланс облака, $', max: 1000, step: 0.01 }
+  plus: { label: 'Дни Плюса', max: 365, step: 1 }
 };
 
 export function cleanReward(value) {
@@ -52,7 +52,7 @@ export function rewardText(reward) {
   if (!reward) return 'ничего';
   if (reward.kind === 'plus') return `${reward.amount} ${plural(reward.amount, ['день', 'дня', 'дней'])} Плюса`;
   if (reward.kind === 'sparks') return `${reward.amount} ${plural(reward.amount, ['искра', 'искры', 'искр'])}`;
-  return `$${reward.amount} на баланс облака`;
+  return `$${reward.amount} на баланс`;
 }
 
 const plural = (count, forms) => forms[count % 10 === 1 && count % 100 !== 11 ? 0 : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20) ? 1 : 2];
@@ -257,6 +257,17 @@ export function createAdmin({ D, save, env = process.env, grant }) {
     return item.reward;
   }
 
+  // The admin credits a person by hand (a test account, a thank-you, a refund in kind); the log keeps who and what.
+  function grantTo(user, input, by) {
+    const reward = cleanReward(input);
+    if (!reward) throw Object.assign(new Error('Укажи, что начислить, и сколько'), { status: 400 });
+    grant(user, reward, 'Начисление от dotop');
+    const why = String(input?.note || '').trim().slice(0, 120);
+    note(by, `Начислено @${user.handle}: ${rewardText(reward)}${why ? ` — ${why}` : ''}`);
+    save();
+    return reward;
+  }
+
   const codeView = item => ({ code: item.code, reward: item.reward, rewardText: rewardText(item.reward), maxUses: item.maxUses, uses: item.uses, expiresAt: item.expiresAt, active: item.active, note: item.note, createdAt: item.createdAt });
 
   /* Referrals */
@@ -271,7 +282,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
 
   return {
     apply, isAdmin, featureOn, record: note, setKeys, clearKeys, setMethodOn, setSandbox, setTestPayments, keyView, setFeature,
-    addAdmin, removeAdmin, envAdmins, createCode, setCodeActive, deleteCode, redeem, codeView, referral, setReferral,
+    addAdmin, removeAdmin, envAdmins, createCode, setCodeActive, deleteCode, redeem, codeView, referral, setReferral, grantTo,
     get log() { return state.log; }, get admins() { return state.admins; }, get testPayments() { return state.testPayments; }, get off() { return state.off; }
   };
 }

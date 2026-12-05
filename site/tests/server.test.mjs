@@ -115,7 +115,7 @@ test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-test-'));
   const mockUrl = await startOauthMock();
   oauthMockUrl = mockUrl;
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1', CLOUD_TEST_TOPUP: '1', PLUS_REMIND_TEST: '1' }, stdio: 'pipe' });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsecret', APPLE_CLIENT_ID: 'aid', APPLE_CLIENT_SECRET: 'asecret', OAUTH_MOCK_URL: mockUrl, YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', PAYMENTS_TEST: '', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_ANTHROPIC_BASE_URL: `${mockUrl}/anthropic`, CLOUD_FREE_USD: '0.02', OPENAI_API_KEY: '', CLOUD_OPENAI_API_KEY: 'sk-test-openai', CLOUD_OPENAI_BASE_URL: `${mockUrl}/openai/v1`, CLOUD_RATE: '30', CLOUD_CUSTOM_BASE_LOCAL: '1', CLOUD_TEST_TOPUP: '1', PLUS_REMIND_TEST: '1', ADMIN_HANDLES: 'sparkbank' }, stdio: 'pipe' });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -741,7 +741,7 @@ test('playtests: the author hands out a task and the folder, testers report step
   assert.ok(notices.includes('tester') && notices.includes('test-report'));
   const accepted = await author('POST', `/api/projects/${id}/comments/${again.body.comment}/accept`);
   assert.equal(accepted.status, 200);
-  assert.equal((await tester('GET', '/api/bootstrap')).body.account.sparks, 20, 'an accepted report pays sparks');
+  assert.equal((await tester('GET', '/api/bootstrap')).body.account.sparks, 0, 'an accepted report makes no new sparks: only a fix that ships does');
   assert.equal((await author('POST', `/api/projects/${id}/playtest/invite`, { handle: 'ptlate' })).body.ok, true);
   assert.equal((await author('POST', `/api/projects/${id}/playtest/invite`, { handle: 'ptlate' })).body.again, true, 'one invite per person');
   assert.ok((await late('GET', '/api/notifications')).body.items.some(item => item.type === 'tester-invite'));
@@ -758,12 +758,10 @@ test('playtest rewards: the author pays a bounty from own sparks, Plus opens mor
   const author = client();
   await helper('POST', '/api/auth/register', { handle: 'bhelper', name: 'Помощник', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.1' });
   await author('POST', '/api/auth/register', { handle: 'bauthor', name: 'Автор', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.2' });
-  // The author earns sparks first: the helper accepts their report.
-  const first = (await helper('POST', '/api/projects', { title: 'Первая', summary: 'x', category: 'games', images: [] })).body.project.id;
-  await helper('POST', `/api/projects/${first}/playtest`, { title: 'Проверь', steps: 'Шаг' });
-  await author('POST', `/api/projects/${first}/playtest/join`);
-  const report = await author('POST', `/api/projects/${first}/playtest/report`, { results: [{ ok: true }] });
-  await helper('POST', `/api/projects/${first}/comments/${report.body.comment}/accept`);
+  // The author has sparks of their own (here from the admin).
+  const bank = client();
+  await bank('POST', '/api/auth/register', { handle: 'sparkbank', name: 'Банк', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.3' });
+  assert.equal((await bank('POST', '/api/admin/grant', { handle: 'bauthor', kind: 'sparks', amount: 20 })).status, 200);
   assert.equal((await author('GET', '/api/bootstrap')).body.account.sparks, 20);
   const own = (await author('POST', '/api/projects', { title: 'Вторая', summary: 'y', category: 'games', images: [] })).body.project.id;
   assert.equal((await author('POST', `/api/projects/${own}/playtest`, { title: 'Т', steps: 'Шаг', slots: 30 })).status, 402, 'more than 10 places is Plus');
@@ -774,7 +772,7 @@ test('playtest rewards: the author pays a bounty from own sparks, Plus opens mor
   const back = await helper('POST', `/api/projects/${own}/playtest/report`, { results: [{ ok: false, note: 'баг' }] });
   const accepted = await author('POST', `/api/projects/${own}/comments/${back.body.comment}/accept`);
   assert.equal(accepted.body.bounty, 'paid');
-  assert.equal((await helper('GET', '/api/bootstrap')).body.account.sparks, 30, 'the usual 20 and the author\'s 10');
+  assert.equal((await helper('GET', '/api/bootstrap')).body.account.sparks, 10, 'the author\'s 10, nothing made out of thin air');
   assert.equal((await author('GET', '/api/bootstrap')).body.account.sparks, 10, 'the bounty leaves the author\'s balance');
   await author('POST', `/api/projects/${own}/comments/${back.body.comment}/accept`);
   const again = await author('POST', `/api/projects/${own}/comments/${back.body.comment}/accept`);
@@ -794,7 +792,7 @@ test('promotion: paid in test mode, shown to others between posts, never to Plus
   assert.equal((await owner('POST', '/api/promotions', { projectId: project.id, plan: 'forever' })).status, 400);
   const bought = await owner('POST', '/api/promotions', { projectId: project.id, plan: 'week' });
   assert.equal(bought.status, 200);
-  assert.equal(bought.body.payment.amount, 7.99);
+  assert.equal(bought.body.payment.amount, 39.99);
   assert.equal(bought.body.payment.mode, 'test');
   assert.equal(bought.body.promotion.status, 'pending');
   const bought_ = list => list.filter(ad => !ad.id.startsWith('ad-demo-'));
@@ -826,7 +824,7 @@ test('promotion: paid in test mode, shown to others between posts, never to Plus
   assert.ok(after.account.plusUntil > Date.now() + 29 * 864e5);
   assert.equal(after.users.find(user => user.handle === 'adviewer').plus, true);
   const discounted = await viewer('POST', '/api/projects', { title: 'Мой', summary: 'Тест', category: 'apps', images: [] });
-  assert.equal((await viewer('POST', '/api/promotions', { projectId: discounted.body.project.id, plan: 'week' })).body.payment.amount, 6.39, 'Plus takes 20% off');
+  assert.equal((await viewer('POST', '/api/promotions', { projectId: discounted.body.project.id, plan: 'week' })).body.payment.amount, 31.99, 'Plus takes 20% off');
 });
 
 test('versions: an open project is continued as its own post, and its code goes to the new author’s computer', async () => {

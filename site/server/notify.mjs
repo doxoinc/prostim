@@ -13,7 +13,7 @@ export const noticeGroups = {
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready'] },
   stats: { label: 'Статистика', hint: 'Когда пост набирает просмотры, а у тебя становится больше подписчиков', types: ['views', 'followers'] },
-  account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral'] }
+  account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral', 'grant'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
 const LIST_LIMIT = 150;
@@ -64,23 +64,24 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'post': return `${who} публикует новый проект «${title}»`;
     case 'fork': return `${who} делает свою версию «${title}»`;
     case 'message': return `${who}${quote || ': новое сообщение'}`;
-    case 'accepted': return `Автор «${title}» принял твой отчёт — +20 искр${quote}`;
-    case 'tasked': return `Автор «${title}» взял твой отзыв в работу ИИ — +10 искр${quote}`;
+    case 'accepted': return `Автор «${title}» отметил твой отчёт: помогло${quote}`;
+    case 'tasked': return `Автор «${title}» отдал твой отзыв ИИ в работу — выйдет в обновлении, получишь +50 искр${quote}`;
     case 'publisher': return `Издатель заметил «${title}»: людям интересно. Подай заявку в Steam — её посмотрят первой`;
     case 'views': return `«${title}» набрал ${bigNumber(item.snippet)} просмотров — посмотри статистику поста`;
     case 'followers': return `У тебя уже ${bigNumber(item.snippet)} подписчиков — посмотри статистику аккаунта`;
     case 'steam': return item.snippet ? `«${title}»: ${item.snippet}` : `«${title}» в Steam`;
-    case 'fixed': return `«${title}»: твой отзыв учли в обновлении — +15 искр${quote}`;
+    case 'fixed': return `«${title}»: твой отзыв вышел в обновлении — +50 искр${quote}`;
     case 'review': return more ? `${who} и ещё ${more} оценили демо «${title}»` : `${who} оценивает демо «${title}»${quote}`;
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
-    case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за принятый отчёт +20 искр`;
+    case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за отчёт, который выйдет в обновлении, +50 искр`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
     case 'update-posted': return `ИИ закончил задачу — обновление «${title}» опубликовано, подписчики узнали${quote}`;
     case 'demo-ready': return `Новая веб-версия «${title}» собрана — поставь её в пост`;
     case 'plus-ending': return `Плюс закончится ${item.snippet || 'скоро'}. Продли, чтобы не потерять оформление, ленту без рекламы и облако ИИ-мира — сам он не продлевается и денег не списывает`;
     case 'plus-ended': return 'Плюс закончился: оформление профиля, лента без рекламы и облако Плюса выключены. Продлить можно в любой момент';
+    case 'grant': return `dotop начисляет тебе ${item.snippet || 'подарок'}`;
     case 'referral': return item.snippet ? `${who} оплатил dotop — тебе за приглашение ${item.snippet}` : `${who} зарегистрировался по твоей ссылке`;
     default: return item.snippet || 'Новое событие';
   }

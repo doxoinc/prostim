@@ -47,7 +47,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-social-'));
   mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', ADMIN_HANDLES: 'sparkbank' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -378,8 +378,8 @@ test('one project across the feed, ИИ-мир and Steam: links, tasks from comm
   for (let time = 0; time < 3; time += 1) assert.equal((await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`)).status, 200);
   await author('POST', `/api/projects/${post.id}/comments/${comment}/pin`);
   const fanBoot = (await fan('GET', '/api/bootstrap')).body;
-  assert.equal(fanBoot.account.sparks, 40, '10 for the task, 20 for the accepted report once, 10 for the pin');
-  assert.deepEqual(fanBoot.account.sparkLog.map(entry => entry.amount), [10, 20, 10]);
+  assert.equal(fanBoot.account.sparks, 0, 'a task, «Помогло» and a pin make no sparks: two accounts could trade them forever');
+  assert.deepEqual(fanBoot.account.sparkLog, []);
   assert.deepEqual((await fan('GET', '/api/notifications')).body.items.slice(0, 3).map(item => item.type), ['pin', 'accepted', 'tasked']);
   assert.equal((await fan('POST', '/api/plus/sparks')).status, 403, 'not enough sparks for a week of Plus');
   assert.equal((await fan('POST', `/api/projects/${post.id}/comments/${comment}/task`, {})).status, 403);
@@ -448,7 +448,7 @@ test('demo reviews: sorted feedback, one task for the AI, an update that pays th
   assert.match(sent.task.prompt, /Просьбы и идеи:\n1\. @fboleg: «Добавьте кооператив, пожалуйста»/);
   assert.deepEqual([sent.task.projectId, sent.task.feedback, sent.task.mode], [post.id, 2, 'edit']);
   assert.equal(sent.project.comments.find(comment => comment.id === bug).tasked, true);
-  assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 10);
+  assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 0, 'a task alone pays nothing yet');
 
   // the agent finishes: the author hears about it; the update closes the feedback and pays the players
   await device.agent('/api/agent/events', { taskId: sent.task.id, status: 'done', events: [{ kind: 'done', ok: true, text: 'Исправил вылет, добавил кооператив' }] });
@@ -458,9 +458,17 @@ test('demo reviews: sorted feedback, one task for the AI, an update that pays th
   assert.ok(update.comments.find(comment => comment.id === idea).resolved);
   assert.equal(update.comments.find(comment => comment.id === praise).resolved, '');
   await author('POST', `/api/projects/${post.id}/updates`, { title: 'Ещё раз', taskId: sent.task.id });
-  assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 25, '10 for the task and 15 once for the fix');
-  assert.equal((await oleg('GET', '/api/bootstrap')).body.account.sparks, 25);
-  assert.ok((await vera('GET', '/api/notifications')).body.items.some(item => item.type === 'fixed' && /твой отзыв учли в обновлении/.test(item.text)));
+  assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 50, '50 once for the fix that shipped');
+  assert.equal((await oleg('GET', '/api/bootstrap')).body.account.sparks, 50);
+  assert.ok((await vera('GET', '/api/notifications')).body.items.some(item => item.type === 'fixed' && /твой отзыв вышел в обновлении — \+50 искр/.test(item.text)));
+
+  // One author pays one person at most three times a month: two accounts fixing each other's comments get a little.
+  for (let round = 0; round < 3; round += 1) {
+    const more = (await vera('POST', `/api/projects/${post.id}/comments`, { text: `Ещё вылет ${round + 1}` })).body.comment;
+    const job = (await author('POST', `/api/projects/${post.id}/comments/${more}/task`, { mode: 'edit' })).body.task;
+    await author('POST', `/api/projects/${post.id}/updates`, { title: `Исправление ${round + 1}`, taskId: job.id });
+  }
+  assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 150, 'three fixes from one author in a month, not four');
 
   // a web build through the agent: the link from its answer is offered to the post
   const demoTask = (await author('POST', `/api/projects/${post.id}/demo-task`)).body.task;
@@ -503,7 +511,7 @@ test('the comment menu: labels, «Помогло» from the one who asked, a Plu
   assert.equal((await stranger('POST', `/api/projects/${post.id}/comments/${answer}/accept`)).status, 403);
   view = (await asker('POST', `/api/projects/${post.id}/comments/${answer}/accept`)).body.project;
   assert.equal(view.comments.find(item => item.id === answer).accepted, true);
-  assert.equal((await helper('GET', '/api/bootstrap')).body.account.sparks, 20);
+  assert.equal((await helper('GET', '/api/bootstrap')).body.account.sparks, 0, '«Помогло» is thanks, not sparks');
 
   // the prompt with AI is open to every author, Plus or not; it reads the thread and the files on the computer
   const free = await author('POST', `/api/projects/${post.id}/comments/${question}/prompt`);
@@ -597,15 +605,10 @@ test('Plus: a free day once for people who never had it, the first paid month at
 });
 
 test('the spark shop: looks bought for sparks stay without Plus, Plus looks still need Plus', async () => {
-  const author = await person('shopauthor');
   const buyer = await person('shopbuyer');
   const viewer = await person('shopviewer');
-  const post = await project(author, 'Лавка');
-  for (let index = 0; index < 7; index += 1) {
-    const comment = (await buyer('POST', `/api/projects/${post.id}/comments`, { text: `Отзыв ${index + 1}: на третьем уровне неясно, куда идти` })).body.comment;
-    await author('POST', `/api/projects/${post.id}/comments/${comment}/accept`);
-    await author('POST', `/api/projects/${post.id}/comments/${comment}/pin`);
-  }
+  const bank = await person('sparkbank');
+  assert.equal((await bank('POST', '/api/admin/grant', { handle: 'shopbuyer', kind: 'sparks', amount: 210 })).status, 200);
   assert.equal((await buyer('GET', '/api/bootstrap')).body.account.sparks, 210);
   assert.equal((await buyer('POST', '/api/me/look', { name: 'gold' })).status, 403, 'a spark look has to be bought first');
   assert.equal((await buyer('POST', '/api/shop/buy', { item: 'banner:galaxy' })).status, 403, 'not enough sparks');

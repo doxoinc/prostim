@@ -832,7 +832,7 @@ function dockItems(view, current, isService) {
       { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && !page },
       { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
       { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
-      { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс облака', icon: 'chart' },
+      { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс', icon: 'chart' },
       { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
     ];
   }
@@ -1256,14 +1256,64 @@ function feedAds() {
   return (remote?.ads || []).filter(ad => projectById(ad.projectId));
 }
 
-// dotop's own cards, in turn, one in every HOUSE_EVERY posts: Plus, ИИ-мир and publishing in Steam. Plus
-// promises a feed without ads, so a subscriber sees none of them.
+// dotop's own cards, in turn, one in every HOUSE_EVERY posts: Plus, ИИ-мир, publishing in Steam and the tips
+// between them. Plus promises a feed without ads, so a subscriber sees none of them.
 function houseAds() {
   if (!online || hasPlusNow()) return [];
-  return ['plus', 'house-ai', 'house-steam'];
+  return ['plus', 'tip-sparks', 'house-ai', 'tip-boost', 'house-steam', 'tip-looks', 'plus', 'tip-ai', 'tip-pc'];
+}
+
+// Tips: dotop's own short how-to cards in the same slots, each a small vector scene that plays in a loop above
+// the words — how sparks are earned, what they buy, promotion, ИИ-мир tasks and the cloud PC. Only transform and
+// opacity move (on the compositor, like the ribbons); the scene stands still off screen and while scrolling.
+// Every element comes in on one of five beats (a…e) and all leave together, so a scene reads as a short story.
+const tipCards = {
+  'tip-sparks': {
+    tip: 'sparks', ribbons: 'sparks', title: 'Как получить искры', label: 'Подсказка dotop: как получить искры', href: '#/sparks', cta: 'Мои искры',
+    perks: ['Напиши отзыв или отчёт о баге', 'Автор отдаёт его ИИ в работу', 'Вышло в обновлении — +50 искр']
+  },
+  'tip-looks': {
+    tip: 'looks', ribbons: 'plus', title: 'Искры — на оформление', label: 'Подсказка dotop: оформление за искры', href: '#/sparks', cta: 'В магазин искр',
+    perks: ['Темы профиля и украшения аватарки', 'Эффекты имени — навсегда, даже без Плюса', 'Неделя Плюса — за 300 искр']
+  },
+  'tip-boost': {
+    tip: 'boost', ribbons: 'boost', title: 'Сутки в рекламе за искры', label: 'Подсказка dotop: продвижение за искры', href: '#/sparks', cta: 'Продвинуть пост',
+    perks: () => [`До 300 показов в ленте за ${sparkPrices.boostDay} искр`, 'Пост поднимается между постами других', 'Подари искры автору, который тебе нравится']
+  },
+  'tip-ai': {
+    tip: 'ai', ribbons: 'ai', title: 'Задача для ИИ с телефона', label: 'Подсказка dotop: задачи для ИИ', href: '#/ai', cta: 'Открыть ИИ-мир',
+    perks: ['Claude Code и Codex — в папке твоего проекта', 'Пиши задачу с телефона, где бы ни был', 'Видно каждый шаг: файлы, правки, тесты']
+  },
+  'tip-pc': {
+    tip: 'pc', ribbons: 'pc', title: 'Облачный ПК в ИИ-мире', label: 'Подсказка dotop: облачный ПК', href: '#/ai/connect/box', cta: 'Про облачный ПК',
+    perks: ['Компьютер в облаке — свой не нужен', 'Запускай с iPhone и Android', 'Почасово с баланса, 10 часов — в Плюсе']
+  }
+};
+
+const tipScenes = {
+  sparks: () => `<div class="ts-card ts-comment a"><span class="ts-ava"></span><span class="ts-lines"><b>@ты</b><small>Вылетает на 2-м уровне</small></span></div>`
+    + `<div class="ts-chip ts-work b">${icon('sparkle')}<span>ИИ чинит</span></div>`
+    + `<div class="ts-card ts-update c"><span class="ts-ok">${icon('check')}</span><span class="ts-lines"><b>Обновление 1.2</b><small>Исправлен вылет</small></span></div>`
+    + `<div class="ts-reward">${icon('sparkle')}<b>+50</b></div>`
+    + [[-34, -22], [30, -30], [-40, 10], [38, 6], [-8, -40], [12, 30]].map(([x, y], index) => `<i class="ts-bit" style="--x:${x}cqw;--y:${y}cqw;--n:${index}"></i>`).join(''),
+  looks: () => `<div class="ts-profile a"><div class="ts-banner"><i class="t1"></i><i class="t2"></i><i class="t3"></i></div><span class="ts-face"><i class="ts-frame c"></i><span class="ts-ava big"></span></span><b class="ts-name"><span>Твоё имя</span><span class="ts-gold d">Твоё имя<i class="ts-shine"></i></span></b><small class="ts-handle">@ты · уровень 7</small></div>`
+    + `<div class="ts-chip ts-price e">${icon('sparkle')}<span>400 искр · навсегда</span></div>`,
+  boost: () => `<div class="ts-feed">${[0, 1, 2].map(index => `<div class="ts-post ${index === 2 ? 'mine' : ''}"><span class="ts-thumb"></span><span class="ts-lines"><b>${index === 2 ? 'Твой пост' : 'Пост'}</b><small>${index === 2 ? 'Реклама · 1 день' : '@автор'}</small></span>${index === 2 ? `<span class="ts-mega">${icon('megaphone')}</span>` : ''}</div>`).join('')}</div>`
+    + `<div class="ts-count d"><small>показов</small><span class="ts-roll"><span class="ts-col"><b>0</b><b>86</b><b>172</b><b>300</b></span></span></div>`
+    + `<div class="ts-chip ts-gift e">${icon('sparkle')}<span>${sparkPrices.boostDay} искр · 1 день</span></div>`,
+  ai: () => `<div class="ts-phone"><div class="ts-prompt a"><span class="ts-type">Почини вылет на 2-м уровне</span><i class="ts-cover"></i></div>`
+    + [['doc', 'Читает 12 файлов', 'b'], ['pen', 'Правит 3 файла', 'c'], ['check', 'Тесты пройдены', 'd']].map(([name, text, beat]) => `<div class="ts-step ${beat}">${icon(name)}<span>${text}</span></div>`).join('')
+    + `<div class="ts-chip ts-done e">${icon('check')}<span>Готово</span></div></div>`,
+  pc: () => `<div class="ts-window a"><div class="ts-bar"><i></i><i></i><i></i><span class="ts-live">Запущен</span></div><div class="ts-term"><span class="b">$ npm run build</span><span class="c">✓ собрано за 14 с</span><span class="d">$ git push</span></div></div>`
+    + `<div class="ts-mini"><span class="ts-handset">${icon('phone')}</span><span class="ts-wire">${[0, 1, 2].map(index => `<i style="--n:${index}"></i>`).join('')}</span><span class="ts-cloud">${icon('cloud')}</span></div>`
+};
+
+function tipArtHtml(card) {
+  return `<div class="plus-promo-art promo-${card.ribbons}" aria-hidden="true">${card.ribbons === 'plus' ? '<span class="pearl-sheen"></span>' : ''}${promoRibbonsHtml(card.ribbons)}<div class="promo-hero tip-hero"><div class="tip-stage ts-${card.tip}">${tipScenes[card.tip]()}</div></div></div>`;
 }
 
 const houseCards = {
+  ...tipCards,
   'house-ai': {
     kind: 'ai', icon: 'sparkle', title: 'ИИ-мир', label: 'Реклама dotop: ИИ-мир', href: '#/ai', cta: 'Открыть ИИ-мир',
     perks: ['Отзыв из комментария — сразу задача для ИИ', 'Claude Code и Codex работают в папке твоего проекта', 'Видно каждый шаг: файлы, правки, команды']
@@ -1273,6 +1323,7 @@ const houseCards = {
     perks: () => [`Берём ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam`, 'Права на игру остаются у тебя', 'Steam, договор и выплаты — на нас']
   }
 };
+
 
 // The picture of an own ad card. No orbits or rings: wide glowing ribbons of a finite length whose two ends
 // run off the card (one comes up from the bottom, the other leaves at a side) and drift a little, a background
@@ -1291,6 +1342,18 @@ const promoRibbons = {
     { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#7c6cff', 0.55], [0.5, '#c4b3ff', 0.9], [1, '#67e8f9', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
     { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#7c6cff', 0.2], [0.4, '#a78bfa', 0.95], [0.75, '#f0abfc', 0.9], [1, '#67e8f9', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' },
     { d: 'M-60 120 C 40 40 120 200 200 120 S 360 40 460 130', width: 16, stops: [[0, '#b9a3ff', 0], [0.5, '#e0d4ff', 0.75], [1, '#67e8f9', 0]], move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
+  ],
+  sparks: [
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#ff7a2e', 0.5], [0.5, '#ffd36e', 0.9], [1, '#ffb03b', 0.5]], move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
+    { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#ff5f3d', 0.2], [0.35, '#ffb03b', 0.95], [0.75, '#ffe08a', 0.95], [1, '#ff7a2e', 0.4]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' }
+  ],
+  boost: [
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#ff2e63', 0.55], [0.5, '#ff7ab0', 0.9], [1, '#ffb03b', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#ff2e63', 0.2], [0.4, '#ff5f3d', 0.95], [0.75, '#ffb03b', 0.9], [1, '#ff7ab0', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
+  ],
+  pc: [
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#3b82f6', 0.55], [0.5, '#67e8f9', 0.9], [1, '#3b82f6', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
+    { d: 'M-70 700 C -20 560 50 430 130 450 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#2563eb', 0], [0.3, '#38bdf8', 0.95], [0.7, '#67e8f9', 1], [1, '#a5b4fc', 0.5]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:11s;--delay:-4s' }
   ],
   plus: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: PEARL_STOPS.map(([at, color]) => [at, color, 0.85]), move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
@@ -1330,7 +1393,8 @@ function houseFeedItem(id) {
   const card = houseCards[id];
   if (!card) return '';
   const perks = (typeof card.perks === 'function' ? card.perks() : card.perks).map(perk => `<li>${icon('check')}${escapeHtml(perk)}</li>`).join('');
-  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo house-${card.kind}" data-action="house-tap">${boostSkipHtml()}${promoArtHtml(card.kind)}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
+  const look = card.tip ? `house-tip tip-${card.tip}` : `house-${card.kind}`;
+  return `<section class="feed-item is-boosted house-card" data-boost="${id}" aria-label="${escapeHtml(card.label)}"><article class="card"><div class="card-media plus-promo ${look}" data-action="house-tap">${boostSkipHtml()}${card.tip ? tipArtHtml(card) : promoArtHtml(card.kind)}<div class="card-shade"></div><div class="card-info">${adLabelHtml(null, id)}<h2 class="plus-promo-title">${escapeHtml(card.title)}</h2><ul class="plus-promo-perks">${perks}</ul><a class="btn btn-grad plus-promo-cta" href="${card.href}" data-action="house-open" data-id="${id}">${escapeHtml(card.cta)}</a></div></div></article></section>`;
 }
 
 // «Пропустить» sits on the picture itself: on a computer the card also holds the button rail, and the
@@ -1411,6 +1475,10 @@ function skipAd(from) {
 
 // What an ad is and who pays for it, from the «Реклама» label on the card.
 function openAdInfo(id) {
+  if (houseCards[id]?.tip) {
+    showDialog(`<div class="sheet-body boost-info"><span class="boost-info-mark">${icon('bulb')}</span><h2 id="modal-title">Подсказка dotop</h2><p class="hub-hint">Короткие карточки о том, как устроен dotop: искры, оформление, продвижение и ИИ-мир. Они стоят на месте рекламы dotop — одна на ${HOUSE_EVERY} постов — и не показываются с Плюсом.</p></div>`, { kind: 'boost-info' });
+    return;
+  }
   const project = id && id !== 'plus' ? projectById(id) : null;
   const who = project ? `<button class="set-row" data-action="profile" data-handle="${escapeHtml(project.handle)}">${avatar(userByHandle(project.handle) || project, 'lg')}<span><b>${escapeHtml(project.author || `@${project.handle}`)}</b><small>@${escapeHtml(project.handle)} · рекламодатель</small></span>${icon('chevronRight')}</button>` : `<div class="set-row"><span class="row-mark">${icon('crown')}</span><span><b>dotop</b><small>${id === 'house-ai' || id === 'house-steam' ? 'Реклама собственного сервиса' : 'Реклама собственной подписки'}</small></span></div>`;
   const noAds = hasPlusNow() ? '' : `<button class="gift-row" data-action="plus"><span class="plus-mark small">${icon('crown')}</span><span><b>Лента без рекламы</b><small>С ${plusPlan.title}</small></span>${icon('chevronRight')}</button>`;
@@ -2582,6 +2650,7 @@ function feedItem(project, reason = '', ad = '') {
 // as the law on advertising requires: «Реклама» and who pays for it, with a tap for the details.
 function adLabelHtml(project, house = 'plus') {
   const handle = project ? escapeHtml(project.handle) : '';
+  if (!project && houseCards[house]?.tip) return `<button class="boost-label" data-action="boost-info" data-id="${escapeHtml(house)}" aria-label="Подсказка dotop. Подробнее">${icon('bulb')}<b>Подсказка</b><span>dotop</span><i aria-hidden="true">i</i></button>`;
   return `<button class="boost-label" data-action="boost-info" data-id="${project ? escapeHtml(project.id) : escapeHtml(house)}" aria-label="Рекламный пост${project ? ` от @${handle}` : ' dotop'}. Подробнее">${icon('megaphone')}<b>Реклама</b><span>${project ? `@${handle}` : 'dotop'}</span><i aria-hidden="true">i</i></button>`;
 }
 
@@ -2957,7 +3026,7 @@ function playtestsRowHtml() {
   if (!online) return '';
   const open = projects().filter(project => project.playtest?.open && !isMine(project.handle) && visibleInFeed(project));
   if (!open.length) return '';
-  return `<button class="playtests-row" data-action="playtests"><span class="row-mark">${icon('users')}</span><span><b>Тест-задания · ${open.length}</b><small>Проверь игру по шагам и получи искры</small></span><em class="pt-reward">${icon('sparkle')}+${sparkRules.accepted.amount}</em></button>`;
+  return `<button class="playtests-row" data-action="playtests"><span class="row-mark">${icon('users')}</span><span><b>Тест-задания · ${open.length}</b><small>Проверь игру по шагам и получи искры</small></span><em class="pt-reward">${icon('sparkle')}+${sparkRules.fixed.amount}</em></button>`;
 }
 
 function creatorsHtml() {
@@ -4095,7 +4164,7 @@ function spendHtml(cloud) {
   for (const line of usage) { total.input += line.input + line.cacheWrite; total.output += line.output; total.cacheRead += line.cacheRead; total.requests += line.requests; }
   const plusShare = cloud?.limitUsd ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
   const plusLine = cloud?.limitUsd ? `<div class="spend-plus"><span><b>${icon('crown')} ${cloud.plus ? 'Из Плюса' : 'Бесплатно'}</b><small>${moneyText(cloud.usedUsd)} из ${moneyText(cloud.limitUsd)} в месяц — дальше с баланса</small></span><i class="spend-meter" style="--p:${plusShare}%" role="img" aria-label="Использовано ${plusShare}%"></i></div>` : '';
-  const balance = `<section class="spend-balance"><div class="spend-balance-top"><span><small>Баланс облака</small><b>${moneyText(cloud?.balanceUsd)}</b></span>${cloud?.topup ? `<button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('coins')} Пополнить</button>` : ''}</div>${plusLine}</section>`;
+  const balance = `<section class="spend-balance"><div class="spend-balance-top"><span><small>Баланс</small><b>${moneyText(cloud?.balanceUsd)}</b></span>${cloud?.topup ? `<button class="btn btn-grad btn-sm" data-action="cloud-topup">${icon('coins')} Пополнить</button>` : ''}</div>${plusLine}</section>`;
   const kpis = [['Потрачено', moneyText(ours), `за ${monthName}`], ...(own ? [['Свой ключ', moneyText(own), 'платишь провайдеру']] : []), ['Запросов', String(total.requests), `${tokensText(total.input + total.output)} токенов`]]
     .map(([label, value, hint]) => `<div class="spend-kpi"><small>${label}</small><b>${value}</b><span>${hint}</span></div>`).join('');
   // A row per model or project: the name, what it cost, and a bar against the biggest one.
@@ -5517,7 +5586,7 @@ function topupMainHtml(cloud, mode) {
   const own = `<label class="topup-pack topup-own ${topup.own ? 'on' : ''}"><span class="topup-own-sign" aria-hidden="true">$</span><input name="topup-own" type="text" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="Своя" aria-label="Своя сумма в долларах, до $500" value="${escapeHtml(topup.own)}" ${off}></label>`;
   const pcLine = first ? `<button type="button" class="topup-use" data-action="topup-view" data-view="pcs">${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от ${priceHour(first.priceUsdHour)} — минимальный «${escapeHtml(first.label)}», ${first.cpu} ядра · ${first.memory} ГБ</small></span>${icon('chevronRight')}</button>` : '';
   const modelLine = cheap ? `<button type="button" class="topup-use" data-action="topup-view" data-view="models">${icon('sparkle')}<span><b>Модели ИИ</b><small>от ${pricePer(cheap.input)} за 1 млн токенов — ${escapeHtml(cheap.name)}</small></span>${icon('chevronRight')}</button>` : '';
-  return `<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс облака</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК и модели ИИ, не сгорает.</p><div class="topup-amounts" role="group" aria-label="Сумма">${packs}${own}</div><div class="topup-uses">${pcLine}${modelLine}</div><p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}<button type="button" class="btn btn-grad btn-block topup-go" data-action="topup-go" ${off}>${icon('coins')} <span>${topupGoLabel()}</span></button></div>`;
+  return `<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК, модели ИИ и покупки в dotop — искры, Плюс, продвижение. Не сгорает.</p><div class="topup-amounts" role="group" aria-label="Сумма">${packs}${own}</div><div class="topup-uses">${pcLine}${modelLine}</div><p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}<button type="button" class="btn btn-grad btn-block topup-go" data-action="topup-go" ${off}>${icon('coins')} <span>${topupGoLabel()}</span></button></div>`;
 }
 
 function topupSubHtml(title, lead, body, foot = '') {
@@ -5954,24 +6023,25 @@ function openPlus() {
 // Paying: with several methods they open in place of the panel that asked (the Plus panel, the top-up, the
 // boost) with «Назад» back to it — no menu on top of it. The card leads as a wide tile, the rest sit in a grid.
 // A refusal shows right there, and another method can be tried at once. One method: nothing to choose.
-const payNames = { creem: 'Карта', stars: 'Telegram Stars', cryptobot: 'CryptoBot', nowpayments: 'NOWPayments', paypal: 'PayPal' };
+const payNames = { balance: 'С баланса', test: 'Тестовая оплата', creem: 'Карта', stars: 'Telegram Stars', cryptobot: 'CryptoBot', nowpayments: 'NOWPayments', paypal: 'PayPal' };
 let payView = null;
 
-// A method with its own floor (Creem takes $1 and up) stays in sight below it, greyed out with its floor.
-const payTooSmall = (method, what) => Number(method.min) > 0 && Number(what?.amount) > 0 && Number(what.amount) < Number(method.min);
+// A method with its own floor (Creem takes $1 and up) stays in sight below it, greyed out with its floor; the
+// balance stays in sight too when it holds less than the price.
+const payTooSmall = (method, what) => Boolean(method.lack) || (Number(method.min) > 0 && Number(what?.amount) > 0 && Number(what.amount) < Number(method.min));
 
 function payTileHtml(method, wide = false, short = false) {
   const name = payNames[method.id] || method.label || method.id;
   const via = wide && method.id === 'creem' ? '<span class="pay-via">Creem</span>' : '';
-  const hint = short ? `Минимальная сумма — ${usd(method.min)}` : method.hint || '';
+  const hint = short ? method.lack || `Минимальная сумма — ${usd(method.min)}` : method.hint || '';
   return `<button type="button" class="pay-tile ${wide ? 'wide' : ''} ${short ? 'short' : ''}" data-action="pay-method" data-method="${escapeHtml(method.id)}" ${short ? 'disabled' : ''}><span class="pay-logo ${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}</span><span class="pay-name"><b>${escapeHtml(name)}</b><small>${escapeHtml(hint)}</small></span>${via}</button>`;
 }
 
 function payViewHtml(methods, what, withBack) {
-  const wide = methods.find(method => method.id === 'creem');
-  const rest = methods.filter(method => method !== wide);
+  const wide = methods.filter(method => method.id === 'balance' || method.id === 'creem');
+  const rest = methods.filter(method => !wide.includes(method));
   const summary = what?.title ? `<p class="pay-what"><span>${escapeHtml(what.title)}</span>${Number(what.amount) > 0 ? `<b>${usd(what.amount)}</b>` : ''}</p>` : '';
-  return `<div class="pay-view" data-pay-view>${withBack ? `<button type="button" class="pay-back" data-action="pay-back">${icon('chevronLeft')} Назад</button>` : ''}<h2 class="pay-title" tabindex="-1">Способ оплаты</h2>${summary}<div class="pay-grid">${wide ? payTileHtml(wide, true, payTooSmall(wide, what)) : ''}${rest.map(method => payTileHtml(method, false, payTooSmall(method, what))).join('')}</div><p class="pay-error" role="alert" hidden></p><p class="pay-note">Цены в долларах — сервис оплаты пересчитает в свою валюту.</p></div>`;
+  return `<div class="pay-view" data-pay-view>${withBack ? `<button type="button" class="pay-back" data-action="pay-back">${icon('chevronLeft')} Назад</button>` : ''}<h2 class="pay-title" tabindex="-1">Способ оплаты</h2>${summary}<div class="pay-grid">${wide.map(method => payTileHtml(method, true, payTooSmall(method, what))).join('')}${rest.map(method => payTileHtml(method, false, payTooSmall(method, what))).join('')}</div><p class="pay-error" role="alert" hidden></p><p class="pay-note">Цены в долларах — сервис оплаты пересчитает в свою валюту.</p></div>`;
 }
 
 function openPayView(anchor, methods, what) {
@@ -6056,7 +6126,14 @@ function payStepBack() {
 // null when the buyer goes back without paying.
 async function buy(anchor, path, body = {}, what = null) {
   const mode = remote?.config?.payments;
-  const methods = mode === 'live' ? remote?.config?.payMethods || [] : [];
+  let methods = mode === 'live' ? remote?.config?.payMethods || [] : [];
+  // The balance is the wallet on top: with money on it, it pays for everything but itself, first in the list.
+  const balance = Number(remote?.account?.balanceUsd) || 0;
+  if (balance > 0 && path !== '/api/cloud/topup' && Number(what?.amount) > 0) {
+    const lack = balance + 1e-9 < Number(what.amount) ? `На балансе ${usd(balance)} — не хватает` : '';
+    const others = methods.length ? methods : [{ id: 'test', hint: 'Без денег, для проверки', icon: 'lock' }];
+    methods = [{ id: 'balance', hint: `На балансе ${usd(balance)} — спишем сразу`, icon: 'coins', lack }, ...others];
+  }
   if (methods.length <= 1) {
     const method = methods[0]?.id || '';
     const { payment } = await apiCall('POST', path, { ...body, ...(method ? { method } : {}) });
@@ -6069,7 +6146,7 @@ async function buy(anchor, path, body = {}, what = null) {
     if (!method) return null;
     view.busy(method);
     try {
-      const { payment } = await apiCall('POST', path, { ...body, method });
+      const { payment } = await apiCall('POST', path, { ...body, ...(method === 'test' ? {} : { method }) });
       view.done();
       handlePayment(payment);
       return payment;
@@ -6129,8 +6206,8 @@ async function afterPayment(payment) {
     const promotion = (remote?.promotions || []).find(item => item.paymentId === payment.id);
     if (promotion) openProject(promotion.projectId);
     toast('Готово: пост продвигается в ленте');
-  } else if (payment.kind === 'cloud') toast(`Баланс облака пополнен на ${usd(payment.amount)}`);
-  else if (payment.kind === 'sparks') toast(`Готово: ${String(payment.description).replace(/ для dotop$/, '')} на балансе`);
+  } else if (payment.kind === 'cloud') toast(`Баланс пополнен на ${usd(payment.amount)}`);
+  else if (payment.kind === 'sparks') toast(`Готово: +${String(payment.description).replace(/ для dotop$/, '')}`);
   else if (payment.kind === 'service') toast('Оплачено — издатель берёт заказ в работу');
   else toast('Плюс подключён — лента без рекламы');
 }
@@ -8166,7 +8243,7 @@ document.addEventListener('click', async event => {
     // Any sum: a method that can't carry it (the card below $1) is greyed out in the payment view.
     if (!(amount >= 0.01 && amount <= 500)) { toast(amount > 500 ? 'Сумма — до $500' : 'Введи сумму'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
     target.disabled = true;
-    buy(target, '/api/cloud/topup', { amount }, { title: 'Баланс облака', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/cloud/topup', { amount }, { title: 'Пополнение баланса', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -8263,7 +8340,7 @@ document.addEventListener('submit', async event => {
     return;
   }
   if (form.id === 'code-form') { await redeemCode(form, value('code'), submit); return; }
-  if (form.dataset?.adminKeys || form.dataset?.adminSignin || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
+  if (form.dataset?.adminKeys || form.dataset?.adminSignin || form.dataset?.adminApp || form.dataset?.adminOrder || form.dataset?.adminOffer || ['admin-code-form', 'admin-grant-form', 'admin-ref-form', 'admin-add-form'].includes(form.id)) { await submitAdmin(form, data, submit); return; }
   if (form.id === 'order-form') { await submitOrder(form, data, submit); return; }
   if (form.id === 'chat-rename-form') { await renameChat(form); return; }
   if (form.id === 'boost-form') {
@@ -9733,7 +9810,7 @@ function testReports(project) {
   return projectComments(project).filter(comment => comment.test);
 }
 
-const playtestReward = test => sparkRules.accepted.amount + (Number(test?.bounty) || 0);
+const playtestReward = test => sparkRules.fixed.amount + (Number(test?.bounty) || 0);
 
 function plusCompareHtml() {
   return `<table class="plus-compare"><thead><tr><th></th><th>Без Плюса</th><th>${icon('crown')} Плюс</th></tr></thead><tbody>${plusCompare.map(([label, free, plus]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(free)}</td><td>${escapeHtml(plus)}</td></tr>`).join('')}</tbody></table>`;
@@ -9754,7 +9831,7 @@ function playtestCardHtml(project) {
     ? `<button class="btn btn-grad btn-block" data-action="playtest-open" data-id="${pid}">${icon(test.reported ? 'refresh' : 'check')} ${test.reported ? 'Изменить отчёт' : 'Открыть задание и отчитаться'}</button>`
     : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} Стать тестером</button>` : '';
   const steps = test.steps.slice(0, 4).map(step => `<li>${escapeHtml(step)}</li>`).join('') + (test.steps.length > 4 ? `<li class="more">и ещё ${test.steps.length - 4}</li>` : '');
-  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span><em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}+${playtestReward(test)}</em></div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${button}<p class="pt-note">Автор получит отчёт по шагам${test.access !== 'none' ? ' и откроет тебе папку проекта в ИИ-мире' : ''}. Примет — +${playtestReward(test)} искр${test.bounty ? ` (из них ${test.bounty} от автора)` : ''}, учтёт в обновлении — ещё +${sparkRules.fixed.amount}.</p></section>`;
+  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span><em class="pt-reward" title="За отчёт, который выйдет в обновлении">${icon('sparkle')}+${playtestReward(test)}</em></div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${button}<p class="pt-note">Автор получит отчёт по шагам${test.access !== 'none' ? ' и откроет тебе папку проекта в ИИ-мире' : ''}. ${test.bounty ? `Примет — +${test.bounty} искр от автора, выйдет в обновлении — ещё +${sparkRules.fixed.amount} от dotop.` : `Выйдет в обновлении — +${sparkRules.fixed.amount} искр от dotop.`}</p></section>`;
 }
 
 function playtestChipHtml(project) {
@@ -9844,7 +9921,7 @@ function openPlaytest(projectId) {
       replaceProject(result.project);
       closeLayer();
       rerenderOpenProject(projectId);
-      toast(`Отчёт у автора. Примет — получишь ${sparkRules.accepted.amount} искр`);
+      toast(`Отчёт у автора. Выйдет в обновлении — получишь ${sparkRules.fixed.amount} искр`);
       haptic('success');
     } catch (failure) {
       button.disabled = false;
@@ -9945,7 +10022,7 @@ function openPlaytestsList() {
   const list = projects().filter(project => project.playtest?.open && !isMine(project.handle) && visibleInFeed(project))
     .sort((a, b) => Number(b.playtest.joined) - Number(a.playtest.joined) || Number(b.playtest.boosted) - Number(a.playtest.boosted) || playtestReward(b.playtest) - playtestReward(a.playtest) || (b.playtest.updatedAt || 0) - (a.playtest.updatedAt || 0));
   const rows = list.map(project => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(project.playtest.joined ? 'check' : 'users')}</span><span><b>${escapeHtml(project.playtest.title)}</b><small>«${escapeHtml(project.title)}» · ${playtestFactsHtml(project.playtest)}</small></span><em class="pt-reward">${icon('sparkle')}+${playtestReward(project.playtest)}</em></button>`).join('');
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Тест-задания</h2><p class="hub-hint">Авторы просят проверить игры и приложения по шагам. Отчёт, который автор примет, приносит ${sparkRules.accepted.amount} искр и награду автора, если он её назначил, а если по отчёту выйдет обновление — ещё ${sparkRules.fixed.amount}.</p>${rows ? `<div class="hub-list">${rows}</div>` : emptyState('users', 'Сейчас открытых заданий нет', '', 'Загляни позже или подпишись на авторов — новые задания придут в уведомлениях')}</div>`, { kind: 'playtests' });
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Тест-задания</h2><p class="hub-hint">Авторы просят проверить игры и приложения по шагам. Отчёт, по которому выйдет обновление, приносит ${sparkRules.fixed.amount} искр, а принятый — ещё и награду автора, если он её назначил.</p>${rows ? `<div class="hub-list">${rows}</div>` : emptyState('users', 'Сейчас открытых заданий нет', '', 'Загляни позже или подпишись на авторов — новые задания придут в уведомлениях')}</div>`, { kind: 'playtests' });
 }
 
 /* Supporting a post: gifts in sparks that everyone sees, the author's goal, who supported, the author's
@@ -10404,8 +10481,10 @@ function sparkLogHtml() {
   return (remote?.account?.sparkLog || []).map(entry => `<div class="spark-row"><span>${escapeHtml(entry.label)}<small>${timeAgo(entry.at) || ''}</small></span><b class="${entry.amount < 0 ? 'minus' : ''}">${entry.amount > 0 ? '+' : ''}${entry.amount}</b></div>`).join('');
 }
 
+// New sparks only for help that shipped; the other ways move sparks that already exist.
+const sparkWays = [['gift', 'Подарки', 'Люди дарят искры за посты и проекты'], ['users', 'Награда за тест', 'Автор платит из своих искр за принятый отчёт'], ['coins', 'Купить', 'Наборы в магазине искр — картой, криптой или с баланса']];
 function sparkRulesHtml() {
-  return `<ul class="spark-rules">${Object.values(sparkRules).map(rule => `<li><b>+${rule.amount}</b><span>${escapeHtml(rule.label)}${rule.hint ? `<small>${escapeHtml(rule.hint)}</small>` : ''}</span></li>`).join('')}</ul><button class="gift-row" data-action="playtests"><span class="row-mark">${icon('users')}</span><span><b>Тест-задания</b><small>Проверь игру по шагам — за принятый отчёт +${sparkRules.accepted.amount}</small></span>${icon('chevronRight')}</button>`;
+  return `<ul class="spark-rules">${Object.values(sparkRules).map(rule => `<li><b>+${rule.amount}</b><span>${escapeHtml(rule.label)}${rule.hint ? `<small>${escapeHtml(rule.hint)}</small>` : ''}</span></li>`).join('')}${sparkWays.map(([name, label, hint]) => `<li><b class="way">${icon(name)}</b><span>${label}<small>${hint}</small></span></li>`).join('')}</ul><button class="gift-row" data-action="playtests"><span class="row-mark">${icon('users')}</span><span><b>Тест-задания</b><small>Проверь игру по шагам — за отчёт в обновлении +${sparkRules.fixed.amount}</small></span>${icon('chevronRight')}</button>`;
 }
 
 // What sparks are: the balance, how to earn them, and the way to the shop.
@@ -10415,7 +10494,7 @@ function openSparks() {
   const log = sparkLogHtml();
   const cheapest = Math.min(sparkPrices.boostDay, ...sparkItems.map(item => item.price));
   const shopHint = balance >= cheapest ? 'Хватает на покупку — загляни' : `Самое доступное — от ${cheapest} искр`;
-  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры дают авторы за помощь: принятые отчёты о багах, полезные отзывы и закреплённые комментарии. Баланс видишь только ты.</p><p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
+  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p><p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
 }
 
 /* The spark shop: Plus for a week, a day of promotion and looks that stay for good */
@@ -11000,7 +11079,7 @@ function openBlockedSheet() {
 
 function openCodeSheet() {
   if (needLogin('Чтобы ввести бонус-код, войди в аккаунт')) return;
-  showDialog(`<div class="sheet-body"><span class="boost-mark">${icon('ticket')}</span><h2 id="modal-title">Бонус-код</h2><p class="lead">Код от dotop, блогера или с мероприятия: дни Плюса, искры или баланс облака.</p><form id="code-form" class="form"><input name="code" placeholder="Например, START-7" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required aria-label="Бонус-код"><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('gift')} Получить</button></form></div>`, { kind: 'code' });
+  showDialog(`<div class="sheet-body"><span class="boost-mark">${icon('ticket')}</span><h2 id="modal-title">Бонус-код</h2><p class="lead">Код от dotop, блогера или с мероприятия: доллары на баланс, искры или дни Плюса.</p><form id="code-form" class="form"><input name="code" placeholder="Например, START-7" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required aria-label="Бонус-код"><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('gift')} Получить</button></form></div>`, { kind: 'code' });
 }
 
 async function redeemCode(form, code, submit) {
@@ -11040,7 +11119,7 @@ async function openInviteSheet() {
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
 const adminTabs = [['', 'Обзор', 'grid'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
-const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Баланс облака', sparks: 'Искры', service: 'Услуга' };
+const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
 const adminGuides = {
@@ -11155,6 +11234,13 @@ async function adminCall(method, path, body, okText = 'Сохранено') {
 const adminChip = (kind, text) => `<span class="adm-chip ${kind}">${escapeHtml(text)}</span>`;
 const adminToggle = (attrs, title, hint, on, iconName = 'gear') => `<label class="toggle-row"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span>${icon(iconName)}<b>${escapeHtml(title)}</b><small>${escapeHtml(hint)}</small></span><i class="toggle" aria-hidden="true"></i></label>`;
 const adminDate = time => (time ? new Date(time).toLocaleString(uiLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const rewardKinds = { cloud: ['coins', 'Баланс, $', [1, 5, 10, 25], '$'], sparks: ['sparkle', 'Искры', [100, 500, 1000], 'искр'], plus: ['crown', 'Дни Плюса', [7, 30, 90], 'дн.'] };
+function rewardPickHtml(rewards, chosen = 'cloud') {
+  const kinds = rewards.filter(item => rewardKinds[item.id]);
+  const chips = kinds.map(item => `<label class="adm-kind"><input type="radio" name="kind" value="${item.id}" ${item.id === chosen ? 'checked' : ''}><span>${icon(rewardKinds[item.id][0])}${escapeHtml(item.label)}</span></label>`).join('');
+  const presets = kinds.map(item => { const [, , sums, unit] = rewardKinds[item.id]; return `<div class="adm-presets" data-kind="${item.id}">${sums.map(sum => `<button type="button" class="chip" data-action="admin-preset" data-amount="${sum}">${unit === '$' ? `$${sum}` : `${sum} ${unit}`}</button>`).join('')}</div>`; }).join('');
+  return `<div class="adm-kinds" role="radiogroup" aria-label="Что даёт">${chips}</div>${presets}`;
+}
 const rewardSelect = (name, rewards, current) => `<select class="field" name="${name}" aria-label="Награда">${[['', 'Ничего'], ...rewards.map(item => [item.id, item.label])].map(([id, label]) => `<option value="${id}" ${(current?.kind || '') === id ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select>`;
 
 function renderAdmin(tab = '') {
@@ -11237,9 +11323,10 @@ function adminCodesHtml(data) {
     const expired = item.expiresAt && item.expiresAt < Date.now();
     return `<div class="adm-code ${item.active && !expired ? '' : 'off'}"><div class="adm-code-main"><button class="adm-code-name" data-action="copy" data-copy="${escapeHtml(item.code)}" title="Скопировать">${escapeHtml(item.code)}${icon('doc')}</button><small>${escapeHtml(item.rewardText)} · ${used} ${plural(item.uses, 'раз', 'раза', 'раз')}${item.expiresAt ? ` · ${expired ? 'истёк' : 'до'} ${shortDate(item.expiresAt)}` : ''}${item.note ? ` · ${escapeHtml(item.note)}` : ''}</small></div><label class="adm-switch" title="${item.active ? 'Выключить' : 'Включить'}"><input type="checkbox" data-admin-toggle="code" data-code="${escapeHtml(item.code)}" ${item.active ? 'checked' : ''} aria-label="Код работает"><i class="toggle" aria-hidden="true"></i></label><button class="icon-btn" data-action="admin-code-delete" data-code="${escapeHtml(item.code)}" aria-label="Удалить код" title="Удалить">${icon('trash')}</button></div>`;
   }).join('');
-  const form = `<form id="admin-code-form" class="adm-form"><div class="adm-grid"><label><span>Код</span><input class="field" name="code" placeholder="Пусто — придумаем сами" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label><span>Что даёт</span>${rewardSelect('kind', data.rewards, { kind: 'plus' })}</label><label><span>Сколько</span><input class="field" name="amount" type="number" min="0.01" step="any" value="7" required></label><label><span>Сколько раз</span><input class="field" name="maxUses" type="number" min="0" step="1" value="100"><small>0 — без ограничений</small></label><label><span>Дней действует</span><input class="field" name="days" type="number" min="0" step="1" value="30"><small>0 — бессрочно</small></label><label><span>Заметка</span><input class="field" name="note" maxlength="120" placeholder="Для кого код"></label></div><button class="btn btn-grad btn-sm" type="submit">${icon('plus')} Создать код</button></form>`;
+  const grant = `<form id="admin-grant-form" class="adm-form adm-reward">${rewardPickHtml(data.rewards)}<div class="adm-grid"><label><span>Кому</span><input class="field" name="handle" placeholder="@ник" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><label><span>Сколько</span><input class="field" name="amount" type="number" min="0.01" step="any" value="5" required></label><label><span>За что</span><input class="field" name="note" maxlength="120" placeholder="Например: тест облачного ПК"><small>Видно только в журнале админки</small></label></div><button class="btn btn-grad btn-sm" type="submit">${icon('gift')} Начислить</button></form>`;
+  const form = `<form id="admin-code-form" class="adm-form adm-reward">${rewardPickHtml(data.rewards)}<div class="adm-grid"><label><span>Код</span><input class="field" name="code" placeholder="Пусто — придумаем сами" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><label><span>Сколько</span><input class="field" name="amount" type="number" min="0.01" step="any" value="5" required></label><label><span>Сколько раз</span><input class="field" name="maxUses" type="number" min="0" step="1" value="100"><small>0 — без ограничений</small></label><label><span>Дней действует</span><input class="field" name="days" type="number" min="0" step="1" value="30"><small>0 — бессрочно</small></label><label><span>Заметка</span><input class="field" name="note" maxlength="120" placeholder="Для кого код"></label></div><button class="btn btn-grad btn-sm" type="submit">${icon('plus')} Создать код</button></form>`;
   const off = data.features.find(item => item.id === 'codes')?.on === false ? `<p class="test-note">Бонус-коды выключены в «Функциях» — ввести их сейчас нельзя.</p>` : '';
-  return `${off}<section class="adm-card"><h2>Новый код</h2>${form}</section><section class="adm-card"><h2>Коды</h2>${rows || '<p class="fine">Кодов пока нет.</p>'}<p class="fine">Каждый человек вводит код один раз: «Настройки → Бонус-код».</p></section>`;
+  return `<section class="adm-card"><h2>Начислить человеку</h2><p class="fine adm-lead">Сразу на аккаунт, без кода: доллары на баланс (облачный ПК, модели ИИ-мира, покупки в dotop), искры или дни Плюса. Человек получит уведомление.</p>${grant}</section>${off}<section class="adm-card"><h2>Новый код</h2>${form}</section><section class="adm-card"><h2>Коды</h2>${rows || '<p class="fine">Кодов пока нет.</p>'}<p class="fine">Каждый человек вводит код один раз: «Настройки → Бонус-код».</p></section>`;
 }
 
 function adminInviteHtml(data) {
@@ -11291,6 +11378,11 @@ async function submitAdmin(form, data, submit) {
       if (!Object.keys(keys).length) { toast('Вставь хотя бы один ключ'); return; }
       const result = await adminCall('POST', '/api/admin/signin', { provider: form.dataset.adminSignin, keys }, '');
       if (result) toast(result.check ? (result.check.ok ? 'Ключи сохранены — вход работает' : 'Ключи сохранены, но сервис их не принял') : 'Ключ сохранён — нужен второй');
+    } else if (form.id === 'admin-grant-form') {
+      const result = await adminCall('POST', '/api/admin/grant', { handle: value('handle'), kind: value('kind'), amount: Number(value('amount')), note: value('note') }, '');
+      if (result?.granted) toast(`@${result.granted.handle}: ${result.granted.text}`);
+      // Credited oneself (a test account): the balance on this page catches up at once.
+      if (result?.granted && result.granted.handle === me?.handle) await reloadAll({ rerender: false });
     } else if (form.id === 'admin-code-form') {
       const result = await adminCall('POST', '/api/admin/codes', { code: value('code'), kind: value('kind'), amount: Number(value('amount')), maxUses: Number(value('maxUses')), days: Number(value('days')), note: value('note') }, '');
       if (result) toast(`Код ${result.codes[0]?.code || ''} создан`);
@@ -11322,6 +11414,7 @@ function adminSwitch(changed) {
 
 async function adminAction(action, target) {
   if (action === 'admin-reload') { adminState.data = null; rerenderAdmin(); }
+  else if (action === 'admin-preset') { const field = target.closest('form')?.elements?.amount; if (field) { field.value = target.dataset.amount; field.focus?.(); } }
   else if (action === 'admin-desk-filter') { adminState.deskFilter = target.dataset.id; rerenderAdmin(); }
   else if (action === 'admin-check') {
     target.disabled = true;

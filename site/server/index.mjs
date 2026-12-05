@@ -21,7 +21,7 @@ import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
@@ -993,7 +993,7 @@ function hasPlus(user) {
 
 // Money that is real: a payment through the bank. Test payments count only where the server says so
 // (CLOUD_TEST_TOPUP=1, for tests), because the cloud spends real money with the providers.
-const paidForReal = payment => payment.mode === 'live' || payment.mode === 'yookassa' || process.env.CLOUD_TEST_TOPUP === '1';
+const paidForReal = payment => payment.mode === 'live' || payment.mode === 'yookassa' || payment.mode === 'balance' || process.env.CLOUD_TEST_TOPUP === '1';
 const cloudTopupOpen = () => paymentsMode() === 'live' || process.env.CLOUD_TEST_TOPUP === '1';
 
 // The cloud included in Plus costs us real money: Plus paid through the bank gets the full monthly amount;
@@ -1066,7 +1066,7 @@ function activatePayment(payment) {
   pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
 }
 
-/* Rewards: bonus codes and invitations give days of Plus, sparks or dollars on the cloud balance */
+/* Rewards: bonus codes, invitations and the admin give dollars on the balance, sparks or days of Plus */
 
 function grantReward(user, reward, label) {
   if (!user || !reward) return;
@@ -1113,6 +1113,17 @@ function rewardInviter(payment) {
 
 // Prices are in US dollars. With real providers the buyer's method picks where they pay (see payments.mjs).
 async function startPayment(request, user, { kind, amount, description, title = 'dotop', ref, back = '#/me', method = '' }) {
+  // The balance is the wallet on top: whatever was put on it pays for sparks, Plus, promotion and services at once.
+  if (method === 'balance') {
+    if (kind === 'cloud') fail(400, 'Баланс пополняется деньгами — выбери способ оплаты');
+    const have = Number(user.cloudUsd) || 0;
+    if (have + 1e-9 < amount) fail(402, `На балансе $${(Math.floor(have * 100) / 100).toFixed(2)} — пополни его или выбери другой способ`);
+    user.cloudUsd = Math.round((have - amount) * 1e4) / 1e4;
+    const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, currency: 'USD', description, title, ref, mode: 'balance', method: 'balance', status: 'pending', createdAt: Date.now() };
+    D.payments[payment.id] = payment;
+    activatePayment(payment);
+    return payment;
+  }
   const mode = paymentsMode();
   if (!mode) fail(503, 'Оплата пока не подключена');
   const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, currency: 'USD', description, title, ref, mode, status: 'pending', createdAt: Date.now() };
@@ -1295,7 +1306,7 @@ on('POST', '/api/cloud/topup', async ({ request, user, body }) => {
   if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
   if (cloud.blockedCountry(clientIp(request))) fail(403, 'Облако dotop недоступно в твоём регионе — пополнять баланс не нужно');
   const sum = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
-  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `ИИ-мир: баланс облака на $${sum}`, title: `Облако ИИ-мира · $${sum}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
+  const payment = await startPayment(request, user, { kind: 'cloud', amount, description: `dotop: пополнение баланса на $${sum}`, title: `Баланс dotop · $${sum}`, ref: 'cloud', back: '#/ai/connect', method: body.method });
   return { payment: paymentView(payment) };
 });
 
@@ -1304,7 +1315,7 @@ on('POST', '/api/sparks/buy', async ({ request, user, body }) => {
   needUser(user);
   const pack = sparkPacks.find(item => item.sparks === Number(body.sparks));
   if (!pack) fail(400, 'Нет такого набора искр');
-  if (!cloudTopupOpen()) fail(503, 'Искры можно купить, когда подключена настоящая оплата');
+  if (!cloudTopupOpen() && body.method !== 'balance') fail(503, 'Искры можно купить, когда подключена настоящая оплата');
   const payment = await startPayment(request, user, { kind: 'sparks', amount: pack.price, description: `${pack.sparks} искр для dotop`, title: `${pack.sparks} искр`, ref: String(pack.sparks), back: '#/sparks', method: body.method });
   return { payment: paymentView(payment) };
 });
@@ -1653,6 +1664,17 @@ on('DELETE', '/api/admin/codes/:code', async ({ request, user, params }) => {
   return adminView(request);
 });
 
+// The admin credits someone by handle: dollars on the balance, sparks or days of Plus; the person is told.
+on('POST', '/api/admin/grant', async ({ request, user, body }) => {
+  needAdmin(user);
+  const target = userByHandle(String(body.handle || '').replace(/^@/, '').trim());
+  if (!target || target.demo) fail(404, 'Нет такого человека');
+  let reward = null;
+  try { reward = admin.grantTo(target, body, user); } catch (error) { adminFail(error); }
+  notifier.notify(target.id, { type: 'grant', snippet: rewardText(reward), url: reward.kind === 'cloud' ? '/#/ai' : reward.kind === 'sparks' ? '/#/sparks' : '/#/plus' });
+  return { ...adminView(request), granted: { handle: target.handle, text: rewardText(reward) } };
+});
+
 on('POST', '/api/admin/referral', async ({ request, user, body }) => {
   needAdmin(user);
   admin.setReferral(body, user);
@@ -1810,7 +1832,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     taste: meId ? D.tastes[meId] || null : null,
     myRatings: meId ? Object.fromEntries(D.ratings.filter(rating => rating.raterId === meId).map(rating => [D.users[rating.targetId]?.handle, { score: rating.score, text: rating.text }])) : {},
     workspaces: meId ? Object.values(D.workspaces).filter(workspace => roleFor(workspace, meId)).map(workspace => workspaceView(workspace, meId)) : [],
-    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), admin: admin.isAdmin(user) } : null,
+    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user) } : null,
     activity: meId ? { unread: notifier.unread(meId) } : { unread: 0 },
     watching: meId ? D.projects.filter(project => (project.watchers || []).includes(meId)).map(project => project.id) : [],
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],
@@ -2798,7 +2820,6 @@ on('POST', '/api/projects/:id/comments/:cid/pin', async ({ user, params }) => {
   project.pinnedComment = pinned ? comment.id : '';
   db.save();
   if (pinned && comment.userId) {
-    if (comment.userId !== user.id) awardSparks(comment.userId, 'pinned', comment.id);
     notifier.notify(comment.userId, { type: 'pin', actorId: user.id, projectId: project.id, snippet: comment.text || '', url: `/#/project/${project.id}` });
   }
   return { project: projectView(project, user.id) };
@@ -2835,13 +2856,22 @@ on('GET', '/api/projects/:id/comments/summary', async ({ user, params }) => {
 
 /* Sparks: authors reward people who help them */
 
-function awardSparks(userId, rule, ref) {
+// New sparks for help that shipped (see sparkRules): once per comment, never for one's own, and from one author
+// to one person at most SPARK_PAIR_LIMIT times in 30 days and to 10 people a day — two accounts fixing each
+// other's comments get a little, not a mint.
+const fixRewardLimit = limiter(10, 24 * 3600 * 1000);
+function awardSparks(userId, rule, ref, giverId) {
   const user = D.users[userId];
   const amount = sparkRules[rule]?.amount;
-  if (!user || !amount) return false;
+  if (!user || !amount || !giverId || giverId === userId) return false;
   user.sparkRefs ||= [];
   const key = `${rule}:${ref}`;
   if (user.sparkRefs.includes(key)) return false;
+  const now = Date.now();
+  user.sparkFrom = (user.sparkFrom || []).filter(item => now - item.at < 30 * 864e5);
+  if (user.sparkFrom.filter(item => item.by === giverId).length >= SPARK_PAIR_LIMIT) return false;
+  if (!fixRewardLimit(giverId)) return false;
+  user.sparkFrom.push({ by: giverId, at: now });
   user.sparkRefs = [...user.sparkRefs, key].slice(-300);
   user.sparks = (user.sparks || 0) + amount;
   user.sparkLog = [{ amount, label: sparkRules[rule].label, at: Date.now() }, ...(user.sparkLog || [])].slice(0, 30);
@@ -2852,8 +2882,6 @@ function spendSparks(user, amount, label) {
   user.sparks = (user.sparks || 0) - amount;
   user.sparkLog = [{ amount: -amount, label, at: Date.now() }, ...(user.sparkLog || [])].slice(0, 30);
 }
-
-const rewardLimit = limiter(15, 24 * 3600 * 1000);
 
 // The author's own reward for a test report: sparks move from the author to the tester, once per report.
 function payBounty(project, comment, owner) {
@@ -2873,7 +2901,8 @@ function payBounty(project, comment, owner) {
   return 'paid';
 }
 
-// The author accepts a report: the person who wrote it gets sparks.
+// The author accepts a report: «Помогло» on it, and the author's own bounty for a test report. New sparks come
+// only when the fix ships in an update.
 on('POST', '/api/projects/:id/comments/:cid/accept', async ({ user, params }) => {
   needUser(user);
   const project = requireProject(params.id);
@@ -2881,9 +2910,9 @@ on('POST', '/api/projects/:id/comments/:cid/accept', async ({ user, params }) =>
   const root = comment.replyTo ? project.comments.find(item => item.id === comment.replyTo) : null;
   if (project.ownerId !== user.id && !(root && root.userId === user.id)) fail(403, 'Отметить «Помогло» может автор проекта или тот, кто спрашивал');
   if (comment.userId === user.id) fail(400, 'Свой комментарий принимать не нужно');
-  if (!comment.accepted && !rewardLimit(user.id)) fail(429, 'На сегодня хватит наград');
   comment.accepted = !comment.accepted;
-  if (comment.accepted && comment.userId && awardSparks(comment.userId, 'accepted', comment.id)) {
+  if (comment.accepted && comment.userId && !(comment.acceptedAt > 0)) {
+    comment.acceptedAt = Date.now();
     notifier.notify(comment.userId, { type: 'accepted', actorId: user.id, projectId: project.id, snippet: comment.test ? comment.test.title : comment.text || '', url: `/#/project/${project.id}` });
   }
   const bounty = comment.accepted && project.ownerId === user.id ? payBounty(project, comment, user) : '';
@@ -3133,7 +3162,8 @@ on('POST', '/api/projects/:id/comments/:cid/task', async ({ user, params, body }
   const prompt = cleanText(body.prompt, 8000) || taskFromComment(project, { ...comment, handle: name.handle, name: name.name });
   const task = createTask(user, workspace.id, { prompt, mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: [comment.id] });
   comment.taskId = task.id;
-  if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'tasked', comment.id)) {
+  if (comment.userId && comment.userId !== user.id && !comment.taskedAt) {
+    comment.taskedAt = Date.now();
     notifier.notify(comment.userId, { type: 'tasked', actorId: user.id, projectId: project.id, snippet: comment.text || '', url: `/#/project/${project.id}` });
   }
   db.save();
@@ -3152,7 +3182,10 @@ on('POST', '/api/projects/:id/feedback-task', async ({ user, params, body }) => 
   const task = createTask(user, workspace.id, { prompt, mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: chosen.map(comment => comment.id) });
   for (const comment of chosen) {
     comment.taskId = task.id;
-    if (comment.userId && awardSparks(comment.userId, 'tasked', comment.id)) notifier.notify(comment.userId, { type: 'tasked', actorId: user.id, projectId: project.id, snippet: comment.text || '', url: `/#/project/${project.id}` });
+    if (comment.userId && !comment.taskedAt) {
+      comment.taskedAt = Date.now();
+      notifier.notify(comment.userId, { type: 'tasked', actorId: user.id, projectId: project.id, snippet: comment.text || '', url: `/#/project/${project.id}` });
+    }
   }
   db.save();
   return { task, workspaceId: workspace.id, project: projectView(project, user.id) };
@@ -3370,7 +3403,7 @@ function addProjectUpdate(project, user, { title, text = '', version = '', kind 
     for (const comment of project.comments) {
       if (comment.resolved || !(comment.taskId === taskId || fromTask.has(comment.id))) continue;
       comment.resolved = update.id;
-      if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'fixed', comment.id)) {
+      if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'fixed', comment.id, user.id)) {
         notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
       }
     }

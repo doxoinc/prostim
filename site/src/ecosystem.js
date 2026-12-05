@@ -99,17 +99,19 @@ export function publisherShouldNotice(project, quality, { watchers = 0, saves = 
   return quality.impressions >= 30 && quality.score >= 0.55 && watchers + saves >= 3;
 }
 
-/* Sparks: a small reward for helping authors */
+/* Sparks: a reward for help that shipped */
 
+// dotop makes new sparks for one thing only: a report or a review the author gave to the AI, fixed and published
+// in an update. A pin, «Помогло» or «взяли в работу» cost the author nothing, so two accounts could trade them
+// forever; an update can be traded too, so one author rewards one person at most SPARK_PAIR_LIMIT times a month
+// (see the server). Everything else moves sparks that already exist: an author's own bounty, gifts.
 export const sparkRules = {
-  accepted: { amount: 20, label: 'Автор принял отчёт', hint: 'Автор отметил твой отчёт или комментарий: «Помогло»' },
-  tasked: { amount: 10, label: 'Отзыв взяли в работу', hint: 'Автор отдал твой отзыв ИИ-агенту' },
-  fixed: { amount: 15, label: 'Отчёт учли в обновлении', hint: 'Исправление вышло в обновлении проекта' },
-  pinned: { amount: 10, label: 'Комментарий закрепили', hint: 'Автор закрепил твой комментарий сверху' }
+  fixed: { amount: 50, label: 'Твой отзыв вышел в обновлении', hint: 'Автор отдал твой отчёт или отзыв ИИ и выпустил исправление' }
 };
-export const sparkPrices = { boostDay: 100, plusWeek: 300 };
-// Sparks for money. A spark is worth about two cents, so bought sparks never make a day of promotion cheaper than
-// paying for it (100 sparks or $1.99, $1.59 with Plus); the bigger packs give a little more.
+export const SPARK_PAIR_LIMIT = 3;
+export const sparkPrices = { boostDay: 500, plusWeek: 300 };
+// Sparks for money. A spark is worth about two cents: a day of promotion is 500 sparks or $9.99 ($7.99 with Plus);
+// the bigger packs give a little more.
 export const sparkPacks = [
   { sparks: 100, price: 1.99 },
   { sparks: 500, price: 8.99, best: true },
