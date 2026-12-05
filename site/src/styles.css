@@ -5861,6 +5861,6 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
 .task-composer .mode-pick.open label:has(input:checked) { order: -1; }
 .task-composer .mode-pick.open label:not(:has(input:checked)) span { animation: orb-in .16s var(--ease) both; }
 .task-composer .mode-pick.open input:checked + span::after { transform: translateY(3px) rotate(-135deg); }
-/* The microphone is held on phones: no text selection, no callout, no double-tap zoom */
-.cbtn.mic { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+/* The microphone: no text selection, no callout, no double-tap zoom on a tap */
+.cbtn.mic { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .cbtn.mic * { pointer-events: none; }

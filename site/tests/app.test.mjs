@@ -429,6 +429,33 @@ test('the task field: the clip opens files only from a press that began on it, a
   assert.doesNotMatch(css, /\.task-composer \.composer-tools \.mic \{ display: none; \}/);
 });
 
+test('the microphone: a tap turns it on, a pause does not end it, the text stays in the field, the next tap turns it off', () => {
+  const app = createApp();
+  runInContext(`
+    sessions = []; Event = class { constructor(type) { this.type = type; } };
+    SpeechRecognitionApi = class { constructor() { sessions.push(this); } start() { this.started = true; } stop() { this.onend?.(); } };
+    field = { value: 'Сделай', tagName: 'INPUT', attrs: { placeholder: 'Что сделать?' }, getAttribute(k) { return this.attrs[k]; }, setAttribute(k, v) { this.attrs[k] = v; }, dispatchEvent() {}, focus() {} };
+    mic = { classList: { add() { this.on = true; }, remove() { this.on = false; } }, closest: () => ({ querySelector: () => field }) };
+    say = (session, text) => session.onresult({ results: [[{ transcript: text }]] });
+    toggleDictation(mic);
+  `, app.context);
+  assert.equal(runInContext('sessions.length', app.context), 1);
+  assert.match(runInContext('field.attrs.placeholder', app.context), /^Говори/);
+  runInContext(`say(sessions[0], 'игру'); sessions[0].onend();`, app.context);
+  assert.equal(runInContext('field.value', app.context), 'Сделай игру');
+  assert.equal(runInContext('sessions.length', app.context), 2, 'the browser ended the session at a pause: the next one starts by itself');
+  runInContext(`say(sessions[1], 'про кота'); toggleDictation(mic);`, app.context);
+  assert.equal(runInContext('field.value', app.context), 'Сделай игру про кота', 'nothing is sent: the text waits in the field');
+  assert.equal(runInContext('dictation', app.context), null);
+  assert.equal(runInContext('sessions.length', app.context), 2, 'the second tap ends it for good');
+  assert.equal(runInContext('field.attrs.placeholder', app.context), 'Что сделать?');
+  // A browser that will not give the microphone ends every session at once: two in a row, and it says so.
+  runInContext(`toasts = []; toast = text => toasts.push(text); toggleDictation(mic); sessions.at(-1).onend();`, app.context);
+  runInContext(`sessions.at(-1).onend();`, app.context);
+  assert.equal(runInContext('dictation', app.context), null);
+  assert.match(runInContext('toasts.join()', app.context), /не запустился/);
+});
+
 test('switching accounts: the device remembers who signed in, the profile has «@ник ⌄», the sign-in card lists them', () => {
   const app = createApp();
   runInContext(`online = true;`, app.context);

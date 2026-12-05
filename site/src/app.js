@@ -3196,15 +3196,31 @@ function openReactBar(row) {
 
 /* Voice input in ИИ-мир: the browser's speech recognition types what you say into the task field */
 
-const SpeechRecognitionApi = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+let SpeechRecognitionApi = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 let dictation = null;
 
 function voiceButton(always = false) {
   return SpeechRecognitionApi || always ? `<button type="button" class="cbtn mic" data-action="dictate" aria-label="Голосовой ввод" title="Голосовой ввод">${icon('mic')}</button>` : '';
 }
 
+function stopDictation() {
+  if (!dictation) return;
+  dictation.wanted = false;
+  try { dictation.recognition?.stop(); } catch { endDictation(); }
+}
+
+function endDictation() {
+  const d = dictation;
+  if (!d) return;
+  dictation = null;
+  d.field.setAttribute?.('placeholder', d.placeholder);
+  document.querySelectorAll?.('.mic.on').forEach(item => item.classList.remove('on'));
+  d.field.focus?.();
+}
+
+// A tap turns listening on, the next tap turns it off; the text stays in the field until it is sent.
 function toggleDictation(button) {
-  if (dictation) { dictation.stop(); return; }
+  if (dictation) { stopDictation(); return; }
   const field = button.closest('form')?.querySelector('input[name="text"], textarea');
   if (!field) return;
   if (!SpeechRecognitionApi) {
@@ -3213,32 +3229,49 @@ function toggleDictation(button) {
     toast('Этот браузер не распознаёт голос — нажми микрофон на клавиатуре');
     return;
   }
+  dictation = { field, wanted: true, quick: 0, silent: 0, placeholder: field.getAttribute?.('placeholder') || '' };
+  field.setAttribute?.('placeholder', 'Говори… Нажми микрофон ещё раз, чтобы закончить');
+  button.classList.add('on');
+  listen(dictation);
+}
+
+// One listening session. Browsers end a session by themselves — iPhone Safari at every pause — so while the
+// microphone is on, the next session starts at once and adds to the text. A session that ends at once without
+// a word, twice in a row, means the browser will not give the microphone (iPhone's home-screen app may not).
+function listen(d) {
   const recognition = new SpeechRecognitionApi();
   recognition.lang = uiLocale();
   recognition.interimResults = true;
-  // It listens until the microphone is tapped again (or let go, when held), not until the first pause.
-  recognition.continuous = true;
-  const placeholder = field.getAttribute?.('placeholder') || '';
-  field.setAttribute?.('placeholder', 'Говори… Нажми микрофон ещё раз, чтобы закончить');
-  const base = field.value ? `${field.value.replace(/\s+$/, '')} ` : '';
+  // iPhone Safari repeats words in one long session: there each phrase is its own short session.
+  recognition.continuous = !appleTouch();
+  const base = d.field.value ? `${d.field.value.replace(/\s+$/, '')} ` : '';
+  const startedAt = Date.now();
+  let heard = false;
   recognition.onresult = event => {
-    field.value = base + Array.from(event.results).map(result => result[0].transcript).join('');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    if (field.tagName === 'TEXTAREA') autosize(field);
+    if (dictation !== d) return;
+    heard = true;
+    d.field.value = base + Array.from(event.results).map(result => result[0].transcript).join('');
+    d.field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (d.field.tagName === 'TEXTAREA') autosize(d.field);
   };
   recognition.onerror = event => {
-    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') toast('Разреши доступ к микрофону в настройках браузера');
-    else if (!['aborted', 'no-speech'].includes(event.error)) toast('Голосовой ввод сейчас недоступен');
+    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) { d.wanted = false; d.blocked = true; }
+    else if (!['aborted', 'no-speech', 'network'].includes(event.error)) { d.wanted = false; d.failed = true; }
   };
   recognition.onend = () => {
-    dictation = null;
-    field.setAttribute?.('placeholder', placeholder);
-    document.querySelectorAll?.('.mic.on').forEach(item => item.classList.remove('on'));
-    field.focus?.();
+    if (dictation !== d) return;
+    if (d.blocked) toast(isStandalone() ? 'Нет доступа к микрофону. Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Разреши доступ к микрофону в настройках браузера');
+    else if (d.failed) toast('Голосовой ввод сейчас недоступен');
+    if (d.wanted) {
+      d.quick = !heard && Date.now() - startedAt < 1500 ? d.quick + 1 : 0;
+      d.silent = heard ? 0 : d.silent + 1;
+      if (d.quick >= 2) toast(isStandalone() ? 'Голосовой ввод не запустился в приложении с экрана «Домой». Открой dotop в Safari или нажми микрофон на клавиатуре' : 'Голосовой ввод не запустился — нажми микрофон на клавиатуре');
+      else if (d.silent < 4) { listen(d); return; }
+    }
+    endDictation();
   };
-  dictation = recognition;
-  button.classList.add('on');
-  try { recognition.start(); } catch { dictation = null; button.classList.remove('on'); }
+  d.recognition = recognition;
+  try { recognition.start(); } catch { endDictation(); }
 }
 
 /* Auth */
@@ -6041,7 +6074,7 @@ async function submitTask(form) {
   const publish = data.get('task-publish') === 'on';
   // The model and the level from the second button: the cloud's, or Claude Code's and Codex's on the computer.
   const cloudChoice = { ...(data.get('task-model') ? { model: String(data.get('task-model')) } : {}), ...(data.get('task-effort') ? { effort: String(data.get('task-effort')) } : {}) };
-  dictation?.stop();
+  stopDictation();
   try {
     const files = ai.attachments[id] || [];
     await Promise.all(files.filter(item => item.task).map(item => item.task));
@@ -7995,30 +8028,24 @@ function guideTaskError(message, form) {
 
 let pressStart = { element: null, at: 0 };
 
-// Microphone: works both ways people try it. A tap starts listening and the next tap stops; pressing and holding
-// listens while held and stops on letting go. It starts on the press itself, so a hold does not wait for a click.
+// Microphone. On phones a tap turns it on and the next tap off, through the click: iPhone lets a page open the
+// microphone only from a finished tap, and takes a held press back (pointercancel) for scrolling or its own prompt.
+// With a mouse it also works held: it listens from the press and stops on letting go.
 let micPress = null;
 const MIC_HOLD = 450;
 if (typeof document.addEventListener === 'function') {
   document.addEventListener('pointerdown', event => {
     const button = event.target?.closest?.('[data-action="dictate"]');
-    if (!button || !SpeechRecognitionApi) return;
-    const starting = !dictation;
-    micPress = { at: Date.now(), starting };
+    if (!button || !SpeechRecognitionApi || event.pointerType !== 'mouse') return;
+    micPress = { at: Date.now(), starting: !dictation };
     toggleDictation(button);
   }, true);
-  const release = () => {
-    if (micPress?.starting && Date.now() - micPress.at > MIC_HOLD) dictation?.stop();
-  };
-  // Safari on iPhone starts selecting text and shows its menu on a long press: the microphone keeps the press.
-  document.addEventListener('touchstart', event => {
-    if (SpeechRecognitionApi && event.target?.closest?.('[data-action="dictate"]')) event.preventDefault();
-  }, { passive: false, capture: true });
+  document.addEventListener('pointerup', event => {
+    if (event.pointerType === 'mouse' && micPress?.starting && Date.now() - micPress.at > MIC_HOLD) stopDictation();
+  }, true);
   document.addEventListener('contextmenu', event => {
     if (event.target?.closest?.('[data-action="dictate"]')) event.preventDefault();
   }, true);
-  document.addEventListener('pointerup', release, true);
-  document.addEventListener('pointercancel', release, true);
 }
 if (typeof document.addEventListener === 'function') document.addEventListener('pointerdown', event => {
   pressStart = { element: event.target?.closest?.('[data-action]') || null, at: Date.now() };
@@ -8508,7 +8535,7 @@ document.addEventListener('click', async event => {
     await reactTo(route().page, id, target.dataset.emoji);
   } else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
   else if (action === 'dictate') {
-    // The press already started or stopped it (see «Microphone» below); a browser without recognition gets here.
+    // A mouse press already started or stopped it (see «Microphone» below); taps on phones toggle it here.
     if (micPress && Date.now() - micPress.at < 3000) { micPress = null; return; }
     toggleDictation(target);
   }
@@ -8978,7 +9005,7 @@ document.addEventListener('submit', async event => {
     await submitForkCode(form);
   } else if (form.id === 'dm-form') {
     if (!value('text')) return;
-    dictation?.stop();
+    stopDictation();
     try { await sendChat(form.dataset.id, { text: value('text') }); } catch (error) { toast(error.message); return; }
     document.querySelector('#dm-form input')?.focus?.();
   } else if (form.classList?.contains('own-key-form')) {
