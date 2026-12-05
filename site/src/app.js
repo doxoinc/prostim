@@ -5908,17 +5908,21 @@ function openPlus() {
 const payNames = { creem: 'Карта', stars: 'Telegram Stars', cryptobot: 'CryptoBot', nowpayments: 'NOWPayments', paypal: 'PayPal' };
 let payView = null;
 
-function payTileHtml(method, wide = false) {
+// A method with its own floor (Creem takes $1 and up) stays in sight below it, greyed out with its floor.
+const payTooSmall = (method, what) => Number(method.min) > 0 && Number(what?.amount) > 0 && Number(what.amount) < Number(method.min);
+
+function payTileHtml(method, wide = false, short = false) {
   const name = payNames[method.id] || method.label || method.id;
   const via = wide && method.id === 'creem' ? '<span class="pay-via">Creem</span>' : '';
-  return `<button type="button" class="pay-tile ${wide ? 'wide' : ''}" data-action="pay-method" data-method="${escapeHtml(method.id)}"><span class="pay-logo ${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}</span><span class="pay-name"><b>${escapeHtml(name)}</b><small>${escapeHtml(method.hint || '')}</small></span>${via}</button>`;
+  const hint = short ? `Минимальная сумма — ${usd(method.min)}` : method.hint || '';
+  return `<button type="button" class="pay-tile ${wide ? 'wide' : ''} ${short ? 'short' : ''}" data-action="pay-method" data-method="${escapeHtml(method.id)}" ${short ? 'disabled' : ''}><span class="pay-logo ${escapeHtml(method.id)}">${brandMark(method.id, icon(method.icon || 'coins'))}</span><span class="pay-name"><b>${escapeHtml(name)}</b><small>${escapeHtml(hint)}</small></span>${via}</button>`;
 }
 
 function payViewHtml(methods, what, withBack) {
   const wide = methods.find(method => method.id === 'creem');
   const rest = methods.filter(method => method !== wide);
   const summary = what?.title ? `<p class="pay-what"><span>${escapeHtml(what.title)}</span>${Number(what.amount) > 0 ? `<b>${usd(what.amount)}</b>` : ''}</p>` : '';
-  return `<div class="pay-view" data-pay-view>${withBack ? `<button type="button" class="pay-back" data-action="pay-back">${icon('chevronLeft')} Назад</button>` : ''}<h2 class="pay-title" tabindex="-1">Способ оплаты</h2>${summary}<div class="pay-grid">${wide ? payTileHtml(wide, true) : ''}${rest.map(method => payTileHtml(method)).join('')}</div><p class="pay-error" role="alert" hidden></p><p class="pay-note">Цены в долларах — сервис оплаты пересчитает в свою валюту.</p></div>`;
+  return `<div class="pay-view" data-pay-view>${withBack ? `<button type="button" class="pay-back" data-action="pay-back">${icon('chevronLeft')} Назад</button>` : ''}<h2 class="pay-title" tabindex="-1">Способ оплаты</h2>${summary}<div class="pay-grid">${wide ? payTileHtml(wide, true, payTooSmall(wide, what)) : ''}${rest.map(method => payTileHtml(method, false, payTooSmall(method, what))).join('')}</div><p class="pay-error" role="alert" hidden></p><p class="pay-note">Цены в долларах — сервис оплаты пересчитает в свою валюту.</p></div>`;
 }
 
 function openPayView(anchor, methods, what) {
@@ -5956,7 +5960,7 @@ function openPayView(anchor, methods, what) {
     },
     fail(message) {
       view.querySelector('.pay-grid').classList.remove('busy');
-      view.querySelectorAll('.pay-tile').forEach(tile => { tile.disabled = false; tile.classList.remove('busy'); tile.querySelector('.spin')?.remove(); });
+      view.querySelectorAll('.pay-tile').forEach(tile => { tile.disabled = tile.classList.contains('short'); tile.classList.remove('busy'); tile.querySelector('.spin')?.remove(); });
       const line = view.querySelector('.pay-error');
       line.textContent = message;
       line.hidden = false;

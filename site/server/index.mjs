@@ -17,7 +17,7 @@ import { I18N_EN } from '../src/i18n-en.js';
 import { translateFor, useDictionary } from '../src/i18n.js';
 import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
 import { appleName, authorizeUrl, checkClient, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
-import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk, cryptoPayWebhookOk, MIN_PAYMENT_USD, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
+import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk, cryptoPayWebhookOk, MIN_PAYMENT_USD, methodMin, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
@@ -1119,6 +1119,8 @@ async function startPayment(request, user, { kind, amount, description, title = 
   if (mode === 'live') {
     const methods = payMethods().map(item => item.id);
     payment.method = methods.includes(method) ? method : methods.length === 1 ? methods[0] : fail(400, 'Выбери способ оплаты');
+    // Below a method's own floor the service would only refuse: say so plainly instead of «didn't answer».
+    if (amount < methodMin(payment.method)) fail(400, `Этим способом можно заплатить от $${methodMin(payment.method)} — выбери другой`);
     const origin = siteOrigin(request);
     try {
       Object.assign(payment, await createProviderPayment(payment.method, payment, { returnUrl: `${origin}/?payment=${payment.id}${back}`, origin }));

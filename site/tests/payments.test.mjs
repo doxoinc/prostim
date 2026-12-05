@@ -66,7 +66,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-pay-'));
   const mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_TEST_TOPUP: '', TELEGRAM_BOT_TOKEN: 'tg-test', TELEGRAM_API_URL: `${mockUrl}/telegram`, CRYPTOPAY_TOKEN: 'cp-test', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, NOWPAYMENTS_API_KEY: 'np-key', NOWPAYMENTS_IPN_SECRET: 'np-secret', NOWPAYMENTS_API_URL: `${mockUrl}/nowpayments`, PAYPAL_CLIENT_ID: 'pp-id', PAYPAL_CLIENT_SECRET: 'pp-secret', PAYPAL_API_URL: `${mockUrl}/paypal`, PAYMENTS_SWEEP_MS: '200' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', CLOUD_ANTHROPIC_API_KEY: 'sk-test-cloud', CLOUD_TEST_TOPUP: '', TELEGRAM_BOT_TOKEN: 'tg-test', TELEGRAM_API_URL: `${mockUrl}/telegram`, CRYPTOPAY_TOKEN: 'cp-test', CRYPTOPAY_API_URL: `${mockUrl}/cryptopay`, NOWPAYMENTS_API_KEY: 'np-key', NOWPAYMENTS_IPN_SECRET: 'np-secret', NOWPAYMENTS_API_URL: `${mockUrl}/nowpayments`, PAYPAL_CLIENT_ID: 'pp-id', PAYPAL_CLIENT_SECRET: 'pp-secret', PAYPAL_API_URL: `${mockUrl}/paypal`, CREEM_API_KEY: 'creem-test', CREEM_PRODUCT_ID: 'prod_test', CREEM_API_URL: `${mockUrl}/creem`, PAYMENTS_SWEEP_MS: '200' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -118,11 +118,22 @@ test('the site offers the methods that have keys, and asks which one when there 
   const buyer = await person('payask');
   const config = (await buyer('GET', '/api/bootstrap')).body.config;
   assert.equal(config.payments, 'live');
-  assert.deepEqual(config.payMethods.map(item => item.id), ['stars', 'cryptobot', 'nowpayments', 'paypal']);
+  assert.deepEqual(config.payMethods.map(item => item.id), ['stars', 'cryptobot', 'nowpayments', 'paypal', 'creem']);
   const unasked = await buyer('POST', '/api/plus', {});
   assert.equal(unasked.status, 400);
   assert.match(unasked.body.error, /способ оплаты/);
   assert.equal((await buyer('POST', '/api/payments/nope/test')).status, 404);
+});
+
+test('Creem takes $1 and up: the first month of Plus ($0.99) is refused in plain words, before Creem is asked', async () => {
+  const buyer = await person('paycreemmin');
+  const config = (await buyer('GET', '/api/bootstrap')).body.config;
+  assert.equal(config.payMethods.find(item => item.id === 'creem').min, 1, 'the page knows the floor and greys the card out');
+  assert.equal(config.payMethods.find(item => item.id === 'paypal').min, undefined);
+  const refused = await buyer('POST', '/api/plus', { method: 'creem' });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /от \$1/);
+  assert.equal((await buyer('GET', '/api/bootstrap')).body.account.plusUntil, 0);
 });
 
 test('Telegram Stars: the invoice in stars, the check before paying, Plus after successful_payment', async () => {

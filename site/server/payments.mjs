@@ -23,16 +23,19 @@ const METHODS = {
   cryptobot: { label: 'Криптовалюта · CryptoBot', hint: 'USDT, TON и другие монеты в Telegram', icon: 'send', ready: env => Boolean(env.CRYPTOPAY_TOKEN) },
   nowpayments: { label: 'Криптовалюта · NOWPayments', hint: 'BTC, ETH, USDT и ещё сотни монет', icon: 'coins', ready: env => Boolean(env.NOWPAYMENTS_API_KEY && env.NOWPAYMENTS_IPN_SECRET) },
   paypal: { label: 'PayPal', hint: 'карта или аккаунт PayPal', icon: 'globe', ready: env => Boolean(env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET) },
-  creem: { label: 'Карта · Creem', hint: 'Visa, Mastercard, Apple Pay, Google Pay', icon: 'coins', ready: env => Boolean(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID) }
+  // Creem's custom price starts at 100 cents: the first month of Plus ($0.99) goes by another method.
+  creem: { label: 'Карта · Creem', hint: 'Visa, Mastercard, Apple Pay, Google Pay', icon: 'coins', min: 1, ready: env => Boolean(env.CREEM_API_KEY && env.CREEM_PRODUCT_ID) }
 };
 
-// The smallest payment every method can carry: Creem's custom price starts at $1.
+// The smallest sum a buyer can type in (a cloud top-up): every method carries it, Creem included.
 export const MIN_PAYMENT_USD = 1;
+// The smallest sum a method takes, 0 when it has no floor of its own.
+export const methodMin = id => METHODS[id]?.min || 0;
 
 // A method is offered when its keys are set and an admin has not switched it off (PAY_METHODS_OFF, see admin.mjs).
 const switchedOff = env => String(env.PAY_METHODS_OFF || '').split(',').map(item => item.trim()).filter(Boolean);
 export const methodReady = (id, env = process.env) => Boolean(METHODS[id]?.ready(env));
-export const payMethods = (env = process.env) => Object.entries(METHODS).filter(([id, method]) => method.ready(env) && !switchedOff(env).includes(id)).map(([id, method]) => ({ id, label: method.label, hint: method.hint, icon: method.icon }));
+export const payMethods = (env = process.env) => Object.entries(METHODS).filter(([id, method]) => method.ready(env) && !switchedOff(env).includes(id)).map(([id, method]) => ({ id, label: method.label, hint: method.hint, icon: method.icon, ...(method.min ? { min: method.min } : {}) }));
 
 export function paymentsMode(env = process.env) {
   if (payMethods(env).length) return 'live';
