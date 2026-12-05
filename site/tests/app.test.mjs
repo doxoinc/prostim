@@ -283,6 +283,84 @@ test('ad markup avoids the class names ad blockers hide, and the hint goes when 
   assert.equal(runInContext('boostHidden(shownAd)', app.context), false);
 });
 
+test('the light around the screen is only on dotop\'s own cards; before a paid ad the hint is one calm gold', async () => {
+  const app = createApp();
+  const make = classes => {
+    const set = new Set(classes);
+    const inserted = [];
+    const media = { inserted, querySelector: selector => inserted.some(html => html.includes(selector.slice(1))) ? {} : null, insertAdjacentHTML: (where, html) => inserted.push(html) };
+    return { set, media, classList: { contains: name => set.has(name), add: (...names) => names.forEach(name => set.add(name)), remove: (...names) => names.forEach(name => set.delete(name)), toggle: (name, on) => (on ? set.add(name) : set.delete(name)) }, querySelector: selector => (selector === '.card-media' ? media : null), getClientRects: () => [{}] };
+  };
+  // A reused card still carries `before-own` from an earlier pass: before a paid ad it must lose it.
+  const beforePaid = make(['feed-item', 'before-own']);
+  const paid = make(['feed-item', 'is-boosted']);
+  paid.previousElementSibling = beforePaid;
+  const beforeHouse = make(['feed-item']);
+  const house = make(['feed-item', 'is-boosted', 'house-card']);
+  house.previousElementSibling = beforeHouse;
+  const beforePlus = make(['feed-item']);
+  const plus = make(['feed-item', 'is-boosted', 'plus-card']);
+  plus.previousElementSibling = beforePlus;
+  app.context.testFeed = { querySelectorAll: () => [paid, house, plus] };
+  runInContext('markNextAds(testFeed)', app.context);
+  runInContext('markNextAds(testFeed)', app.context);
+  assert.deepEqual(paid.media.inserted, [], 'a paid post has no running line');
+  assert.equal(house.media.inserted.length, 1, 'the frame is drawn once');
+  assert.match(house.media.inserted[0], /boost-frame/);
+  assert.match(plus.media.inserted.join(''), /boost-frame/);
+  for (const card of [beforePaid, beforeHouse, beforePlus]) {
+    assert.ok(card.set.has('before-boost'), '«Дальше реклама» and «Пропустить» stay before every ad');
+    assert.equal(card.media.inserted.length, 1);
+    assert.match(card.media.inserted[0], /boost-next/);
+  }
+  assert.equal(beforePaid.set.has('before-own'), false);
+  assert.ok(beforeHouse.set.has('before-own') && beforePlus.set.has('before-own'));
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.feed-item\.before-boost:not\(\.before-own\) \{ --siri-colors: #ffcf5c/, 'gold before a paid ad, the gradient before dotop\'s own cards');
+  assert.match(css, /\.tip-stage \{ --tip-t: 7s;/, 'tips loop in 7 s');
+  assert.doesNotMatch(css.slice(css.indexOf('.tip-stage {'), css.indexOf('body.scrolling .tip-stage')), /\b10s\b/, 'no tip loop left on the old 10 s');
+});
+
+test('Steam\'s dock has its own «Мои игры» page instead of a second door to the profile, and notifications have a way back', () => {
+  const app = createApp();
+  runInContext('online = false;', app.context);
+  const items = runInContext(`dockItems('steam', { page: '' }, true)`, app.context);
+  const labels = Array.from(items, item => item.label);
+  assert.deepEqual(labels, ['Главная', 'Услуги', 'Заявка', 'Мои игры', 'Профиль']);
+  assert.equal(items.find(item => item.id === 'mine').href, '#/steam/mine');
+  assert.ok(items.find(item => item.id === 'home').home, 'Steam\'s «Главная» goes up, then refreshes');
+  assert.ok(runInContext(`dockItems('ai', { page: '' }, true)`, app.context).find(item => item.id === 'home').home, 'and ИИ-мир\'s too');
+  const page = runInContext(`renderSteam('mine')`, app.context);
+  assert.match(page, /Мои игры/);
+  assert.match(page, /Здесь будут твои игры на пути в Steam|Заявки издателю|Мои игры на пути в Steam/);
+  app.navigate('#/activity');
+  assert.match(app.elements.get('#topbar').innerHTML, /class="top-back" data-action="back"/, 'notifications have the same «Назад» as settings');
+});
+
+test('«Главная» in ИИ-мир and Steam: the first tap goes to the top, a tap at the top refreshes', () => {
+  const app = createApp();
+  const calls = [];
+  app.context.window.scrollTo = options => calls.push(['up', options.top]);
+  runInContext(`refreshAi = () => { globalThis.refreshed = 'ai'; }; refreshSteam = () => { globalThis.refreshed = 'steam'; };`, app.context);
+  const tap = (hash, scrollY) => {
+    app.context.location.hash = hash;
+    app.context.window.scrollY = scrollY;
+    app.context.refreshed = '';
+    const target = { dataset: { action: 'home' }, closest: selector => (selector === '[data-action]' ? target : null), getAttribute: () => null };
+    const event = { target, preventDefault() { this.prevented = true; } };
+    (app.documentListeners.get('click') || []).forEach(listener => listener(event));
+    return event;
+  };
+  for (const [hash, name] of [['#/ai', 'ai'], ['#/steam', 'steam']]) {
+    calls.length = 0;
+    assert.ok(tap(hash, 600).prevented);
+    assert.deepEqual(calls, [['up', 0]]);
+    assert.equal(app.context.refreshed, '');
+    tap(hash, 0);
+    assert.equal(app.context.refreshed, name);
+  }
+});
+
 test('the tab bar hides only for a real keyboard, not for a collapsing browser bar or a zoom', () => {
   const app = createApp();
   const seen = { kb: '', keyboard: null };

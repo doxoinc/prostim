@@ -808,7 +808,7 @@ function renderChrome(view, current) {
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
     const title = thread ? thread.name : view === 'u' ? `@${current.page}` : view === 'me' && online && !me ? 'Вход' : sectionTitles[view];
-    const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'admin';
+    const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'admin' || view === 'activity';
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
@@ -823,7 +823,8 @@ function renderChrome(view, current) {
 
 // The bottom bar (the left rail on a computer) belongs to the service on screen: the feed keeps its own (home,
 // explore, publish, inbox, profile); ИИ-мир has its projects, connecting, a new project in the middle and the
-// spending dashboard; Steam has its overview, services, an application in the middle and the applications sent.
+// spending dashboard; Steam has its overview, services, an application in the middle and «Мои игры» (my games on
+// the way, applications and orders).
 // Shared pages (profile, settings) keep the bar of the service they were opened from.
 function dockItems(view, current, isService) {
   const service = isService ? view : lastService;
@@ -831,7 +832,7 @@ function dockItems(view, current, isService) {
   const profileLabel = online && !me ? 'Войти' : 'Профиль';
   if (service === 'ai') {
     return [
-      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && !page },
+      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && !page, home: true },
       { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
       { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
       { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс', icon: 'chart' },
@@ -840,11 +841,11 @@ function dockItems(view, current, isService) {
   }
   if (service === 'steam') {
     return [
-      { id: 'home', href: '#/steam', label: 'Главная', icon: 'home', active: view === 'steam' && !page },
+      { id: 'home', href: '#/steam', label: 'Главная', icon: 'home', active: view === 'steam' && !page, home: true },
       { id: 'services', href: '#/steam/services', label: 'Услуги', icon: 'briefcase', active: view === 'steam' && page === 'services' },
       { button: 'application', center: true, label: 'Заявка', aria: 'Подать заявку в Steam', icon: 'plus' },
-      { id: 'applications', href: '#/me/applications', label: 'Мои заявки', icon: 'doc', active: view === 'me' && page === 'applications' },
-      { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' && page !== 'applications' }
+      { id: 'mine', href: '#/steam/mine', label: 'Мои игры', icon: 'gamepad', active: view === 'steam' && page === 'mine' },
+      { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
     ];
   }
   return [
@@ -1418,15 +1419,24 @@ function plusFeedItem() {
 // stayed, and the feed went from «Дальше реклама» straight to an ordinary post.
 function markNextAds(feed = document.querySelector('#feed')) {
   feed?.querySelectorAll?.('.feed-item.is-boosted').forEach(ad => {
+    // The light around the screen is dotop's own sign (Plus, ИИ-мир, Steam, tips); a post someone paid to
+    // promote carries only its label and «Пропустить».
+    const own = ownBoost(ad);
     const frame = ad.querySelector?.('.card-media');
-    if (frame && !frame.querySelector?.('.boost-frame')) frame.insertAdjacentHTML?.('beforeend', adFrameHtml());
+    if (own && frame && !frame.querySelector?.('.boost-frame')) frame.insertAdjacentHTML?.('beforeend', adFrameHtml());
     const before = ad.previousElementSibling;
     if (!before?.classList?.contains('feed-item') || before.classList.contains('is-boosted')) return;
     if (boostHidden(ad)) { dropBoostHint(before); return; }
     before.classList.add('before-boost');
+    // The hint before it: the rainbow before dotop's own card, one calm gold before a paid ad.
+    before.classList.toggle('before-own', own);
     const media = before.querySelector?.('.card-media');
     if (media && !media.querySelector?.('.boost-glow')) media.insertAdjacentHTML?.('beforeend', adGlowHtml());
   });
+}
+
+function ownBoost(ad) {
+  return Boolean(ad?.classList?.contains('house-card') || ad?.classList?.contains('plus-card'));
 }
 
 // Something on the page still hid the ad (a blocker rule written for this site): the card before it laid
@@ -1439,12 +1449,12 @@ function boostHidden(ad) {
 
 function dropBoostHint(item) {
   if (!item?.classList?.contains('before-boost')) return;
-  item.classList.remove('before-boost');
+  item.classList.remove('before-boost', 'before-own');
   item.querySelectorAll?.('.boost-glow, .boost-next').forEach(node => node.remove?.());
 }
 
-// An ad is recognisable by its light, not only by its label: the whole edge of the screen glows in the
-// same colours as the hint before it. The line draws itself from the top centre as soon as the ad starts
+// dotop's own card is recognisable by its light, not only by its label: the whole edge of the screen glows
+// in the same colours as the hint before it. The line draws itself from the top centre as soon as the ad starts
 // to scroll in, the halo breathes, and a spark runs back and forth around the frame.
 function adFrameHtml() {
   return '<div class="boost-frame" aria-hidden="true"><span class="frame-line"></span><span class="frame-comet"></span></div>';
@@ -2727,6 +2737,21 @@ function setPull(distance) {
   const ready = distance >= 70;
   if (ready && !document.body.classList?.contains?.('ptr-ready') && !feedRefreshing) haptic('tap');
   document.body.classList?.toggle('ptr-ready', ready);
+}
+
+// «Главная» tapped at the top of Steam: applications, orders, posts and the studio come again from the server.
+async function refreshSteam() {
+  if (feedRefreshing) return;
+  feedRefreshing = true;
+  setPull(64);
+  document.body.classList?.add('ptr-loading');
+  const started = Date.now();
+  await reloadAll({ rerender: false }).catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 700 - (Date.now() - started))));
+  feedRefreshing = false;
+  document.body.classList?.remove('ptr-loading');
+  setPull(0);
+  renderKeepingInput();
 }
 
 // Pulled down in ИИ-мир: everything the pages show comes again from the server, and the live channel reconnects.
@@ -4069,9 +4094,10 @@ function renderStudio() {
 }
 
 function renderSteam(page) {
-  const tab = ['services', 'studio', 'documents', 'discussions'].includes(page) ? page : '';
+  const tab = ['services', 'studio', 'documents', 'discussions', 'mine'].includes(page) ? page : '';
   const navigation = subnav('steam', [['', 'Обзор'], ['services', 'Услуги'], ['studio', 'Студия'], ['documents', 'Документы'], ['discussions', 'Обсуждения']], tab);
   if (tab === 'services') return `<div class="page">${navigation}${servicesPageHtml()}</div>`;
+  if (tab === 'mine') return `<div class="page narrow">${navigation}<h1 class="sr-only">Мои игры</h1>${steamMineHtml()}</div>`;
   if (tab === 'studio') return `<div class="page">${navigation}<h1 class="sr-only">Студия ${escapeHtml(studio.name)}</h1>${renderStudio()}${gamesHtml()}</div>`;
   if (tab === 'documents') {
     return `<div class="page">${navigation}<h1 class="sr-only">Документы Steam</h1><div class="tile-grid">${steamDocuments.map(document => `<button class="doc-tile" data-action="document" data-id="${document.id}"><span class="doc-icon">${icon(document.icon)}</span><span><b>${document.title}</b><small>${document.subtitle}</small></span></button>`).join('')}</div>${faqHtml()}<a class="ext-link" href="https://partner.steamgames.com/doc/home" target="_blank" rel="noopener noreferrer">${icon('external')} Документация Steamworks</a></div>`;
@@ -7710,9 +7736,16 @@ document.addEventListener('click', async event => {
   else if (action === 'pay-back') payBack();
   else if (action === 'home') {
     const feed = document.querySelector('#feed');
-    if (route().section === 'feed' && feed) {
+    const current = route();
+    if (current.section === 'feed' && feed) {
       event.preventDefault();
       if (feed.scrollTop > 0) feed.scrollTo?.({ top: 0, behavior: 'smooth' }); else refreshFeed();
+    } else if ((current.section === 'ai' || current.section === 'steam') && !current.page) {
+      // ИИ-мир and Steam scroll with the window: the first tap goes up, the next one (already at the top) refreshes.
+      event.preventDefault();
+      if ((window.scrollY || 0) > 4) window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      else if (current.section === 'ai') refreshAi();
+      else refreshSteam();
     }
   } else if (action === 'feed-refresh') {
     const feed = document.querySelector('#feed');
@@ -8555,7 +8588,7 @@ document.addEventListener('submit', async event => {
       state.applications.unshift(application);
       persist();
     }
-    showDialog(`<div class="sheet-body success"><span class="hero-icon done">${icon('check')}</span><h2 id="modal-title">${online ? 'Заявка отправлена' : 'Черновик сохранён'}</h2><p class="lead">${escapeHtml(application.title)} — ${online ? 'ответ придёт во «Входящие»' : 'в профиле, во вкладке заявок'}.</p><div class="sheet-actions"><button class="btn btn-primary" data-action="download-application" data-index="0">${icon('download')} Скачать</button><button class="btn btn-ghost" data-action="goto" data-href="#/me/applications">В профиль</button></div></div>`);
+    showDialog(`<div class="sheet-body success"><span class="hero-icon done">${icon('check')}</span><h2 id="modal-title">${online ? 'Заявка отправлена' : 'Черновик сохранён'}</h2><p class="lead">${escapeHtml(application.title)} — ${online ? 'ответ придёт во «Входящие»' : 'в профиле, во вкладке заявок'}.</p><div class="sheet-actions"><button class="btn btn-primary" data-action="download-application" data-index="0">${icon('download')} Скачать</button>${online ? '<button class="btn btn-ghost" data-action="goto" data-href="#/steam/mine">Мои игры</button>' : '<button class="btn btn-ghost" data-action="goto" data-href="#/me/applications">В профиль</button>'}</div></div>`);
   } else if (form.id === 'topic-form') {
     if (!value('title') || !value('text')) return;
     let topic;
@@ -10715,6 +10748,19 @@ function deskHtml(owned) {
   const waiting = items.reduce((sum, item) => sum + item.waiting, 0);
   const head = `<div class="desk-sum">${icon(waiting ? 'bell' : 'check')}<span><b>${waiting ? `Ждут тебя: ${waiting}` : 'Всё разобрано'}</b><small>Отзывы и отчёты из ленты, задачи ИИ-мира и путь в Steam — по каждому проекту</small></span></div>`;
   return `<div class="desk">${head}${items.map(deskCardHtml).join('')}</div>`;
+}
+
+// «Мои игры» in Steam: the games on their way (readiness), the applications to the publisher and the services
+// ordered — the Steam side of what I do, apart from the profile.
+function steamMineHtml() {
+  if (online && !me) return loginCard('Войди, чтобы видеть свои игры, заявки и заказы');
+  const games = mySteamProjectsHtml();
+  const applications = myApplications();
+  const orders = myOrders();
+  const sent = applications.length ? `<section class="block my-apps"><h2 class="block-title">Заявки издателю</h2>${applications.map(applicationRowHtml).join('')}</section>` : '';
+  const ordered = orders.length ? `<section class="block my-apps"><h2 class="block-title">Заказы услуг</h2>${orders.map(orderRowHtml).join('')}</section>` : '';
+  if (!games && !sent && !ordered) return emptyState('gamepad', 'Здесь будут твои игры на пути в Steam', `<button class="btn btn-primary" data-action="application">${icon('send')} Подать заявку</button>`, 'Опубликуй игру в ленте или подай заявку издателю — готовность, заявки и заказы соберутся здесь');
+  return `${games}${sent}${ordered}`;
 }
 
 function mySteamProjectsHtml() {
