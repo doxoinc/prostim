@@ -165,6 +165,48 @@ test('accounts, ratings and follows build a trust profile', async () => {
   assert.equal(boot.body.threads[0].handle, 'dotop', 'a welcome message is waiting from the official account');
 });
 
+test('several accounts on one device: signing in keeps the other one, a tap switches, signing out moves to the next', async () => {
+  // A browser's cookie jar: every cookie the server sets, by name, sent back on each request.
+  const jar = new Map();
+  const device = async (method, url, body) => {
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+    const response = await fetch(`${base}${url}`, { method, headers: { 'X-Forwarded-For': '10.42.0.7', ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+    for (const line of response.headers.getSetCookie()) {
+      const [pair, ...attributes] = line.split(';');
+      const [name, value] = pair.split('=');
+      if (attributes.some(item => /max-age=0/i.test(item.trim())) || !value) jar.delete(name); else jar.set(name, value);
+      if (name === 'ps_saved') assert.match(line, /HttpOnly/, 'the saved sign-ins are out of the page\'s reach');
+      if (name === 'ps_saved') assert.match(line, /Path=\/api\/auth/, 'and go only to the sign-in addresses');
+    }
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  const who = async () => (await device('GET', '/api/bootstrap')).body.me?.handle || null;
+  const accounts = async () => (await device('GET', '/api/auth/accounts')).body.accounts.map(item => `${item.handle}${item.current ? '*' : ''}`);
+  await device('POST', '/api/auth/register', { handle: 'multi_a', name: 'Аня', password: 'secret12' });
+  await device('POST', '/api/auth/register', { handle: 'multi_b', name: 'Боря', password: 'secret12' });
+  assert.equal(await who(), 'multi_b');
+  assert.deepEqual(await accounts(), ['multi_b*', 'multi_a'], 'the account signed in before stays on the device');
+  assert.equal((await device('POST', '/api/auth/switch', { handle: 'multi_a' })).status, 200);
+  assert.equal(await who(), 'multi_a', 'one tap, no password');
+  assert.deepEqual(await accounts(), ['multi_a*', 'multi_b']);
+  assert.equal((await device('POST', '/api/auth/switch', { handle: 'nobody' })).status, 401, 'only accounts signed in here');
+  // Signing in again to an account already here keeps one sign-in of it.
+  await device('POST', '/api/auth/login', { handle: 'multi_b', password: 'secret12' });
+  assert.deepEqual(await accounts(), ['multi_b*', 'multi_a']);
+  const out = await device('POST', '/api/auth/logout');
+  assert.equal(out.body.switched, 'multi_a', 'signing out of one moves to the next one still signed in');
+  assert.equal(await who(), 'multi_a');
+  assert.deepEqual(await accounts(), ['multi_a*']);
+  await device('POST', '/api/auth/login', { handle: 'multi_b', password: 'secret12' });
+  await device('POST', '/api/auth/forget', { handle: 'multi_a' });
+  assert.deepEqual(await accounts(), ['multi_b*'], '«Убрать с устройства» ends that sign-in here');
+  assert.equal((await device('POST', '/api/auth/switch', { handle: 'multi_a' })).status, 401);
+  await device('POST', '/api/auth/register', { handle: 'multi_c', name: 'Вера', password: 'secret12' });
+  await device('POST', '/api/auth/logout', { all: true });
+  assert.equal(await who(), null, '«all» signs out of every account here');
+  assert.deepEqual(await accounts(), []);
+});
+
 test('writes need a session and JSON, and user text is stored as plain text', async () => {
   assert.equal((await client()('POST', '/api/projects', { title: 'x', summary: 'y' })).status, 401);
   const carol = client();

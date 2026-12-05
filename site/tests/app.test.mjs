@@ -361,6 +361,94 @@ test('«Главная» in ИИ-мир and Steam: the first tap goes to the top
   }
 });
 
+test('the agent orb: what the agent does now, from the feed or Steam, and a check at the end', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'nika', name: 'Ника' }; remote = { projects: [], userMap: new Map() }; ai.workspaces = [{ id: 'w1', name: 'Мини-игра' }];`, app.context);
+  app.navigate('#/feed');
+  const shown = () => runInContext('(() => { const { run, active } = agentRunShown(); return run ? { label: agentStepLabel(run), status: run.status, active } : null; })()', app.context);
+  app.context.payload = { workspaceId: 'w1', task: { id: 't1', handle: 'nika', status: 'running' }, events: [{ kind: 'tool', id: 'a', tool: 'write', path: 'src/game.js' }] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.deepEqual({ ...shown() }, { label: 'Создаёт game.js', status: 'running', active: 1 });
+  app.context.payload = { workspaceId: 'w1', task: { id: 't1', handle: 'nika', status: 'running' }, events: [{ kind: 'tool', id: 'b', tool: 'edit', path: 'index.html' }] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(shown().label, 'Изменяет index.html');
+  app.context.payload = { workspaceId: 'w1', task: { id: 't1', handle: 'nika', status: 'running' }, events: [{ kind: 'tool', id: 'c', tool: 'bash', command: 'npm test' }] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(shown().label, 'Запускает команду');
+  app.context.payload = { workspaceId: 'w1', task: { id: 't1', handle: 'nika', status: 'done' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.deepEqual({ ...shown() }, { label: 'Готово — открыть', status: 'done', active: 0 });
+  // In that project's chat the orb is not needed.
+  app.navigate('#/ai/w/w1');
+  assert.equal(shown(), null);
+  app.navigate('#/steam');
+  assert.equal(shown().status, 'done', 'the check waits until it is opened');
+  runInContext(`agentRuns.get('t1').seen = true`, app.context);
+  assert.equal(shown(), null);
+  // Someone else's task in a shared project does not light my orb.
+  app.context.payload = { workspaceId: 'w1', task: { id: 't2', handle: 'other', status: 'running' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(shown(), null);
+});
+
+test('the Files tab shows what the agent made: the list is asked again on opening and after a task', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'nika', name: 'Ника' }; remote = { projects: [], userMap: new Map() };
+    ai.trees.set('w1', { entries: [{ path: 'README.md', size: 10 }] });
+    ai.details.set('w1', { id: 'w1', tasks: [{ id: 't1', status: 'done', events: [{ kind: 'changes', files: [{ path: 'game/main.js', status: '??' }, { path: 'README.md', status: 'M' }, { path: 'old.txt', status: 'C' }] }] }] });`, app.context);
+  const changes = runInContext(`[...lastTaskChanges('w1')]`, app.context);
+  assert.deepEqual(JSON.parse(JSON.stringify(changes)), [['game/main.js', '??'], ['README.md', 'M']], 'a file the task put back does not count');
+  runInContext(`openChangedFolders('w1')`, app.context);
+  assert.ok(runInContext(`ai.expanded.has('w1:game')`, app.context), 'the folder with the new file opens by itself');
+  runInContext(`ai.trees.set('w1', { entries: [{ path: 'game', dir: true }, { path: 'game/main.js', size: 5 }, { path: 'README.md', size: 10 }] })`, app.context);
+  const html = runInContext(`treeHtml('w1')`, app.context);
+  assert.match(html, /main\.js<\/span><i class="tree-dot new"/);
+  assert.match(html, /README\.md<\/span><i class="tree-dot "/);
+  // A task ends while I am on another page: the cached list goes, the next visit asks again.
+  app.navigate('#/feed');
+  app.context.payload = { workspaceId: 'w1', task: { id: 't3', handle: 'nika', status: 'done' }, events: [] };
+  runInContext('onTaskEvent(payload)', app.context);
+  assert.equal(runInContext(`ai.trees.has('w1')`, app.context), false);
+});
+
+test('the task field: the clip opens files only from a press that began on it, and the microphone is there on phones', async () => {
+  const app = createApp();
+  const html = runInContext(`(() => { online = false; return composerHtml({ id: 'w1', role: 'owner', device: { engines: [{ id: 'claude', ok: true }] }, tasks: [] }); })()`, app.context);
+  assert.doesNotMatch(html, /file-cover/, 'no invisible input lies over the buttons next to «Отправить»');
+  assert.match(html, /data-action="task-attach"/);
+  assert.match(html, /<input class="file-hidden" type="file"/);
+  assert.match(html, /data-action="dictate"/, 'the microphone shows even where the browser cannot recognise speech');
+  const clip = { id: 'clip' };
+  runInContext(`pressStart = { element: null, at: 0 }`, app.context);
+  app.context.clip = clip;
+  assert.equal(runInContext(`pressedHere(clip, { detail: 1 })`, app.context), false, 'a tap that began on «Отправить» and landed here after the field moved');
+  runInContext(`pressStart = { element: clip, at: Date.now() }`, app.context);
+  assert.equal(runInContext(`pressedHere(clip, { detail: 1 })`, app.context), true);
+  assert.equal(runInContext(`pressedHere(clip, { detail: 0 })`, app.context), true, 'Enter or Space on the focused button');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.task-composer \.composer-tools \.mic \{ display: none; \}/);
+});
+
+test('switching accounts: the device remembers who signed in, the profile has «@ник ⌄», the sign-in card lists them', () => {
+  const app = createApp();
+  runInContext(`online = true;`, app.context);
+  runInContext(`rememberAccount({ handle: 'anya', name: 'Аня', initials: 'А', color: '#aabbcc' }); rememberAccount({ handle: 'borya', name: 'Боря' }); rememberAccount({ handle: 'anya', name: 'Аня К.' });`, app.context);
+  const list = runInContext(`rememberedAccounts().map(item => item.handle + ':' + item.name)`, app.context);
+  assert.deepEqual(Array.from(list), ['anya:Аня К.', 'borya:Боря'], 'the last one signed in first, each once');
+  runInContext(`forgetAccount('borya')`, app.context);
+  assert.deepEqual(Array.from(runInContext(`rememberedAccounts().map(item => item.handle)`, app.context)), ['anya']);
+  runInContext(`me = null`, app.context);
+  assert.match(runInContext(`deviceAccountsHtml()`, app.context), /data-action="account-switch" data-handle="anya"/);
+  const row = runInContext(`accountRowHtml({ handle: 'anya', name: 'Аня', signedOut: true })`, app.context);
+  assert.match(row, /data-out="1"/);
+  assert.match(row, /нужно войти/);
+  assert.match(row, /data-action="account-forget"/);
+  assert.doesNotMatch(runInContext(`accountRowHtml({ handle: 'anya', name: 'Аня', current: true })`, app.context), /account-switch/);
+  runInContext(`remote = { projects: [], userMap: new Map(), myRatings: {} }; me = { handle: 'anya', name: 'Аня' };`, app.context);
+  app.navigate('#/me');
+  assert.match(app.elements.get('#topbar').innerHTML, /class="top-title top-switch" data-action="accounts"[^>]*><span>@anya<\/span>/);
+});
+
 test('the tab bar hides only for a real keyboard, not for a collapsing browser bar or a zoom', () => {
   const app = createApp();
   const seen = { kb: '', keyboard: null };

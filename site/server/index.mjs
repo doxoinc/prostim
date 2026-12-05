@@ -773,11 +773,73 @@ const writeLimit = limiter(240, 60 * 1000);
 // set a new password without the old one ("forgot the password").
 async function startSession(request, user, via = 'password') {
   const raw = token();
+  // The account that was signed in here stays on the device, one tap away (see «Several accounts» below);
+  // older sign-ins of this same person on this device end.
+  const others = deviceSessions(request).filter(item => {
+    if (item.session.userId !== user.id) return true;
+    delete D.sessions[sha256(item.raw)];
+    return false;
+  });
   D.sessions[sha256(raw)] = { userId: user.id, via, createdAt: Date.now(), expiresAt: Date.now() + SESSION_DAYS * 864e5 };
   for (const [key, session] of Object.entries(D.sessions)) if (session.expiresAt < Date.now()) delete D.sessions[key];
   db.save();
-  return { 'Set-Cookie': sessionCookie(request, raw, SESSION_DAYS * 86400) };
+  return { 'Set-Cookie': [sessionCookie(request, raw, SESSION_DAYS * 86400), savedCookie(request, others.map(item => item.raw))] };
 }
+
+/* Several accounts on one device, like Instagram and TikTok. The signed-in account is ps_session; the others
+   signed in on this device wait in ps_saved — up to five session tokens, HttpOnly and sent only to /api/auth,
+   so the page's scripts never see them. Signing in to another account keeps the current one there; switching
+   swaps the two; signing out of one moves to the next one still signed in. */
+const SAVED_ACCOUNTS = 5;
+const savedCookie = (request, tokens) => `ps_saved=${tokens.slice(0, SAVED_ACCOUNTS).join('.')}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${tokens.length ? SESSION_DAYS * 86400 : 0}${isSecure(request) ? '; Secure' : ''}`;
+
+function liveSession(raw) {
+  const session = raw ? D.sessions[sha256(raw)] : null;
+  return session && session.expiresAt > Date.now() && D.users[session.userId] ? session : null;
+}
+
+// Every account signed in on this device: the current one first, then the saved ones, each person once.
+function deviceSessions(request) {
+  const cookies = parseCookies(request.headers.cookie);
+  const seen = new Set();
+  const list = [];
+  for (const raw of [cookies.ps_session, ...String(cookies.ps_saved || '').split('.')].filter(Boolean).slice(0, SAVED_ACCOUNTS + 1)) {
+    const session = liveSession(raw);
+    if (!session || seen.has(session.userId)) continue;
+    seen.add(session.userId);
+    list.push({ raw, session, current: raw === cookies.ps_session });
+  }
+  return list;
+}
+
+const accountCard = (user, current) => ({ handle: user.handle, name: user.name, initials: user.initials, color: user.color, avatar: user.avatar || '', current });
+
+on('GET', '/api/auth/accounts', async ({ request }) => {
+  const list = deviceSessions(request);
+  const accounts = list.map(item => accountCard(D.users[item.session.userId], item.current));
+  // Sign-ins that ended since (expired, or signed out on another device) leave the cookie.
+  const saved = list.filter(item => !item.current).map(item => item.raw);
+  if (saved.join('.') === String(parseCookies(request.headers.cookie).ps_saved || '')) return { accounts };
+  return { body: { accounts }, headers: { 'Set-Cookie': savedCookie(request, saved) } };
+});
+
+on('POST', '/api/auth/switch', async ({ request, body }) => {
+  const handle = String(body.handle || '').replace(/^@/, '').toLowerCase();
+  const list = deviceSessions(request);
+  const target = list.find(item => !item.current && D.users[item.session.userId]?.handle === handle);
+  if (!target) fail(401, 'Войди в этот аккаунт ещё раз');
+  const rest = list.filter(item => item !== target).map(item => item.raw);
+  return { body: { ok: true, handle }, headers: { 'Set-Cookie': [sessionCookie(request, target.raw, SESSION_DAYS * 86400), savedCookie(request, rest)] } };
+});
+
+// «Убрать с устройства»: that account's sign-in here ends; the current one is left as it is.
+on('POST', '/api/auth/forget', async ({ request, body }) => {
+  const handle = String(body.handle || '').replace(/^@/, '').toLowerCase();
+  const list = deviceSessions(request);
+  const gone = list.find(item => !item.current && D.users[item.session.userId]?.handle === handle);
+  if (gone) { delete D.sessions[sha256(gone.raw)]; db.save(); }
+  return { body: { ok: true }, headers: { 'Set-Cookie': savedCookie(request, list.filter(item => !item.current && item !== gone).map(item => item.raw)) } };
+});
 
 const reservedHandles = ['me', 'admin', 'api', 'root', 'support', 'prostim', 'dotop'];
 
@@ -966,7 +1028,7 @@ on('GET', '/api/auth/oauth/:provider/callback', async ({ request, response, para
     attachReferral(request, account);
   }
   const session = await startSession(request, account, 'oauth');
-  return redirect(response, '/#/me', [clear, session['Set-Cookie']]);
+  return redirect(response, '/#/me', [clear, ...[].concat(session['Set-Cookie'])]);
 });
 
 function freshSignIn(request) {
@@ -987,11 +1049,17 @@ on('POST', '/api/me/password', async ({ request, user, body }) => {
   return { ok: true };
 });
 
-on('POST', '/api/auth/logout', async ({ request }) => {
+// Signing out ends this account's sign-in; another account still signed in on the device takes its place.
+// `all` signs out of every account here.
+on('POST', '/api/auth/logout', async ({ request, body }) => {
   const raw = parseCookies(request.headers.cookie).ps_session;
   if (raw) delete D.sessions[sha256(raw)];
+  const others = deviceSessions(request).filter(item => item.raw !== raw);
+  if (body?.all) for (const item of others) delete D.sessions[sha256(item.raw)];
   db.save();
-  return { body: { ok: true }, headers: { 'Set-Cookie': sessionCookie(request, '', 0) } };
+  const next = body?.all ? null : others[0];
+  if (!next) return { body: { ok: true }, headers: { 'Set-Cookie': [sessionCookie(request, '', 0), savedCookie(request, [])] } };
+  return { body: { ok: true, switched: D.users[next.session.userId].handle }, headers: { 'Set-Cookie': [sessionCookie(request, next.raw, SESSION_DAYS * 86400), savedCookie(request, others.slice(1).map(item => item.raw))] } };
 });
 
 /* Paid reach: promoted posts shown as ads in the feed, and the Plus subscription */

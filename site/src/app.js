@@ -5,7 +5,7 @@ import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, 
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
-import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml } from './timeline.js';
+import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
@@ -199,6 +199,8 @@ function applyBootstrap(data) {
   if (!data.workspacesStale) { ai.workspaces = data.workspaces || []; ai.workspacesAt = Date.now(); }
   remote.feedPrefs = cleanFeedPrefs(data.feedPrefs);
   remote.activity ||= { unread: 0 };
+  rememberAccount(me);
+  seedAgentRuns();
 }
 
 async function loadBootstrap() {
@@ -812,7 +814,8 @@ function renderChrome(view, current) {
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
-    topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}<span class="top-title">${escapeHtml(title)}</span>${end}`;
+    const switcher = view === 'me' && online && me ? `<button class="top-title top-switch" data-action="accounts" aria-label="Сменить аккаунт" title="Сменить аккаунт"><span>@${escapeHtml(me.handle)}</span>${icon('chevronDown')}</button>` : '';
+    topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${switcher || `<span class="top-title">${escapeHtml(title)}</span>`}${end}`;
   }
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
@@ -3196,14 +3199,20 @@ function openReactBar(row) {
 const SpeechRecognitionApi = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 let dictation = null;
 
-function voiceButton() {
-  return SpeechRecognitionApi ? `<button type="button" class="cbtn mic" data-action="dictate" aria-label="Голосовой ввод" title="Голосовой ввод">${icon('mic')}</button>` : '';
+function voiceButton(always = false) {
+  return SpeechRecognitionApi || always ? `<button type="button" class="cbtn mic" data-action="dictate" aria-label="Голосовой ввод" title="Голосовой ввод">${icon('mic')}</button>` : '';
 }
 
 function toggleDictation(button) {
   if (dictation) { dictation.stop(); return; }
   const field = button.closest('form')?.querySelector('input[name="text"], textarea');
-  if (!field || !SpeechRecognitionApi) return;
+  if (!field) return;
+  if (!SpeechRecognitionApi) {
+    // In-app browsers (Telegram, Instagram) have no speech recognition: the keyboard's microphone types just as well.
+    field.focus?.();
+    toast('Этот браузер не распознаёт голос — нажми микрофон на клавиатуре');
+    return;
+  }
   const recognition = new SpeechRecognitionApi();
   recognition.lang = uiLocale();
   recognition.interimResults = true;
@@ -3263,7 +3272,7 @@ function authFormHtml(mode) {
   }
   const fields = register
     ? `<input name="name" maxlength="40" placeholder="Имя" aria-label="Имя" autocomplete="name" required><label class="handle-field"><span>@</span><input name="handle" maxlength="20" placeholder="ник" aria-label="Ник" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9_]{3,20}" required></label>${withEmail ? '<input name="email" type="email" maxlength="254" placeholder="Почта" aria-label="Почта" autocomplete="email" autocapitalize="none" spellcheck="false" required>' : ''}`
-    : `<input name="handle" maxlength="254" placeholder="${withEmail ? 'Ник или почта' : 'Ник'}" aria-label="${withEmail ? 'Ник или почта' : 'Ник'}" autocomplete="username" autocapitalize="none" spellcheck="false" required>`;
+    : `<input name="handle" maxlength="254" placeholder="${withEmail ? 'Ник или почта' : 'Ник'}" aria-label="${withEmail ? 'Ник или почта' : 'Ник'}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${escapeHtml(authPrefill)}" required>`;
   const submit = register ? (withEmail ? 'Получить код на почту' : 'Создать аккаунт') : 'Войти';
   const extra = register
     ? `<p class="fine">Ник: латиница, цифры и _. Его видят другие люди.${withEmail ? ' На почту придёт код подтверждения.' : ''}</p>`
@@ -3272,7 +3281,96 @@ function authFormHtml(mode) {
 }
 
 function loginCard(text) {
-  return `<section class="auth-card"><span class="brand-mark big">${logoMark}</span><h2>Войди в dotop</h2><p class="lead">${escapeHtml(text)}</p><div class="auth-body">${authFormHtml(authMode)}</div></section>`;
+  return `<section class="auth-card"><span class="brand-mark big">${logoMark}</span><h2>Войди в dotop</h2><p class="lead">${escapeHtml(text)}</p>${deviceAccountsHtml()}<div class="auth-body">${authFormHtml(authMode)}</div></section>`;
+}
+
+/* Several accounts, like Instagram and TikTok. The device remembers who signed in here (name, nick, picture —
+   nothing secret, in localStorage); the server keeps the sign-ins themselves (ps_saved, see server/index.mjs).
+   «@ник ⌄» on my profile opens the list: one tap switches to an account still signed in, an account signed out
+   since asks for its password with the nick filled in, «Добавить аккаунт» signs in to one more without leaving
+   this one. */
+const ACCOUNTS_KEY = 'dotop-accounts';
+let authPrefill = '';
+
+function rememberedAccounts() {
+  try {
+    const list = JSON.parse(window.localStorage?.getItem(ACCOUNTS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(item => item && /^[a-z0-9_]{3,20}$/.test(item.handle || '')).slice(0, 8) : [];
+  } catch { return []; }
+}
+
+function keepAccounts(list) {
+  try { window.localStorage?.setItem(ACCOUNTS_KEY, JSON.stringify(list.slice(0, 8))); } catch {}
+}
+
+function rememberAccount(person) {
+  if (!online || !person?.handle) return;
+  const card = { handle: person.handle, name: person.name || person.handle, initials: person.initials || '', color: person.color || '', avatar: person.avatar || '' };
+  const before = rememberedAccounts();
+  const next = [card, ...before.filter(item => item.handle !== card.handle)];
+  if (JSON.stringify(next) !== JSON.stringify(before)) keepAccounts(next);
+}
+
+function forgetAccount(handle) {
+  keepAccounts(rememberedAccounts().filter(item => item.handle !== handle));
+}
+
+// On the sign-in card: the accounts this device knows, a tap to come back to one.
+function deviceAccountsHtml() {
+  const list = online && !me ? rememberedAccounts() : [];
+  if (!list.length) return '';
+  return `<div class="device-accounts"><small>На этом устройстве</small><div class="device-accounts-row">${list.slice(0, 4).map(item => `<button type="button" class="device-account" data-action="account-switch" data-handle="${escapeHtml(item.handle)}">${avatar(item)}<span><b>${escapeHtml(item.name)}</b><small>@${escapeHtml(item.handle)}</small></span></button>`).join('')}</div></div>`;
+}
+
+function accountRowHtml(item) {
+  const handle = escapeHtml(item.handle);
+  const who = `${avatar(item)}<span><b>${escapeHtml(item.name)}</b><small>@${handle}</small>${item.signedOut ? '<em class="acc-out">нужно войти</em>' : ''}</span>`;
+  if (item.current) return `<div class="acc-row on">${who}<i class="acc-check" aria-label="Сейчас">${icon('check')}</i></div>`;
+  return `<div class="acc-row"><button type="button" class="acc-pick" data-action="account-switch" data-handle="${handle}" ${item.signedOut ? 'data-out="1"' : ''}>${who}</button><button type="button" class="icon-btn acc-forget" data-action="account-forget" data-handle="${handle}" aria-label="Убрать с устройства" title="Убрать с устройства">${icon('close')}</button></div>`;
+}
+
+async function openAccounts() {
+  let live = [];
+  try { live = (await apiCall('GET', '/api/auth/accounts')).accounts || []; } catch {}
+  const signedIn = new Set(live.map(item => item.handle));
+  for (const item of live) rememberAccount(item);
+  const list = [...live, ...rememberedAccounts().filter(item => !signedIn.has(item.handle)).map(item => ({ ...item, signedOut: true }))];
+  list.sort((left, right) => Number(Boolean(right.current)) - Number(Boolean(left.current)));
+  showDialog(`<div class="sheet-body accounts-sheet"><h2 id="modal-title">Аккаунты</h2><p class="fine">Аккаунты, в которые входили на этом устройстве. Переключайся в одно касание — входить заново не нужно.</p><div class="acc-list">${list.map(accountRowHtml).join('')}</div><button type="button" class="acc-add" data-action="account-add"><span class="acc-plus">${icon('plus')}</span><span><b>Добавить аккаунт</b><small>Этот останется на устройстве</small></span></button></div>`, { kind: 'accounts' });
+}
+
+// Another account is signed in now: what the page knew about the old one goes, everything loads for the new one.
+function resetAccountState() {
+  me = null;
+  ai.details.clear();
+  ai.workspaces = [];
+  ai.trees?.clear?.();
+  ai.git?.clear?.();
+  agentRuns.clear();
+}
+
+async function enterAccount(message) {
+  resetAccountState();
+  await reloadAll({ rerender: false });
+  if (modal.open) closeDialog();
+  go('#/me');
+  render();
+  window.scrollTo?.(0, 0);
+  toast(message);
+}
+
+async function switchAccount(handle, signedOut = false) {
+  if (!signedOut) {
+    try {
+      await apiCall('POST', '/api/auth/switch', { handle });
+      await enterAccount(`Ты вошёл как @${handle}`);
+      return;
+    } catch {}
+  }
+  // Signed out on this device since (or the sign-in ended): the password, with the nick filled in.
+  authPrefill = handle;
+  authFlow = null;
+  openAuth('login', `Войди в @${handle} ещё раз`);
 }
 
 function renderAuthPage() {
@@ -3310,7 +3408,10 @@ async function startEmailCode(purpose, fields) {
 
 async function finishAuth(created) {
   authFlow = null;
+  authPrefill = '';
   clearInterval(authResendTimer);
+  // Signing in to one more account: the one before stays on the device (the server keeps it), the page starts over.
+  if (me) resetAccountState();
   await reloadAll({ rerender: false });
   if (modal.open && dialogContext?.kind === 'auth') { modal.close(); dialogContext = null; }
   render();
@@ -3417,7 +3518,7 @@ function renderProfile(handle, tab) {
   const base = mine ? '#/me' : `#/u/${encodeURIComponent(handle)}`;
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
-  const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
+  const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="accounts">Сменить аккаунт</button><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
   return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
@@ -4623,16 +4724,65 @@ async function loadWorkspace(id, { force = false } = {}) {
   }
 }
 
+// The project's files on the computer. The list is asked again every time «Файлы» opens and when a task ends,
+// so what the agent made shows up; the old list stays on screen while the new one comes (no flash), and a list
+// asked earlier never overwrites a newer one.
+const treeAsked = new Map();
 async function loadTree(id, force = false) {
-  if (ai.trees.has(id) && !force) return;
-  ai.trees.set(id, { loading: true });
+  const known = ai.trees.get(id);
+  if (known && !force) return;
+  const ask = (treeAsked.get(id) || 0) + 1;
+  treeAsked.set(id, ask);
+  ai.trees.set(id, known?.entries ? { ...known, refreshing: true } : { loading: true });
+  let tree;
   try {
-    ai.trees.set(id, await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}/tree`));
+    tree = await apiCall('GET', `/api/workspaces/${encodeURIComponent(id)}/tree`);
   } catch (error) {
-    ai.trees.set(id, { error: error.message });
+    tree = known?.entries ? { ...known, refreshing: false } : { error: error.message };
   }
+  if (treeAsked.get(id) !== ask) return;
+  ai.trees.set(id, tree);
+  openChangedFolders(id);
   const current = route();
   if (current.section === 'ai' && current.extra === id) renderKeepingInput();
+}
+
+// What the last finished task changed: path → git status («??» new, «M» changed). «C» means it put a file back.
+function lastTaskChanges(id) {
+  const tasks = (ai.details.get(id)?.tasks || []).filter(task => !isActive(task.status));
+  const last = tasks.at(-1);
+  const changes = new Map();
+  if (!last) return changes;
+  for (const event of last.events || []) if (event.kind === 'changes') for (const file of event.files || []) if (file.status !== 'C' && file.path) changes.set(file.path, file.status);
+  if (!changes.size) for (const file of summarizeTask(last.events || []).files) changes.set(file, 'M');
+  return changes;
+}
+
+// The folders holding what the last task made open by themselves, once per task: the new files are in view.
+function openChangedFolders(id) {
+  const last = (ai.details.get(id)?.tasks || []).filter(task => !isActive(task.status)).at(-1);
+  if (!last || ai.treeOpened?.[id] === last.id) return;
+  ai.treeOpened = { ...(ai.treeOpened || {}), [id]: last.id };
+  for (const file of lastTaskChanges(id).keys()) {
+    const parts = file.split('/').slice(0, -1);
+    parts.forEach((_, index) => ai.expanded.add(`${id}:${parts.slice(0, index + 1).join('/')}`));
+  }
+}
+
+// The Files tab of this project is on screen.
+function filesOnScreen(id) {
+  const current = route();
+  return current.section === 'ai' && current.page === 'w' && current.extra === id && current.more === 'files';
+}
+
+// A task changed the folder: the list is asked again now if «Файлы» is open, otherwise the next time it opens.
+let treeTimer = 0;
+function treeChanged(id, soon = false) {
+  if (!ai.trees.has(id)) return;
+  if (!filesOnScreen(id)) { ai.trees.delete(id); return; }
+  clearTimeout(treeTimer);
+  if (soon) treeTimer = setTimeout(() => loadTree(id, true), 1200);
+  else loadTree(id, true);
 }
 
 async function loadGit(id, force = false) {
@@ -4677,6 +4827,7 @@ function treeHtml(id) {
   if (tree.error) return `<div class="tree-error">${escapeHtml(tree.error)}<button class="text-link" data-action="refresh-tree" data-id="${escapeHtml(id)}">Повторить</button></div>`;
   const filter = ai.treeFilter.trim().toLowerCase();
   const entries = tree.entries || [];
+  const changed = lastTaskChanges(id);
   const visible = entries.filter(entry => {
     if (filter) return !entry.dir && entry.path.toLowerCase().includes(filter);
     const parent = entry.path.split('/').slice(0, -1);
@@ -4688,7 +4839,7 @@ function treeHtml(id) {
     const open = ai.expanded.has(`${id}:${entry.path}`);
     return entry.dir
       ? `<button class="tree-row dir ${open ? 'open' : ''}" style="--d:${depth}" data-action="tree-dir" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(open ? 'chevronDown' : 'chevronRight')}<span>${escapeHtml(name)}</span></button>`
-      : `<button class="tree-row ${ai.file?.path === entry.path ? 'active' : ''}" style="--d:${depth}" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(fileIcon(entry.path))}<span>${escapeHtml(name)}</span></button>`;
+      : `<button class="tree-row ${ai.file?.path === entry.path ? 'active' : ''}" style="--d:${depth}" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(fileIcon(entry.path))}<span>${escapeHtml(name)}</span>${changed.has(entry.path) ? `<i class="tree-dot ${/^\?|A/.test(changed.get(entry.path)) ? 'new' : ''}" title="${/^\?|A/.test(changed.get(entry.path)) ? 'Создал ИИ в последней задаче' : 'Изменил ИИ в последней задаче'}"></i>` : ''}</button>`;
   }).join('');
   return `<label class="tree-search">${icon('search')}<input name="tree-filter" placeholder="Найти файл" value="${escapeHtml(ai.treeFilter)}" autocomplete="off" aria-label="Найти файл"></label><div class="tree">${rows || '<p class="muted-line">Пусто</p>'}${tree.truncated ? '<p class="fine">Показаны первые 4000 файлов</p>' : ''}</div>`;
 }
@@ -4982,7 +5133,7 @@ function composerHtml(detail) {
   const notReady = (detail.device?.engines || []).filter(item => !item.ok && item.note);
   const post = projects().find(project => project.workspaceId === detail.id && isMine(project.handle));
   const publish = post && ai.mode !== 'read' ? `<label class="to-update ${ai.publish?.[detail.id] ? 'on' : ''}" title="Когда задача закончится, результат станет обновлением поста, подписчики получат уведомление"><input type="checkbox" name="task-publish" ${ai.publish?.[detail.id] ? 'checked' : ''}>${icon('bell')}<span>В обновления «${escapeHtml(post.title)}»</span></label>` : '';
-  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${tunePopHtml(detail, engine)}${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button><span class="composer-end"><span class="composer-tools"><label class="cbtn" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}<input class="file-cover" type="file" multiple data-task-files="${escapeHtml(detail.id)}"></label>${voiceButton()}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}${/Свои аккаунты/.test(notReady[0].note) ? ` <button type="button" class="fix-link" data-action="guide-fix" data-href="#/ai/connect/box" data-target=".box-accounts" data-say="Войди здесь">Войти</button>` : ` <button type="button" class="fix-link" data-action="engines-info" data-id="${escapeHtml(detail.id)}">Исправить</button>`}</p>` : ''}</form>`;
+  return `<form id="task-form" class="task-composer" data-id="${escapeHtml(detail.id)}">${tunePopHtml(detail, engine)}${publish}${taskFilesHtml(detail)}<textarea name="task-prompt" rows="1" maxlength="8000" placeholder="Что сделать в проекте?" aria-label="Задача для ИИ" required>${escapeHtml(ai.draft)}</textarea><div class="composer-row"><div class="mode-pick" role="radiogroup" aria-label="Режим">${modes.map(mode => `<label title="${escapeHtml(modeHints[mode])}"><input type="radio" name="task-mode" value="${mode}" ${mode === ai.mode ? 'checked' : ''}><span>${modeNames[mode]}</span></label>`).join('')}</div>${enginePickerHtml(detail, engines, engine)}<button type="button" class="cbtn engine-why ${(detail.device?.engines || []).some(item => !item.ok) || agentOutdated(detail.device) ? 'has-more' : ''}" data-action="engines-info" data-id="${escapeHtml(detail.id)}" aria-label="Все движки и почему какие-то недоступны" title="Все движки">${icon('question')}</button><span class="composer-end"><span class="composer-tools"><button type="button" class="cbtn attach" data-action="task-attach" aria-label="Прикрепить файлы" title="Файлы, фото, видео, аудио">${icon('clip')}</button><input class="file-hidden" type="file" multiple tabindex="-1" aria-hidden="true" data-task-files="${escapeHtml(detail.id)}">${voiceButton(true)}</span><button class="send" type="submit" aria-label="Отправить задачу" ${ai.sending ? 'disabled' : ''}>${icon('send')}</button></span></div>${notReady.length && engine === 'demo' ? `<p class="composer-note">${icon('lock')} ${escapeHtml(notReady[0].note)}${/Свои аккаунты/.test(notReady[0].note) ? ` <button type="button" class="fix-link" data-action="guide-fix" data-href="#/ai/connect/box" data-target=".box-accounts" data-say="Войди здесь">Войти</button>` : ` <button type="button" class="fix-link" data-action="engines-info" data-id="${escapeHtml(detail.id)}">Исправить</button>`}</p>` : ''}</form>`;
 }
 
 // Under a task: what a task «в обновления» did, and the ways to bring a finished one to the post. Kept in its
@@ -5075,6 +5226,7 @@ function updateWorkspaceHead(id) {
   else if (detail && !detail.device?.online && !note && !route().more) renderKeepingInput();
 }
 
+let treeShownFor = '';
 function afterAiRender(current, changedPage) {
   const page = current.page === 'connections' ? 'connect' : current.page;
   if (page === 'connect' && ['pc', 'phone'].includes(connectMethod(current.extra))) ensurePairCode();
@@ -5082,7 +5234,10 @@ function afterAiRender(current, changedPage) {
     placeChatInk();
     loadWorkspace(current.extra);
     const detail = ai.details.get(current.extra);
-    if (detail && current.more === 'files') loadTree(current.extra);
+    if (detail && current.more === 'files') {
+      if (treeShownFor !== current.extra) loadTree(current.extra, true);
+      treeShownFor = current.extra;
+    } else treeShownFor = '';
     if (detail && current.more === 'changes') loadGit(current.extra);
     if (changedPage && !current.more) { if (detail?.tasks?.length) scrollRunsToEnd(); else window.scrollTo?.(0, 0); }
   }
@@ -5477,6 +5632,10 @@ function onTaskEvent({ workspaceId, task, events = [] }) {
   if (!task) return;
   const summary = ai.workspaces.find(workspace => workspace.id === workspaceId);
   if (summary) summary.lastTask = task;
+  const finished = ['done', 'error', 'cancelled'].includes(task.status);
+  noteAgentRun(workspaceId, task, events);
+  if (finished) { ai.git.delete(workspaceId); treeChanged(workspaceId); }
+  else if (events.some(event => event.kind === 'tool' && ['write', 'edit', 'delete'].includes(event.tool))) treeChanged(workspaceId, true);
   const detail = ai.details.get(workspaceId);
   const current = route();
   const visible = current.section === 'ai' && current.page === 'w' && current.extra === workspaceId;
@@ -5498,8 +5657,131 @@ function onTaskEvent({ workspaceId, task, events = [] }) {
     if (banner) banner.outerHTML = guideBannerHtml(detail) || '<span hidden></span>';
   }
   if (['done', 'error'].includes(task.status) && isCloudEngine(task.engine)) refreshCloudSpend();
-  if (['done', 'error'].includes(task.status)) { ai.git.delete(workspaceId); if (ai.trees.has(workspaceId) && events.some(event => event.kind === 'changes')) loadTree(workspaceId, true); }
 }
+
+/* The agent at work, seen from anywhere. While a task of mine runs and I am in the feed, Steam or another
+   project, a small orb stays in the corner: a ring turns, and inside it is what the agent does now — a file
+   when it creates one, a pen when it changes one, a page when it reads, a terminal for a command,
+   a magnifier for a search, a sparkle while it thinks. Its name shows for a moment beside the orb. When the
+   task ends the ring closes into a check (a soft chime and a tap of the phone), or turns red on an error.
+   A tap opens that project's chat; the orb stays until then, or for ten minutes after the end. */
+const agentRuns = new Map();
+const AGENT_KEEP = 10 * 60 * 1000;
+const agentToolIcons = { write: 'file', edit: 'pen', delete: 'trash', read: 'doc', bash: 'code', search: 'search', web: 'globe', agent: 'users' };
+
+function agentStepOf(events = []) {
+  const steps = summarizeTask(events).steps;
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (step.kind === 'tool' && step.tool !== 'plan') return { tool: step.tool, path: step.path || '' };
+    if (step.kind === 'text' || step.kind === 'thinking') return { tool: 'think', path: '' };
+  }
+  return null;
+}
+
+function noteAgentRun(workspaceId, task, events = []) {
+  if (!task?.id || (task.handle && !isMine(task.handle))) return;
+  const known = agentRuns.get(task.id);
+  if (!known && !isActive(task.status)) return;
+  const entry = known || { id: task.id, workspaceId, startedAt: Date.now() };
+  const detailTask = ai.details.get(workspaceId)?.tasks?.find(item => item.id === task.id);
+  const step = agentStepOf(events) || (detailTask ? agentStepOf(detailTask.events || []) : null);
+  const was = entry.status;
+  Object.assign(entry, { status: task.status, workspaceId, name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {});
+  if (!isActive(task.status) && !entry.finishedAt) entry.finishedAt = Date.now();
+  agentRuns.set(task.id, entry);
+  updateAgentOrb(was && isActive(was) && task.status === 'done' ? 'done' : was && isActive(was) && task.status === 'error' ? 'error' : '');
+}
+
+// Runs already going when the page opens (after a reload): their orb comes back from the projects list.
+function seedAgentRuns() {
+  for (const workspace of ai.workspaces || []) {
+    const task = workspace.lastTask;
+    if (task?.id && isActive(task.status) && (!task.handle || isMine(task.handle)) && !agentRuns.has(task.id)) agentRuns.set(task.id, { id: task.id, workspaceId: workspace.id, name: workspace.name || '', status: task.status, startedAt: Date.now() });
+  }
+  updateAgentOrb();
+}
+
+function agentRunShown() {
+  const current = route();
+  const here = id => current.section === 'ai' && current.page === 'w' && current.extra === id;
+  const now = Date.now();
+  for (const [id, run] of agentRuns) if (run.seen || (run.finishedAt && now - run.finishedAt > AGENT_KEEP)) agentRuns.delete(id);
+  const runs = [...agentRuns.values()].filter(run => !here(run.workspaceId));
+  const active = runs.filter(run => isActive(run.status));
+  return { run: active.at(-1) || runs.filter(run => run.finishedAt).sort((left, right) => right.finishedAt - left.finishedAt)[0] || null, active: active.length };
+}
+
+function agentStepLabel(run) {
+  const file = run.step?.path ? run.step.path.split('/').pop() : '';
+  if (run.status === 'done') return 'Готово — открыть';
+  if (run.status === 'error') return 'Ошибка — открыть';
+  if (run.status === 'cancelled') return 'Остановлено';
+  if (['waiting', 'sent', 'queued'].includes(run.status)) return 'Ждёт компьютер';
+  const labels = { write: name => `Создаёт ${name}`, edit: name => `Изменяет ${name}`, delete: name => `Удаляет ${name}`, read: name => `Читает ${name}` };
+  if (labels[run.step?.tool] && file) return labels[run.step.tool](file);
+  if (run.step?.tool === 'bash') return 'Запускает команду';
+  if (run.step?.tool === 'search') return 'Ищет в проекте';
+  if (run.step?.tool === 'web') return 'Ищет в интернете';
+  return 'Думает';
+}
+
+let agentOrbLabelTimer = 0;
+let agentOrbLast = '';
+function updateAgentOrb(ended = '') {
+  if (typeof document.createElement !== 'function' || !document.body?.appendChild) return;
+  let orb = document.querySelector?.('#agent-orb');
+  const { run, active } = online && me ? agentRunShown() : { run: null, active: 0 };
+  if (!run) { orb?.remove?.(); agentOrbLast = ''; return; }
+  if (!orb) {
+    orb = document.createElement('button');
+    orb.id = 'agent-orb';
+    orb.type = 'button';
+    orb.dataset.action = 'agent-orb';
+    document.body.appendChild(orb);
+  }
+  const state = isActive(run.status) ? 'busy' : run.status === 'done' ? 'done' : 'fail';
+  const name = state === 'done' ? 'check' : state === 'fail' ? 'close' : agentToolIcons[run.step?.tool] || 'sparkle';
+  const label = agentStepLabel(run);
+  const key = `${run.id}|${state}|${label}`;
+  orb.className = `agent-orb ${state}`;
+  orb.dataset.id = run.workspaceId;
+  orb.dataset.task = run.id;
+  orb.setAttribute?.('aria-label', run.name ? `ИИ-агент в «${run.name}»: ${label}` : `ИИ-агент: ${label}`);
+  if (key === agentOrbLast) return;
+  agentOrbLast = key;
+  orb.innerHTML = `<span class="orb-ring" aria-hidden="true"></span><span class="orb-core">${icon(name)}</span>${active > 1 ? `<i class="orb-count">${active}</i>` : ''}<span class="orb-label" role="status">${escapeHtml(label)}</span>`;
+  orb.classList.add('talk');
+  clearTimeout(agentOrbLabelTimer);
+  agentOrbLabelTimer = setTimeout(() => orb.classList?.remove('talk'), state === 'busy' ? 2600 : 6000);
+  if (ended === 'done') { agentChime(); haptic('success'); }
+  else if (ended === 'error') haptic('error');
+}
+
+// A short soft chime from two notes, made on the spot (no sound file). Only while the page is in front.
+function agentChime() {
+  try {
+    if (document.visibilityState === 'hidden') return;
+    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!Context) return;
+    const context = new Context();
+    [[880, 0], [1318.5, .11]].forEach(([frequency, at]) => {
+      const tone = context.createOscillator();
+      const gain = context.createGain();
+      tone.type = 'sine';
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, context.currentTime + at);
+      gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + at + 0.5);
+      tone.connect(gain).connect(context.destination);
+      tone.start(context.currentTime + at);
+      tone.stop(context.currentTime + at + 0.55);
+    });
+    setTimeout(() => context.close?.(), 900);
+  } catch {}
+}
+
+if (typeof setInterval === 'function') setInterval(() => { if (agentRuns.size) updateAgentOrb(); }, 30000);
 
 if (typeof setInterval === 'function') setInterval(() => {
   const current = route();
@@ -7707,6 +7989,18 @@ function guideTaskError(message, form) {
 
 /* Events */
 
+let pressStart = { element: null, at: 0 };
+if (typeof document.addEventListener === 'function') document.addEventListener('pointerdown', event => {
+  pressStart = { element: event.target?.closest?.('[data-action]') || null, at: Date.now() };
+}, true);
+
+// A click that really began on this button: a press that started elsewhere and ended here after the screen
+// moved does not count; Enter or Space on the focused button (no pointer) does.
+function pressedHere(target, event) {
+  if (!event?.detail) return true;
+  return pressStart.element === target && Date.now() - pressStart.at < 2000;
+}
+
 document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
@@ -8114,13 +8408,30 @@ document.addEventListener('click', async event => {
     clearInterval(authResendTimer);
     authResendTimer = setInterval(tickAuthResend, 1000);
   } else if (action === 'logout') {
-    await apiCall('POST', '/api/auth/logout').catch(() => {});
-    me = null;
-    ai.details.clear();
-    ai.workspaces = [];
+    const result = await apiCall('POST', '/api/auth/logout').catch(() => ({}));
+    if (result?.switched) { await enterAccount(`Ты вышел. Сейчас ты @${result.switched}`); return; }
+    resetAccountState();
     await reloadAll();
     go('#/feed');
     toast('Ты вышел из аккаунта');
+  } else if (action === 'agent-orb') {
+    const run = agentRuns.get(target.dataset.task);
+    if (run && !isActive(run.status)) run.seen = true;
+    go(`#/ai/w/${encodeURIComponent(target.dataset.id)}`);
+    updateAgentOrb();
+  } else if (action === 'accounts') openAccounts();
+  else if (action === 'account-switch') switchAccount(target.dataset.handle, target.dataset.out === '1');
+  else if (action === 'account-add') {
+    closeDialog();
+    authPrefill = '';
+    authFlow = null;
+    openAuth('login', 'Войди в другой аккаунт — этот останется на устройстве, вернуться можно в одно касание');
+  } else if (action === 'account-forget') {
+    const handle = target.dataset.handle;
+    await apiCall('POST', '/api/auth/forget', { handle }).catch(() => {});
+    forgetAccount(handle);
+    if (dialogContext?.kind === 'accounts') openAccounts();
+    else render();
   } else if (action === 'edit-profile') openEditProfile();
   else if (action === 'rate') openRate(target.dataset.handle);
   else if (action === 'unrate') {
@@ -8167,6 +8478,10 @@ document.addEventListener('click', async event => {
     await reactTo(route().page, id, target.dataset.emoji);
   } else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
   else if (action === 'dictate') toggleDictation(target);
+  else if (action === 'task-attach') {
+    if (!pressedHere(target, event)) return;
+    target.parentElement?.querySelector?.('input[data-task-files]')?.click?.();
+  }
   else if (action === 'view-media') {
     const project = projectById(id);
     if (project) openViewer(viewerItemsFor(project), Number(target.dataset.index) || 0);
@@ -9461,6 +9776,7 @@ window.addEventListener('hashchange', event => {
   const before = { key: renderedView, view: renderedView.split(/[:/]/)[0] };
   render(false);
   animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
+  updateAgentOrb();
 });
 document.addEventListener('error', event => {
   if (event.target.matches?.('.scene.photo img')) event.target.parentElement.classList.add('image-unavailable');
@@ -11134,7 +11450,7 @@ function renderSettings() {
   const notices = online ? settingsRow('data-action="notify-settings"', 'bell', 'Уведомления', pushState.subscribed ? 'Push включены на этом устройстве' : 'Push, тихие часы и что присылать') : '';
   const feed = `${settingsRow('data-action="feed-prefs"', 'sparkle', 'Твоя лента', 'Темы и авторы: больше, меньше или никогда')}${settingsToggle('sound', 'music', 'Звук видео в ленте', 'Видео в ленте начинают играть со звуком', readSetting(SOUND_KEY, '0') === '1')}${settingsToggle('saver', 'download', 'Экономия трафика', 'Видео не играют сами, следующие посты не грузятся заранее', dataSaver)}${settingsRow('data-action="reset-taste"', 'refresh', 'Начать ленту заново', 'Забыть, что лента узнала о тебе', '')}`;
   const look = `${languageFieldHtml()}<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
-  const leave = online && me ? `<button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
+  const leave = online && me ? `<button class="set-row" data-action="accounts"><span class="row-mark">${icon('users')}</span><span><b>Сменить аккаунт</b><small>Другие аккаунты на этом устройстве, добавить новый</small></span>${icon('chevronRight')}</button><button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
   return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${section('Помощь', settingsRow('data-action="help"', 'question', 'Справка', 'Как всё работает — от А до Я'))}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
 }
 
