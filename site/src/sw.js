@@ -2,10 +2,10 @@
 // the app shell and pictures in a cache, so the site opens fast and survives a bad connection.
 // Pages and code always come from the network first, so a deploy is picked up on the next visit.
 
-const SHELL_CACHE = 'prostim-shell-v6';
+const SHELL_CACHE = 'prostim-shell-v7';
 const MEDIA_CACHE = 'prostim-media';
 const MEDIA_LIMIT = 240;
-const SHELL = ['/', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+const SHELL = ['/', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -51,7 +51,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
   // A preview of a person's project (/preview/…) is never cached: it is their computer answering, live.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs') return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs' || url.pathname === '/runner.html') return;
   if (url.pathname.startsWith('/uploads/')) {
     if (/\.(jpe?g|png|webp|gif)$/i.test(url.pathname)) event.respondWith(cacheFirst(request));
     return;

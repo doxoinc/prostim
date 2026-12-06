@@ -409,7 +409,8 @@ function cleanEngine(engine) {
 // 0.5.0 ones know only its Claude: the missing ones are listed as unavailable, with the way to get them.
 function deviceEngines(device) {
   const engines = [...(device.engines || [])];
-  if (!engines.length) return engines;
+  // A phone (src/phone.js) is as new as the page: what it lists is all it runs, nothing to update.
+  if (!engines.length || device.platform === 'phone') return engines;
   const update = `Обнови агент на компьютере${AGENT_LATEST ? ` до ${AGENT_LATEST}` : ''} — команда в «ИИ-мир → Подключить»`;
   if (!engines.some(engine => engine.id === 'cloud')) engines.push({ id: 'cloud', label: 'Облако dotop · Claude', version: '', ok: false, note: update, outdated: true });
   if (!engines.some(engine => engine.id === 'cloud-gpt')) engines.push({ id: 'cloud-gpt', label: 'Облако dotop · GPT', version: '', ok: false, note: update, outdated: true });
@@ -460,6 +461,8 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
     lastTask: tasks.length ? taskSummary(tasks[tasks.length - 1]) : null,
     taskCount: tasks.length
   };
+  // A phone's folder lives in its owner's browser (src/phone.js): that page finds it by its key.
+  if (device?.platform === 'phone' && device.ownerId === userId) view.key = workspace.key;
   if (detailed) {
     const chats = chatList(tasks, workspace.chatTitles || {}).map(chat => workspace.chatMerged?.[chat.id] ? { ...chat, merged: workspace.chatMerged[chat.id] } : chat);
     view.chats = chats.slice(0, 60);
@@ -596,9 +599,12 @@ function notifyDevice(device) {
   pushTo([...audience], 'workspaces', { deviceId: device.id, online: agentStreams.has(device.id) });
 }
 
+// A phone is its own computer only while dotop is open on it (src/phone.js); a computer needs its agent.
+const offlineText = device => device?.platform === 'phone' ? `Телефон «${device.name || 'Телефон'}» не в сети — открой на нём dotop` : 'Компьютер не в сети. Запусти агент dotop.';
+
 function callAgent(device, type, args = {}, timeout = 20000) {
   const stream = device && agentStreams.get(device.id);
-  if (!stream) return Promise.reject(new HttpError(409, 'Компьютер не в сети. Запусти агент dotop.'));
+  if (!stream) return Promise.reject(new HttpError(409, offlineText(device)));
   const id = randomUUID();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { pending.delete(id); reject(new HttpError(504, 'Компьютер не ответил вовремя')); }, timeout);
@@ -2193,7 +2199,7 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     taste: meId ? D.tastes[meId] || null : null,
     myRatings: meId ? Object.fromEntries(D.ratings.filter(rating => rating.raterId === meId).map(rating => [D.users[rating.targetId]?.handle, { score: rating.score, text: rating.text }])) : {},
     workspaces: meId ? Object.values(D.workspaces).filter(workspace => roleFor(workspace, meId)).map(workspace => workspaceView(workspace, meId)) : [],
-    account: user ? { email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user), github: githubView(user) } : null,
+    account: user ? { id: user.id, email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user), github: githubView(user) } : null,
     activity: meId ? { unread: notifier.unread(meId) } : { unread: 0 },
     watching: meId ? D.projects.filter(project => (project.watchers || []).includes(meId)).map(project => project.id) : [],
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],
@@ -3217,7 +3223,7 @@ on('POST', '/api/devices/:id/projects', async ({ user, params, body }) => {
   const key = cleanText(data?.key, 64) || fail(502, 'Компьютер не сообщил, где создал папку');
   let workspace = Object.values(D.workspaces).find(entry => entry.deviceId === device.id && entry.key === key);
   if (!workspace) {
-    workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now(), name: cleanText(data.name, 80) || name, branch: '', dirty: 0, isGit: true, present: true };
+    workspace = { id: `w-${randomUUID().slice(0, 12)}`, deviceId: device.id, ownerId: device.ownerId, key, shares: [], createdAt: Date.now(), name: cleanText(data.name, 80) || name, branch: '', dirty: 0, isGit: device.platform !== 'phone', present: true };
     D.workspaces[workspace.id] = workspace;
   }
   workspace.guide = { title: name, category, idea: clip(idea, 300), stack };
@@ -4577,13 +4583,32 @@ on('POST', '/api/devices/pair-code', async ({ user }) => {
   needUser(user);
   const limit = aiLimits[hasPlus(user) ? 'plus' : 'free'].devices;
   // Unlinked computers stay in the records (their tokens are void) but no longer take a place.
-  const owned = Object.values(D.devices).filter(device => device.ownerId === user.id && !device.revoked).length;
+  const owned = Object.values(D.devices).filter(device => device.ownerId === user.id && !device.revoked && device.platform !== 'phone').length;
   if (owned >= limit) fail(403, hasPlus(user) ? `Подключено ${owned} компьютеров — это предел. Отключи один в ИИ-мире.` : `Без Плюса можно подключить ${limit} компьютера. С Плюсом — до ${aiLimits.plus.devices}.`);
   for (const [code, entry] of Object.entries(D.pairCodes)) if (entry.expiresAt < Date.now() || entry.userId === user.id) delete D.pairCodes[code];
   const code = pairingCode();
   D.pairCodes[code] = { userId: user.id, expiresAt: Date.now() + 15 * 60 * 1000 };
   db.save();
   return { code, expiresAt: D.pairCodes[code].expiresAt };
+});
+
+// A phone or tablet working as a computer of its own: the page itself is the agent (src/phone.js), its folders
+// live in the browser. It needs no pairing code — the person is signed in on it — and does not take the place
+// of a computer. A browser asks again with the device it already has: that one gets a new token.
+const PHONE_LIMIT = 3;
+on('POST', '/api/devices/phone', async ({ user, body }) => {
+  needUser(user);
+  const phones = Object.values(D.devices).filter(device => device.ownerId === user.id && !device.revoked && device.platform === 'phone');
+  let device = phones.find(item => item.id === String(body.deviceId || ''));
+  if (!device && phones.length >= PHONE_LIMIT) fail(403, `Телефонов-компьютеров уже ${phones.length} — это предел. Отвяжи старый в «ИИ-мир → Подключить».`);
+  const raw = token();
+  if (!device) {
+    device = { id: `d-${randomUUID().slice(0, 12)}`, ownerId: user.id, name: cleanText(body.name, 60) || 'Телефон', platform: 'phone', allow: 'edit', engines: [], createdAt: Date.now(), lastSeen: 0 };
+    D.devices[device.id] = device;
+  }
+  device.tokenHash = sha256(raw);
+  db.save();
+  return { token: raw, deviceId: device.id };
 });
 
 on('GET', '/api/workspaces', async ({ user }) => {
@@ -4897,7 +4922,8 @@ on('POST', '/api/workspaces/:id/preview', async ({ user, params, body }) => {
   const port = body.port === undefined || body.port === null || body.port === '' ? 0 : Number(body.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535 || (port > 0 && port < 1024)) fail(400, 'Порт — число от 1024 до 65535, без порта — файлы папки');
   if (port && role !== 'owner') fail(403, 'Сервер на порту компьютера открывает только владелец');
-  if (!device || !agentStreams.has(device.id)) fail(409, 'Компьютер не в сети. Запусти агент dotop.');
+  if (!device || !agentStreams.has(device.id)) fail(409, offlineText(device));
+  if (port && device.platform === 'phone') fail(409, 'На телефоне нет серверов — открой файлы папки как сайт');
   const page = cleanText(body.path, 300).replace(/^\/+/, '');
   return { url: `/preview/${openPreview(workspace, device, user.id, port)}/${page.split('/').map(encodeURIComponent).join('/')}` };
 });
@@ -5422,11 +5448,12 @@ function inside(base, relative) {
   return file === base || file.startsWith(`${base}${path.sep}`) ? file : null;
 }
 
+const RUNNER_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net; style-src 'unsafe-inline'";
 const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://api.github.com; frame-src https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://api.github.com; frame-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 
 const server = http.createServer(async (request, response) => {
@@ -5515,6 +5542,12 @@ const server = http.createServer(async (request, response) => {
       if (!response.write(part.bytes)) await new Promise(resolve => { response.once('drain', resolve); response.once('close', resolve); });
     }
     return response.end();
+  }
+  // The runner of a phone's code (src/runner.html): a sandbox with an origin of its own, so the code the AI
+  // writes cannot reach the person's account; Python comes from the Pyodide CDN.
+  if (pathname === '/runner.html') {
+    response.removeHeader('X-Frame-Options');
+    response.setHeader('Content-Security-Policy', RUNNER_CSP);
   }
   const file = inside(staticRoot, pathname === '/' ? '/index.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });

@@ -14,6 +14,7 @@ import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
+import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip } from './phone.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
@@ -191,6 +192,8 @@ function watchPlusEnd() {
 function applyBootstrap(data) {
   remote = data;
   me = data.me;
+  // This phone as a computer of the account (src/phone.js): on for the account it was turned on for.
+  if (data.account?.id) startPhone(data.account.id); else stopPhone();
   remote.userMap = new Map(data.users.map(user => [user.handle, user]));
   remote.taste = cleanTaste(data.taste);
   state.votes = data.votes;
@@ -4609,13 +4612,16 @@ function myDevices() {
   // A running cloud PC is one of my computers even before it has a project: «Новый проект» can make the first.
   const box = ai.box?.box;
   if (box?.status === 'running' && box.device?.id && !devices.has(box.device.id)) devices.set(box.device.id, { device: box.device, projects: [] });
+  // This phone, turned into a computer: it is one before its first project too.
+  const here = phoneState();
+  if (here.linked && here.deviceId && !devices.has(here.deviceId)) devices.set(here.deviceId, { device: { id: here.deviceId, name: deviceKind() === 'desktop' ? 'Этот браузер' : 'Этот телефон', platform: 'phone', online: here.online, version: latestAgent(), allow: 'edit', engines: [] }, projects: [] });
   return [...devices.values()];
 }
 
 function myDevicesHtml() {
   const list = myDevices();
   if (!list.length) return '';
-  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon('code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
+  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon(device.platform === 'phone' ? 'phone' : 'code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.platform === 'phone' ? isThisPhone(device.id) ? ' · это устройство' : ' · телефон' : device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${device.platform !== 'phone' && agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
 }
 
 /* «Подключить»: where the agent runs — a computer, an Android phone (Termux) or the cloud PC. Each page keeps
@@ -4629,12 +4635,12 @@ function deviceKind() {
   return 'desktop';
 }
 
-const connectWays = [['pc', 'code', 'Компьютер', 'Mac · Windows · Linux'], ['phone', 'phone', 'Android', 'через Termux'], ['box', 'cloud', 'Облачный ПК', 'iPhone · без компьютера']];
+const connectWays = [['here', 'phone', 'Этот телефон', 'проекты прямо в браузере'], ['pc', 'code', 'Компьютер', 'Mac · Windows · Linux'], ['phone', 'gear', 'Android', 'через Termux'], ['box', 'cloud', 'Облачный ПК', 'Claude Code и Codex в облаке']];
 const connectExtras = [['folder', 'folder', 'Папка в браузере'], ['github', 'branch', 'GitHub'], ['cloud', 'drive', 'Диски']];
-const connectBadge = { desktop: ['pc', 'лучший'], android: ['phone', 'этот телефон'], ios: ['box', 'для iPhone'] };
+const connectBadge = { desktop: ['pc', 'лучший'], android: ['here', 'без программ'], ios: ['here', 'для iPhone'] };
 
 function connectMethod(extra = '') {
-  return [...connectWays, ...connectExtras].some(([id]) => id === extra) ? extra : { ios: 'box', android: 'phone', desktop: 'pc' }[deviceKind()];
+  return [...connectWays, ...connectExtras].some(([id]) => id === extra) ? extra : { ios: 'here', android: 'here', desktop: 'pc' }[deviceKind()];
 }
 
 const helpLink = (id, label = 'Как это работает') => `<a class="help-q" href="#/help/${id}" aria-label="${label}" title="${label}">${icon('question')}</a>`;
@@ -4816,10 +4822,12 @@ function renderConnect(method = '') {
   const active = connectMethod(method);
   const [badgeFor, badge] = connectBadge[deviceKind()];
   const extras = connectExtras.filter(([id]) => id === 'github' || (id === 'folder' && typeof window.showDirectoryPicker === 'function'));
-  const picker = `<div class="way-grid">${connectWays.map(([id, iconName, title, text]) => `<a class="way ${id === active ? 'on' : ''}" href="#/ai/connect/${id}" ${id === active ? 'aria-current="page"' : ''}><span class="way-mark">${icon(iconName)}</span><b>${title}</b><small>${text}</small>${id === badgeFor ? `<em>${badge}</em>` : ''}</a>`).join('')}</div><div class="way-extras">${extras.map(([id, iconName, title]) => `<a class="link-pill ${id === active ? 'on' : ''}" href="#/ai/connect/${id}">${icon(iconName)}${title}</a>`).join('')}</div>`;
+  const picker = `<div class="way-grid">${connectWays.map(([id, iconName, title, text]) => `<a class="way ${id === active ? 'on' : ''}" href="#/ai/connect/${id}" ${id === active ? 'aria-current="page"' : ''}><span class="way-mark">${icon(id === 'here' && deviceKind() === 'desktop' ? 'globe' : iconName)}</span><b>${id === 'here' && deviceKind() === 'desktop' ? 'Этот браузер' : title}</b><small>${text}</small>${id === badgeFor ? `<em>${badge}</em>` : ''}</a>`).join('')}</div><div class="way-extras">${extras.map(([id, iconName, title]) => `<a class="link-pill ${id === active ? 'on' : ''}" href="#/ai/connect/${id}">${icon(iconName)}${title}</a>`).join('')}</div>`;
   let body = '';
   if (active === 'box') {
     body = boxPageHtml();
+  } else if (active === 'here') {
+    body = phoneHereHtml();
   } else if (active === 'folder') {
     body = `<section class="block"><div class="connect-sub"><h2 class="block-title">${icon('folder')} Папка в браузере</h2></div><p class="cstep-hint">Chrome и Edge на компьютере · без ИИ-задач</p><div class="hero-actions"><button class="btn btn-primary" data-action="local-folder">${icon('folder')} Выбрать папку</button><button class="btn btn-ghost" data-action="demo-source" data-provider="local">Пример</button></div></section>`;
   } else if (active === 'github') {
@@ -4839,9 +4847,47 @@ function renderConnect(method = '') {
     body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : computerSetupHtml(expired, minutes, status);
   }
   // Own keys work from any device and from the cloud PC: DeepSeek, Gemini and a model of one's own need no program.
-  const models = active === 'pc' || active === 'phone' ? `${cloudCardHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
+  const models = active === 'pc' || active === 'phone' || (active === 'here' && online && me) ? `${cloudCardHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
   return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${picker}${body}${models}</div>`;
 }
+
+/* «Этот телефон»: the page itself is the computer (src/phone.js). Projects' files stay in this browser, the AI's
+   loop runs here and reaches the model through the dotop cloud or the person's own key; the code it writes runs in a
+   sandbox (runner.html). It works while dotop is open, so the lock screen keeps the screen on. */
+const phoneWord = () => deviceKind() === 'desktop' ? 'браузер' : 'телефон';
+
+function phoneHereHtml() {
+  if (!online) return `<div class="note">${icon('lock')}<p>Телефон подключается к серверу dotop.</p></div>`;
+  if (!me) return `<div class="narrow-block">${loginCard('Телефон привязывается к твоему аккаунту')}</div>`;
+  if (!phoneSupported()) return `<div class="note">${icon('lock')}<p>Этот браузер не умеет хранить проекты — открой dotop в Safari, Chrome или Firefox.</p></div>`;
+  const state = phoneState();
+  const lock = lockSettings();
+  const home = isIos() && !isStandalone() ? connectStep('download', 'На экран «Домой»', '<p class="cstep-hint">Поделиться → «На экран „Домой“». Так Safari не сотрёт файлы проектов, если долго не открывать dotop.</p>') : '';
+  const keep = connectStep('lock', 'Пусть работает', `<p class="cstep-hint">ИИ работает, пока dotop открыт. ${lock.awake && lock.after ? 'Экран не гаснет и блокируется сам — телефон можно положить.' : 'Включи «Не давать экрану гаснуть» и блокировку — тогда телефон можно положить, а экран погаснет до чёрного.'}</p>${lock.awake && lock.after ? '' : `<a class="btn btn-ghost btn-sm" href="#/settings">${icon('gear')} Настройки</a>`}`);
+  if (!state.linked) {
+    const turnOn = `<p class="cstep-hint">Файлы проектов живут в этом браузере, ИИ работает прямо здесь: пишет код, запускает JavaScript и Python. Без компьютера и программ.</p><button class="btn btn-primary" data-action="phone-link">${icon('phone')} Сделать ${phoneWord()} компьютером</button>${state.error ? `<p class="form-error">${escapeHtml(state.error)}</p>` : ''}`;
+    return `<ol class="csteps">${connectStep('phone', 'Включить', turnOn)}${connectStep('sparkle', 'Модель', '<p class="cstep-hint">Claude, DeepSeek или Gemini из облака dotop — по балансу или в Плюсе. Или свой ключ API — ниже.</p>')}${keep}${home}</ol>`;
+  }
+  const count = state.workspaces.length;
+  const status = `<div class="pair-status ${state.online ? 'ok' : ''}">${state.online ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${state.online ? `Этот ${phoneWord()} — компьютер` : 'Подключаемся…'}</b><small>${count ? `Проектов: ${count}` : 'Проектов пока нет'}${state.busy ? ` · задач идёт: ${state.busy}` : ''}</small></div></div>`;
+  const actions = `<div class="hero-actions"><button class="btn btn-grad" data-action="guide" data-device="${escapeHtml(state.deviceId)}" ${state.online ? '' : 'disabled'}>${icon('plus')} Новый проект</button><a class="btn btn-ghost" href="#/ai">${icon('folder')} К проектам</a></div><button class="text-link" data-action="phone-unlink">Выключить на этом ${phoneWord() === 'браузер' ? 'браузере' : 'телефоне'}</button>`;
+  return `<ol class="csteps">${connectStep('phone', 'Включён', status + actions)}${keep}${home}</ol>`;
+}
+
+// The page learns of the phone's agent: the connect page and the projects are drawn again when what they show moved.
+let phoneSeenState = '';
+onPhoneChange(state => {
+  const signature = `${state.linked}|${state.online}|${state.workspaces.length}|${state.busy}|${state.error}`;
+  if (signature === phoneSeenState) return;
+  const cameOnline = state.online && !phoneSeenState.split('|')[1]?.includes('true');
+  phoneSeenState = signature;
+  const current = route();
+  if (current.section !== 'ai') return;
+  if (cameOnline && online && me) refreshWorkspaces();
+  // The page opened before its own phone's agent was up: what it asked of the phone is asked again.
+  if (cameOnline && current.page === 'w' && current.extra && ai.trees.get(current.extra)?.error) loadTree(current.extra, true);
+  if ((current.page === 'connect' && connectMethod(current.extra) === 'here') || !current.page) renderKeepingInput();
+});
 
 async function ensurePairCode(force = false) {
   if (!online || !me) return;
@@ -5063,6 +5109,27 @@ function treeHtml(id) {
       : `<button class="tree-row ${ai.file?.path === entry.path ? 'active' : ''}" style="--d:${depth}" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(fileIcon(entry.path))}<span>${escapeHtml(name)}</span>${changed.has(entry.path) ? `<i class="tree-dot ${/^\?|A/.test(changed.get(entry.path)) ? 'new' : ''}" title="${/^\?|A/.test(changed.get(entry.path)) ? 'Создал ИИ в последней задаче' : 'Изменил ИИ в последней задаче'}"></i>` : ''}</button>`;
   }).join('');
   return `<label class="tree-search">${icon('search')}<input name="tree-filter" placeholder="Найти файл" value="${escapeHtml(ai.treeFilter)}" autocomplete="off" aria-label="Найти файл"></label><div class="tree">${rows || '<p class="muted-line">Пусто</p>'}${tree.truncated ? '<p class="fine">Показаны первые 4000 файлов</p>' : ''}</div>`;
+}
+
+// Files picked on this phone go into the folder; the tree is asked again.
+async function addFilesToPhone(id, input) {
+  const files = [...(input.files || [])];
+  input.value = '';
+  if (!files.length) return;
+  const folder = ai.details.get(id) || ai.workspaces.find(item => item.id === id);
+  try {
+    const added = await addPhoneFiles(folder?.key, files);
+    toast(`Добавлено файлов: ${added}`);
+    await loadTree(id, true);
+  } catch (error) { toast(error.message); }
+}
+
+// A folder of a phone: its files are added and taken off on the phone itself; elsewhere the site says where they are.
+function phoneFilesBar(detail) {
+  if (detail.device?.platform !== 'phone') return '';
+  if (!isThisPhone(detail.device.id)) return `<div class="phone-files-bar"><button class="btn btn-ghost btn-xs" data-action="open-preview" data-id="${escapeHtml(detail.id)}" ${detail.device.online ? '' : 'disabled'}>${icon('eye')} Превью</button><p class="phone-files-note">${icon('phone')} Файлы живут в браузере телефона «${escapeHtml(detail.device.name || 'Телефон')}»</p></div>`;
+  const id = escapeHtml(detail.id);
+  return `<div class="phone-files-bar"><button class="btn btn-primary btn-xs" data-action="open-preview" data-id="${id}">${icon('eye')} Превью</button><label class="btn btn-ghost btn-xs">${icon('upload')} Файлы<input type="file" multiple hidden data-phone-files="${id}"></label><label class="btn btn-ghost btn-xs">${icon('folder')} Папку<input type="file" multiple webkitdirectory hidden data-phone-files="${id}"></label><button class="btn btn-ghost btn-xs" data-action="phone-zip" data-id="${id}">${icon('download')} ZIP</button></div>`;
 }
 
 function fileViewerHtml(detail) {
@@ -5533,7 +5600,7 @@ function taskCostHtml(task) {
 function runsHtml(detail) {
   const tasks = ai.chat?.[detail.id] === 'new' ? [] : detail.tasks || [];
   if (!tasks.length) {
-    const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', 'Что изменилось в последних коммитах?'];
+    const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', ...(detail.isGit === false ? [] : ['Что изменилось в последних коммитах?'])];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
   return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
@@ -5549,17 +5616,18 @@ function renderWorkspace(id, tab = '') {
   }
   // The post tied to this folder: its players' feedback has a tab here, next to the tasks it turns into.
   const post = detail.role === 'owner' ? projects().find(item => item.workspaceId === id && isMine(item.handle)) : null;
-  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [['terminal', 'code', 'Терминал'], ['access', 'users', 'Доступ']] : [])];
+  const phoneFolder = detail.device?.platform === 'phone';
+  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ...(phoneFolder ? [] : [['changes', 'branch', 'Изменения']]), ...(detail.role === 'owner' ? [...(phoneFolder ? [] : [['terminal', 'code', 'Терминал']]), ['access', 'users', 'Доступ']] : [])];
   const active = tabs.some(([key]) => key === tab) ? tab : '';
   const base = `#/ai/w/${encodeURIComponent(id)}`;
   const tabBar = `<nav class="ws-nav" aria-label="Разделы проекта">${tabs.map(([key, iconName, label]) => `<a href="${base}${key ? `/${key}` : ''}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>${icon(iconName)}<span>${label}</span></a>`).join('')}</nav>`;
   let content;
-  if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
+  if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${phoneFilesBar(detail)}${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
   else if (active === 'terminal') content = terminalHtml(detail);
   else if (active === 'reviews') content = `<div class="ws-reviews"><a class="ws-post-link" href="#/project/${escapeHtml(post.id)}">${icon('grid')}<span><b>${escapeHtml(post.title)}</b><small>Отзывы игроков из поста: нажми на отзыв — в задачу ИИ как есть или промпт с ИИ</small></span>${icon('chevronRight')}</a>${hubFeedbackHtml(post)}</div>`;
-  else content = `${guideBannerHtml(detail)}${chatBarHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
+  else content = `${guideBannerHtml(detail)}${chatBarHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} ${detail.device?.platform === 'phone' ? 'Телефон не в сети — задача начнётся, когда на нём откроют dotop' : 'Компьютер не в сети — задача начнётся, когда агент подключится'}</p>`}${composerHtml(detail)}</div>`;
   return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
 }
 
@@ -5616,6 +5684,8 @@ function onTerminalEvent({ workspaceId, runId, chunk, done, code, cwd }) {
 // The preview opens in a new tab: the tab is opened at the tap (Safari lets only that through), its address
 // comes from the site a moment later.
 async function openPreview(workspaceId, port, page = '') {
+  const folder = ai.details.get(workspaceId) || ai.workspaces.find(item => item.id === workspaceId);
+  if (isThisPhone(folder?.device?.id)) return openPhonePreview(workspaceId, page);
   const tab = window.open('', '_blank');
   try {
     const { url } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/preview`, { ...(port ? { port: Number(port) } : {}), path: page });
@@ -5623,6 +5693,24 @@ async function openPreview(workspaceId, port, page = '') {
     else location.href = url;
   } catch (error) {
     tab?.close?.();
+    toast(error.message);
+  }
+}
+
+// The files of this phone as a site: the page that serves them must stay open and in front (Safari puts a hidden
+// page to sleep), so the preview is a layer over it, not a new tab. Every preview answer comes with «CSP: sandbox»
+// from the server: the frame has no origin of the site's, whatever the files do.
+async function openPhonePreview(workspaceId, page = '') {
+  try {
+    const { url } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/preview`, { path: page });
+    document.querySelector('.phone-preview')?.remove();
+    const layer = document.createElement('div');
+    layer.className = 'phone-preview';
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-label', 'Превью');
+    layer.innerHTML = `<div class="phone-preview-bar"><button class="icon-btn" data-action="phone-preview-close" aria-label="Закрыть">${icon('close')}</button><b>Превью</b><button class="icon-btn" data-action="phone-preview-reload" aria-label="Обновить">${icon('refresh')}</button></div><iframe title="Превью" src="${escapeHtml(url)}" allow="fullscreen; gamepad; autoplay"></iframe>`;
+    document.body.appendChild(layer);
+  } catch (error) {
     toast(error.message);
   }
 }
@@ -9226,6 +9314,33 @@ document.addEventListener('click', async event => {
     renderKeepingInput();
   }
   else if (action === 'refresh-tree') loadTree(id, true);
+  else if (action === 'phone-link') {
+    target.disabled = true;
+    try {
+      await linkPhone(apiCall, remote?.account?.id, deviceKind() === 'desktop' ? 'Браузер' : isIos() ? 'iPhone' : 'Телефон');
+      toast(`Этот ${phoneWord()} — компьютер: создай проект`);
+      await refreshWorkspaces();
+    } catch (error) { toast(error.message); }
+    renderKeepingInput();
+  } else if (action === 'phone-unlink') {
+    if (!askConfirm(`Выключить ИИ на этом ${phoneWord() === 'браузер' ? 'браузере' : 'телефоне'}? Задачи сюда приходить не будут; файлы проектов останутся в браузере — включишь снова, и они вернутся.`)) return;
+    unlinkPhone();
+    renderKeepingInput();
+  } else if (action === 'phone-zip') {
+    const detail = ai.details.get(id);
+    try {
+      const key = detail?.key || ai.workspaces.find(item => item.id === id)?.key;
+      const blob = await phoneZip(key);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `${String(detail?.name || 'project').replace(/[\\/:*?"<>|]+/g, '-')}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch (error) { toast(error.message); }
+  } else if (action === 'phone-preview-close') document.querySelector('.phone-preview')?.remove();
+  else if (action === 'phone-preview-reload') { const frame = document.querySelector('.phone-preview iframe'); if (frame) frame.src = frame.src; }
   else if (action === 'remove-share') {
     try {
       const { workspace } = await apiCall('DELETE', `/api/workspaces/${encodeURIComponent(id)}/shares/${encodeURIComponent(target.dataset.handle)}`);
@@ -9269,6 +9384,7 @@ document.addEventListener('click', async event => {
     if (!askConfirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
     try {
       const result = await apiCall('DELETE', `/api/devices/${encodeURIComponent(id)}`);
+      if (isThisPhone(id)) unlinkPhone();
       ai.details.clear();
       ai.failedAt.clear();
       ai.pairError = '';
@@ -9781,6 +9897,7 @@ document.addEventListener('change', async event => {
   if (changed?.dataset?.notify) { saveNotifyPref(changed.dataset.notify, changed.checked); return; }
   if (changed?.dataset?.setting) { toggleSetting(changed.dataset.setting, changed.checked); return; }
   if (changed?.dataset?.adminToggle) { adminSwitch(changed); return; }
+  if (changed?.dataset?.phoneFiles) { addFilesToPhone(changed.dataset.phoneFiles, changed); return; }
   if (changed?.dataset?.steamDate) { hubCall(changed.dataset.steamDate, 'steam', { releaseAt: changed.value ? new Date(`${changed.value}T12:00:00`).getTime() : 0 }, 'Дата выхода сохранена'); return; }
   if (changed?.dataset?.demoInput !== undefined) { checkDemoField(changed); return; }
   // Typed sales settle into the same «5 000» look once the field is left.
@@ -11404,7 +11521,7 @@ function guideHtml() {
   const computer = devices.length
     ? `<div class="guide-devices">${devices.map(item => `<button type="button" class="${item.id === device.id ? 'on' : ''}" data-guide-device="${escapeHtml(item.id)}" aria-pressed="${item.id === device.id}">${icon('monitor')}<span><b>${escapeHtml(item.name || 'Компьютер')}</b><small>${item.online ? 'в сети' : 'не в сети'}${item.version ? ` · агент ${escapeHtml(item.version)}` : ''}</small></span><i class="presence ${item.online ? 'on' : ''}"></i></button>`).join('')}</div>${old ? `<p class="guide-warn">${icon('refresh')}<span>Агенту на этом компьютере нужна версия ${GUIDE_AGENT}: он создаст папку проекта сам. Запусти команду подключения ещё раз — <a class="text-link inline" href="#/ai/connect">она здесь</a>.</span></p>` : device && !device.online ? `<p class="guide-warn">${icon('monitor')}<span>Компьютер не в сети. Запусти на нём агент — <code>node ~/prostim-agent.mjs</code> — и выбери его снова.</span></p>` : ''}`
     : `<p class="guide-warn">${icon('monitor')}<span>Сначала подключи компьютер — проект будет жить в папке на нём. <a class="text-link inline" href="#/ai/connect">Подключить</a></span></p>`;
-  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Дай проекту имя — dotop создаст для него папку на компьютере. ИИ сам ничего не начнёт: первую задачу напишешь, когда будешь готов.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Описание — по желанию<textarea class="field" name="idea" rows="3" maxlength="1200" placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old || !device.online ? 'disabled' : ''}>${icon('plus')} Создать проект</button><p class="guide-note">Папка появится рядом с другими: <code>${device?.box ? '~/projects/' : '~/prostim-projects/'}</code>. Описание и выбор движка попадут в README.md — ИИ прочтёт их, когда получит задачу.</p></form></div>`;
+  return `<div class="crop guide"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Новый проект</b><span></span></div><form class="form guide-form"><div class="guide-intro"><span class="ai-orb">${icon('sparkle')}</span><p>Дай проекту имя — dotop создаст для него папку ${device?.platform === 'phone' ? 'в браузере телефона' : 'на компьютере'}. ИИ сам ничего не начнёт: первую задачу напишешь, когда будешь готов.</p></div><h4 class="pt-group">Что делаем</h4>${kinds}<label class="pt-label">Название<input class="field" name="name" maxlength="60" required value="${escapeHtml(draft.name)}" placeholder="${draft.category === 'games' ? 'Например: Ровер на Марсе' : draft.category === 'apps' ? 'Например: Дневник привычек' : 'Например: Бот для заметок'}"></label><label class="pt-label">Описание — по желанию<textarea class="field" name="idea" rows="3" maxlength="1200" placeholder="${draft.category === 'games' ? 'Марсоход собирает образцы и уворачивается от пыльных бурь. Управление стрелками, уровни становятся сложнее' : 'Что делает, для кого и какая главная кнопка'}">${escapeHtml(draft.idea)}</textarea></label><h4 class="pt-group">На чём</h4>${stackChips}<h4 class="pt-group">Компьютер</h4>${computer}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${!device || old || !device.online ? 'disabled' : ''}>${icon('plus')} Создать проект</button><p class="guide-note">${device?.platform === 'phone' ? 'Файлы проекта будут в браузере телефона.' : `Папка появится рядом с другими: <code>${device?.box ? '~/projects/' : '~/prostim-projects/'}</code>.`} Описание и выбор движка попадут в README.md — ИИ прочтёт их, когда получит задачу.</p></form></div>`;
 }
 
 function openGuide(deviceId = '') {
@@ -14494,7 +14611,7 @@ function openDeviceMenu(workspaceId, point = null) {
   const device = workspace?.device;
   if (!online || !workspace || workspace.role !== 'owner' || !device?.id) return;
   const projects = ai.workspaces.filter(item => item.role === 'owner' && item.present && item.device?.id === device.id).map(item => item.name);
-  const main = `<div class="cmenu-preview"><b>${escapeHtml(device.name || 'Компьютер')}</b><p>${escapeHtml(lastSeenText(device))}${projects.length ? ` · проекты: ${escapeHtml(projects.join(', '))}` : ''}</p></div><div class="cmenu-group"><button role="menuitem" class="danger" data-action="remove-workspace" data-id="${escapeHtml(workspace.id)}">${icon('trash')}<span>Удалить проект «${escapeHtml(workspace.name || '')}»<small>${device.box ? 'Задачи, чаты и файлы на облачном ПК' : 'Задачи и чаты на сайте; файлы на компьютере останутся'}</small></span></button><button role="menuitem" class="danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">${icon('close')}<span>Отвязать «${escapeHtml(device.name || 'компьютер')}»<small>Задачи на нём остановятся. Привязать снова — во вкладке «Подключить»</small></span></button></div>`;
+  const main = `<div class="cmenu-preview"><b>${escapeHtml(device.name || 'Компьютер')}</b><p>${escapeHtml(lastSeenText(device))}${projects.length ? ` · проекты: ${escapeHtml(projects.join(', '))}` : ''}</p></div><div class="cmenu-group"><button role="menuitem" class="danger" data-action="remove-workspace" data-id="${escapeHtml(workspace.id)}">${icon('trash')}<span>Удалить проект «${escapeHtml(workspace.name || '')}»<small>${device.box ? 'Задачи, чаты и файлы на облачном ПК' : device.platform === 'phone' ? 'Задачи, чаты и файлы в браузере телефона — сначала скачай ZIP' : 'Задачи и чаты на сайте; файлы на компьютере останутся'}</small></span></button><button role="menuitem" class="danger" data-action="revoke-device" data-id="${escapeHtml(device.id)}">${icon('close')}<span>Отвязать «${escapeHtml(device.name || 'компьютер')}»<small>Задачи на нём остановятся. Привязать снова — во вкладке «Подключить»</small></span></button></div>`;
   const host = menuHost(`Компьютер «${device.name || ''}»`);
   host.panels = { main };
   host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;

@@ -1229,7 +1229,8 @@ test('site files go compressed with an ETag, and a returning browser gets 304', 
     response.on('end', () => resolve({ headers: response.headers, size: Buffer.concat(chunks).length }));
   }).on('error', reject));
   assert.equal(first.headers['content-encoding'], 'br');
-  assert.ok(first.size < 256 * 1024, `the bundle goes compressed (${first.size} bytes)`);
+  const raw = (await readFile(new URL('../src/app.js', import.meta.url))).length;
+  assert.ok(first.size < raw / 3, `the bundle goes compressed (${first.size} of ${raw} bytes)`);
   assert.match(first.headers.etag, /^"[\w-]+"$/);
   const again = await fetch(`${base}/app.js`, { headers: { 'If-None-Match': first.headers.etag } });
   assert.equal(again.status, 304, 'nothing changed: nothing sent');

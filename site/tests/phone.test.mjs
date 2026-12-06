@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// A phone as a computer (src/phone.js): the page links the browser as a device, keeps projects in IndexedDB and
+// runs the AI's loop itself, the model reached through the dotop cloud. Here the page is Node with the browser's
+// storage stood in for, against the real server and a stand-in model.
+const root = fileURLToPath(new URL('../', import.meta.url));
+const port = 5940 + Math.floor(Math.random() * 40);
+const base = `http://127.0.0.1:${port}`;
+
+// IndexedDB as far as phone.js uses it: stores of records by key, ranges of keys, transactions that complete.
+function fakeIndexedDb() {
+  const databases = new Map();
+  const later = fn => setTimeout(fn, 0);
+  class Range { constructor(lower, upper) { this.lower = lower; this.upper = upper; } includes(key) { return key >= this.lower && key <= this.upper; } }
+  globalThis.IDBKeyRange = { bound: (lower, upper) => new Range(lower, upper) };
+  const done = value => ({ result: value });
+  return {
+    open(name) {
+      const request = {};
+      later(() => {
+        let stores = databases.get(name);
+        const fresh = !stores;
+        if (fresh) { stores = new Map(); databases.set(name, stores); }
+        request.result = {
+          objectStoreNames: { contains: store => stores.has(store) },
+          createObjectStore: store => stores.set(store, new Map()),
+          transaction(storeName) {
+            const data = stores.get(storeName);
+            const transaction = {
+              objectStore: () => ({
+                get: key => done(data.get(key)),
+                put: (value, key) => { data.set(key, value); return done(key); },
+                delete: key => { for (const known of [...data.keys()]) if (key instanceof Range ? key.includes(known) : known === key) data.delete(known); return done(undefined); },
+                getAll: range => done([...data.entries()].filter(([key]) => !range || range.includes(key)).sort(([left], [right]) => left.localeCompare(right)).map(([, value]) => value))
+              })
+            };
+            later(() => transaction.oncomplete?.());
+            return transaction;
+          }
+        };
+        if (fresh) request.onupgradeneeded?.();
+        request.onsuccess?.();
+      });
+      return request;
+    }
+  };
+}
+
+// The page's globals: its storage, its document, fetch on the site's own origin.
+const memory = new Map();
+globalThis.indexedDB = fakeIndexedDb();
+globalThis.localStorage = { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, String(value)), removeItem: key => memory.delete(key) };
+globalThis.document = { visibilityState: 'visible', addEventListener() {} };
+const realFetch = globalThis.fetch;
+globalThis.fetch = (url, options) => realFetch(typeof url === 'string' && url.startsWith('/') ? `${base}${url}` : url, options);
+
+const phone = await import('../src/phone.js');
+
+// A stand-in for an OpenAI-compatible service, answering chat calls from a script.
+function fakeProvider(answer) {
+  const calls = [];
+  const server = http.createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+    calls.push({ url: request.url, body });
+    if (request.url.endsWith('/models')) {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ data: [{ id: 'mock-coder' }] }));
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const event of answer(body)) response.write(`data: ${JSON.stringify(event)}\n\n`);
+    response.end('data: [DONE]\n\n');
+  });
+  return { server, calls };
+}
+
+function client() {
+  let cookie = '';
+  const call = async (method, url, body) => {
+    const response = await realFetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  };
+  // What the page's apiCall is: the answer, or the server's error as an exception.
+  call.api = async (method, url, body) => { const answer = await call(method, url, body); if (answer.status >= 400) throw new Error(answer.body.error || `HTTP ${answer.status}`); return answer.body; };
+  return call;
+}
+
+const until = async (check, label, tries = 150) => {
+  for (let attempt = 0; attempt < tries; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 200)); }
+  throw new Error(`timed out: ${label}`);
+};
+
+test('paths stay inside the project; the conversation takes Claude\'s shape', () => {
+  assert.equal(phone.phoneCleanPath('./src//game.js'), 'src/game.js');
+  assert.equal(phone.phoneCleanPath('\\docs\\a.md'), 'docs/a.md');
+  assert.throws(() => phone.phoneCleanPath('../secret'), /за папку проекта/);
+  assert.throws(() => phone.phoneCleanPath('a/../../b'), /за папку проекта/);
+  const shaped = phone.phoneToAnthropic([
+    { role: 'system', content: 'правила' },
+    { role: 'user', content: 'сделай' },
+    { role: 'assistant', content: 'Смотрю', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.js"}' } }, { id: 'c2', type: 'function', function: { name: 'list_files', arguments: '' } }] },
+    { role: 'tool', tool_call_id: 'c1', content: 'код' },
+    { role: 'tool', tool_call_id: 'c2', content: 'a.js' },
+    { role: 'user', content: 'Сообщение человека, пока ты работаешь: быстрее' },
+    { role: 'assistant', content: 'Готово' }
+  ]);
+  assert.equal(shaped.system, 'правила');
+  assert.deepEqual(shaped.messages.map(item => item.role), ['user', 'assistant', 'user', 'assistant'], 'one side in a row is one message');
+  assert.deepEqual(shaped.messages[1].content[1], { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.js' } });
+  assert.deepEqual(shaped.messages[2].content.map(block => block.type), ['tool_result', 'tool_result', 'text'], 'the results and the message heard meanwhile go together');
+});
+
+test('the phone is a computer: linked from the page, a project in the browser, the AI\'s task, files, preview, ZIP', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-phone-'));
+  const page = `<!doctype html><title>Ровер</title><link rel="stylesheet" href="style.css"><h1>Ровер</h1>`;
+  const provider = fakeProvider(body => {
+    const tools = body.messages.filter(message => message.role === 'tool').length;
+    if (tools === 0) return [{ choices: [{ index: 0, delta: { content: 'Пишу страницу.', tool_calls: [{ index: 0, id: 'w1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'index.html', content: page }) } }, { index: 1, id: 'w2', type: 'function', function: { name: 'write_file', arguments: '{"path":"style.css","content":"h1{color:red}"}' } }] }, finish_reason: 'tool_calls' }] }];
+    if (tools === 2) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'e1', type: 'function', function: { name: 'edit_file', arguments: JSON.stringify({ path: 'style.css', old_string: 'red', new_string: 'orange' }) } }, { index: 1, id: 'l1', type: 'function', function: { name: 'list_files', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }];
+    return [{ choices: [{ index: 0, delta: { content: 'Готово: страница игры в index.html.' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 900, completion_tokens: 40 } }];
+  });
+  provider.server.listen(0, '127.0.0.1');
+  await once(provider.server, 'listening');
+  const providerPort = provider.server.address().port;
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '', CLOUD_CUSTOM_BASE_LOCAL: '1' }, stdio: 'ignore' });
+  try {
+    await until(async () => { try { return (await realFetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
+    const owner = client();
+    assert.equal((await owner('POST', '/api/auth/register', { handle: 'pocket', name: 'Карман', password: 'secret12' })).status, 200);
+    const boot = (await owner('GET', '/api/bootstrap')).body;
+    assert.ok(boot.account.id, 'the page knows whose phone it turns on');
+    assert.equal((await owner('POST', '/api/cloud/keys/custom', { key: 'my-key-1234567890abcdef', base: `http://127.0.0.1:${providerPort}/v1` })).status, 200);
+
+    // The code sandbox comes with a sandbox of its own: no origin, nothing of the account.
+    const runner = await realFetch(`${base}/runner.html`);
+    assert.equal(runner.status, 200);
+    assert.match(runner.headers.get('content-security-policy'), /^sandbox allow-scripts;/);
+    assert.equal(runner.headers.get('x-frame-options'), null, 'the page may put it in a frame');
+
+    const deviceId = await phone.linkPhone(owner.api, boot.account.id, 'iPhone');
+    await until(() => phone.phoneState().online, 'phone online');
+    assert.equal(phone.isThisPhone(deviceId), true);
+    assert.equal(JSON.parse(localStorage.getItem(phone.PHONE_KEY))[boot.account.id].deviceId, deviceId, 'the link is kept for this account');
+
+    // «Новый проект» on the phone: the folder is made in the browser, with its README.
+    const made = await owner('POST', `/api/devices/${deviceId}/projects`, { name: 'Ровер', idea: 'Марсоход собирает образцы', category: 'games' });
+    assert.equal(made.status, 200, JSON.stringify(made.body));
+    const workspaceId = made.body.workspaceId;
+    const view = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace;
+    assert.equal(view.device.platform, 'phone');
+    assert.ok(view.key, 'the owner\'s page finds the folder in its browser by its key');
+    assert.equal(view.isGit, false);
+    const custom = view.device.engines.find(item => item.id === 'cloud-custom');
+    assert.equal(custom?.ok, true, JSON.stringify(view.device.engines));
+    assert.equal(view.device.engines.some(item => item.outdated), false, 'no «update the agent» on a phone');
+    const tree = (await owner('GET', `/api/workspaces/${workspaceId}/tree`)).body;
+    assert.deepEqual(tree.entries.map(entry => entry.path), ['README.md']);
+    const readme = (await owner('GET', `/api/workspaces/${workspaceId}/file?path=README.md`)).body;
+    assert.match(readme.content, /^# Ровер\n\nМарсоход собирает образцы/);
+
+    // The AI's task: the model is asked through the cloud, its tools change the files in the browser.
+    const sent = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай страницу игры', mode: 'edit', engine: 'cloud-custom', model: 'mock-coder' });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    const finished = await until(async () => {
+      const found = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace?.tasks?.find(item => item.id === sent.body.task.id);
+      return ['done', 'error', 'interrupted'].includes(found?.status) ? found : null;
+    }, 'task finished');
+    assert.equal(finished.status, 'done', JSON.stringify(finished.events?.slice(-3)));
+    const kinds = finished.events.map(event => event.tool ? `${event.kind}:${event.tool}` : event.kind);
+    for (const kind of ['start', 'text', 'tool:write', 'tool_result', 'tool:edit', 'tool:read', 'done']) assert.ok(kinds.includes(kind), `${kind} in ${kinds.join(', ')}`);
+    assert.match(finished.events.find(event => event.kind === 'done').text, /Готово: страница игры/);
+    const chat = provider.calls.filter(item => item.url === '/v1/chat/completions');
+    assert.equal(chat.length, 3);
+    assert.equal(chat[0].body.model, 'mock-coder');
+    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'delete_file', 'run_js', 'run_python', 'ask_user', 'todo']);
+    assert.match(chat[0].body.messages[0].content, /на телефоне человека/);
+    assert.match(chat[2].body.messages.find(message => message.tool_call_id === 'l1').content, /index\.html \(\d+ Б\)/, 'the list shows the file just written');
+    const css = (await owner('GET', `/api/workspaces/${workspaceId}/file?path=style.css`)).body;
+    assert.equal(css.content, 'h1{color:orange}');
+
+    // The person edits a file from the site: the hash guards against a newer one on the phone.
+    assert.equal((await owner('PUT', `/api/workspaces/${workspaceId}/file`, { path: 'style.css', content: 'h1{color:blue}', baseHash: css.hash })).status, 200);
+    const stale = await owner('PUT', `/api/workspaces/${workspaceId}/file`, { path: 'style.css', content: 'h1{color:green}', baseHash: css.hash });
+    assert.notEqual(stale.status, 200, 'an edit from an old copy is refused');
+
+    // The folder as a site: the page, its style by a root path, a folder without its slash.
+    const { url } = (await owner('POST', `/api/workspaces/${workspaceId}/preview`, {})).body;
+    const html = await realFetch(`${base}${url}`);
+    assert.equal(html.status, 200);
+    assert.match(await html.text(), /<h1>Ровер<\/h1>/);
+    assert.match(html.headers.get('content-security-policy'), /^sandbox/);
+    const style = await realFetch(`${base}${url}style.css`);
+    assert.equal(await style.text(), 'h1{color:blue}');
+    assert.match(style.headers.get('content-type'), /text\/css/);
+    assert.equal((await realFetch(`${base}${url}.prostim/x`)).status, 404, 'hidden files stay closed');
+    assert.equal((await owner('POST', `/api/workspaces/${workspaceId}/preview`, { port: 3000 })).status, 409, 'a phone has no servers');
+
+    // Files from the phone and the project as a ZIP.
+    assert.equal(await phone.addPhoneFiles(view.key, [new File(['{"level":1}'], 'level.json', { type: 'application/json' })]), 1);
+    const zip = new Uint8Array(await (await phone.phoneZip(view.key)).arrayBuffer());
+    assert.deepEqual([...zip.slice(0, 4)], [0x50, 0x4b, 0x03, 0x04], 'a ZIP');
+    const names = new TextDecoder().decode(zip);
+    for (const name of ['README.md', 'index.html', 'style.css', 'level.json']) assert.ok(names.includes(name), name);
+
+    // Removed from dotop: on a phone its files go with it.
+    assert.equal((await owner('POST', `/api/workspaces/${workspaceId}/remove`, {})).status, 200);
+    assert.equal((await (await phone.phoneZip(view.key)).arrayBuffer()).byteLength, 22, 'nothing left but an empty archive');
+
+    // Off on this phone: the agent stops; the link is forgotten here, the device stays for the next time.
+    phone.unlinkPhone();
+    assert.equal(phone.phoneState().linked, false);
+    assert.equal(JSON.parse(localStorage.getItem(phone.PHONE_KEY))[boot.account.id], undefined);
+    const offline = await until(async () => { const answer = await owner('POST', `/api/devices/${deviceId}/projects`, { name: 'Ещё' }); return answer.status === 409 ? answer : null; }, 'phone offline');
+    assert.equal(offline.body.error, 'Телефон «iPhone» не в сети — открой на нём dotop');
+
+    // Three phones at most; the same phone turned on again is not a new one.
+    for (let index = 0; index < 2; index += 1) assert.equal((await owner('POST', '/api/devices/phone', { name: 'Планшет' })).status, 200);
+    assert.equal((await owner('POST', '/api/devices/phone', { name: 'Лишний' })).status, 403);
+    const again = await owner('POST', '/api/devices/phone', { name: 'iPhone', deviceId });
+    assert.equal(again.body.deviceId, deviceId);
+  } finally {
+    phone.stopPhone();
+    server.kill();
+    provider.server.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

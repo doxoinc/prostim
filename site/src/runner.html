@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>dotop · код телефона</title>
+<script>
+// Runs the code the AI of a phone writes (src/phone.js asks by postMessage). The server sends this page with
+// «CSP: sandbox»: it has an origin of its own, so the code reaches neither the person's account nor the page.
+// The code runs in a worker, which is stopped when it takes too long. JavaScript gets the project's text
+// files; Python (Pyodide, from its CDN) finds them in its working folder. Files the code writes go back.
+const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.3/full/';
+const WORKER = `
+const load = typeof importScripts === 'function' ? async url => importScripts(url) : url => new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = url; script.onload = resolve; script.onerror = () => reject(new Error('Python не загрузился')); document.head.appendChild(script); });
+let pyodide = null;
+let out = [];
+const write = text => { out.push(String(text)); if (out.length > 4000) out = out.slice(-2000); };
+const show = value => { if (typeof value === 'string') return value; try { return JSON.stringify(value, null, 2) ?? String(value); } catch { return String(value); } };
+function walk(FS, dir, base, found) {
+  for (const name of FS.readdir(dir)) {
+    if (name === '.' || name === '..') continue;
+    const full = dir + '/' + name;
+    const relative = base ? base + '/' + name : name;
+    const stat = FS.stat(full);
+    if (FS.isDir(stat.mode)) walk(FS, full, relative, found);
+    else if (stat.size <= 8 * 1024 * 1024) found.push(relative);
+  }
+  return found;
+}
+function packed(bytes) {
+  if (!bytes.subarray(0, 8000).includes(0)) { try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) }; } catch {} }
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 0x8000));
+  return { base64: btoa(binary) };
+}
+self.onmessage = async ({ data: job }) => {
+  out = [];
+  const changed = {};
+  try {
+    if (job.lang === 'python') {
+      if (!pyodide) {
+        write('… загружаю Python (один раз, около 10 МБ)\\n');
+        await load(job.base + 'pyodide.js');
+        pyodide = await loadPyodide({ indexURL: job.base });
+        out = [];
+      }
+      pyodide.setStdout({ batched: line => write(line + '\\n') });
+      pyodide.setStderr({ batched: line => write(line + '\\n') });
+      const FS = pyodide.FS;
+      try { FS.chdir('/'); pyodide.runPython('import shutil, os\\nif os.path.isdir("/project"): shutil.rmtree("/project")'); } catch {}
+      FS.mkdirTree('/project');
+      for (const [file, text] of Object.entries(job.files)) {
+        const full = '/project/' + file;
+        FS.mkdirTree(full.slice(0, full.lastIndexOf('/')));
+        FS.writeFile(full, text);
+      }
+      FS.chdir('/project');
+      await pyodide.loadPackagesFromImports(job.code, { messageCallback: () => {}, errorCallback: () => {} }).catch(() => {});
+      const value = await pyodide.runPythonAsync(job.code);
+      if (value !== undefined && value !== null) write(show(value?.toJs ? value.toJs() : value) + '\\n');
+      for (const file of walk(FS, '/project', '', [])) {
+        if (file.split('/').some(part => part === '__pycache__')) continue;
+        const now = packed(FS.readFile('/project/' + file));
+        if (now.text === undefined || now.text !== job.files[file]) changed[file] = now;
+      }
+    } else {
+      const files = { ...job.files };
+      const log = (...parts) => write(parts.map(show).join(' ') + '\\n');
+      const sandboxConsole = { log, info: log, warn: log, error: log, debug: log };
+      const readFile = file => { if (!(file in files)) throw new Error('Нет файла ' + file); return files[file]; };
+      const writeFile = (file, text) => { files[file] = String(text); changed[file] = { text: String(text) }; };
+      const listFiles = () => Object.keys(files);
+      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+      const run = new AsyncFunction('console', 'readFile', 'writeFile', 'listFiles', job.code);
+      const value = await run(sandboxConsole, readFile, writeFile, listFiles);
+      if (value !== undefined) write(show(value) + '\\n');
+    }
+    postMessage({ ok: true, output: out.join(''), files: changed });
+  } catch (error) {
+    postMessage({ ok: false, output: out.join('') + (error && error.message ? error.message : String(error)), files: changed });
+  }
+};
+`;
+const source = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' }));
+let worker = null;
+let busy = null;
+// A browser that gives a sandboxed frame no workers: the same code runs in this frame. An endless loop then
+// cannot be stopped here — the page that asked removes the frame (src/phone.js).
+function inline() {
+  const scope = { onmessage: null, terminate() {}, postMessage(job) { setTimeout(() => scope.onmessage?.({ data: job }), 0); } };
+  const runner = { onmessage: null, onerror: null, terminate() {}, postMessage: job => scope.postMessage(job) };
+  new Function('self', 'postMessage', WORKER)(scope, data => runner.onmessage?.({ data }));
+  return runner;
+}
+let noWorkers = false;
+let worked = false;
+function fresh() {
+  worker?.terminate();
+  worked = false;
+  if (!noWorkers) { try { worker = new Worker(source); return; } catch { noWorkers = true; } }
+  worker = inline();
+}
+addEventListener('message', event => {
+  if (event.source !== parent) return;
+  const job = event.data || {};
+  if (!job.id) return;
+  if (busy) { parent.postMessage({ id: job.id, ok: false, output: 'Другой код ещё работает', files: {} }, '*'); return; }
+  if (!worker) fresh();
+  const limit = Math.min(Math.max(Number(job.timeout) || 60000, 1000), 10 * 60 * 1000);
+  busy = job.id;
+  let timer = null;
+  const done = answer => {
+    clearTimeout(timer);
+    worker.onmessage = null;
+    worker.onerror = null;
+    busy = null;
+    parent.postMessage({ id: job.id, ...answer }, '*');
+  };
+  const start = () => {
+    // Too long (an endless loop): the worker is stopped; Python loads again next time.
+    timer = setTimeout(() => { fresh(); done({ ok: false, output: `Код шёл дольше ${Math.round(limit / 1000)} с и остановлен`, files: {} }); }, limit);
+    worker.onmessage = ({ data }) => { worked = true; done(data); };
+    worker.onerror = error => {
+      error.preventDefault?.();
+      // A worker that never answered was refused by the browser: the code runs in the frame instead.
+      if (!worked && !noWorkers) { clearTimeout(timer); noWorkers = true; fresh(); start(); return; }
+      fresh();
+      done({ ok: false, output: error.message || 'Ошибка кода', files: {} });
+    };
+    worker.postMessage({ lang: job.lang === 'python' ? 'python' : 'js', code: String(job.code || ''), files: job.files || {}, base: PYODIDE });
+  };
+  start();
+});
+parent.postMessage({ ready: true }, '*');
+</script>
+</html>
