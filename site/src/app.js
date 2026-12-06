@@ -5495,7 +5495,12 @@ function turnExtrasHtml(task, detail) {
   const ready = changed > 0 && !published;
   const why = published ? 'Результат этой задачи уже в обновлениях поста' : 'Задача не изменила ни одного файла — публиковать пока нечего';
   const publish = linked && task.status === 'done' && !(task.autoPublish && published) ? `${task.purpose === 'demo' && task.demoUrl && task.demoUrl !== linked.demo ? `<button class="btn btn-grad btn-sm turn-publish" data-action="demo-apply" data-id="${escapeHtml(linked.id)}" data-url="${escapeHtml(task.demoUrl)}">${icon('play')} Поставить веб-демо в пост</button>` : ''}<button class="btn btn-ghost btn-sm turn-publish ${ready ? '' : 'idle'}" data-action="task-to-update" data-id="${escapeHtml(task.id)}" data-project="${escapeHtml(linked.id)}" ${ready ? '' : `disabled aria-disabled="true" title="${escapeHtml(why)}"`}>${icon(published ? 'check' : 'send')}<span>${published ? `Уже в обновлениях «${escapeHtml(linked.title)}»` : `Опубликовать как обновление «${escapeHtml(linked.title)}»`}</span></button>${ready ? '' : `<small class="turn-publish-why">${escapeHtml(why)}</small>`}` : '';
-  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
+  // «Анализ» ended with a plan: one tap runs it in the same chat, in «Правки» (or the mode chosen, if it changes files).
+  const last = (detail.tasks || []).filter(item => item.chatId === task.chatId).at(-1);
+  const modes = allowedModes(detail);
+  const plan = task.mode === 'read' && task.status === 'done' && last?.id === task.id && canRun(detail) && (modes.includes('edit') || modes.includes('full'))
+    ? `<button class="btn btn-primary btn-sm turn-plan" data-action="run-plan" data-id="${escapeHtml(detail.id)}" data-chat="${escapeHtml(task.chatId || task.id)}">${icon('play')} Выполнить план</button>` : '';
+  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${plan}${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
 }
 
 function taskCostHtml(task) {
@@ -5518,7 +5523,7 @@ function runsHtml(detail) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', 'Что изменилось в последних коммитах?'];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -5593,6 +5598,12 @@ const openedFor = taskId => ai.opened?.[taskId] || {};
 const pageEnd = () => Math.max(0, (document.documentElement?.scrollHeight || document.body?.scrollHeight || 0) - (window.innerHeight || 0));
 const distanceToEnd = () => pageEnd() - (window.scrollY || 0);
 
+// Who answers the AI's questions in a task: a command or a tool only the owner allows, a question the author too.
+function answerRights(task, detail) {
+  const owner = detail?.role === 'owner';
+  return { answer: { tool: owner, question: owner || isMine(task.handle) }, me: myHandle() };
+}
+
 function rememberRun(task, blocks) {
   for (const block of blocks) runCache.set(`${task.id}|${block.key}`, block.html);
   runCache.set(`${task.id}|tail`, runTailHtml(task));
@@ -5654,7 +5665,7 @@ function patchRun(task, detail) {
   const steps = card?.querySelector?.('.run-steps');
   if (!steps?.children || !steps.insertAdjacentHTML) return false;
   const anchor = chatView.stick ? null : chatAnchor();
-  const blocks = runBlocks(task, openedFor(task.id));
+  const blocks = runBlocks(task, openedFor(task.id), answerRights(task, detail));
   card.className = `run ${task.status}`;
   card.querySelector('.run-head')?.replaceWith?.(htmlElement(runHeadHtml(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })));
   const existing = new Map([...steps.children].map(element => [element.dataset?.key, element]));
@@ -6415,6 +6426,21 @@ async function submitTask(form) {
   stopDictation();
   try {
     const files = ai.attachments[id] || [];
+    // While a task of this chat works, a message without files goes to it: the AI hears it at its next step.
+    // If the program cannot hear it now, it becomes the chat's next task.
+    const running = !fresh && !files.length && (detail.tasks || []).filter(task => task.chatId === detail.chat && task.status === 'running' && (detail.role === 'owner' || isMine(task.handle))).at(-1);
+    if (running) {
+      const heard = await apiCall('POST', `/api/tasks/${encodeURIComponent(running.id)}/say`, { text: prompt }).catch(() => null);
+      if (heard?.accepted) {
+        ai.draft = '';
+        ai.sending = false;
+        renderKeepingInput();
+        const field = document.querySelector('[name="task-prompt"]');
+        if (field) field.value = '';
+        scrollRunsToEnd(true);
+        return;
+      }
+    }
     await Promise.all(files.filter(item => item.task).map(item => item.task));
     if (files.some(item => item.status === 'error')) throw new Error('Убери файлы с ошибкой');
     const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
@@ -8986,6 +9012,27 @@ document.addEventListener('click', async event => {
     ai.draft = target.dataset.text || '';
     const field = document.querySelector('[name="task-prompt"]');
     if (field) { field.value = ai.draft; field.focus?.(); }
+  } else if (action === 'ask-allow') {
+    target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = true; });
+    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(target.dataset.task)}/asks/${encodeURIComponent(target.dataset.ask)}`, { allow: target.dataset.allow === '1', always: target.dataset.always === '1' }); } catch (error) { toast(error.message); target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = false; }); }
+  } else if (action === 'run-plan') {
+    const detail = ai.details.get(id);
+    if (!detail || ai.sending) return;
+    const modes = allowedModes(detail);
+    const mode = ai.mode !== 'read' && modes.includes(ai.mode) ? ai.mode : modes.includes('edit') ? 'edit' : 'full';
+    const engines = (detail.device?.engines || []).filter(engine => engine.ok);
+    const engine = ai.engine[id] || engines[0]?.id || 'demo';
+    ai.sending = true;
+    target.disabled = true;
+    try {
+      const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt: 'Выполни план, который ты предложил.', mode, engine, chatId: target.dataset.chat });
+      ai.mode = mode;
+      joinChat(detail, task);
+      if (!detail.tasks.some(item => item.id === task.id)) detail.tasks.push(task);
+      ai.sending = false;
+      render();
+      scrollRunsToEnd();
+    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message); }
   } else if (action === 'cancel-task') {
     target.disabled = true;
     try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message); target.disabled = false; }
@@ -9424,6 +9471,19 @@ document.addEventListener('submit', async event => {
       toast('Спасибо, оценка сохранена');
     } catch (error) { toast(error.message); }
   } else if (form.id === 'task-form') await submitTask(form);
+  else if (form.dataset?.askForm) {
+    // The answers by question: the chosen options, or one's own words.
+    const answers = {};
+    form.querySelectorAll('.ask-q').forEach((fieldset, at) => {
+      const own = String(data.get(`q${at}-own`) || '').trim();
+      const picked = data.getAll(`q${at}`).map(String).filter(Boolean);
+      const reply = own || picked.join(', ');
+      if (reply) answers[fieldset.dataset.question] = reply;
+    });
+    if (!Object.keys(answers).length) { toast('Выбери вариант или напиши ответ'); return; }
+    if (submit) submit.disabled = true;
+    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(form.dataset.task)}/asks/${encodeURIComponent(form.dataset.askForm)}`, { answers }); } catch (error) { toast(error.message); if (submit) submit.disabled = false; }
+  }
   else if (form.id === 'sign-in-form') {
     // The code from claude.ai goes to Claude Code inside the cloud computer; the server does not keep it.
     ai.signInSending = true;
@@ -12530,7 +12590,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell' };
+const noticeIcons = { 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;

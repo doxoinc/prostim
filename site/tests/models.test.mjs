@@ -172,7 +172,7 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     assert.equal(chat.length, 3);
     assert.equal(chat[0].auth, 'Bearer local-secret');
     assert.equal(chat[0].body.model, 'mock-coder');
-    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'task'], 'no commands in the «Правки» mode');
+    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'ask_user', 'task'], 'no commands in the «Правки» mode on a computer that closes them');
     assert.match(chat[0].body.messages[0].content, /\.prostim\/update\.json/, 'the model is told how to publish an update');
     assert.match(chat[0].body.messages[0].content, /«Прыгалка»/, 'and which post the folder belongs to');
     assert.equal(chat[1].body.messages.at(-1).role, 'tool');
@@ -202,4 +202,58 @@ test('Gemini keys of both kinds are taken: the new «AQ.Ab…» with dots and th
   assert.equal(looksLikeKey('gemini', `AQ.Ab8RN6L${'x'.repeat(43)}`), true, 'a new AI Studio key, 53 characters');
   assert.equal(looksLikeKey('gemini', `AIzaSyD${'x_-'.repeat(11)}abc`), true, 'an older key');
   for (const wrong of ['', 'AQ.short', 'sk-123456789012345678901234567890', `AQ.Ab ${'x'.repeat(40)}`]) assert.equal(looksLikeKey('gemini', wrong), false, wrong);
+});
+
+test('own loop in «Правки» on a computer that allows commands: a command waits for the owner\'s yes, a message added meanwhile reaches the model', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-ask-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dotop-ask-home-'));
+  const folder = path.join(home, 'tool');
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, 'README.md'), '# Tool\n');
+  const provider = fakeProvider(body => {
+    const tools = body.messages.filter(message => message.role === 'tool').length;
+    if (tools === 0) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'r1', type: 'function', function: { name: 'run_command', arguments: JSON.stringify({ command: 'echo made > out.txt', description: 'Записать файл' }) } }] }, finish_reason: 'tool_calls' }] }];
+    return [{ choices: [{ index: 0, delta: { content: 'Готово.' }, finish_reason: 'stop' }] }];
+  });
+  const providerPort = await listen(provider.server);
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', CLOUD_ANTHROPIC_API_KEY: '', CLOUD_OPENAI_API_KEY: '' }, stdio: 'ignore' });
+  let agent;
+  try {
+    await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 'server');
+    const author = client();
+    await author('POST', '/api/auth/register', { handle: 'asker', name: 'Автор', password: 'secret12' });
+    const { code } = (await author('POST', '/api/devices/pair-code')).body;
+    const claim = await fetch(`${base}/api/agent/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: 'Mac' }) }).then(response => response.json());
+    const configFile = path.join(home, '.prostim', 'agent.json');
+    await mkdir(path.dirname(configFile), { recursive: true });
+    await writeFile(configFile, JSON.stringify({ server: base, token: claim.token, deviceId: claim.deviceId, owner: claim.owner, workspaces: [] }));
+    agent = spawn(process.execPath, [path.join(root, 'agent/prostim-agent.mjs'), '--dir', folder, '--allow', 'full', '--model-api', `http://127.0.0.1:${providerPort}/v1`, '--model', 'mock-coder'], { env: { ...process.env, HOME: home, PROSTIM_AGENT_CONFIG: configFile, PROSTIM_NO_UPDATE: '1', OLLAMA_HOST: 'http://127.0.0.1:9' }, stdio: 'ignore' });
+    const workspace = await until(async () => (await author('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'tool'), 'agent online');
+    const task = (await author('POST', `/api/workspaces/${workspace.id}/tasks`, { prompt: 'Запиши файл', mode: 'edit', engine: 'api', model: 'mock-coder' })).body.task;
+    const view = async () => (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace.tasks.find(item => item.id === task.id);
+    const ask = await until(async () => (await view())?.events?.find(event => event.kind === 'ask'), 'the agent asks');
+    assert.equal(ask.type, 'tool');
+    assert.equal(ask.command, 'echo made > out.txt');
+    assert.equal(ask.text, 'Записать файл');
+    await assert.rejects(readFile(path.join(folder, 'out.txt')), 'nothing runs before the yes');
+    const heard = await author('POST', `/api/tasks/${task.id}/say`, { text: 'И напиши итог одной строкой' });
+    assert.equal(heard.body.accepted, true, 'the own loop hears a message while it works');
+    assert.equal((await author('POST', `/api/tasks/${task.id}/asks/${ask.id}`, { allow: true })).status, 200);
+    const done = await until(async () => { const found = await view(); return ['done', 'error'].includes(found?.status) ? found : null; }, 'task finished');
+    assert.equal(done.status, 'done', JSON.stringify(done.events.slice(-3)));
+    assert.equal((await readFile(path.join(folder, 'out.txt'), 'utf8')).trim(), 'made');
+    assert.ok(done.events.some(event => event.kind === 'answer' && event.allow === true));
+    assert.ok(done.events.some(event => event.kind === 'user' && event.text === 'И напиши итог одной строкой'));
+    const chat = provider.calls.filter(item => item.url === '/v1/chat/completions');
+    assert.ok(chat[0].body.tools.some(item => item.function.name === 'run_command'), '«Правки» on a computer that allows commands offers them with a yes');
+    assert.ok(chat.at(-1).body.messages.some(message => message.role === 'user' && /И напиши итог одной строкой/.test(message.content)), 'the model got the added message');
+    assert.equal((await author('POST', `/api/tasks/${task.id}/asks/${ask.id}`, { allow: false })).status, 409, 'an answered question stays answered');
+  } finally {
+    agent?.kill('SIGTERM');
+    server.kill();
+    provider.server.close();
+    await once(server, 'exit').catch(() => {});
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
+  }
 });

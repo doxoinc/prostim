@@ -654,7 +654,11 @@ function deliverTask(task) {
 
 function updateTask(task, patch, events = []) {
   const finishing = patch.status === 'done' && task.status !== 'done';
-  if (patch.status && !['waiting', 'sent', 'queued', 'running'].includes(patch.status)) taskDrafts.delete(task.id);
+  if (patch.status && !['waiting', 'sent', 'queued', 'running'].includes(patch.status)) {
+    taskDrafts.delete(task.id);
+    // A question nobody answered closes with the task: the agent waiting for it hears so.
+    queueMicrotask(() => { for (const id of Object.keys(task.asks || {})) wakeAsk(id, null); });
+  }
   Object.assign(task, patch);
   if (finishing && task.projectId && !task.doneNotified) {
     task.doneNotified = true;
@@ -4657,6 +4661,105 @@ function createTask(user, workspaceId, body, extra = {}) {
   for (const old of ids.slice(0, Math.max(0, ids.length - keep))) delete D.tasks[old];
   return { ...taskSummary(task), events: task.events };
 }
+
+/* Questions of the AI to the person: may it run this command, which way to go. The agent asks, the chat shows
+   the question and a push goes out; the person answers on the site. The agent waits for the answer by asking
+   again: each request is held up to 20 seconds. */
+
+const askWaiters = new Map();
+const activeTask = task => ['waiting', 'sent', 'queued', 'running'].includes(task?.status);
+
+function wakeAsk(id, answer) {
+  for (const resolve of askWaiters.get(id) || []) resolve(answer);
+  askWaiters.delete(id);
+}
+
+function cleanQuestions(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 4).map(item => ({
+    question: cleanText(item?.question, 600),
+    header: cleanText(item?.header, 40),
+    multiSelect: item?.multiSelect === true,
+    options: (Array.isArray(item?.options) ? item.options : []).slice(0, 6).map(option => ({ label: cleanText(option?.label, 120), description: cleanText(option?.description, 300) })).filter(option => option.label)
+  })).filter(item => item.question);
+}
+
+function agentTask(device, id) {
+  if (!device) fail(401, 'Устройство не привязано');
+  const task = D.tasks[String(id || '')];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  return task;
+}
+
+on('POST', '/api/agent/tasks/:id/asks', async ({ device, params, body }) => {
+  const task = agentTask(device, params.id);
+  if (!activeTask(task)) fail(409, 'Задача уже закончилась');
+  if (Object.values(task.asks || {}).filter(item => !item.answer).length >= 6) fail(429, 'Слишком много вопросов сразу');
+  const id = `q-${randomUUID().slice(0, 10)}`;
+  const type = body.kind === 'question' ? 'question' : 'tool';
+  const ask = type === 'question'
+    ? { questions: cleanQuestions(body.questions) }
+    : { tool: cleanText(body.tool, 60), command: clip(String(body.command || ''), 1500), text: cleanText(body.text, 300), path: cleanText(body.path, 300) };
+  if (type === 'question' && !ask.questions.length) fail(400, 'Пустой вопрос');
+  task.asks = { ...(task.asks || {}), [id]: { type, at: Date.now() } };
+  updateTask(task, {}, [{ kind: 'ask', id, type, ...ask, t: Date.now() }]);
+  const project = D.projects.find(item => item.workspaceId === task.workspaceId && item.ownerId === task.userId);
+  notifier.notify(task.userId, { type: 'task-ask', actorId: 'prostim', projectId: project?.id || '', snippet: type === 'question' ? ask.questions[0].question : ask.command || ask.text || ask.tool, url: `/#/ai/w/${task.workspaceId}` });
+  return { id };
+});
+
+on('GET', '/api/agent/tasks/:id/asks/:ask', async ({ device, params }) => {
+  const task = agentTask(device, params.id);
+  const entry = task.asks?.[params.ask] || fail(404, 'Вопрос не найден');
+  if (entry.answer) return { answer: entry.answer };
+  if (!activeTask(task)) return { closed: true };
+  const answer = await new Promise(resolve => {
+    const waiting = askWaiters.get(params.ask) || new Set();
+    askWaiters.set(params.ask, waiting);
+    const done = value => { clearTimeout(timer); waiting.delete(done); resolve(value); };
+    const timer = setTimeout(() => done(null), 20000);
+    waiting.add(done);
+  });
+  if (answer) return { answer };
+  return activeTask(task) ? { pending: true } : { closed: true };
+});
+
+on('POST', '/api/tasks/:id/asks/:ask', async ({ user, params, body }) => {
+  needUser(user);
+  const task = D.tasks[params.id] || fail(404, 'Задача не найдена');
+  const { role } = requireWorkspace(task.workspaceId, user, 'run');
+  const entry = task.asks?.[params.ask] || fail(404, 'Вопрос не найден');
+  if (entry.answer) fail(409, 'На этот вопрос уже ответили');
+  if (!activeTask(task)) fail(409, 'Задача уже закончилась');
+  if (entry.type === 'tool' && role !== 'owner') fail(403, 'Разрешить действие может только владелец');
+  if (role !== 'owner' && task.userId !== user.id) fail(403, 'Ответить может автор задачи или владелец');
+  let answer;
+  if (entry.type === 'tool') answer = { allow: body.allow === true, always: body.allow === true && body.always === true, text: cleanText(body.text, 500) };
+  else {
+    const answers = Object.fromEntries(Object.entries(body.answers && typeof body.answers === 'object' ? body.answers : {}).slice(0, 4).map(([question, value]) => [cleanText(question, 600), cleanText(value, 1000)]).filter(([question, value]) => question && value));
+    if (!Object.keys(answers).length) fail(400, 'Выбери вариант или напиши ответ');
+    answer = { answers };
+  }
+  entry.answer = answer;
+  updateTask(task, {}, [{ kind: 'answer', id: params.ask, ...answer, handle: user.handle, t: Date.now() }]);
+  wakeAsk(params.ask, answer);
+  return { ok: true };
+});
+
+// A message the person adds while the task works. The agent takes it if the program can hear it now
+// (Claude Code 2.x, the agent's own loop); otherwise the page sends it as the next task of the chat.
+on('POST', '/api/tasks/:id/say', async ({ user, params, body }) => {
+  needUser(user);
+  const task = D.tasks[params.id] || fail(404, 'Задача не найдена');
+  const { role, device } = requireWorkspace(task.workspaceId, user, 'run');
+  if (role !== 'owner' && task.userId !== user.id) fail(403, 'Дописать может автор задачи или владелец');
+  const text = cleanText(body.text, 8000);
+  if (!text) fail(400, 'Напиши сообщение');
+  if (task.status !== 'running') return { accepted: false };
+  const reply = await callAgent(device, 'say', { taskId: task.id, text }, 8000).catch(() => null);
+  if (!reply?.accepted) return { accepted: false };
+  updateTask(task, {}, [{ kind: 'user', text, handle: user.handle, t: Date.now() }]);
+  return { accepted: true };
+});
 
 on('POST', '/api/tasks/:id/cancel', async ({ user, params }) => {
   needUser(user);

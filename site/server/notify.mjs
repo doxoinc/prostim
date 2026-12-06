@@ -11,7 +11,7 @@ export const noticeGroups = {
   comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
-  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'update-posted', 'demo-ready', 'check'] },
+  updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
   stats: { label: 'Статистика', hint: 'Когда пост набирает просмотры, а у тебя становится больше подписчиков', types: ['views', 'followers'] },
   account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral', 'grant'] }
 };
@@ -76,6 +76,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
     case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за отчёт, который выйдет в обновлении, +50 искр`;
+    case 'task-ask': return `ИИ ждёт твоего ответа${quote}`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
     case 'update-posted': return `ИИ закончил задачу — обновление «${title}» опубликовано, подписчики узнали${quote}`;
     case 'demo-ready': return `Новая веб-версия «${title}» собрана — поставь её в пост`;

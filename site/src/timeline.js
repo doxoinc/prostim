@@ -32,7 +32,14 @@ export function inlineMarkdown(text) {
 export function buildSteps(events = []) {
   const steps = [];
   const byId = new Map();
+  const asks = new Map();
   for (const event of events) {
+    // The person's answer belongs to the question it answers.
+    if (event.kind === 'answer') {
+      const ask = asks.get(event.id);
+      if (ask) ask.answer = event;
+      continue;
+    }
     if (event.kind === 'tool_result') {
       const tool = byId.get(event.id);
       if (tool) Object.assign(tool, { result: event.output, ok: event.ok !== false, finished: true });
@@ -44,6 +51,7 @@ export function buildSteps(events = []) {
     }
     const step = { ...event };
     if (event.kind === 'tool' && event.id) byId.set(event.id, step);
+    if (event.kind === 'ask' && event.id) asks.set(event.id, step);
     // A subagent's step goes inside the call that started it.
     const parent = event.parent && byId.get(event.parent);
     if (parent) (parent.children ||= []).push(step);
@@ -228,7 +236,33 @@ function githubStep(step) {
   return `<div class="tstep posted">${icon('branch')}<div class="tstep-main"><p>${head}</p>${step.fullName ? `<b>${escapeHtml(step.fullName)}</b>` : ''}${lines.map(line => `<small class="tstep-kind">${line}</small>`).join('')}${links}</div></div>`;
 }
 
-function stepHtml(step, key = '', open = false) {
+// A question of the AI to the person: may it run a command, or which way to go. While the task waits, the one who
+// may answer gets the buttons; afterwards it is one line with the answer.
+const toolAsks = { Bash: 'команду', run_command: 'команду', PowerShell: 'команду', WebFetch: 'открыть страницу', WebSearch: 'поиск в интернете', Write: 'создать файл', Edit: 'изменить файл', MultiEdit: 'изменить файл', NotebookEdit: 'изменить файл' };
+function askHtml(step, key, { active = false, answer = {} } = {}) {
+  const taskId = escapeHtml(step.taskId || '');
+  if (step.type === 'question') {
+    const reply = step.answer ? Object.values(step.answer.answers || {}).join('; ') : '';
+    if (step.answer || !active) return keyed(`<div class="tstep ask done">${icon('comment')}<div class="tstep-main"><p>${escapeHtml(step.questions?.[0]?.question || 'Вопрос')}</p>${reply ? `<small class="tstep-kind">Ответ: ${escapeHtml(reply)}</small>` : '<small class="tstep-kind">Без ответа</small>'}</div></div>`, key);
+    const can = answer.question;
+    const questions = (step.questions || []).map((item, at) => `<fieldset class="ask-q" data-question="${escapeHtml(item.question)}">${item.header ? `<small class="ask-head">${escapeHtml(item.header)}</small>` : ''}<legend>${escapeHtml(item.question)}</legend>${(item.options || []).map(option => `<label class="ask-option"><input type="${item.multiSelect ? 'checkbox' : 'radio'}" name="q${at}" value="${escapeHtml(option.label)}"${can ? '' : ' disabled'}><span><b>${escapeHtml(option.label)}</b>${option.description ? `<small>${escapeHtml(option.description)}</small>` : ''}</span></label>`).join('')}<input class="ask-own" type="text" name="q${at}-own" maxlength="1000" placeholder="Или напиши свой ответ"${can ? '' : ' disabled'}></fieldset>`).join('');
+    return keyed(`<form class="tstep ask open" data-ask-form="${escapeHtml(step.id)}" data-task="${taskId}">${icon('comment')}<div class="tstep-main"><p class="ask-title">ИИ спрашивает</p>${questions}${can ? '<button class="btn btn-primary btn-sm" type="submit">Ответить</button>' : '<small class="tstep-kind">Ответит автор задачи или владелец</small>'}</div></form>`, key);
+  }
+  const what = toolAsks[step.tool] || (String(step.tool || '').startsWith('mcp__') ? `инструмент ${toolName(step.tool)}` : `инструмент ${step.tool || ''}`);
+  const detail = `${step.text ? `<small class="tstep-kind">${escapeHtml(step.text)}</small>` : ''}${step.command ? `<pre class="cmd">$ ${escapeHtml(step.command)}</pre>` : step.path ? `<code>${escapeHtml(step.path)}</code>` : ''}`;
+  if (step.answer || !active) {
+    const allowed = step.answer?.allow === true;
+    return keyed(`<div class="tstep ask done ${allowed ? 'allowed' : 'denied'}">${icon(allowed ? 'check' : 'lock')}<div class="tstep-main"><p>${step.answer ? allowed ? step.answer.always ? 'Разрешено до конца задачи' : 'Разрешено' : 'Запрещено' : 'Без ответа'}: ${escapeHtml(what)}</p>${detail}${step.answer?.text ? `<small class="tstep-kind">${escapeHtml(step.answer.text)}</small>` : ''}</div></div>`, key);
+  }
+  const buttons = answer.tool
+    ? `<div class="ask-actions"><button class="btn btn-primary btn-sm" type="button" data-action="ask-allow" data-task="${taskId}" data-ask="${escapeHtml(step.id)}" data-allow="1">Разрешить</button><button class="btn btn-ghost btn-sm" type="button" data-action="ask-allow" data-task="${taskId}" data-ask="${escapeHtml(step.id)}" data-allow="1" data-always="1">Всегда в этой задаче</button><button class="btn btn-ghost btn-sm" type="button" data-action="ask-allow" data-task="${taskId}" data-ask="${escapeHtml(step.id)}" data-allow="0">Запретить</button></div>`
+    : '<small class="tstep-kind">Разрешить может только владелец</small>';
+  return keyed(`<div class="tstep ask open">${icon('lock')}<div class="tstep-main"><p class="ask-title">ИИ просит разрешения: ${escapeHtml(what)}</p>${detail}${buttons}</div></div>`, key);
+}
+
+function stepHtml(step, key = '', open = false, options = {}) {
+  if (step.kind === 'ask') return askHtml(step, key, options);
+  if (step.kind === 'user') return keyed(`<div class="tstep you">${icon('user')}<div class="tstep-main"><small class="tstep-kind">Добавлено во время работы${step.handle && options.me && step.handle !== options.me ? ` · @${escapeHtml(step.handle)}` : ''}</small><p>${escapeHtml(step.text || '')}</p></div></div>`, key);
   if (step.kind === 'start') return keyed(`<div class="tstep meta">${icon('sparkle')}<span>${escapeHtml(engineNames[step.engine] || step.engine || 'Агент')}${step.version ? ` ${escapeHtml(step.version)}` : ''}${step.model ? ` · ${escapeHtml(step.model)}` : ''}${step.mode ? ` · ${escapeHtml(modeNames[step.mode] || step.mode)}` : ''}</span></div>`, key);
   if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
   if (step.kind === 'text') return keyed(`<div class="tstep say">${inlineMarkdown(step.text)}</div>`, key);
@@ -245,7 +279,8 @@ function stepHtml(step, key = '', open = false) {
 export function runMeta(task, now = Date.now()) {
   const { tools, files, done } = summarizeTask(task.events);
   const elapsed = (task.finishedAt || now) - task.createdAt;
-  const meta = [statusNames[task.status] || task.status];
+  const waiting = isActive(task.status) && buildSteps(task.events).some(step => step.kind === 'ask' && !step.answer);
+  const meta = [waiting ? 'Ждёт твоего ответа' : statusNames[task.status] || task.status];
   if (task.status !== 'waiting') meta.push(formatDuration(done?.durationMs || elapsed));
   if (tools) meta.push(`${tools} ${stepPlural(tools, 'шаг', 'шага', 'шагов')}`);
   if (files.length) meta.push(`файлов: ${files.length}`);
@@ -256,7 +291,7 @@ export function runMeta(task, now = Date.now()) {
 const isRow = step => step.kind === 'tool' && step.tool !== 'plan';
 
 // The run as keyed blocks: `opened` holds what the person opened or closed by hand (key → true/false).
-export function runBlocks(task, opened = {}) {
+export function runBlocks(task, opened = {}, options = {}) {
   const { steps, done } = summarizeTask(task.events);
   const active = isActive(task.status);
   const visible = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind !== 'done' && !(step.kind === 'text' && done?.text && step.text.trim() === done.text.trim()));
@@ -278,7 +313,7 @@ export function runBlocks(task, opened = {}) {
       blocks.push({ key: `i${index}`, html: shotsHtml(visible.slice(at, end).map(item => item.step), task.id, `i${index}`) });
       at = end;
     } else {
-      const html = stepHtml(step, `s${index}`, opened[`s${index}`]);
+      const html = stepHtml(step.kind === 'ask' ? { ...step, taskId: task.id } : step, `s${index}`, opened[`s${index}`], { ...options, active });
       if (html) blocks.push({ key: `s${index}`, html });
       at += 1;
     }
@@ -303,8 +338,8 @@ export function runTailHtml(task) {
   return `<div class="run-tail" data-run-tail>${answer}${denied}</div>`;
 }
 
-export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null } = {}) {
-  const blocks = runBlocks(task, opened);
+export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null, answer = {}, me = '' } = {}) {
+  const blocks = runBlocks(task, opened, { answer, me });
   remember?.(blocks);
   return `<article class="run ${escapeHtml(task.status)}" data-run="${escapeHtml(task.id)}">${runHeadHtml(task, { canCancel, now })}<div class="run-steps">${blocks.map(block => block.html).join('')}</div>${runTailHtml(task)}</article>`;
 }

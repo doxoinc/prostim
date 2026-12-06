@@ -264,7 +264,9 @@ async function claudeSetup(bin, version) {
   if (!claudeFlags.has(`${bin}@${version}`)) {
     const usage = await run(bin, ['--help'], { timeout: 15000 });
     const text = usage.stdout + usage.stderr;
-    claudeFlags.set(`${bin}@${version}`, { effort: /--effort\b/.test(text), partial: /--include-partial-messages\b/.test(text) });
+    // «live»: messages in while it works (--input-format stream-json) and questions to the host about tools
+    // (--permission-prompt-tool stdio, what the Agent SDK itself uses): approvals and questions go to the site.
+    claudeFlags.set(`${bin}@${version}`, { effort: /--effort\b/.test(text), partial: /--include-partial-messages\b/.test(text), live: /--input-format\b/.test(text) && /--replay-user-messages\b/.test(text) && /--permission-prompt-tool\b/.test(text) });
   }
   const model = typeof settings?.model === 'string' && MODEL_ID.test(settings.model) ? settings.model : '';
   const effort = EFFORTS.includes(settings?.effortLevel) ? settings.effortLevel : '';
@@ -878,6 +880,8 @@ async function handleCommand(command) {
     if (command.type === 'clone') return reply(true, await cloneProject(command));
     if (command.type === 'create') return reply(true, await createProject(command));
     if (command.type === 'forget') { const done = await forgetWorkspace(command); await reply(true, done); return hello().catch(() => {}); }
+    // A message the person adds while the task works: taken if the program can hear it now.
+    if (command.type === 'say') return reply(true, { accepted: Boolean(tasks.get(command.taskId)?.say?.(String(command.text || '').slice(0, 8000))) });
     if (command.type === 'cancel') {
       const task = tasks.get(command.taskId);
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });
@@ -1371,7 +1375,10 @@ async function apiEngines() {
 function hostName(base) { try { return new URL(base).host; } catch { return 'API'; } }
 
 // The tools the model may call. Which of them it gets depends on the mode of the task.
-function apiTools(mode, { helpers = true } = {}) {
+// Commands with the person's approval in «Правки»: only where the computer allows commands at all (--allow full).
+const askedCommands = mode => mode === 'edit' && config.allow === 'full';
+
+function apiTools(mode, { helpers = true, ask = false } = {}) {
   const tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
   const tools = [
     tool('list_files', 'Список файлов и папок проекта (без node_modules, .git и сборок). path — папка внутри проекта, по умолчанию корень.', { path: { type: 'string' } }),
@@ -1382,7 +1389,8 @@ function apiTools(mode, { helpers = true } = {}) {
     tools.push(tool('write_file', 'Создать файл или переписать его целиком.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']));
     tools.push(tool('edit_file', 'Заменить в файле точный фрагмент old_text на new_text. old_text должен встречаться в файле один раз (или задай replace_all).', { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } }, ['path', 'old_text', 'new_text']));
   }
-  if (mode === 'full') tools.push(tool('run_command', 'Выполнить команду в терминале в папке проекта (сборка, тесты, git, установка пакетов). timeout_seconds — до 600.', { command: { type: 'string' }, timeout_seconds: { type: 'integer' } }, ['command']));
+  if (mode === 'full' || (ask && askedCommands(mode))) tools.push(tool('run_command', `Выполнить команду в терминале в папке проекта (сборка, тесты, git, установка пакетов). timeout_seconds — до 600.${mode === 'full' ? '' : ' Каждую команду сначала разрешает человек: запускай только нужные.'}`, { command: { type: 'string' }, description: { type: 'string', description: 'Коротко: зачем эта команда' }, timeout_seconds: { type: 'integer' } }, ['command']));
+  if (ask) tools.push(tool('ask_user', 'Спросить человека, когда без его решения не обойтись: какой из путей выбрать, чего он хочет. Дай 2–4 коротких варианта; он может ответить и своими словами. Не спрашивай то, что можно узнать из проекта.', { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question']));
   if (helpers) tools.push(tool('task', 'Поручить исследование помощнику: он сам изучит проект (только чтение: list_files, read_file, search) и вернёт короткий отчёт. Хорош для поиска по большому проекту и для нескольких независимых вопросов: вызови task несколько раз в одном ответе — помощники работают одновременно.', { description: { type: 'string', description: '3–6 слов: что выяснить' }, prompt: { type: 'string', description: 'Подробное задание: что найти и что вернуть в отчёте' } }, ['description', 'prompt']));
   return tools;
 }
@@ -1390,11 +1398,11 @@ function apiTools(mode, { helpers = true } = {}) {
 function apiSystem(command, workspace, mode) {
   const rules = {
     read: 'Режим «Анализ»: только читай и объясняй, ничего не меняй — инструментов правки у тебя нет. Предложи план правок.',
-    edit: 'Режим «Правки»: можно читать и менять файлы, команды запускать нельзя.',
+    edit: askedCommands(mode) ? 'Режим «Правки»: можно читать и менять файлы; команды (run_command) — только с разрешения человека, каждую он подтверждает на сайте.' : 'Режим «Правки»: можно читать и менять файлы, команды запускать нельзя.',
     full: 'Режим «Полный доступ»: можно менять файлы и запускать команды.'
   }[mode];
   return [
-    `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' ? ', run_command' : ''}, task. Пути — относительно корня проекта. task поручает исследование помощнику; несколько task в одном ответе работают одновременно — так быстрее изучить большой проект.`,
+    `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' || askedCommands(mode) ? ', run_command' : ''}, task, ask_user. Пути — относительно корня проекта. task поручает исследование помощнику; несколько task в одном ответе работают одновременно — так быстрее изучить большой проект. ask_user — вопрос человеку, когда без его решения не обойтись.`,
     rules,
     'Сначала разберись в проекте (list_files, search, read_file), потом делай. Правь точечно через edit_file, файл целиком переписывай только когда он новый или маленький. Не выдумывай содержимое файлов — читай их. В конце коротко напиши, что сделал и что проверить. Отвечай на языке пользователя.',
     systemNote(command)
@@ -1494,10 +1502,23 @@ async function runApiTool(call, workspace, mode, emitter, command, context = nul
       show({ kind: 'tool', id, tool: 'agent', text: clip(String(args.description || args.prompt || ''), 200) });
       return await runHelper(call, args, workspace, emitter, command, context);
     }
-    if (name === 'run_command' && mode === 'full') {
+    if (name === 'ask_user' && context?.ask) {
+      const question = String(args.question || '').trim();
+      if (!question) return { ok: false, output: 'Пустой вопрос' };
+      const options = (Array.isArray(args.options) ? args.options : []).map(String).filter(Boolean).slice(0, 4);
+      const answer = await askPerson(command.taskId, emitter, { kind: 'question', questions: cleanQuestions([{ question, options }]) });
+      if (answer.cancelled) return { ok: false, output: 'Задача остановлена' };
+      const said = Object.values(answer.answers || {}).join('; ');
+      return said ? { ok: true, output: `Ответ человека: ${said}` } : { ok: false, output: 'Человек не ответил — реши сам и скажи, что выбрал' };
+    }
+    if (name === 'run_command' && (mode === 'full' || (context?.ask && askedCommands(mode)))) {
       const line = String(args.command || '').trim();
       if (!line) return { ok: false, output: 'Пустая команда' };
-      show({ kind: 'tool', id, tool: 'bash', command: clip(line, 1500) });
+      if (mode !== 'full') {
+        const verdict = await approveTool(command, emitter, 'run_command', { command: line, description: args.description }, context.always);
+        if (!verdict.allow) return { ok: false, output: `Не запущено: ${verdict.text}` };
+      }
+      show({ kind: 'tool', id, tool: 'bash', command: clip(line, 1500), ...(args.description ? { text: clip(String(args.description), 300) } : {}) });
       return await shellRun(line, root, Math.min(600, Math.max(5, Number(args.timeout_seconds) || 120)) * 1000, command.taskId);
     }
     return { ok: false, output: `Инструмент ${name} недоступен в режиме «${mode}»` };
@@ -1644,24 +1665,31 @@ async function runApi(command, workspace, mode, engine, emitter) {
   const saved = command.sessionId ? await readJson(chatFile(workspace, sessionId)) : null;
   const history = Array.isArray(saved?.messages) ? saved.messages : [];
   const messages = [{ role: 'system', content: apiSystem(command, workspace, mode) }, ...history, { role: 'user', content: command.prompt }];
-  const tools = apiTools(mode);
+  // The person on the site can answer: commands in «Правки» go to them for approval (only where the computer
+  // allows commands at all), and the model may ask them a question.
+  const tools = apiTools(mode, { ask: true });
   emitter.push({ kind: 'start', engine: engine.id, model: model || (provider ? CHAT_PROVIDER_NAMES[provider] : ''), sessionId, version: VERSION, mode });
   let last = '';
   let turns = 0;
   let status = 'done';
   const draft = createDraft(emitter);
-  // What helpers need to ask the same model, and the tokens of the whole task, helpers included.
-  const context = { target, model, signal: abort.signal, tokens: 0 };
+  // What helpers need to ask the same model, and the tokens of the whole task, helpers included; what the person
+  // allowed for the rest of the task; messages they added while it works, read before the next request.
+  const context = { target, model, signal: abort.signal, tokens: 0, ask: true, always: new Set(), heard: [] };
+  if (entry) entry.say = text => { if (context.over) return false; context.heard.push(text); return true; };
   try {
     for (; turns < API_STEPS; turns += 1) {
       if (emitter.cancelled) break;
+      while (context.heard.length) messages.push({ role: 'user', content: `Сообщение человека, пока ты работаешь: ${context.heard.shift()}` });
       const body = { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
       const { message, reasoning, usage } = await apiTurn(target, body, abort.signal, (text, thinking) => draft.set(text, thinking));
       context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
       if (reasoning.trim()) emitter.push({ kind: 'thinking', text: clip(reasoning, 12000) });
       if (message.content?.trim()) { last = message.content; emitter.push({ kind: 'text', text: clip(message.content, 12000) }); }
       messages.push(message);
-      if (!message.tool_calls) break;
+      // The answer is ready, unless the person said something meanwhile: then the model hears it and goes on.
+      if (!message.tool_calls && !context.heard.length) { context.over = true; break; }
+      if (!message.tool_calls) continue;
       // Helpers (task) work side by side; every other tool runs in turn, in the model's order. Each answer is
       // in the conversation before the next request, also when the task was stopped half way.
       const results = new Map();
@@ -1761,13 +1789,15 @@ async function folderSnapshot(dir) {
   return snapshot;
 }
 
-function spawnEngine(taskId, bin, args, cwd, emitter, onLine, extraEnv = null) {
+function spawnEngine(taskId, bin, args, cwd, emitter, onLine, extraEnv = null, onSpawn = null) {
   return new Promise(resolve => {
     if (emitter.cancelled) { resolve({ code: -1, stderr: '' }); return; }
     const env = { ...process.env, PROSTIM_AGENT: '1' };
     // Empty values in the cloud environment remove the user's own credentials instead of passing ''.
     for (const [name, value] of Object.entries(extraEnv || {})) { if (value) env[name] = value; else delete env[name]; }
-    const child = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // A program that takes messages while it works gets its input as a pipe (onSpawn writes to it).
+    const child = spawn(bin, args, { cwd, env, stdio: [onSpawn ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (onSpawn) { child.stdin.on('error', () => {}); onSpawn(child); }
     let stderr = '';
     let rest = '';
     let chain = Promise.resolve();
@@ -1793,6 +1823,62 @@ function spawnEngine(taskId, bin, args, cwd, emitter, onLine, extraEnv = null) {
 function bindCancel(taskId, emitter) {
   const entry = tasks.get(taskId);
   if (entry) entry.cancel = () => { emitter.cancelled = true; };
+}
+
+/* Questions to the person. The AI may ask to run a command, or ask which way to go; the site shows the question
+   in the chat (and sends a push), and the agent waits for the answer: the site holds each request up to 20 seconds
+   and the agent asks again until someone answers or the task stops. */
+
+const COMMAND_TOOLS = new Set(['Bash', 'BashOutput', 'KillShell', 'KillBash', 'PowerShell', 'run_command']);
+
+async function askPerson(taskId, emitter, ask) {
+  const where = `/api/agent/tasks/${encodeURIComponent(taskId)}/asks`;
+  const created = await api(where, ask).catch(() => null);
+  if (!created?.id) return { failed: true };
+  while (!emitter.cancelled) {
+    try {
+      const response = await fetch(`${config.server}${where}/${encodeURIComponent(created.id)}`, { headers: authHeaders, signal: AbortSignal.timeout(45000) });
+      const data = await response.json().catch(() => ({}));
+      if (data.answer) return data.answer;
+      if (!response.ok || data.closed) return { failed: true };
+    } catch { await new Promise(resolve => setTimeout(resolve, 2000)); }
+  }
+  return { cancelled: true };
+}
+
+// Questions the AI asks (Claude Code's AskUserQuestion, the ask_user tool) in the shape the site draws.
+function cleanQuestions(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 4).map(item => ({
+    question: clip(String(item?.question || ''), 600),
+    header: clip(String(item?.header || ''), 40),
+    multiSelect: item?.multiSelect === true,
+    options: (Array.isArray(item?.options) ? item.options : []).slice(0, 6).map(option => typeof option === 'string' ? { label: clip(option, 120), description: '' } : { label: clip(String(option?.label || ''), 120), description: clip(String(option?.description || ''), 300) }).filter(option => option.label)
+  })).filter(item => item.question);
+}
+
+// May the AI use this tool? Commands only where the computer allows them (--allow full); «always» lets the same
+// tool through for the rest of the task.
+async function approveTool(command, emitter, tool, input, always) {
+  if (always.has(tool)) return { allow: true };
+  if (COMMAND_TOOLS.has(tool) && config.allow !== 'full') return { allow: false, text: 'Команды на этом компьютере закрыты: агент запущен с --allow edit' };
+  const answer = await askPerson(command.taskId, emitter, { kind: 'tool', tool: String(tool || ''), command: clip(String(input?.command || ''), 1500), text: clip(String(input?.description || input?.url || input?.query || ''), 300), path: clip(String(input?.file_path || input?.path || ''), 300) });
+  if (answer.allow && answer.always) always.add(tool);
+  return { allow: answer.allow === true, text: answer.allow ? '' : answer.cancelled ? 'Задача остановлена' : answer.failed ? 'Не удалось спросить человека' : String(answer.text || '').slice(0, 500) || 'Человек запретил это действие' };
+}
+
+// Claude Code asks its host (us) before a tool: the answer goes back on its input as a control response.
+async function claudePermission(command, emitter, request, always) {
+  const tool = String(request?.tool_name || '');
+  const input = request?.input && typeof request.input === 'object' ? request.input : {};
+  if (tool === 'AskUserQuestion') {
+    const questions = cleanQuestions(input.questions);
+    const answer = questions.length ? await askPerson(command.taskId, emitter, { kind: 'question', questions }) : { failed: true };
+    if (!answer.answers) return { behavior: 'deny', message: answer.cancelled ? 'Задача остановлена' : 'Человек не ответил на вопрос — реши сам и скажи, что выбрал' };
+    return { behavior: 'allow', updatedInput: { ...input, answers: answer.answers } };
+  }
+  if (tool === 'ExitPlanMode') return { behavior: 'deny', message: 'Это режим «Анализ»: человек видит план и сам запустит его кнопкой «Выполнить план». Закончи коротким итогом плана.' };
+  const verdict = await approveTool(command, emitter, tool, input, always);
+  return verdict.allow ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: verdict.text };
 }
 
 const loginHint = /not logged in|please run \/login|invalid api key|authentication|401|unauthori/i;
@@ -1835,11 +1921,28 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // without them it runs what its settings say. In the cloud the site applies them itself.
   const choice = env ? [] : [...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) && engine.efforts?.length ? ['--effort', command.effort] : [])];
   // Claude Code that can stream its words (2.x) sends the answer as it writes it: the site shows it word by word.
-  const partial = Boolean(claudeFlags.get(`${engine.bin}@${engine.version}`)?.partial);
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...(partial ? ['--include-partial-messages'] : []), ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  // A «live» one takes the task on its input, more messages while it works, and asks us before tools.
+  const flags = claudeFlags.get(`${engine.bin}@${engine.version}`) || {};
+  const live = Boolean(flags.live);
+  const rest = [...(flags.partial ? ['--include-partial-messages'] : []), ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  const args = live
+    ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...rest]
+    : ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...rest];
   bindCancel(command.taskId, emitter);
   let finished = null;
   const draft = createDraft(emitter);
+  // The conversation on Claude Code's input: the task, then what the person adds while it works. Claude Code
+  // echoes each message it takes; when it answered and took everything, its input closes and it ends.
+  let input = null;
+  let written = 0;
+  let taken = 0;
+  let idle = null;
+  const always = new Set();
+  const send = message => { if (input && !input.writableEnded) input.write(`${JSON.stringify(message)}\n`); };
+  const say = text => send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] }, parent_tool_use_id: null });
+  const close = () => { clearTimeout(idle); if (input && !input.writableEnded) input.end(); };
+  const entry = tasks.get(command.taskId);
+  if (live && entry) entry.say = text => { if (!input || input.writableEnded) return false; clearTimeout(idle); say(text); written += 1; return true; };
   // Tool names by call: a picture in the answer of a browser or screen tool is a screenshot for the person;
   // a picture Read returns is a file of the project they already have.
   const toolNames = new Map();
@@ -1850,6 +1953,15 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
       if (!parent.parent) draft.take(event.event);
       return;
     }
+    if (event.type === 'control_request') {
+      const request = event.request || {};
+      if (request.subtype === 'can_use_tool') send({ type: 'control_response', response: { subtype: 'success', request_id: event.request_id, response: await claudePermission(command, emitter, request, always) } });
+      else send({ type: 'control_response', response: { subtype: 'error', request_id: event.request_id, error: `dotop не знает запрос ${request.subtype || ''}` } });
+      return;
+    }
+    if (event.type === 'control_response') return;
+    // The echo of a message it took from its input (text, not a tool's answer).
+    if (event.type === 'user' && live && (typeof event.message?.content === 'string' || (event.message?.content || []).some(block => block.type === 'text'))) { taken += 1; return; }
     if (event.type === 'system' && event.subtype === 'init') emitter.push({ kind: 'start', engine: env ? 'cloud' : 'claude', model: event.model || '', sessionId: event.session_id || '', version: event.claude_code_version || engine.version, mode });
     else if (event.type === 'assistant') {
       for (const block of event.message?.content || []) {
@@ -1860,6 +1972,7 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
     } else if (event.type === 'user') {
       for (const block of event.message?.content || []) {
         if (block.type !== 'tool_result') continue;
+        clearTimeout(idle);
         emitter.push({ kind: 'tool_result', id: block.tool_use_id, ok: !block.is_error, output: clip(toolOutput(block.content), 4000) });
         if (['Read', 'NotebookRead'].includes(toolNames.get(block.tool_use_id))) continue;
         for (const part of Array.isArray(block.content) ? block.content : []) {
@@ -1869,10 +1982,16 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
     } else if (event.type === 'result') {
       const text = String(event.result || '');
       const ok = !event.is_error && event.subtype === 'success' && !(event.num_turns <= 1 && loginHint.test(text));
+      // A message the person added is still to come: this answer is not the last. Should the echo never come,
+      // the input closes after a minute and a half of quiet.
+      if (live && ok && written > 1 && taken < written) { clearTimeout(idle); idle = setTimeout(close, 90000); return; }
+      close();
       finished = ok ? 'done' : 'error';
       emitter.push({ kind: ok ? 'done' : 'error', ok, text: clip(text, 12000), costUsd: event.total_cost_usd ?? null, durationMs: event.duration_ms ?? null, turns: event.num_turns ?? null, sessionId: event.session_id || '', denied: (event.permission_denials || []).map(item => item.tool_name).slice(0, 20), hint: loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом Claude: «Облачный ПК» → «Свои аккаунты»' : 'На компьютере с агентом выполни «claude auth login» и повтори задачу.') : '' });
     }
-  }, env);
+  }, env, live ? child => { input = child.stdin; say(prompt); written = 1; } : null);
+  close();
+  if (entry) delete entry.say;
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) {
     emitter.push({ kind: 'error', text: clip(result.stderr || `Claude Code завершился с кодом ${result.code}`, 3000), hint: loginHint.test(result.stderr) ? 'Выполни «claude auth login» на компьютере.' : '' });

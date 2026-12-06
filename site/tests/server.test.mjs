@@ -259,7 +259,29 @@ test('a paired device receives tasks and streams events back to the owner', asyn
   assert.equal((await guest('GET', `/api/workspaces/${workspaceId}`)).status, 200);
   assert.equal((await guest('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'read' })).status, 403, 'viewers cannot run tasks');
   await owner('POST', `/api/workspaces/${workspaceId}/shares`, { handle: 'guest1', role: 'run' });
-  assert.equal((await guest('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'read' })).status, 200);
+  const guestTask = await guest('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'read' });
+  assert.equal(guestTask.status, 200);
+  // The AI asks: a command only the owner allows, a question the task's author answers too; the agent waiting for
+  // the answer gets it at once.
+  const taskId = guestTask.body.task.id;
+  await agent('/api/agent/events', { taskId, status: 'running', events: [{ kind: 'start', engine: 'demo' }] });
+  const asked = await agent(`/api/agent/tasks/${taskId}/asks`, { kind: 'tool', tool: 'Bash', command: 'npm test' });
+  assert.match(asked.id, /^q-/);
+  const waiting = fetch(`${base}/api/agent/tasks/${taskId}/asks/${asked.id}`, { headers: { Authorization: `Bearer ${claim.token}` } }).then(response => response.json());
+  assert.equal((await guest('POST', `/api/tasks/${taskId}/asks/${asked.id}`, { allow: true })).status, 403, 'a guest cannot allow a command');
+  assert.equal((await owner('POST', `/api/tasks/${taskId}/asks/${asked.id}`, { allow: true, always: true })).status, 200);
+  assert.deepEqual((await waiting).answer, { allow: true, always: true, text: '' });
+  const question = await agent(`/api/agent/tasks/${taskId}/asks`, { kind: 'question', questions: [{ question: 'Какой цвет?', options: [{ label: 'Синий' }, { label: 'Красный' }] }] });
+  assert.equal((await guest('POST', `/api/tasks/${taskId}/asks/${question.id}`, { answers: {} })).status, 400);
+  assert.equal((await guest('POST', `/api/tasks/${taskId}/asks/${question.id}`, { answers: { 'Какой цвет?': 'Синий' } })).status, 200, 'the author answers a question');
+  const heard = await fetch(`${base}/api/agent/tasks/${taskId}/asks/${question.id}`, { headers: { Authorization: `Bearer ${claim.token}` } }).then(response => response.json());
+  assert.deepEqual(heard.answer, { answers: { 'Какой цвет?': 'Синий' } });
+  const events = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks.find(item => item.id === taskId).events;
+  assert.deepEqual(events.filter(event => ['ask', 'answer'].includes(event.kind)).map(event => event.kind), ['ask', 'answer', 'ask', 'answer']);
+  await agent('/api/agent/events', { taskId, status: 'done', events: [{ kind: 'done', ok: true, text: '' }] });
+  const late = await fetch(`${base}/api/agent/tasks/${taskId}/asks`, { method: 'POST', headers: { Authorization: `Bearer ${claim.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'tool', tool: 'Bash' }) });
+  assert.equal(late.status, 409, 'a finished task asks nothing');
+  assert.equal((await owner('POST', `/api/tasks/${taskId}/say`, { text: 'ещё' })).body.accepted, false, 'a finished task hears nothing');
 });
 
 test('chats of a folder: a task goes on in its chat, resumes that chat\'s session of the same program, a new chat starts afresh', async () => {

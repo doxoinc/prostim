@@ -133,3 +133,27 @@ test('the words the model is writing show with a caret until the finished text a
   assert.match(thinking.html, /Размышляет<\/span><em>второе<\/em>/);
   assert.equal(runBlocks({ id: 'd3', status: 'done', draft: { text: 'старое' }, events: [] }).find(block => block.key === 'draft'), undefined, 'a finished task has no draft');
 });
+
+test('the AI\'s questions: buttons for the one who may answer while the task waits, one line with the answer afterwards', () => {
+  const ask = { kind: 'ask', id: 'q-1', type: 'tool', tool: 'Bash', command: 'npm test', text: 'Проверить' };
+  const owner = runBlocks({ id: 't1', status: 'running', events: [ask] }, {}, { answer: { tool: true } }).find(block => block.html.includes('tstep ask'));
+  assert.match(owner.html, /ИИ просит разрешения: команду/);
+  assert.match(owner.html, /\$ npm test/);
+  assert.match(owner.html, /data-action="ask-allow" data-task="t1" data-ask="q-1" data-allow="1">Разрешить/);
+  assert.match(owner.html, /data-always="1">Всегда в этой задаче/);
+  const guest = runBlocks({ id: 't1', status: 'running', events: [ask] }, {}, { answer: {} })[0].html;
+  assert.doesNotMatch(guest, /data-action="ask-allow"/);
+  assert.match(guest, /Разрешить может только владелец/);
+  assert.match(renderRun({ id: 't1', status: 'running', createdAt: Date.now(), events: [ask] }), /Ждёт твоего ответа/);
+  const answered = runBlocks({ id: 't1', status: 'running', events: [ask, { kind: 'answer', id: 'q-1', allow: true, always: true }] })[0].html;
+  assert.match(answered, /Разрешено до конца задачи: команду/);
+  const question = { kind: 'ask', id: 'q-2', type: 'question', questions: [{ question: 'Какой движок?', header: 'Движок', options: [{ label: 'Phaser', description: '2D' }, { label: 'Three.js', description: '' }] }] };
+  const form = runBlocks({ id: 't2', status: 'running', events: [question] }, {}, { answer: { question: true } })[0].html;
+  assert.match(form, /<form data-key="s0" class="tstep ask open" data-ask-form="q-2" data-task="t2">/);
+  assert.match(form, /type="radio" name="q0" value="Phaser"/);
+  assert.match(form, /name="q0-own"/);
+  const replied = runBlocks({ id: 't2', status: 'done', events: [question, { kind: 'answer', id: 'q-2', answers: { 'Какой движок?': 'Phaser' } }] })[0].html;
+  assert.match(replied, /Ответ: Phaser/);
+  const added = runBlocks({ id: 't3', status: 'running', events: [{ kind: 'user', text: 'И тесты', handle: 'ann' }] }, {}, { me: 'ann' })[0].html;
+  assert.match(added, /Добавлено во время работы<\/small><p>И тесты<\/p>/);
+});
