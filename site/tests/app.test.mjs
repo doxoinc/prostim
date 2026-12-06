@@ -1488,27 +1488,47 @@ test('photos are written as WebP where the browser can, and as JPEG where it han
   assert.deepEqual(second.calls, ['image/jpeg 0.8'], 'and it does not try WebP again');
 });
 
-test('a post with several updates shows only the newest under fog with «Ещё»; one update reads as it is; all of them have a page', () => {
+test('a post shows its two newest updates as compact rows with «Все»; the page of all updates has roomy rows and no second way back', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [
     { id: 'one', handle: 'a', title: 'Один', updates: [{ id: 'u1', title: 'Первое', text: 'Текст', kind: 'small', createdAt: Date.now() }] },
     { id: 'many', handle: 'a', title: 'Много', updates: [
       { id: 'u3', title: 'Третье', text: 'Новое', kind: 'major', createdAt: Date.now() },
-      { id: 'u2', title: 'Второе', text: 'Старое', kind: 'patch', createdAt: Date.now() - 864e5 },
+      { id: 'u2', title: 'Второе', blocks: [{ type: 'heading', text: 'Второе' }, { type: 'image', url: '/uploads/shot.png' }, { type: 'text', text: 'Старое' }], kind: 'patch', createdAt: Date.now() - 864e5 },
       { id: 'u1', title: 'Первое', text: 'Самое старое', kind: 'small', createdAt: Date.now() - 2 * 864e5 }
     ] }
   ] };`, app.context);
   const one = runInContext(`updatesHtml(projectById('one'))`, app.context);
-  assert.match(one, /Первое/);
-  assert.doesNotMatch(one, /updates-fold|updates-more/, 'one update: no fog, no «Ещё»');
+  assert.match(one, /class="upd-row " data-action="open-update" data-id="one" data-update="u1"/);
+  assert.doesNotMatch(one, /updates-all/, 'one update: nothing more to open');
   const many = runInContext(`updatesHtml(projectById('many'))`, app.context);
-  assert.match(many, /Третье/);
-  assert.doesNotMatch(many, /Второе|Самое старое/, 'only the newest shows in the post');
-  assert.match(many, /class="updates-fog" data-action="updates-more" data-id="many"/);
-  assert.match(many, /class="btn updates-more" data-action="updates-more" data-id="many" aria-label="Все обновления: 3">Ещё <small>\+2<\/small>/);
+  assert.deepEqual([...many.matchAll(/data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2'], 'the two newest');
+  assert.match(many, /<img class="upd-thumb" src="[^"]*shot\.png"/, 'the first picture inside an update is its thumbnail');
+  assert.match(many, /<span class="upd-lead">Старое<\/span>/, 'the start of the text, without the title');
+  assert.match(many, /class="text-link updates-all" data-action="updates-more" data-id="many" aria-label="Все обновления: 3">Все/);
+  assert.doesNotMatch(many, /Самое старое|updates-fog|class="update /);
   runInContext(`openUpdatesPage('many')`, app.context);
   const page = runInContext('modal.innerHTML', app.context);
-  assert.deepEqual([...page.matchAll(/class="upd-row" data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2', 'u1'], 'all of them, newest first');
-  assert.match(page, /data-action="post-back" data-id="many"/);
+  assert.deepEqual([...page.matchAll(/class="upd-row roomy" data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2', 'u1'], 'all of them, newest first');
+  assert.equal([...page.matchAll(/data-action="post-back" data-id="many"/g)].length, 1, 'one way back, at the top');
   assert.equal(runInContext('modal.dataset.kind', app.context), 'updates-page');
+});
+
+test('the post\'s main button says what the web version is and has a compact copy first in the row of actions', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [
+    { id: 'game', handle: 'a', title: 'Игра', category: 'games', demo: 'https://a.github.io/game/' },
+    { id: 'site', handle: 'a', title: 'Сайт', category: 'apps', platforms: ['web'], demo: 'https://a.github.io/site/' },
+    { id: 'tool', handle: 'a', title: 'Утилита', category: 'tools', platforms: ['web'], demo: 'https://a.github.io/tool/' },
+    { id: 'plain', handle: 'a', title: 'Без демо', category: 'games' }
+  ] };`, app.context);
+  const cta = id => runInContext(`postCtaHtml(projectById('${id}'))`, app.context);
+  assert.match(cta('game'), /store-cta" data-action="play-demo" data-id="game"><svg[^>]*>.*<\/svg> Играть в браузере/);
+  assert.equal(runInContext(`demoKind(projectById('game')).icon`, app.context), 'gamepad');
+  assert.equal(runInContext(`demoKind(projectById('site')).icon`, app.context), 'globe');
+  assert.equal(runInContext(`demoKind(projectById('tool')).icon`, app.context), 'code');
+  const actions = runInContext(`postActionsHtml(projectById('game'))`, app.context);
+  assert.match(actions, /class="post-actions has-cta" data-post-actions="game" style="--n:4"><button class="btn btn-grad pact-cta" data-action="play-demo" data-id="game">/, 'the compact copy comes first');
+  assert.doesNotMatch(runInContext(`postActionsHtml(projectById('plain'))`, app.context), /pact-cta|has-cta/);
+  assert.match(runInContext(`cardCtaHtml(projectById('site'))`, app.context), /<span>Открыть<\/span>/);
 });

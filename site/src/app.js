@@ -13,7 +13,7 @@ import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVide
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
-import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, updateHasPage, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
+import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
 const topbar = document.querySelector('#topbar');
@@ -2899,9 +2899,18 @@ function postButton(project) {
   return first ? { url: first.url, icon: first.icon, label: wish ? 'В желаемое Steam' : linkCta[first.kind] || 'Открыть сайт' } : null;
 }
 
+// A post's web version by what it is: a game is played (a gamepad), a site opens (a globe), a program or a
+// tool opens too (code) — not one play triangle for everything.
+function demoKind(project) {
+  if (project?.category === 'games') return { icon: 'gamepad', verb: 'Играть', long: 'Играть в браузере' };
+  if (project?.category !== 'tools' && (project?.platforms || []).includes('web')) return { icon: 'globe', verb: 'Открыть', long: 'Открыть сайт' };
+  return { icon: 'code', verb: 'Открыть', long: 'Открыть в браузере' };
+}
+
 function cardCtaHtml(project) {
   const rating = demoRatingText(project);
-  const play = project.demo ? `<button class="card-cta play" data-action="play-demo" data-id="${escapeHtml(project.id)}">${icon('play')}<span>Играть${rating ? ` · ★${rating}` : ''}</span></button>` : '';
+  const kind = demoKind(project);
+  const play = project.demo ? `<button class="card-cta play" data-action="play-demo" data-id="${escapeHtml(project.id)}">${icon(kind.icon)}<span>${kind.verb}${rating ? ` · ★${rating}` : ''}</span></button>` : '';
   const button = postButton(project);
   const link = button ? `<a class="card-cta" href="${escapeHtml(button.url)}" target="_blank" rel="noopener noreferrer nofollow ugc" data-action="post-link" data-id="${escapeHtml(project.id)}">${icon(button.icon)}<span>${escapeHtml(button.label)}</span>${icon('external')}</a>` : '';
   return play || link ? `<div class="card-ctas">${play}${link}</div>` : '';
@@ -6521,25 +6530,6 @@ function commentsHtml(project) {
   return `<div class="comments-zone" data-comments="${escapeHtml(project.id)}">${commentsInner(project)}</div>`;
 }
 
-// Interest of a post: support, saves and how much of it people actually watch.
-// Interest of a post in one line: a ring with the score, a word for it and the numbers behind it. A tap
-// opens what the score means. Before, the same took a header, a meter and a grid of four tiles.
-function interestHtml(project) {
-  const stats = cleanStats(statsFor(project));
-  const quality = projectQuality({ ...project, votes: voteCount(project), saves: savesCount(project) }, stats);
-  const score = Math.round(quality.score * 100);
-  const word = stats.impressions < 5 ? 'пока мало показов' : score >= 75 ? 'очень высокий' : score >= 50 ? 'высокий' : score >= 25 ? 'средний' : 'низкий';
-  const votes = voteCount(project);
-  const saves = savesCount(project);
-  const facts = [
-    `${votes} нравится`,
-    `${saves} ${plural(saves, 'сохранил', 'сохранили', 'сохранили')}`,
-    stats.impressions ? `${Math.round(quality.retention * 100)}% досмотрели` : '',
-    `${number.format(stats.impressions)} ${plural(stats.impressions, 'показ', 'показа', 'показов')}`
-  ].filter(Boolean).join(' · ');
-  return `<details class="interest"><summary><span class="interest-ring" style="--p:${score}" aria-hidden="true"><b>${score}</b></span><span class="interest-text"><b>Интерес <em>${word}</em></b><small>${facts}</small></span><i class="interest-more" aria-hidden="true">${icon('chevronDown')}</i></summary><p class="interest-explain">Оценка от 0 до 100: насколько пост досматривают, как редко пролистывают, как часто поддерживают, сохраняют, комментируют и открывают. Чем она выше, тем чаще лента показывает пост новым людям.</p>${isMine(project.handle) && online && me ? `<button class="text-link interest-stats" data-action="post-stats" data-id="${escapeHtml(project.id)}">${icon('chart')} Вся статистика поста ${icon('chevronRight')}</button>` : ''}</details>`;
-}
-
 const linkCta = { steam: 'В Steam', vkplay: 'В VK Play', itch: 'На itch.io', gog: 'В GOG', github: 'Код на GitHub', gitlab: 'Код на GitLab', appstore: 'В App Store', gplay: 'В Google Play', rustore: 'В RuStore', telegram: 'В Telegram', discord: 'В Discord', youtube: 'На YouTube', vk: 'Во VK', figma: 'В Figma' };
 
 function externalLink(url, className, inner) {
@@ -6564,15 +6554,32 @@ function steamPriceText(project) {
   return `${text}${price.discount ? ` −${price.discount}%` : ''}`;
 }
 
+const postLinks = project => (project.links?.length ? project.links : [project.url]).map(linkKind).filter(Boolean);
+
+// The post's main button: the web version (by its kind) or the first link. `compact` is its copy in the row
+// of actions on a computer, first before «Изменить», «Поделиться» and the rest; on a phone the big one
+// under the title shows instead (styles.css picks one).
+function postCtaHtml(project, compact = false) {
+  const cls = compact ? 'pact-cta' : 'store-cta';
+  const id = escapeHtml(project.id);
+  if (project.demo) {
+    const kind = demoKind(project);
+    const rating = demoRatingText(project);
+    return `<button class="btn btn-grad ${cls}" data-action="play-demo" data-id="${id}">${icon(kind.icon)} ${compact ? kind.verb : kind.long}${rating ? ` <small class="cta-rating">★${rating}${compact ? '' : ` · ${project.demoRating.count}`}</small>` : ''}</button>`;
+  }
+  const first = postLinks(project)[0];
+  if (first) {
+    const label = first.kind === 'steam' && project.steam?.status === 'coming' ? 'В желаемое Steam' : linkCta[first.kind] || 'Открыть сайт';
+    const price = first.kind === 'steam' && steamPriceText(project) ? ` <small class="cta-price">${escapeHtml(steamPriceText(project))}</small>` : '';
+    return externalLink(first.url, `btn btn-primary ${cls}`, `${icon(first.icon)} ${escapeHtml(label)}${price}`).replace('<a ', `<a data-action="post-link" data-id="${id}" `);
+  }
+  return project.id === 'contour' ? `<button class="btn btn-primary ${cls}" data-action="open-demo">${icon(demoKind(project).icon)} Попробовать</button>` : '';
+}
+
 function storeLinksHtml(project) {
-  const links = (project.links?.length ? project.links : [project.url]).map(linkKind).filter(Boolean);
-  const [first, ...rest] = links;
-  const rating = demoRatingText(project);
-  const play = project.demo ? `<button class="btn btn-grad store-cta" data-action="play-demo" data-id="${escapeHtml(project.id)}">${icon('play')} Играть в браузере${rating ? ` <small class="cta-rating">★${rating} · ${project.demoRating.count}</small>` : ''}</button>` : '';
+  const [first, ...rest] = postLinks(project);
   const tracked = html => html.replace('<a ', `<a data-action="post-link" data-id="${escapeHtml(project.id)}" `);
-  const primary = play ? play + (first ? tracked(externalLink(first.url, 'link-pill', `${icon(first.icon)}${escapeHtml(linkCta[first.kind] || first.label)}`)) : '') : first
-    ? tracked(externalLink(first.url, 'btn btn-primary store-cta', `${icon(first.icon)} ${escapeHtml(first.kind === 'steam' && project.steam?.status === 'coming' ? 'В желаемое Steam' : linkCta[first.kind] || 'Открыть сайт')}${first.kind === 'steam' && steamPriceText(project) ? ` <small class="cta-price">${escapeHtml(steamPriceText(project))}</small>` : ''}`))
-    : project.id === 'contour' ? `<button class="btn btn-primary store-cta" data-action="open-demo">${icon('play')} Попробовать</button>` : '';
+  const primary = postCtaHtml(project) + (project.demo && first ? tracked(externalLink(first.url, 'link-pill', `${icon(first.icon)}${escapeHtml(linkCta[first.kind] || first.label)}`)) : '');
   const trailer = safeUrl(project.video) ? externalLink(safeUrl(project.video), 'link-pill', `${icon('play')}Трейлер`) : '';
   const pills = rest.map(link => externalLink(link.url, 'link-pill', `${icon(link.icon)}${escapeHtml(link.label)}`)).join('');
   return primary || trailer || pills ? `<div class="store-cta-row">${primary}${trailer}${pills}</div>` : '';
@@ -6603,7 +6610,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}${interestHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   freshProject(project.id);
@@ -12816,50 +12823,41 @@ function updateToolsHtml(project, update) {
   return `<span class="update-tools">${online ? `<button class="icon-btn" data-action="edit-update" data-id="${pid}" data-update="${uid}" aria-label="Править обновление" title="Править обновление">${icon('pen')}</button>` : ''}${project.steam?.status && project.steam.status !== 'none' ? `<button class="icon-btn" data-action="copy" data-copy="${escapeHtml(steamNewsText(update, project))}" aria-label="Скопировать как новость Steam" title="Скопировать как новость Steam">${icon('steam')}</button>` : ''}${online ? `<button class="icon-btn" data-action="delete-update" data-id="${pid}" data-update="${uid}" aria-label="Удалить обновление">${icon('trash')}</button>` : ''}</span>`;
 }
 
-function updateMetaHtml(update) {
-  return `<small>${escapeHtml(timeAgo(update.createdAt) || '')}${update.editedAt ? ' · исправлено' : ''}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}`;
+// The picture of an update's row: the capsule the author picked, else the first picture inside it.
+function updateThumbUrl(update) {
+  return uploadUrl(update.capsule) || uploadUrl((update.blocks || []).find(block => block?.type === 'image' && block.url)?.url) || uploadUrl(update.image);
 }
 
-// The capsule of an update across the top of it, like on Steam: tapping it opens the update's page.
-function capsuleHtml(project, update) {
-  const src = uploadUrl(update.capsule);
-  return src ? `<button class="update-capsule" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" aria-label="Открыть обновление «${escapeHtml(update.title)}»"><img src="${src}" alt="" loading="lazy"></button>` : '';
+// The start of an update's text, without its title.
+function updateLeadText(update, limit) {
+  const line = updateTextFromBlocks(update.blocks || []).split('\n').find(item => item.trim() && item.trim() !== update.title) || update.text?.split('\n')[0] || '';
+  return line.replace(/^•\s*/, '').slice(0, limit);
 }
 
-// One update in the post: a major one is a card that opens its own page (with the capsule the author picked,
-// if any); a long one shows its start and «Читать полностью»; the rest read whole in place.
-function updateRowHtml(project, update, theme) {
-  const pid = escapeHtml(project.id);
-  const uid = escapeHtml(update.id);
-  const version = update.version ? `<span class="update-version">${escapeHtml(update.version)}</span>` : `<span class="update-version dot"></span>`;
-  if (update.kind === 'major') {
-    const cover = uploadUrl(update.capsule);
-    const lead = updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '';
-    return `<article class="update major with-art">${version}<div class="update-body"><button class="update-card" data-action="open-update" data-id="${pid}" data-update="${uid}" style="--kind:${updateKinds.major.color}">${cover ? `<img src="${cover}" alt="" loading="lazy">` : `<span class="update-card-art">${icon('rocket')}</span>`}<span class="update-card-text">${updateKindHtml(update, true)}<b>${escapeHtml(update.title)}</b>${lead ? `<span class="update-card-lead">${escapeHtml(lead.replace(/^•\s*/, '')).slice(0, 220)}</span>` : ''}<span class="update-card-more">Читать обновление ${icon('chevronRight')}</span></span></button><div class="update-line">${updateMetaHtml(update)}</div></div>${updateToolsHtml(project, update)}</article>`;
-  }
-  const long = updateHasPage(update);
-  const more = long ? `<button class="text-link update-more" data-action="open-update" data-id="${pid}" data-update="${uid}">Читать полностью ${icon('chevronRight')}</button>` : '';
-  return `<article class="update ${update.capsule ? 'with-art' : ''}">${version}<div class="update-body">${capsuleHtml(project, update)}<div class="update-line">${updateKindHtml(update)}${long ? `<button class="update-title" data-action="open-update" data-id="${pid}" data-update="${uid}">${escapeHtml(update.title)}</button>` : `<b>${escapeHtml(update.title)}</b>`}${updateMetaHtml(update)}</div>${updateBodyHtml(update, theme, long ? 3 : 0)}${more}</div>${updateToolsHtml(project, update)}</article>`;
+// One update as a row: its picture or the kind's mark; the kind, version and date; the title and the start
+// of the text. A row opens the update on its own page, where the author edits or deletes it. In the post the
+// rows are compact; on the page of all updates they are roomy, with more of the text.
+function updateRowCardHtml(project, update, roomy = false) {
+  const kind = updateKinds[cleanUpdateKind(update.kind)];
+  const thumb = updateThumbUrl(update);
+  const lead = updateLeadText(update, roomy ? 320 : 160);
+  return `<button class="upd-row ${roomy ? 'roomy' : ''}" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${thumb ? `<img class="upd-thumb" src="${thumb}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, roomy)}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}</span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
 }
 
-// The updates of a post, newest first. With one, it reads as it is. With more, only the newest shows, its
-// lower part under fog and blur with «Ещё»: that opens all the updates on a page of their own
-// (#/project/<id>/updates), and each of them opens its own page; back and a swipe come down the same way.
+// The updates of a post, newest first: the two newest as compact rows; «Все» opens all of them on a page of
+// their own (#/project/<id>/updates), and each row opens its update; back and a swipe come down the same way.
+const UPDATES_IN_POST = 2;
 function updatesHtml(project) {
   const mine = isMine(project.handle);
   const list = project.updates || [];
   if (!list.length && !(mine && online)) return '';
-  const theme = cleanTheme(project.theme || {});
   const pid = escapeHtml(project.id);
-  const others = list.length - 1;
-  const first = list.length ? `<div class="update-list">${updateRowHtml(project, list[0], theme)}</div>` : '';
-  const shown = !list.length
-    ? '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>'
-    : others > 0
-      ? `<div class="updates-fold">${first}<span class="updates-fog" data-action="updates-more" data-id="${pid}" aria-hidden="true"></span><button class="btn updates-more" data-action="updates-more" data-id="${pid}" aria-label="Все обновления: ${list.length}">Ещё <small>+${others}</small>${icon('chevronRight')}</button></div>`
-      : first;
+  const rows = list.length
+    ? `<div class="upd-list">${list.slice(0, UPDATES_IN_POST).map(update => updateRowCardHtml(project, update)).join('')}</div>`
+    : '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>';
+  const all = list.length > 1 ? `<button class="text-link updates-all" data-action="updates-more" data-id="${pid}" aria-label="Все обновления: ${list.length}">Все ${icon('chevronRight')}</button>` : '';
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
-  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${add}</div>${shown}</section>`;
+  return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">${icon('refresh')}Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${all}${add}</div>${rows}</section>`;
 }
 
 // All the updates of a post on a page of their own, newest first: a row each — the capsule or the kind's
@@ -12871,13 +12869,8 @@ function openUpdatesPage(projectId) {
   if (list.length < 2) { openProject(projectId); return; }
   const theme = cleanTheme(project.theme);
   const pid = escapeHtml(project.id);
-  const rows = list.map(update => {
-    const kind = updateKinds[cleanUpdateKind(update.kind)];
-    const cover = uploadUrl(update.capsule);
-    const lead = (updateTextFromBlocks(update.blocks || []).split('\n').find(line => line.trim() && line.trim() !== update.title) || update.text?.split('\n')[0] || '').replace(/^•\s*/, '').slice(0, 200);
-    return `<button class="upd-row" data-action="open-update" data-id="${pid}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${cover ? `<img class="upd-thumb" src="${cover}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, update.kind === 'major')}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
-  }).join('');
-  showDialog(`<article class="store updates-page ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="post-back" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'updates-page', id: project.id });
+  const rows = list.map(update => updateRowCardHtml(project, update, true)).join('');
+  showDialog(`<article class="store updates-page ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div></article>`, { kind: 'updates-page', id: project.id });
 }
 
 // The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,
@@ -13309,7 +13302,8 @@ function postActionsHtml(project) {
     ];
   }
   const list = items.filter(Boolean);
-  return `<div class="post-actions" data-post-actions="${id}" style="--n:${list.length}">${list.join('')}</div>`;
+  const cta = postCtaHtml(project, true);
+  return `<div class="post-actions ${cta ? 'has-cta' : ''}" data-post-actions="${id}" style="--n:${list.length}">${cta}${list.join('')}</div>`;
 }
 
 // After a support is given or taken back, every open action bar of that post shows it at once.
@@ -13553,17 +13547,16 @@ function menuItem(action, iconName, label, extra = '', danger = false) {
 
 // The post's main button (play, open the site, Steam) as a round copy at the bottom right once it scrolled away.
 function floatPostCta() {
-  const cta = modal.querySelector?.('.store-cta');
+  const cta = [...(modal.querySelectorAll?.('.store-cta, .pact-cta') || [])].find(node => node.getClientRects?.().length);
   const away = Boolean(cta && cta.getBoundingClientRect().bottom < 0);
   let copy = modal.querySelector?.('.cta-float');
   if (away && !copy && cta.cloneNode) {
     copy = cta.cloneNode(true);
-    copy.className = `${cta.className.replace('store-cta', '')} cta-float`;
+    copy.className = `${cta.className.replace(/\b(store|pact)-cta\b/, '')} cta-float`;
     copy.setAttribute('aria-label', cta.textContent.trim());
     // Only the icon: the words of the button would push it off the middle of the circle.
     const mark = copy.querySelector?.('.i');
     copy.replaceChildren(...(mark ? [mark] : []));
-    if (mark && mark.outerHTML?.includes(icon('play').match(/d="[^"]+"/)?.[0] || '\u0000')) copy.classList.add('is-play');
     modal.appendChild(copy);
   } else if (!away && copy) copy.remove();
   placePostCta(copy && away ? copy : null);
