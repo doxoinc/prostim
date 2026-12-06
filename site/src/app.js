@@ -13,6 +13,7 @@ import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVide
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
+import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
@@ -6151,13 +6152,17 @@ function noteAgentRun(workspaceId, task, events = []) {
   const detailTask = ai.details.get(workspaceId)?.tasks?.find(item => item.id === task.id);
   const step = agentStepOf(events) || (detailTask ? agentStepOf(detailTask.events || []) : null);
   const was = entry.status;
-  Object.assign(entry, { status: task.status, workspaceId, name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {});
+  // A question to the person waits until an answer comes: the lock screen says so.
+  const asked = events.filter(event => event.kind === 'ask' || event.kind === 'answer').at(-1);
+  Object.assign(entry, { status: task.status, workspaceId, prompt: task.prompt || entry.prompt || '', name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {}, asked ? { asking: asked.kind === 'ask' } : {});
+  if (!isActive(task.status)) entry.asking = false;
   if (!isActive(task.status) && !entry.finishedAt) entry.finishedAt = Date.now();
   // Stopped by the person: nothing to tell, the orb just goes.
   if (task.status === 'cancelled') entry.seen = true;
   agentRuns.set(task.id, entry);
   const ended = was && isActive(was) ? task.status === 'done' ? 'done' : ['error', 'interrupted'].includes(task.status) ? 'error' : '' : '';
   updateAgentOrb(ended);
+  lockTasksChanged();
 }
 
 // What the orb knows is checked against the projects list: an end the page did not hear (the phone slept, the
@@ -8958,14 +8963,12 @@ document.addEventListener('click', async event => {
     tickAuthResend();
     clearInterval(authResendTimer);
     authResendTimer = setInterval(tickAuthResend, 1000);
-  } else if (action === 'logout') {
-    const result = await apiCall('POST', '/api/auth/logout').catch(() => ({}));
-    if (result?.switched) { await enterAccount(`Ты вышел. Сейчас ты @${result.switched}`); return; }
-    resetAccountState();
-    await reloadAll();
-    go('#/feed');
-    toast('Ты вышел из аккаунта');
-  } else if (action === 'agent-orb') {
+  } else if (action === 'lock-now') lockNow();
+  else if (action === 'lock-code') {
+    if (await chooseLockCode()) toast('Код сохранён');
+    rerenderSettings();
+  } else if (action === 'logout') signOutHere();
+  else if (action === 'agent-orb') {
     const run = agentRuns.get(target.dataset.task);
     if (run && !isActive(run.status)) run.seen = true;
     go(`#/ai/w/${encodeURIComponent(target.dataset.id)}`);
@@ -12110,7 +12113,35 @@ function renderSettings() {
   const feed = `${settingsRow('data-action="feed-prefs"', 'sparkle', 'Твоя лента', 'Темы и авторы: больше, меньше или никогда')}${settingsToggle('sound', 'music', 'Звук видео в ленте', 'Видео в ленте начинают играть со звуком', readSetting(SOUND_KEY, '0') === '1')}${settingsToggle('saver', 'download', 'Экономия трафика', 'Видео не играют сами, следующие посты не грузятся заранее', dataSaver)}${settingsRow('data-action="reset-taste"', 'refresh', 'Начать ленту заново', 'Забыть, что лента узнала о тебе', '')}`;
   const look = `${languageFieldHtml()}<div class="set-field"><b>Тема</b>${iconSeg('theme', [['auto', 'Как на устройстве', 'phone', { wide: true }], ['light', 'Светлая тема', 'sun'], ['dark', 'Тёмная тема', 'moon']], currentTheme())}</div>${hapticsSupported() ? settingsToggle('haptics', 'phone', 'Отклик при нажатиях', 'Лёгкая вибрация на лайках, вкладках, отправке и ошибках', hapticsOn) : ''}`;
   const leave = online && me ? `<button class="set-row" data-action="accounts"><span class="row-mark">${icon('users')}</span><span><b>Сменить аккаунт</b><small>Другие аккаунты на этом устройстве, добавить новый</small></span>${icon('chevronRight')}</button><button class="set-row danger" data-action="logout"><span class="row-mark">${icon('external')}</span><span><b>Выйти из аккаунта</b></span></button>` : '';
-  return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Приложение', installHtml())}${section('Помощь', settingsRow('data-action="help"', 'question', 'Справка', 'Как всё работает — от А до Я'))}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
+  return `<div class="page narrow settings"><h1 class="sr-only">Настройки</h1><button class="set-profile" data-action="edit-profile">${avatar(person, 'lg')}<span><b>${escapeHtml(person.name)}</b><small>@${escapeHtml(person.handle === 'me' ? 'вы' : person.handle)} · Редактировать профиль</small></span>${icon('chevronRight')}</button>${section('Аккаунт', account)}${section('Конфиденциальность', privacyHtml)}${section('Уведомления', notices)}${section('Лента', feed)}${section('Оформление', look)}${section('Блокировка экрана', lockSettingsHtml())}${section('Приложение', installHtml())}${section('Помощь', settingsRow('data-action="help"', 'question', 'Справка', 'Как всё работает — от А до Я'))}${leave ? `<section class="set-section">${leave}</section>` : ''}</div>`;
+}
+
+async function signOutHere() {
+  forgetLockCode();
+  const result = await apiCall('POST', '/api/auth/logout').catch(() => ({}));
+  if (result?.switched) { await enterAccount(`Ты вышел. Сейчас ты @${result.switched}`); return; }
+  resetAccountState();
+  await reloadAll();
+  go('#/feed');
+  toast('Ты вышел из аккаунта');
+}
+
+// The lock screen (lock.js): what it shows of the AI, and its settings.
+function lockTasks() {
+  return [...agentRuns.values()].map(run => ({ name: run.name, prompt: run.prompt, status: run.status, finishedAt: run.finishedAt, asking: run.asking === true }));
+}
+
+function lockSettingsHtml() {
+  const lock = lockSettings();
+  const times = [['0', 'Никогда'], ['30', '30 с'], ['60', '1 мин'], ['120', '2 мин'], ['300', '5 мин']];
+  return `${wakeLockSupported() ? settingsToggle('awake', 'phone', 'Не давать экрану гаснуть', 'Пока dotop открыт, телефон не засыпает: связь с компьютером и задачи ИИ не прерываются', lock.awake) : ''}<div class="set-field"><b>Гасить и блокировать через</b>${settingsSeg('lock-after', times, String(lock.after))}<small>Экран становится чёрным, а поверх сайта встаёт панель: в кармане или на столе ничего случайно не нажмётся. Коснись — появятся часы и что делает ИИ.</small></div><div class="set-field"><b>Как открыть</b>${settingsSeg('lock-way', [['swipe', 'Свайп'], ['pin', 'Код из 4 цифр']], lock.way)}<small>${lock.way === 'pin' ? 'Код хранится только на этом устройстве. Забудешь — выйди из аккаунта, код сотрётся.' : 'Сдвинь ползунок до конца — и сайт откроется.'}</small></div>${lock.pin ? settingsRow('data-action="lock-code"', 'key', 'Сменить код', 'Новый код из 4 цифр') : ''}${settingsRow('data-action="lock-now"', 'lock', 'Заблокировать сейчас', lock.after ? '' : 'Или выбери время выше — экран заблокируется сам')}`;
+}
+
+async function chooseLockWay(way) {
+  if (way === 'pin' && !lockSettings().pin) {
+    if (await chooseLockCode()) toast('Код сохранён');
+  } else saveLockSettings({ way });
+  rerenderSettings();
 }
 
 function rerenderSettings() {
@@ -12141,6 +12172,8 @@ function chooseSetting(name, value) {
     location.reload();
     return;
   }
+  if (name === 'lock-after') { saveLockSettings({ after: Number(value) || 0 }); rerenderSettings(); return; }
+  if (name === 'lock-way') { chooseLockWay(value); return; }
   if (name === 'theme') {
     try { storage.setItem(THEME_KEY, value); } catch {}
     applyTheme(value);
@@ -12149,6 +12182,7 @@ function chooseSetting(name, value) {
 }
 
 function toggleSetting(key, on) {
+  if (key === 'awake') { saveLockSettings({ awake: on }); return; }
   if (key === 'reposts') savePrivacy({ reposts: on });
   else if (key === 'saver') {
     dataSaver = on;
@@ -14838,6 +14872,7 @@ async function boot() {
     }
   }
   render();
+  initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });
   if (online) { connectEvents(); countVisit(); }
   registerWorker().then(() => checkPush());
   if (online && remote?.account?.onboarding) openOnboarding();

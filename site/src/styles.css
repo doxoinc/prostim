@@ -6006,3 +6006,66 @@ body.keyboard .agent-orb, body.ws-reading .agent-orb { display: none; }
 .pe-backdrop-more { display: flex; gap: 6px; }
 .pe-backdrop-off { display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 12px; border-radius: 12px; color: var(--muted); font-size: 13px; font-weight: 750; }
 .pe-backdrop-state { color: var(--muted); font-size: 13px; font-weight: 700; }
+
+/* Lock screen (lock.js): black when dim, the clock, the AI and the way in when lit. Always dark, whatever the theme. */
+html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
+.lock { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; align-items: center; padding: max(18px, env(safe-area-inset-top)) 20px max(22px, env(safe-area-inset-bottom)); background: #000; color: #f4f2ff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overflow: hidden; animation: lock-in .22s ease-out; }
+.lock[hidden] { display: none; }
+.lock.leaving { animation: lock-out .26s ease-in forwards; pointer-events: none; }
+@keyframes lock-in { from { opacity: 0; } }
+@keyframes lock-out { to { opacity: 0; transform: scale(1.03); } }
+.lock.dim { justify-content: center; cursor: pointer; }
+.lock-night { display: grid; justify-items: center; gap: 4px; transform: translate(var(--lock-x, 0), var(--lock-y, 0)); color: rgba(255, 255, 255, .16); transition: transform 1.2s ease; }
+.lock-night b { font-size: 34px; font-weight: 300; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.lock-night small { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: rgba(185, 163, 255, .28); }
+.lock-glow { position: absolute; inset: -20% -30% auto; height: 70%; background: radial-gradient(50% 60% at 50% 30%, rgba(185, 163, 255, .16), transparent 70%), radial-gradient(40% 40% at 80% 10%, rgba(103, 232, 249, .07), transparent 70%); pointer-events: none; }
+.lock-top { position: relative; display: flex; align-items: center; gap: 7px; color: rgba(244, 242, 255, .62); font-size: 13px; font-weight: 750; letter-spacing: .02em; }
+.lock-logo { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: rgba(185, 163, 255, .16); color: #cfc2ff; }
+.lock-logo svg { width: 14px; height: 14px; }
+.lock-clock { position: relative; display: grid; justify-items: center; margin-top: clamp(18px, 7vh, 64px); }
+.lock-clock b { font-size: clamp(64px, 21vw, 96px); line-height: 1; font-weight: 250; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.lock-clock small { margin-top: 8px; color: rgba(244, 242, 255, .66); font-size: 16px; font-weight: 600; }
+.lock-clock small::first-letter { text-transform: uppercase; }
+.lock-work { position: relative; width: min(380px, 100%); margin-top: clamp(14px, 4vh, 32px); padding: 12px 14px; border-radius: 20px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.lock-work h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 13px; font-weight: 800; color: #cfc2ff; }
+.lock-work h2 svg { width: 15px; height: 15px; }
+.lock-work.asking h2 { color: #ffd36b; }
+.lock-work ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.lock-task { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 9px; }
+.lock-task span { display: grid; min-width: 0; }
+.lock-task b { font-size: 14px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lock-task small { color: rgba(244, 242, 255, .6); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lock-task em { font-style: normal; font-size: 11.5px; font-weight: 800; color: rgba(244, 242, 255, .7); }
+.lock-dot { width: 8px; height: 8px; border-radius: 50%; background: #b9a3ff; box-shadow: 0 0 10px rgba(185, 163, 255, .7); }
+.lock-task.running .lock-dot { animation: lock-pulse 1.6s ease-in-out infinite; }
+.lock-task.asking .lock-dot, .lock-task.asking em { background: #ffd36b; color: #ffd36b; box-shadow: 0 0 10px rgba(255, 211, 107, .6); }
+.lock-task.asking em { background: none; box-shadow: none; }
+.lock-task.done .lock-dot { background: #6ee7a8; box-shadow: none; }
+.lock-task.done em { color: #6ee7a8; }
+.lock-task.error .lock-dot { background: #ff7a86; box-shadow: none; }
+.lock-task.error em { color: #ff7a86; }
+@keyframes lock-pulse { 50% { opacity: .35; } }
+.lock-way { position: relative; display: grid; justify-items: center; gap: 14px; width: 100%; margin-top: auto; }
+.lock-ask { margin: 0; color: rgba(244, 242, 255, .78); font-size: 15px; font-weight: 650; text-align: center; max-width: 340px; }
+.lock-dots { display: flex; gap: 16px; height: 14px; }
+.lock-dots i { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid rgba(244, 242, 255, .7); transition: background .12s; }
+.lock-dots i.on { background: #f4f2ff; }
+.lock-dots.shake { animation: lock-shake .4s; }
+@keyframes lock-shake { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
+.lock-pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px 24px; }
+.lock-key { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .1); color: #f4f2ff; font-size: 30px; font-weight: 400; font-variant-numeric: tabular-nums; transition: background .1s, transform .1s; }
+.lock-key:active { background: rgba(185, 163, 255, .32); transform: scale(.96); }
+.lock-key.ghost { background: none; border-color: transparent; }
+.lock-key.ghost svg { width: 26px; height: 26px; }
+.lock-link { padding: 8px 12px; color: rgba(244, 242, 255, .62); font-size: 14px; font-weight: 700; }
+.lock-out { min-height: 48px; padding: 0 22px; border-radius: 24px; background: #f4f2ff; color: #170f33; font-size: 15px; font-weight: 800; }
+.lock-way.slide { margin-bottom: 8px; }
+.lock-track { --lock-fade: 1; position: relative; display: flex; align-items: center; width: min(340px, 88vw); height: 66px; padding: 4px; border-radius: 33px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .1); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.lock-knob { position: relative; z-index: 1; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(145deg, #d9ceff, #9f86ff); color: #170f33; box-shadow: 0 4px 18px rgba(159, 134, 255, .45); cursor: grab; touch-action: none; }
+.lock-knob svg { width: 26px; height: 26px; }
+.lock-knob.held { cursor: grabbing; }
+.lock-knob.back { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.lock-hint { position: absolute; inset: 0 0 0 64px; display: grid; place-items: center; font-size: 16px; font-weight: 650; opacity: var(--lock-fade); color: transparent; background: linear-gradient(100deg, rgba(244, 242, 255, .42) 40%, #fff 50%, rgba(244, 242, 255, .42) 60%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: lock-shine 2.6s linear infinite; pointer-events: none; }
+@keyframes lock-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (max-height: 640px) { .lock-pad { gap: 10px 22px; } .lock-key { width: 66px; height: 66px; font-size: 26px; } .lock-pad { grid-template-columns: repeat(3, 66px); } .lock-clock b { font-size: 58px; } }
+@media (prefers-reduced-motion: reduce) { .lock, .lock.leaving, .lock-hint, .lock-task.running .lock-dot, .lock-dots.shake { animation: none; } .lock-hint { color: rgba(244, 242, 255, .6); background: none; } }
