@@ -1,0 +1,143 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import net from 'node:net';
+import { mkdtemp } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { publicAddress, serveWisp, WISP_BUFFER, wispHostAllowed } from '../server/wisp.mjs';
+
+// The network of the Linux in a phone's page: a Wisp v1 proxy that only a signed-in person's page may open, and
+// only to the hosts and ports an agent needs.
+const root = fileURLToPath(new URL('../', import.meta.url));
+
+const packet = (type, id, payload = Buffer.alloc(0)) => { const out = Buffer.alloc(5 + payload.length); out[0] = type; out.writeUInt32LE(id, 1); out.set(payload, 5); return out; };
+const connectPacket = (id, port, host, kind = 1) => { const head = Buffer.alloc(3); head[0] = kind; head.writeUInt16LE(port, 1); return packet(1, id, Buffer.concat([head, Buffer.from(host)])); };
+const parse = buffer => ({ type: buffer[0], id: buffer.readUInt32LE(1), payload: buffer.subarray(5) });
+
+// screen.mjs's connection as far as the proxy uses it, with what it sent kept.
+function fakeConnection() {
+  const sent = [];
+  const waiting = [];
+  const connection = {
+    sent,
+    raw: null,
+    send(data) { sent.push(parse(Buffer.from(data))); waiting.splice(0).forEach(resolve => resolve()); },
+    async next(match, label) {
+      for (let tries = 0; tries < 100; tries += 1) {
+        const found = sent.find(match);
+        if (found) return found;
+        await new Promise(resolve => { waiting.push(resolve); setTimeout(resolve, 50); });
+      }
+      throw new Error(`timed out: ${label}`);
+    }
+  };
+  return connection;
+}
+
+test('only the hosts an agent needs, and never the server\'s own networks', () => {
+  for (const host of ['api.anthropic.com', 'downloads.claude.ai', 'claude.com', 'chatgpt.com', 'auth.openai.com', 'github.com', 'objects.githubusercontent.com', 'registry.npmjs.org', 'dl-cdn.alpinelinux.org', 'files.pythonhosted.org', 'API.Anthropic.com.']) assert.ok(wispHostAllowed(host), host);
+  for (const host of ['example.com', 'anthropic.com.evil.example', 'evilanthropic.com', 'localhost', '127.0.0.1', '169.254.169.254', '', 'a b.com']) assert.equal(wispHostAllowed(host), false, host);
+  for (const address of ['8.8.8.8', '104.18.0.1', '2606:4700::1']) assert.ok(publicAddress(address), address);
+  for (const address of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', 'not-an-ip']) assert.equal(publicAddress(address), false, address);
+});
+
+test('a stream: the first buffer, data both ways, more room as it is used, the close', async () => {
+  const echo = net.createServer(socket => socket.pipe(socket));
+  echo.listen(0, '127.0.0.1');
+  await once(echo, 'listening');
+  const port = echo.address().port;
+  const connection = fakeConnection();
+  const asked = [];
+  const proxy = serveWisp(connection, { allow: host => host === 'api.example.test', resolve: async host => { asked.push(host); return '127.0.0.1'; }, ports: new Set([port]) });
+  try {
+    assert.deepEqual(connection.sent[0], { type: 3, id: 0, payload: Buffer.from([WISP_BUFFER, 0, 0, 0]) }, 'the buffer each stream starts with, on stream 0');
+
+    // Data may come right after CONNECT, before the socket is open.
+    connection.onmessage(connectPacket(7, port, 'api.example.test'));
+    connection.onmessage(packet(2, 7, Buffer.from('привет')));
+    const back = await connection.next(item => item.type === 2 && item.id === 7, 'echo');
+    assert.equal(back.payload.toString(), 'привет');
+    assert.deepEqual(asked, ['api.example.test']);
+
+    // Half a buffer used: the proxy gives the stream a full one again.
+    for (let index = 1; index < WISP_BUFFER / 2; index += 1) connection.onmessage(packet(2, 7, Buffer.from('x')));
+    const more = await connection.next(item => item.type === 3 && item.id === 7, 'continue');
+    assert.equal(more.payload.readUInt32LE(0), WISP_BUFFER);
+
+    // The guest closes its stream: the socket goes.
+    connection.onmessage(packet(4, 7, Buffer.from([2])));
+    assert.equal(proxy.streams.size, 0);
+
+    // The host closes: the guest hears a voluntary close.
+    const closing = net.createServer(socket => socket.end('пока'));
+    closing.listen(0, '127.0.0.1');
+    await once(closing, 'listening');
+    const closingPort = closing.address().port;
+    const second = serveWisp(connection, { allow: () => true, resolve: async () => '127.0.0.1', ports: new Set([closingPort]) });
+    connection.onmessage(connectPacket(9, closingPort, 'api.example.test'));
+    const bye = await connection.next(item => item.type === 4 && item.id === 9, 'close');
+    assert.equal(bye.payload[0], 0x02);
+    assert.equal(second.streams.size, 0);
+    closing.close();
+  } finally {
+    connection.onclose?.();
+    echo.close();
+  }
+});
+
+test('refused: other hosts, other ports, UDP, a host with no public address', async () => {
+  const connection = fakeConnection();
+  serveWisp(connection, { resolve: async () => { throw new Error('private only'); } });
+  connection.onmessage(connectPacket(1, 443, 'example.com'));
+  connection.onmessage(connectPacket(2, 8080, 'api.anthropic.com'));
+  connection.onmessage(connectPacket(3, 53, 'api.anthropic.com', 2));
+  connection.onmessage(connectPacket(4, 443, 'api.anthropic.com'));
+  const reason = async id => (await connection.next(item => item.type === 4 && item.id === id, `close ${id}`)).payload[0];
+  assert.equal(await reason(1), 0x48, 'a host off the list is blocked');
+  assert.equal(await reason(2), 0x48, 'a port off the list is blocked');
+  assert.equal(await reason(3), 0x41, 'UDP is not carried');
+  assert.equal(await reason(4), 0x42, 'a name without a public address is unreachable');
+  connection.onclose?.();
+});
+
+test('the server opens the network only for a signed-in person on its own pages', async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-wisp-'));
+  const port = 6010 + Math.floor(Math.random() * 40);
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '' }, stdio: 'ignore' });
+  // The status line of a WebSocket handshake, and the first message if it was accepted.
+  const handshake = (headers = {}) => new Promise((resolve, reject) => {
+    const socket = net.connect(port, '127.0.0.1');
+    let data = Buffer.alloc(0);
+    socket.on('data', chunk => {
+      data = Buffer.concat([data, chunk]);
+      const end = data.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      const status = Number(/^HTTP\/1\.1 (\d+)/.exec(data.toString('latin1'))?.[1]);
+      const rest = data.subarray(end + 4);
+      if (status !== 101 || rest.length >= 2 + 9) { socket.destroy(); resolve({ status, first: status === 101 ? rest.subarray(2, 2 + 9) : null }); }
+    });
+    socket.on('error', reject);
+    socket.write([`GET /wisp/ HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n'));
+  });
+  try {
+    for (let tries = 0; ; tries += 1) {
+      try { if ((await fetch(`${base}/healthz`)).ok) break; } catch {}
+      if (tries > 150) throw new Error('server did not start');
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    assert.equal((await handshake()).status, 403, 'nobody signed in');
+    const answer = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: 'linuxer', name: 'Линукс', password: 'secret12' }) });
+    assert.equal(answer.status, 200);
+    const cookie = answer.headers.get('set-cookie').split(';')[0];
+    assert.equal((await handshake({ Cookie: cookie, Origin: 'https://evil.example' })).status, 403, 'another site with the person\'s cookie');
+    const opened = await handshake({ Cookie: cookie, Origin: base });
+    assert.equal(opened.status, 101);
+    assert.deepEqual([...opened.first], [3, 0, 0, 0, 0, WISP_BUFFER, 0, 0, 0], 'Wisp v1: the first buffer on stream 0');
+  } finally {
+    server.kill();
+  }
+});

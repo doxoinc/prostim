@@ -36,6 +36,8 @@ import { markTaskFilesRemoved, taskFilesToDrop } from './files.mjs';
 import { embeddable, linkDraft, safeFetch, steamAppId, steamState } from './linkpreview.mjs';
 import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
 import { acceptWebSocket, createScreens, refuseUpgrade } from './screen.mjs';
+import { serveWisp } from './wisp.mjs';
+import { createLinuxFiles } from './linux.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
 import { createLive, tabId } from './live.mjs';
@@ -4596,6 +4598,15 @@ on('POST', '/api/devices/pair-code', async ({ user }) => {
 // live in the browser. It needs no pairing code — the person is signed in on it — and does not take the place
 // of a computer. A browser asks again with the device it already has: that one gets a new token.
 const PHONE_LIMIT = 3;
+// The Linux of a phone's page (src/linux.js, linux.mjs): where its SDK, kernel and image are. Asking starts the
+// server's one-time download of the image, so it is ready by the time the page reads it.
+const linuxFiles = createLinuxFiles({ root, dataDir: DATA_DIR });
+on('GET', '/api/linux', async ({ user }) => {
+  needUser(user);
+  linuxFiles.warm().catch(error => console.error('linux:', error.message));
+  return linuxFiles.info();
+});
+
 on('POST', '/api/devices/phone', async ({ user, body }) => {
   needUser(user);
   const phones = Object.values(D.devices).filter(device => device.ownerId === user.id && !device.revoked && device.platform === 'phone');
@@ -5449,11 +5460,13 @@ function inside(base, relative) {
 }
 
 const RUNNER_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net; style-src 'unsafe-inline'";
+// 'wasm-unsafe-eval' and blob: workers are for the Linux of a phone's page (src/linux.js): it compiles its kernel
+// and the guest's hot code to WebAssembly, in a worker the SDK starts from a blob.
 const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://api.github.com; frame-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob: data:; connect-src 'self' https://api.github.com; frame-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 
 const server = http.createServer(async (request, response) => {
@@ -5504,6 +5517,11 @@ const server = http.createServer(async (request, response) => {
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
   if (pathname === '/android.sh') return serveFile(request, response, path.join(root, 'agent', 'android.sh'));
+  if (pathname.startsWith('/vendor/unkernel/') || pathname.startsWith('/vendor/xterm/')) {
+    const handled = linuxFiles.handle(request, response, pathname);
+    if (handled !== false) return handled;
+    return sendJson(response, 404, { error: 'Файл не найден' });
+  }
   if (pathname === '/vendor/mediabunny.mjs') return serveFile(request, response, mediabunnyFile, 'public, max-age=86400');
   if (pathname.startsWith('/vendor/novnc/')) {
     const relative = pathname.slice('/vendor/novnc/'.length);
@@ -5572,6 +5590,10 @@ on('GET', '/api/events', async ({ request, response, user, query }) => {
 // default five minutes; CloudFront streams the upload body straight through to here.
 server.requestTimeout = 15 * 60 * 1000;
 
+// Open Linux networks (wisp.mjs) per person: a page keeps one, a reload briefly two.
+const WISP_PER_PERSON = 3;
+const wispSockets = new Map();
+
 // WebSocket for the screens of cloud computers: the page of the owner (signed in, from this site) and the agent
 // with the one-time key it got in its command stream.
 server.on('upgrade', (request, socket, head) => {
@@ -5584,16 +5606,34 @@ server.on('upgrade', (request, socket, head) => {
       if (connection) screens.openAgent(agentMatch[1], url.searchParams.get('key'), connection);
       return;
     }
+    // Only a page of this site: another site cannot open a socket here with the person's cookie.
+    const origin = String(request.headers.origin || '');
+    const host = String(request.headers['x-forwarded-host'] || request.headers.host || '');
+    const allowed = [host, process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean);
+    const foreign = Boolean(origin) && !allowed.includes(new URL(origin).host);
+    // The network of the Linux in a phone's page (wisp.mjs): a signed-in person, a few sockets at a time.
+    if (url.pathname === '/wisp/') {
+      const user = currentUser(request);
+      if (!user || foreign) return refuseUpgrade(socket, 403, 'Forbidden');
+      if ((wispSockets.get(user.id) || 0) >= WISP_PER_PERSON) return refuseUpgrade(socket, 429, 'Too Many Requests');
+      const connection = acceptWebSocket(request, socket, head);
+      if (!connection) return;
+      wispSockets.set(user.id, (wispSockets.get(user.id) || 0) + 1);
+      serveWisp(connection, {
+        onclose: stats => {
+          const left = (wispSockets.get(user.id) || 1) - 1;
+          if (left > 0) wispSockets.set(user.id, left); else wispSockets.delete(user.id);
+          if (stats.up + stats.down > 1024 * 1024) console.log(`linux: ${user.id} ${stats.streams} соединений, ${Math.round(stats.up / 1048576)} МБ туда, ${Math.round(stats.down / 1048576)} МБ обратно`);
+        }
+      });
+      return;
+    }
     const pageMatch = /^\/api\/devices\/([\w-]{4,64})\/screen$/.exec(url.pathname);
     if (!pageMatch) return refuseUpgrade(socket, 404, 'Not Found');
     const user = currentUser(request);
     const device = D.devices[pageMatch[1]];
     if (!user || !device || device.ownerId !== user.id || device.revoked || device.unlinking) return refuseUpgrade(socket, 403, 'Forbidden');
-    // Only a page of this site: another site cannot open the screen with the person's cookie.
-    const origin = String(request.headers.origin || '');
-    const host = String(request.headers['x-forwarded-host'] || request.headers.host || '');
-    const allowed = [host, process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean);
-    if (origin && !allowed.includes(new URL(origin).host)) return refuseUpgrade(socket, 403, 'Forbidden');
+    if (foreign) return refuseUpgrade(socket, 403, 'Forbidden');
     if (!device.screen || !agentStreams.has(device.id)) return refuseUpgrade(socket, 409, 'Conflict');
     const connection = acceptWebSocket(request, socket, head);
     if (connection) screens.openBrowser(connection, device);

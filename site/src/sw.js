@@ -50,8 +50,9 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
-  // A preview of a person's project (/preview/…) is never cached: it is their computer answering, live.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs' || url.pathname === '/runner.html') return;
+  // A preview of a person's project (/preview/…) is never cached: it is their computer answering, live. The Linux
+  // of a phone's page (/vendor/unkernel/…, src/linux.js) is large and versioned: the browser's own cache keeps it.
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname.startsWith('/vendor/unkernel/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs' || url.pathname === '/runner.html') return;
   if (url.pathname.startsWith('/uploads/')) {
     if (/\.(jpe?g|png|webp|gif)$/i.test(url.pathname)) event.respondWith(cacheFirst(request));
     return;

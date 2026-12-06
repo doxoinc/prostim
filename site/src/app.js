@@ -3548,6 +3548,9 @@ async function openAccounts() {
   showDialog(`<div class="sheet-body accounts-sheet"><h2 id="modal-title">Аккаунты</h2><p class="fine">Аккаунты, в которые входили на этом устройстве. Переключайся в одно касание — входить заново не нужно.</p><div class="acc-list">${list.map(accountRowHtml).join('')}</div><button type="button" class="acc-add" data-action="account-add"><span class="acc-plus">${icon('plus')}</span><span><b>Добавить аккаунт</b><small>Этот останется на устройстве</small></span></button></div>`, { kind: 'accounts' });
 }
 
+// Linux in this browser (src/linux.js), once it has been opened (loadLinux).
+let linuxModule = null;
+
 // Another account is signed in now: what the page knew about the old one goes, everything loads for the new one.
 function resetAccountState() {
   me = null;
@@ -3558,6 +3561,8 @@ function resetAccountState() {
   // Another account has its own mode, engines, models and levels.
   Object.assign(ai, { prefsFor: '', mode: 'edit', engine: {}, model: {}, effort: {} });
   agentRuns.clear();
+  // The Linux of this browser is the old account's: its disk and sign-ins stay with that account.
+  if (linuxModule) { linuxModule.hideLinux(); linuxModule.stopLinux().catch(() => {}); }
 }
 
 async function enterAccount(message) {
@@ -4864,15 +4869,28 @@ function phoneHereHtml() {
   const lock = lockSettings();
   const home = isIos() && !isStandalone() ? connectStep('download', 'На экран «Домой»', '<p class="cstep-hint">Поделиться → «На экран „Домой“». Так Safari не сотрёт файлы проектов, если долго не открывать dotop.</p>') : '';
   const keep = connectStep('lock', 'Пусть работает', `<p class="cstep-hint">ИИ работает, пока dotop открыт. ${lock.awake && lock.after ? 'Экран не гаснет и блокируется сам — телефон можно положить.' : 'Включи «Не давать экрану гаснуть» и блокировку — тогда телефон можно положить, а экран погаснет до чёрного.'}</p>${lock.awake && lock.after ? '' : `<a class="btn btn-ghost btn-sm" href="#/settings">${icon('gear')} Настройки</a>`}`);
+  const linux = connectStep('code', 'Linux: Claude Code и Codex', `<p class="cstep-hint">Настоящие Claude Code и Codex — в Linux прямо в этом браузере, без компьютера. Входишь в свой аккаунт Claude или ChatGPT: вход и файлы остаются здесь.</p><button class="btn btn-ghost" data-action="linux-open">${icon('code')} ${linuxBusy() ? 'Вернуться в Linux' : 'Открыть Linux'}</button>`);
   if (!state.linked) {
     const turnOn = `<p class="cstep-hint">Файлы проектов живут в этом браузере, ИИ работает прямо здесь: пишет код, запускает JavaScript и Python. Без компьютера и программ.</p><button class="btn btn-primary" data-action="phone-link">${icon('phone')} Сделать ${phoneWord()} компьютером</button>${state.error ? `<p class="form-error">${escapeHtml(state.error)}</p>` : ''}`;
-    return `<ol class="csteps">${connectStep('phone', 'Включить', turnOn)}${connectStep('sparkle', 'Модель', '<p class="cstep-hint">Claude, DeepSeek или Gemini из облака dotop — по балансу или в Плюсе. Или свой ключ API — ниже.</p>')}${keep}${home}</ol>`;
+    return `<ol class="csteps">${connectStep('phone', 'Включить', turnOn)}${linux}${connectStep('sparkle', 'Модель', '<p class="cstep-hint">Claude, DeepSeek или Gemini из облака dotop — по балансу или в Плюсе. Или свой ключ API — ниже.</p>')}${keep}${home}</ol>`;
   }
   const count = state.workspaces.length;
   const status = `<div class="pair-status ${state.online ? 'ok' : ''}">${state.online ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${state.online ? `Этот ${phoneWord()} — компьютер` : 'Подключаемся…'}</b><small>${count ? `Проектов: ${count}` : 'Проектов пока нет'}${state.busy ? ` · задач идёт: ${state.busy}` : ''}</small></div></div>`;
   const actions = `<div class="hero-actions"><button class="btn btn-grad" data-action="guide" data-device="${escapeHtml(state.deviceId)}" ${state.online ? '' : 'disabled'}>${icon('plus')} Новый проект</button><a class="btn btn-ghost" href="#/ai">${icon('folder')} К проектам</a></div><button class="text-link" data-action="phone-unlink">Выключить на этом ${phoneWord() === 'браузер' ? 'браузере' : 'телефоне'}</button>`;
-  return `<ol class="csteps">${connectStep('phone', 'Включён', status + actions)}${keep}${home}</ol>`;
+  return `<ol class="csteps">${connectStep('phone', 'Включён', status + actions)}${linux}${keep}${home}</ol>`;
 }
+
+// Linux in this browser (src/linux.js): loaded the first time it is opened (linuxModule, above). The connect page
+// shows whether it runs.
+async function loadLinux() {
+  if (!linuxModule) {
+    linuxModule = await import('./linux.js');
+    let seen = linuxBusy();
+    linuxModule.onLinuxChange(() => { if (linuxBusy() !== seen) { seen = linuxBusy(); renderKeepingInput(); } });
+  }
+  return linuxModule;
+}
+const linuxBusy = () => ['loading', 'running'].includes(linuxModule?.linuxState().status);
 
 // The page learns of the phone's agent: the connect page and the projects are drawn again when what they show moved.
 let phoneSeenState = '';
@@ -9314,7 +9332,9 @@ document.addEventListener('click', async event => {
     renderKeepingInput();
   }
   else if (action === 'refresh-tree') loadTree(id, true);
-  else if (action === 'phone-link') {
+  else if (action === 'linux-open') {
+    try { (await loadLinux()).openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id }); } catch (error) { toast(error.message); }
+  } else if (action === 'phone-link') {
     target.disabled = true;
     try {
       await linkPhone(apiCall, remote?.account?.id, deviceKind() === 'desktop' ? 'Браузер' : isIos() ? 'iPhone' : 'Телефон');

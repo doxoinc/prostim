@@ -39,6 +39,8 @@ function wrap(socket, head) {
   const connection = {
     onmessage: null,
     onclose: null,
+    // The socket under it, for flow control (wisp.mjs).
+    raw: socket,
     send(data) { if (!closed) socket.write(frame(0x2, Buffer.from(data))); },
     close(code = 1000, reason = '') {
       if (closed) return;

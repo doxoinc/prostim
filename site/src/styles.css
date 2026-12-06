@@ -6079,6 +6079,36 @@ html.locked, html.locked body { overflow: hidden; overscroll-behavior: none; }
 .phone-preview { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: var(--bg); padding-top: env(safe-area-inset-top); }
 .phone-preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .phone-preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+/* Linux in this browser (src/linux.js): a terminal over the whole page, as tall as what the keyboard leaves */
+.linux-layer { position: fixed; left: 0; right: 0; top: 0; height: 100dvh; z-index: 950; display: flex; flex-direction: column; background: #0b0d12; color: #e6e8ee; padding-top: env(safe-area-inset-top); }
+.linux-layer[hidden] { display: none; }
+html.linux-open, html.linux-open body { overflow: hidden; }
+.linux-bar { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.linux-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.linux-title b { font-size: 15px; }
+.linux-status { color: rgba(230, 232, 238, .6); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.linux-layer.running .linux-status { color: #8fe3a8; }
+.linux-icon { width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 10px; color: inherit; font-size: 19px; }
+.linux-btn { flex: none; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .07); color: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.linux-term { flex: 1; min-height: 0; padding: 4px 0 0 6px; overflow: hidden; }
+.linux-term .xterm { height: 100%; }
+.linux-menu { position: absolute; right: 8px; top: calc(env(safe-area-inset-top) + 50px); z-index: 2; width: min(300px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 14px; background: #171a22; border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.linux-menu[hidden] { display: none; }
+.linux-menu > button { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 9px; color: inherit; text-align: left; font-size: 14px; }
+.linux-menu > button:hover { background: rgba(255, 255, 255, .06); }
+.linux-menu > button.danger { color: #ff8a8a; }
+.linux-menu-title { margin: 2px 4px 0; font-size: 12px; color: rgba(230, 232, 238, .6); }
+.linux-menu-hint { margin: 0 4px 6px; font-size: 11.5px; color: rgba(230, 232, 238, .5); }
+.linux-memory { display: flex; gap: 6px; }
+.linux-memory button { flex: 1; height: 32px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14); color: inherit; font-size: 13px; }
+.linux-memory button.on { background: #e6e8ee; color: #0b0d12; border-color: transparent; }
+.linux-link { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: rgba(140, 120, 255, .16); font-size: 12.5px; }
+.linux-link[hidden] { display: none; }
+.linux-link span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linux-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255, 255, 255, .08); scrollbar-width: none; }
+.linux-keys::-webkit-scrollbar { display: none; }
+.linux-keys button { flex: none; min-width: 40px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .06); color: inherit; font: 600 13px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.linux-keys button.on { background: #e6e8ee; color: #0b0d12; }
 @media (max-width: 520px) {
   .way-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
