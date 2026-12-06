@@ -2,7 +2,7 @@ import http from 'node:http';
 import { mkdir, open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db.mjs';
@@ -5431,7 +5431,11 @@ async function serveFile(request, response, file, cache = 'no-cache') {
     const info = await stat(file);
     if (!info.isFile()) throw new Error('not a file');
     const type = types[path.extname(file)] ?? 'application/octet-stream';
-    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    // The page's Content-Security-Policy is part of the tag: CloudFront keeps the headers it stored with a page
+    // when the server answers «304, nothing changed», so a new policy for an unchanged index.html would never
+    // reach anyone.
+    const policy = createHash('sha256').update(String(response.getHeader('Content-Security-Policy') || '')).digest('base64url').slice(0, 8);
+    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}-${policy}"`;
     const headers = { 'Content-Type': type, 'Cache-Control': cache, ETag: etag, Vary: 'Accept-Encoding' };
     if (request.headers['if-none-match'] === etag) { response.writeHead(304, headers); return response.end(); }
     const text = textTypes.test(type);

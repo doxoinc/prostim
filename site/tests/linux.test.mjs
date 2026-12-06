@@ -137,6 +137,9 @@ test('the site lets the page compile WebAssembly and start the SDK\'s worker; /a
     assert.match(csp, /script-src 'self' 'wasm-unsafe-eval';/);
     assert.match(csp, /worker-src 'self' blob:;/);
     assert.doesNotMatch(csp, /'unsafe-eval'/, 'only WebAssembly, not eval');
+    // CloudFront keeps a page's stored headers on «304»: a new policy has to change the page's tag.
+    assert.ok(page.headers.get('etag').endsWith(`-${createHash('sha256').update(csp).digest('base64url').slice(0, 8)}"`), 'the policy is part of the ETag');
+    await page.arrayBuffer();
     assert.equal((await fetch(`${base}/api/linux`)).status, 401);
     const sdk = await fetch(`${base}/vendor/unkernel/${UNKERNEL_VERSION}/web.mjs`, { headers: { 'Accept-Encoding': 'identity' } });
     assert.equal(sdk.status, 200);
