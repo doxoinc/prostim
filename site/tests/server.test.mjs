@@ -1423,7 +1423,8 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
   await writeFile(path.join(codexHome, 'config.toml'), 'model = "gpt-sol"\nmodel_reasoning_effort = "low"\n\n[tui]\nmodel = "ignored"\n');
   await writeFile(path.join(codexHome, 'models_cache.json'), JSON.stringify({ models: [
     { slug: 'gpt-terra', display_name: 'GPT Terra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }] },
-    { slug: 'gpt-sol', display_name: 'GPT Sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }, { effort: 'max' }, { effort: 'ultra' }] },
+    { slug: 'gpt-sol', display_name: 'GPT Sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }, { effort: 'max' }, { effort: 'ultra' }, { effort: 'turbo' }] },
+    { slug: 'openai/gpt-luna', display_name: 'Luna', visibility: 'list', priority: 3, supported_reasoning_levels: [{ effort: 'low' }] },
     { slug: 'gpt-hidden', display_name: 'Hidden', visibility: 'hide', priority: 0 }
   ] }));
   const owner = client();
@@ -1449,8 +1450,9 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
     assert.deepEqual(claude.models.map(model => model.id), ['fable', 'opus', 'sonnet', 'haiku']);
     assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'this Claude Code takes --effort');
     const codex = first.device.engines.find(engine => engine.id === 'codex');
-    assert.deepEqual(codex.models.map(model => model.id), ['gpt-sol', 'gpt-terra'], 'the cached models by priority, hidden ones left out');
-    assert.deepEqual(codex.models[0].efforts, ['low', 'medium', 'high', 'xhigh', 'max'], 'levels the site does not know are dropped');
+    assert.deepEqual(codex.models.map(model => model.id), ['gpt-sol', 'gpt-terra', 'openai/gpt-luna'], 'the cached models by priority, hidden ones left out, a provider\'s «/» kept');
+    assert.deepEqual(codex.models[0].efforts, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], 'Codex has «ultra»; levels the site does not know are dropped');
+    assert.equal(codex.models[0].default, true, 'the first model of the list is what Codex runs by itself');
     assert.equal(codex.model, 'gpt-sol');
     assert.equal(codex.effort, 'low', 'what config.toml says, not a [section] below');
 
@@ -1492,6 +1494,9 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
     assert.equal((await taskDone(codexTask.body.task.id)).status, 'done');
     const codexArgs = JSON.parse(await readFile(path.join(fakes, 'codex-args.json'), 'utf8'));
     assert.ok(codexArgs.includes('model="gpt-terra"') && codexArgs.includes('model_reasoning_effort="medium"'), codexArgs.join(' '));
+    const slashTask = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Ещё', mode: 'edit', engine: 'codex', model: 'openai/gpt-luna', effort: 'low' });
+    assert.equal((await taskDone(slashTask.body.task.id)).status, 'done');
+    assert.ok(JSON.parse(await readFile(path.join(fakes, 'codex-args.json'), 'utf8')).includes('model="openai/gpt-luna"'), 'a model named with «/» reaches Codex');
     const odd = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'edit', engine: 'codex', model: 'gpt"; rm -rf /', effort: 'xhigh' });
     assert.equal(odd.body.task.model, '', 'only a model the agent listed');
     assert.equal(odd.body.task.effort, 'xhigh', 'Codex as configured may run any level');
@@ -1509,6 +1514,35 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
   } finally {
     agent.kill('SIGTERM');
     await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('the agent sends how much the project weighs: every file, with node_modules and .git named on their own', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'prostim-size-'));
+  const project = path.join(home, 'heavy');
+  await mkdir(path.join(project, 'src'), { recursive: true });
+  await mkdir(path.join(project, 'node_modules', 'lib'), { recursive: true });
+  await writeFile(path.join(project, 'src', 'main.js'), 'x'.repeat(1000));
+  await writeFile(path.join(project, 'node_modules', 'lib', 'index.js'), 'y'.repeat(5000));
+  const owner = client();
+  await owner('POST', '/api/auth/register', { handle: 'sizeowner', name: 'Вес', password: 'secret12' }, { 'X-Forwarded-For': '10.6.0.7' });
+  const agent = await pairedAgent(owner, home, ['--dir', project, '--allow', 'read']);
+  try {
+    let folder = null;
+    for (let attempt = 0; attempt < 120 && !folder; attempt += 1) {
+      folder = (await owner('GET', '/api/workspaces')).body.workspaces?.find(item => item.device?.online && item.name === 'heavy');
+      if (!folder) await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.ok(folder, 'agent online');
+    const tree = (await owner('GET', `/api/workspaces/${folder.id}/tree`)).body;
+    assert.deepEqual(tree.entries.map(entry => entry.path), ['src', 'src/main.js'], 'the list leaves node_modules out');
+    assert.equal(tree.size.bytes, 6000, 'the weight counts it');
+    assert.equal(tree.size.files, 2);
+    assert.equal(tree.size.partial, false);
+    assert.deepEqual(tree.size.heavy, [['node_modules', 5000]]);
+  } finally {
+    agent.kill('SIGTERM');
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 

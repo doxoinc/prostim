@@ -10,9 +10,10 @@ import { ensureLinux, checkEngines, linuxEngines, HEAVY } from './linux.js';
 import { mountProject } from './phone-files.js';
 
 const TEXT_LIMIT = 2 * 1024 * 1024;
-const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+const MODEL_ID = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
 const SESSION_ID = /^[\w-]{8,80}$/;
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CODEX_EFFORTS = [...EFFORTS, 'ultra'];
 const TITLES = { claude: 'Claude Code', codex: 'Codex' };
 const LOGIN = /not logged in|please run \/login|invalid api key|authentication|401|unauthori|log in/i;
 
@@ -149,7 +150,7 @@ async function runClaude(vm, root, command, workspace, mode, emitter, entry) {
 async function runCodex(vm, root, command, workspace, mode, emitter, entry, fs, version) {
   const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${note(workspace, mode)}`;
   const base = ['exec', '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"',
-    ...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(['low', 'medium', 'high'].includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
+    ...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(CODEX_EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
   const args = SESSION_ID.test(command.sessionId || '') ? [...base, 'resume', command.sessionId, prompt] : [...base, prompt];
   const sub = await vm.spawn('bash', ['-lc', `${HEAVY}exec codex "$@"`, 'codex', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
   if (entry) entry.cancel = () => { emitter.cancelled = true; try { sub.kill('SIGINT'); setTimeout(() => { try { sub.kill('SIGKILL'); } catch {} }, 4000); } catch {} };

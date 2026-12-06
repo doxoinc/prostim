@@ -55,12 +55,18 @@ test('the sign-in screen finds the link and the one-time code in what the progra
 
 test('Codex\'s models come from its cache, in its order, without hidden ones', () => {
   const models = linux.codexModels({ models: [
-    { slug: 'gpt-b', display_name: 'B', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'odd' }] },
+    { slug: 'gpt-b', display_name: 'B', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'ultra' }, { effort: 'odd' }] },
     { slug: 'gpt-a', display_name: 'A', priority: 1, supported_reasoning_levels: [] },
     { slug: 'gpt-hidden', visibility: 'hide' },
     { slug: 'bad slug!' }
   ] });
-  assert.deepEqual(models, [{ id: 'gpt-a', name: 'A', efforts: [] }, { id: 'gpt-b', name: 'B', efforts: ['low', 'high'] }]);
+  assert.deepEqual(models, [{ id: 'gpt-a', name: 'A', efforts: [], default: true }, { id: 'gpt-b', name: 'B', efforts: ['low', 'high', 'ultra'] }]);
+});
+
+test('what Codex runs by itself is read from the top of config.toml, a provider\'s «/» included', () => {
+  assert.deepEqual(linux.codexSettings('model = "openai/gpt-6.2-sol"\nmodel_provider = "faceb"\nmodel_reasoning_effort = "ultra"\n\n[tui]\nmodel = "other"\n'), { model: 'openai/gpt-6.2-sol', effort: 'ultra' });
+  assert.deepEqual(linux.codexSettings('[profile]\nmodel = "x"\n'), { model: '', effort: '' }, 'a [section] is not the program\'s own choice');
+  assert.deepEqual(linux.codexSettings('model = "a b"\nmodel_reasoning_effort = "odd"'), { model: '', effort: '' });
 });
 
 test('a phone gets no more than 1024 MB of Linux memory, even when 2048 was chosen before', () => {

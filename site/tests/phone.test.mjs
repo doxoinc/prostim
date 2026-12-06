@@ -169,6 +169,7 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     assert.equal(view.device.engines.some(item => item.outdated), false, 'no «update the agent» on a phone');
     const tree = (await owner('GET', `/api/workspaces/${workspaceId}/tree`)).body;
     assert.deepEqual(tree.entries.map(entry => entry.path), ['README.md']);
+    assert.deepEqual([tree.size.files, tree.size.bytes, tree.size.partial], [1, tree.entries[0].size, false], 'the weight of the project comes with its list');
     const readme = (await owner('GET', `/api/workspaces/${workspaceId}/file?path=README.md`)).body;
     assert.match(readme.content, /^# Ровер\n\nМарсоход собирает образцы/);
 

@@ -3192,7 +3192,128 @@ function bubbleHtml(message, thread) {
   const body = sticker ? stickerHtml(sticker) : `${post}${voice}${image ? `<button class="bubble-image" data-action="view-chat-image" data-src="${image}" aria-label="Открыть картинку"><img src="${image}" alt="Скриншот" loading="lazy"></button>` : ''}${message.text ? `<span class="bubble-text">${escapeHtml(message.text)}</span>` : ''}`;
   const reactions = counts.length ? `<div class="reactions">${counts.map(([emoji, count]) => `<button class="reaction ${message.reactions.mine === emoji ? 'on' : ''}" data-action="react" data-id="${escapeHtml(message.id)}" data-emoji="${emoji}" aria-label="Реакция ${emoji}">${emoji}${count > 1 ? `<b>${count}</b>` : ''}</button>`).join('')}</div>` : '';
   const reactable = online && message.id && !thread.official;
-  return `<div class="msg-row ${mine ? 'me' : 'them'}" ${reactable ? `data-msg="${escapeHtml(message.id)}"` : ''}><div class="bubble ${mine ? 'me' : 'them'} ${kind}">${body}${message.time ? `<small>${escapeHtml(message.time)}</small>` : ''}</div>${reactions}</div>`;
+  const quote = message.replyTo ? messageQuoteHtml(message.replyTo, thread) : '';
+  const fixed = message.resolved ? `<span class="msg-flag ok">${icon('check')}Учтено в обновлении</span>` : message.tasked ? `<span class="msg-flag ai">${icon('sparkle')}У ИИ в работе</span>` : '';
+  return `<div class="msg-row ${mine ? 'me' : 'them'}" ${reactable ? `data-msg="${escapeHtml(message.id)}"` : ''}><div class="bubble ${mine ? 'me' : 'them'} ${kind}${quote ? ' has-quote' : ''}">${quote}${body}${message.time ? `<small>${escapeHtml(message.time)}</small>` : ''}</div>${reactions}${fixed}</div>`;
+}
+
+/* Replies in a chat: swipe a message to the right (or «Ответить» in its menu) and the next message answers it.
+   The reply carries a small block of the message it answers on top, in a shade of its own, as in Instagram
+   and Telegram; a tap on the block scrolls to that message. */
+let chatReply = null;
+const quoteKinds = { voice: 'Голосовое сообщение', sticker: 'Стикер', image: 'Картинка', project: 'Пост', gone: 'Сообщение удалено' };
+const quoteText = quote => quote?.text || quoteKinds[quote?.kind] || '';
+const quoteWho = (quote, thread) => quote.from === 'me' ? 'Ты' : quote.from ? thread.name : '';
+
+function messageQuoteHtml(quote, thread) {
+  const who = quoteWho(quote, thread);
+  return `<button class="bubble-quote ${quote.from === 'me' ? 'mine' : ''}" data-action="msg-quote" data-id="${escapeHtml(quote.id)}">${who ? `<b>${escapeHtml(who)}</b>` : ''}<span>${escapeHtml(quoteText(quote))}</span></button>`;
+}
+
+function chatReplyBarHtml(thread) {
+  if (!chatReply || chatReply.threadId !== thread.id) return '';
+  return `<div class="chat-reply-bar">${icon('reply')}<span><b>${escapeHtml(quoteWho(chatReply, thread))}</b><small>${escapeHtml(quoteText(chatReply))}</small></span><button type="button" class="icon-btn" data-action="msg-reply-cancel" aria-label="Не отвечать">${icon('close')}</button></div>`;
+}
+
+const chatMessage = (threadId, id) => threadById(threadId)?.all?.find(message => message.id === id) || null;
+
+function startChatReply(threadId, messageId) {
+  const thread = threadById(threadId);
+  const message = thread?.all?.find(item => item.id === messageId);
+  if (!thread || !message) return;
+  const kind = message.text ? '' : message.voice ? 'voice' : message.sticker ? 'sticker' : message.image ? 'image' : message.project ? 'project' : '';
+  chatReply = { threadId: thread.id, id: message.id, from: message.from, text: String(message.text || '').slice(0, 160), kind };
+  showChatReplyBar(thread);
+  document.querySelector?.('#dm-form input[name="text"]')?.focus?.();
+}
+
+function showChatReplyBar(thread) {
+  const composer = document.querySelector?.('.chat-composer');
+  if (!composer) return;
+  composer.querySelector('.chat-reply-bar')?.remove?.();
+  const html = thread ? chatReplyBarHtml(thread) : '';
+  if (html) composer.querySelector('#dm-form')?.insertAdjacentHTML('beforebegin', html);
+}
+
+function showQuotedMessage(id) {
+  const row = document.querySelector?.(`.msg-row[data-msg="${CSS.escape(id)}"]`);
+  if (!row) { toast('Это сообщение уже не найти'); return; }
+  row.scrollIntoView?.({ block: 'center', behavior: motionOk() ? 'smooth' : 'auto' });
+  row.classList.remove('flash');
+  void row.offsetWidth;
+  row.classList.add('flash');
+}
+
+/* Someone's message in a chat becomes a task for the AI in one of your posts, like a comment under it:
+   swipe it to the left → «В промпт». The AI writes the task from the message, README and files; the
+   writer hears that it went to work and gets sparks when the update with the fix comes out. */
+async function openMessagePrompt(threadId, messageId) {
+  const thread = threadById(threadId);
+  const message = chatMessage(threadId, messageId);
+  if (!thread || !message) return;
+  const own = projects().filter(project => isMine(project.handle));
+  const linked = own.filter(project => project.workspaceId);
+  if (!linked.length) {
+    toast(own.length ? 'Сначала свяжи свой пост с папкой в ИИ-мире: пост → «Код и ИИ»' : 'Сначала выставь проект в ленту и свяжи его с папкой в ИИ-мире');
+    return;
+  }
+  let projectId = linked.some(project => project.id === message.project) ? message.project : [...linked].sort((left, right) => (right.lastUpdateAt || right.createdAt || 0) - (left.lastUpdateAt || left.createdAt || 0))[0].id;
+  const text = message.text || quoteKinds[message.voice ? 'voice' : message.sticker ? 'sticker' : message.image ? 'image' : 'project'];
+  const picker = linked.length > 1 ? `<div class="seg prompt-projects" role="radiogroup" aria-label="Проект">${linked.map(project => `<button role="radio" data-project="${escapeHtml(project.id)}" aria-checked="${project.id === projectId}" class="${project.id === projectId ? 'on' : ''}">${escapeHtml(project.title)}</button>`).join('')}</div>` : '';
+  const dialog = openLayer(`<div class="crop comment-task prompt-task"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">В промпт</b><span></span></div><div class="prompt-quote"><b>${escapeHtml(thread.name)} · личное сообщение</b><p>${escapeHtml(text)}</p></div>${picker}<p class="hub-hint prompt-where"></p><div class="prompt-state"><i class="spin"></i><span>ИИ читает README, файлы проекта и сообщение…</span></div><textarea class="field" rows="10" maxlength="8000" aria-label="Текст задачи" hidden></textarea><small class="prompt-source"></small><div class="seg" role="radiogroup"><button role="radio" aria-checked="false" data-mode="read">Только план</button><button role="radio" aria-checked="true" class="on" data-mode="edit">Исправить</button></div><button class="btn btn-grad btn-block task-send" disabled>${icon('send')} Отправить и открыть папку</button></div>`, 'comment-task');
+  let mode = 'edit';
+  let asked = 0;
+  dialog.querySelectorAll('.seg button[data-mode]').forEach(button => button.addEventListener('click', () => {
+    mode = button.dataset.mode;
+    dialog.querySelectorAll('.seg button[data-mode]').forEach(item => { item.classList.toggle('on', item === button); item.setAttribute('aria-checked', String(item === button)); });
+  }));
+  const field = dialog.querySelector('textarea');
+  const source = dialog.querySelector('.prompt-source');
+  const send = dialog.querySelector('.task-send');
+  const where = dialog.querySelector('.prompt-where');
+  const load = async () => {
+    const ask = ++asked;
+    const project = projectById(projectId);
+    const workspace = linkedWorkspaceFor(project);
+    where.textContent = `Уйдёт в папку «${workspace?.name || project?.title || ''}»${workspace?.device ? ` на «${workspace.device.name}»${workspace.device.online ? '' : ' — он сейчас не в сети, задача подождёт'}` : ''}.`;
+    send.disabled = true;
+    field.hidden = true;
+    source.textContent = '';
+    let state = dialog.querySelector('.prompt-state');
+    if (!state) { field.insertAdjacentHTML('beforebegin', '<div class="prompt-state"><i class="spin"></i><span>ИИ читает README, файлы проекта и сообщение…</span></div>'); state = dialog.querySelector('.prompt-state'); }
+    try {
+      const result = await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/prompt`, { id: messageId, projectId });
+      if (ask !== asked || !dialog.open || !dialog.querySelector('.prompt-task')) return;
+      field.value = result.prompt;
+      field.hidden = false;
+      state.remove();
+      send.disabled = false;
+      const seen = [result.context?.readme ? 'README' : '', result.context?.files ? `${result.context.files} ${plural(result.context.files, 'файл', 'файла', 'файлов')} в корне` : ''].filter(Boolean).join(' · ');
+      source.textContent = `${result.source === 'ai' ? 'Написал ИИ' : result.limited ? 'Собрано по шаблону — разборы ИИ на сегодня закончились (с Плюсом без ограничения)' : 'Собрано по шаблону'}${seen ? `. Учтено: ${seen}` : ''}. Текст можно поправить.`;
+    } catch (error) {
+      if (ask === asked) state.innerHTML = `${icon('close')}<span>${escapeHtml(error.message)}</span>`;
+    }
+  };
+  dialog.querySelectorAll('.prompt-projects button').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.project === projectId) return;
+    projectId = button.dataset.project;
+    dialog.querySelectorAll('.prompt-projects button').forEach(item => { item.classList.toggle('on', item === button); item.setAttribute('aria-checked', String(item === button)); });
+    load();
+  }));
+  send.addEventListener('click', async () => {
+    send.disabled = true;
+    try {
+      const result = await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/task`, { id: messageId, projectId, prompt: field.value, mode });
+      remote.threads = result.threads;
+      closeLayer();
+      toast(`Задача ушла агенту. Когда исправление выйдет в обновлении, ${thread.name} получит искры`);
+      location.hash = `#/ai/w/${encodeURIComponent(result.workspaceId)}`;
+    } catch (error) {
+      send.disabled = false;
+      toast(error.message);
+    }
+  });
+  load();
 }
 
 function chatComposerHtml(thread) {
@@ -3200,7 +3321,7 @@ function chatComposerHtml(thread) {
   const stickers = chatStickers.map(sticker => `<button type="button" data-action="send-sticker" data-id="${sticker.id}" aria-label="Стикер ${escapeHtml(sticker.label)}">${stickerHtml(sticker)}</button>`).join('');
   const panel = `<div class="chat-panel" data-tab="emoji" hidden><div class="panel-tabs"><button type="button" class="on" data-action="chat-tab" data-tab="emoji">Эмодзи</button><button type="button" data-action="chat-tab" data-tab="stickers">Стикеры</button></div><div class="emoji-grid">${emoji}</div><div class="sticker-grid">${stickers}</div></div>`;
   const picture = online ? `<label class="cbtn" aria-label="Отправить скриншот" title="Скриншот или фото">${icon('image')}<input class="file-cover" type="file" accept="image/*" data-chat-image="${escapeHtml(thread.id)}"></label>` : '';
-  return `<div class="chat-composer">${panel}<form id="dm-form" class="composer chat-form" data-id="${escapeHtml(thread.id)}"><button type="button" class="cbtn" data-action="chat-panel" aria-label="Эмодзи и стикеры">${icon('smile')}</button><input name="text" placeholder="Сообщение…" aria-label="Сообщение" maxlength="2000" autocomplete="off">${picture}${chatVoiceButton(thread)}<button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`;
+  return `<div class="chat-composer">${panel}${chatReplyBarHtml(thread)}<form id="dm-form" class="composer chat-form" data-id="${escapeHtml(thread.id)}"><button type="button" class="cbtn" data-action="chat-panel" aria-label="Эмодзи и стикеры">${icon('smile')}</button><input name="text" placeholder="Сообщение…" aria-label="Сообщение" maxlength="2000" autocomplete="off">${picture}${chatVoiceButton(thread)}<button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`;
 }
 
 // The microphone in a chat records a voice message, like in comments. Typing by voice lives in ИИ-мир.
@@ -3210,7 +3331,9 @@ function chatVoiceButton(thread) {
 
 async function sendChat(threadId, payload) {
   if (online) {
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}`, payload)).threads;
+    const replying = chatReply?.threadId === threadId ? chatReply.id : '';
+    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}`, { ...payload, ...(replying ? { replyTo: replying } : {}) })).threads;
+    if (replying && chatReply?.id === replying) chatReply = null;
     maybeAskPush('Сообщать о новых сообщениях?');
   } else {
     state.dms[threadId] ||= [];
@@ -3251,7 +3374,8 @@ function openReactBar(row) {
   if (!row?.dataset?.msg) return;
   const bar = document.createElement('div');
   bar.className = 'react-bar';
-  bar.innerHTML = chatReactions.map(emoji => `<button data-action="react" data-id="${escapeHtml(row.dataset.msg)}" data-emoji="${emoji}" aria-label="Реакция ${emoji}">${emoji}</button>`).join('');
+  bar.innerHTML = chatReactions.map(emoji => `<button data-action="react" data-id="${escapeHtml(row.dataset.msg)}" data-emoji="${emoji}" aria-label="Реакция ${emoji}">${emoji}</button>`).join('')
+    + `<i class="react-sep" aria-hidden="true"></i>${messageActions(row).map(([action, iconName, label]) => `<button class="react-act" data-action="${action}" data-id="${escapeHtml(row.dataset.msg)}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`).join('')}`;
   row.appendChild(bar);
   haptic('heavy');
 }
@@ -5128,6 +5252,25 @@ function allowedModes(detail) {
   return ['read', 'edit', 'full'].filter((mode, index) => index <= ceiling && (mode !== 'full' || detail.role === 'owner'));
 }
 
+// How much the project weighs: every file on the computer or phone, also node_modules, .git and the like,
+// which get named when they are a good part of it. An agent before 0.24 only sends the list, without them.
+function weightText(bytes) {
+  const units = [['ГБ', 1024 ** 3], ['МБ', 1024 ** 2], ['КБ', 1024]];
+  const [unit, base] = units.find(([, value]) => bytes >= value) || ['КБ', 1024];
+  const value = bytes / base;
+  return `${value < 10 && unit !== 'КБ' ? value.toFixed(1).replace('.', ',').replace(/,0$/, '') : Math.max(1, Math.round(value))} ${unit}`;
+}
+
+function treeSizeHtml(tree) {
+  const size = tree.size;
+  const files = size ? size.files : (tree.entries || []).filter(entry => !entry.dir).length;
+  if (!files) return '';
+  const bytes = size ? size.bytes : (tree.entries || []).reduce((sum, entry) => sum + (entry.size || 0), 0);
+  const heavy = (size?.heavy || []).filter(([, part]) => part >= bytes * 0.05).map(([name, part]) => `${escapeHtml(name)} ${weightText(part)}`).join(', ');
+  const count = `${files.toLocaleString(uiLocale())} ${plural(files, 'файл', 'файла', 'файлов')}`;
+  return `<p class="tree-size">${icon('drive')}<span><b>${size?.partial ? 'Больше ' : ''}${weightText(bytes)}</b><small>${count}${heavy ? ` · из них ${heavy}` : ''}${size ? '' : ' · без служебных папок'}</small></span></p>`;
+}
+
 function treeHtml(id) {
   const tree = ai.trees.get(id);
   if (!tree || tree.loading) return '<div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div>';
@@ -5148,7 +5291,7 @@ function treeHtml(id) {
       ? `<button class="tree-row dir ${open ? 'open' : ''}" style="--d:${depth}" data-action="tree-dir" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(open ? 'chevronDown' : 'chevronRight')}<span>${escapeHtml(name)}</span></button>`
       : `<button class="tree-row ${ai.file?.path === entry.path ? 'active' : ''}" style="--d:${depth}" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(entry.path)}">${icon(fileIcon(entry.path))}<span>${escapeHtml(name)}</span>${changed.has(entry.path) ? `<i class="tree-dot ${/^\?|A/.test(changed.get(entry.path)) ? 'new' : ''}" title="${/^\?|A/.test(changed.get(entry.path)) ? 'Создал ИИ в последней задаче' : 'Изменил ИИ в последней задаче'}"></i>` : ''}</button>`;
   }).join('');
-  return `<label class="tree-search">${icon('search')}<input name="tree-filter" placeholder="Найти файл" value="${escapeHtml(ai.treeFilter)}" autocomplete="off" aria-label="Найти файл"></label><div class="tree">${rows || '<p class="muted-line">Пусто</p>'}${tree.truncated ? '<p class="fine">Показаны первые 4000 файлов</p>' : ''}</div>`;
+  return `${treeSizeHtml(tree)}<label class="tree-search">${icon('search')}<input name="tree-filter" placeholder="Найти файл" value="${escapeHtml(ai.treeFilter)}" autocomplete="off" aria-label="Найти файл"></label><div class="tree">${rows || '<p class="muted-line">Пусто</p>'}${tree.truncated ? '<p class="fine">Показаны первые 4000 файлов</p>' : ''}</div>`;
 }
 
 // Files picked on this phone go into the folder; the tree is asked again.
@@ -5309,9 +5452,13 @@ const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt' || Boolean(chat
 const CLOUD_CHOICE_AGENT = '0.7.0';
 // The agent that keeps checkpoints, runs the terminal and the preview, and puts a chat in a copy of the project.
 const WORKBENCH_AGENT = '0.22.0';
-const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
-const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
-const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена' };
+// «Ультра» only some Codex models have; the cloud stops at «Максимум».
+const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум', ultra: 'Ультра' };
+const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум', ultra: 'Ультра' };
+// Six marks under a phone-wide slider: the long ones get shorter so they do not run into each other.
+const effortTicksTight = { max: 'Макс.' };
+const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена', ultra: 'самые трудные задачи — думает дольше всех' };
+const CLOUD_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const shortModel = name => String(name || '').replace(/^Claude /, '');
 // Agents name the cloud «Облако dotop · Claude»; older ones still say «Облако про.стим · Claude».
 const cloudEngineLabel = label => String(label || '').replace(/^Облако (dotop|про\.стим) · /, '');
@@ -5337,7 +5484,7 @@ function cloudMonthUsd(cloud = remote?.cloud) {
 // The choice in the task field is one button: where the task runs and, in the cloud, the model and how
 // hard it thinks. The values go with the form as hidden fields.
 // GPT through Codex has three levels of reasoning (the Responses API); Claude has all five.
-const effortLevels = engine => engine === 'cloud-gpt' ? ['low', 'medium', 'high'] : Object.keys(effortNames);
+const effortLevels = engine => engine === 'cloud-gpt' ? ['low', 'medium', 'high'] : CLOUD_LEVELS;
 
 // A choice of this folder, or else the last one made for the same engine anywhere: a new project starts the
 // way the last one went on. Kept on the account (POST /api/me/ai-prefs), so a reload changes nothing.
@@ -5403,9 +5550,12 @@ function localChoiceOf(detail, engine) {
   const key = tuneKey(detail.id, engine);
   const listed = reported.models || [];
   const current = listed.find(item => item.id === reported.model);
+  // What the program runs when the task names no model: the one set in its settings, else (Codex) the first
+  // model of its list — the agent marks it. Its name is shown, so it is clear which model works.
+  const running = current || (reported.model ? { id: reported.model, name: reported.model } : listed.find(item => item.default)) || null;
   // A model of the agent's own loop has no «program settings» to fall back on: its first model is the default.
   const api = isApiEngine(engine);
-  const models = api ? listed : [{ id: '', name: `Как в ${programName(engine)}`, note: reported.model ? `сейчас ${current?.name || reported.model}` : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
+  const models = api ? listed : [{ id: '', name: `Как в ${programName(engine)}`, note: running ? (reported.model ? `сейчас ${running.name}` : `обычно ${running.name}`) : 'из настроек программы', efforts: current?.efforts || [] }, ...listed];
   const saved = prefOf(ai.model, key, engine);
   const model = models.some(item => item.id === saved) ? saved : api ? (models.some(item => item.id === reported.model) ? reported.model : models[0]?.id || '') : '';
   const picked = models.find(item => item.id === model);
@@ -5414,7 +5564,7 @@ function localChoiceOf(detail, engine) {
   // A level the model does not have becomes the strongest one below it; nothing chosen — what the program runs.
   const below = effortNames[chosen] ? levels.filter(level => Object.keys(effortNames).indexOf(level) <= Object.keys(effortNames).indexOf(chosen)).pop() : '';
   const effort = levels.includes(chosen) ? chosen : below || (levels.includes(reported.effort) ? reported.effort : levels.includes('high') ? 'high' : levels[levels.length - 1] || '');
-  return { models, fresh: true, local: true, model, effort, levels, modelName: model ? picked?.name || model : '' };
+  return { models, fresh: true, local: true, model, effort, levels, modelName: model ? picked?.name || model : running?.name || '' };
 }
 
 const tuneChoiceOf = (detail, engine) => isLocalTunable(engine) ? localChoiceOf(detail, engine) : cloudChoiceOf(detail, engine);
@@ -5461,7 +5611,7 @@ function tuneEffortHtml(id, engine, levels, effort) {
   if (!levels.length) return '';
   const at = Math.max(0, levels.indexOf(effort));
   const fill = levels.length > 1 ? (at / (levels.length - 1)) * 100 : 100;
-  return `<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(effort))}</small></div>`;
+  return `<div class="tune-effort"><div class="tune-effort-head"><b>Рассуждения</b><span class="tune-value" data-tune-value>${effortNames[effort]}</span></div><input class="tune-range" type="range" name="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" min="0" max="${levels.length - 1}" step="1" value="${at}" style="--fill:${fill}%" aria-label="Уровень рассуждений" aria-valuetext="${escapeHtml(effortNames[effort])}"><div class="tune-ticks" style="--n:${levels.length}">${levels.map((key, index) => `<button type="button" class="${index === at ? 'on' : ''}" style="--i:${index}" data-action="tune-effort" data-id="${id}" data-engine="${escapeHtml(engine)}" data-effort="${key}" aria-label="${effortNames[key]}">${(levels.length > 5 && effortTicksTight[key]) || effortTicks[key]}</button>`).join('')}</div><small class="tune-note" data-tune-hint>${escapeHtml(effortHintLine(effort))}</small></div>`;
 }
 
 // The panel above the task field: the models of the chosen engine and a slider for the reasoning.
@@ -8909,6 +9059,12 @@ document.addEventListener('click', async event => {
     rerenderComments(id);
   }
   else if (action === 'thread-open') { openThreads.add(id); rerenderComments(target.dataset.project); }
+  else if (action === 'thread-close') {
+    openThreads.delete(id);
+    rerenderComments(target.dataset.project);
+    const head = modal.querySelector?.(`.thread[data-thread="${CSS.escape(id)}"]`);
+    head?.scrollIntoView?.({ block: 'nearest', behavior: motionOk() ? 'smooth' : 'auto' });
+  }
   else if (action === 'ob-pick') pickOnboarding(target);
   else if (action === 'ob-next') { if (onboard && onboard.step < (onboard.last || 3)) { onboard.step += 1; openOnboarding(); } else finishOnboarding(false); }
   else if (action === 'ob-back') { if (onboard) { onboard.step = Math.max(1, onboard.step - 1); openOnboarding(); } }
@@ -9161,7 +9317,19 @@ document.addEventListener('click', async event => {
   } else if (action === 'react') {
     closeReactBar();
     await reactTo(route().page, id, target.dataset.emoji);
-  } else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
+  } else if (['msg-reply', 'msg-prompt', 'msg-copy', 'msg-report'].includes(action)) {
+    closeReactBar();
+    closeCommentSwipe();
+    const threadId = target.dataset.thread || route().page;
+    if (action === 'msg-reply') startChatReply(threadId, id);
+    else if (action === 'msg-prompt') openMessagePrompt(threadId, id);
+    else if (action === 'msg-copy') copyText(chatMessage(threadId, id)?.text || '');
+    else openReport('message', id);
+  } else if (action === 'msg-reply-cancel') {
+    chatReply = null;
+    showChatReplyBar(null);
+  } else if (action === 'msg-quote') showQuotedMessage(id);
+  else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
   else if (action === 'dictate') {
     // A mouse press already started or stopped it (see «Microphone» below); taps on phones toggle it here.
     if (micPress && Date.now() - micPress.at < 3000) { micPress = null; return; }
@@ -12096,6 +12264,8 @@ async function finishOnboarding(skip) {
 const COMMENT_SORT_KEY = 'prostim-comment-sort';
 let commentSort = (() => { try { const saved = storage.getItem(COMMENT_SORT_KEY); return commentSorts.some(([key]) => key === saved) ? saved : 'best'; } catch { return 'best'; } })();
 const openThreads = new Set();
+// A thread with more than THREAD_SHOWN + 1 replies shows the first THREAD_SHOWN and folds the rest.
+const THREAD_SHOWN = 2;
 let freshComment = '';
 
 /* Settings: account, privacy, notifications, feed, look */
@@ -14522,9 +14692,28 @@ let commentHoldStart = null;
    «Ещё» and a long press open the full menu with the rarer things. */
 let commentSwipe = null;
 const SWIPE_BUTTON = 68;
-const SWIPE_ROWS = '.comment[data-comment], .chat-row[data-chat]';
+const SWIPE_ROWS = '.comment[data-comment], .chat-row[data-chat], .msg-row[data-msg]';
+// A swipe to the right answers: past this many pixels the reply is armed.
+const REPLY_PULL = 64;
+
+// What can be done with a message in a chat: someone else's can go to the AI as a task or be reported.
+function messageActions(row) {
+  const message = chatMessage(route().page, row.dataset.msg);
+  if (!message) return [];
+  const mine = message.from === 'me';
+  return [
+    ...(!mine && projects().some(project => isMine(project.handle)) ? [['msg-prompt', 'sparkle', 'В промпт', 'ai']] : []),
+    ['msg-reply', 'reply', 'Ответить', 'reply'],
+    ...(message.text ? [['msg-copy', 'copy', 'Копировать', 'more']] : []),
+    ...(!mine ? [['msg-report', 'flag', 'Пожаловаться', 'danger']] : [])
+  ];
+}
 
 function swipeButtons(row) {
+  if (row.matches('.msg-row')) {
+    const attrs = `data-id="${escapeHtml(row.dataset.msg)}" data-thread="${escapeHtml(route().page)}"`;
+    return messageActions(row).map(([action, iconName, label, tone]) => `<button class="swipe-act swipe-${tone}" data-action="${action}" ${attrs}>${icon(iconName)}<span>${label === 'Пожаловаться' ? 'Жалоба' : label}</span></button>`);
+  }
   if (row.matches('.chat-row')) {
     const attrs = `data-workspace="${escapeHtml(row.dataset.chatWs)}" data-id="${escapeHtml(row.dataset.chat)}"`;
     return [`<button class="swipe-act swipe-danger" data-action="chat-delete" ${attrs}>${icon('trash')}<span>Удалить</span></button>`, `<button class="swipe-act swipe-reply" data-action="chat-rename" ${attrs}>${icon('pen')}<span>Имя</span></button>`];
@@ -14549,9 +14738,9 @@ function commentSwipeButtons(row) {
 }
 
 function closeCommentSwipe(except = null) {
-  document.querySelectorAll?.('.comment.swiped, .comment.swiping, .chat-row.swiped, .chat-row.swiping').forEach(row => {
+  document.querySelectorAll?.(':is(.comment, .chat-row, .msg-row):is(.swiped, .swiping)').forEach(row => {
     if (row === except) return;
-    row.classList.remove('swiped', 'swiping', 'armed');
+    row.classList.remove('swiped', 'swiping', 'armed', 'reply-armed');
     row.style.transform = '';
   });
 }
@@ -14560,10 +14749,11 @@ document.addEventListener('touchstart', event => {
   const row = event.target.closest?.(SWIPE_ROWS);
   if (!event.target.closest?.('.swipe-tray')) closeCommentSwipe(row);
   commentSwipe = null;
-  if (!online || !me || !row || event.touches.length !== 1 || event.target.closest('a, input, textarea, audio, video, .voice-note, .swipe-tray, .comment-images')) return;
+  if (!online || !me || !row || event.touches.length !== 1 || event.target.closest('a, input, textarea, audio, video, .voice-note, .swipe-tray, .comment-images, .react-bar')) return;
   const touch = event.touches[0];
   const width = Number(row.dataset.swipeWidth) || 0;
-  commentSwipe = { row, x: touch.clientX, y: touch.clientY, base: row.classList.contains('swiped') ? -width : 0, offset: 0, width, active: false, lastX: touch.clientX, lastT: event.timeStamp, speed: 0 };
+  // From the very left edge a swipe to the right is the phone's own «back», not a reply.
+  commentSwipe = { row, x: touch.clientX, y: touch.clientY, base: row.classList.contains('swiped') ? -width : 0, offset: 0, width, active: false, lastX: touch.clientX, lastT: event.timeStamp, speed: 0, edge: touch.clientX < 24 };
 }, { passive: true });
 
 document.addEventListener('touchmove', event => {
@@ -14575,7 +14765,30 @@ document.addEventListener('touchmove', event => {
   if (!swipe.active) {
     if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
     // Decided once: up or down is a scroll (or the sheet's pull) for the whole gesture.
-    if (sheetDrag?.active || !swipe.row.isConnected || Math.abs(dx) < Math.abs(dy) * 1.2 || (dx > 0 && !swipe.base)) { commentSwipe = null; return; }
+    if (sheetDrag?.active || !swipe.row.isConnected || Math.abs(dx) < Math.abs(dy) * 1.2) { commentSwipe = null; return; }
+    if (dx > 0 && !swipe.base) {
+      // To the right: the reply. A round arrow comes out from the left and fills once the reply is armed.
+      if (swipe.edge || swipe.row.matches('.chat-row')) { commentSwipe = null; return; }
+      if (!swipe.row.querySelector(':scope > .swipe-reply-mark')) swipe.row.insertAdjacentHTML('beforeend', `<span class="swipe-reply-mark" aria-hidden="true">${icon('reply')}</span>`);
+      swipe.reply = true;
+      swipe.active = true;
+      swipe.row.classList.add('swiping');
+      clearTimeout(commentHold);
+      clearTimeout(chatHold);
+    }
+  }
+  if (swipe.reply) {
+    if (event.cancelable) event.preventDefault();
+    const pull = Math.max(0, dx);
+    const offset = pull < REPLY_PULL ? pull : REPLY_PULL + (pull - REPLY_PULL) * 0.3;
+    const armed = pull >= REPLY_PULL;
+    if (armed !== swipe.row.classList.contains('reply-armed')) { swipe.row.classList.toggle('reply-armed', armed); if (armed) haptic('select'); }
+    swipe.offset = offset;
+    swipe.row.style.transform = `translateX(${Math.round(offset)}px)`;
+    swipe.row.style.setProperty('--pull', Math.min(1, pull / REPLY_PULL).toFixed(2));
+    return;
+  }
+  if (!swipe.active) {
     let tray = swipe.row.querySelector(':scope > .swipe-tray');
     if (!tray) {
       const buttons = swipeButtons(swipe.row);
@@ -14589,6 +14802,7 @@ document.addEventListener('touchmove', event => {
     swipe.active = true;
     swipe.row.classList.add('swiping');
     clearTimeout(commentHold);
+    clearTimeout(chatHold);
   }
   if (event.cancelable) event.preventDefault();
   const elapsed = Math.max(1, event.timeStamp - swipe.lastT);
@@ -14611,6 +14825,14 @@ document.addEventListener('touchend', () => {
   if (!swipe?.active) return;
   const row = swipe.row;
   row.classList.remove('swiping');
+  if (swipe.reply) {
+    const armed = row.classList.contains('reply-armed');
+    row.classList.remove('reply-armed');
+    row.style.transform = '';
+    row.style.removeProperty('--pull');
+    if (armed && row.isConnected) { haptic('success'); replyBySwipe(row); }
+    return;
+  }
   if (row.classList.contains('armed')) {
     const first = row.querySelector('.swipe-tray .swipe-act');
     closeCommentSwipe();
@@ -14626,7 +14848,22 @@ document.addEventListener('touchend', () => {
     haptic('tap');
   } else closeCommentSwipe();
 });
-document.addEventListener('touchcancel', () => { if (commentSwipe?.active) closeCommentSwipe(); commentSwipe = null; });
+document.addEventListener('touchcancel', () => {
+  if (commentSwipe?.reply) { commentSwipe.row.classList.remove('swiping', 'reply-armed'); commentSwipe.row.style.transform = ''; commentSwipe.row.style.removeProperty('--pull'); }
+  else if (commentSwipe?.active) closeCommentSwipe();
+  commentSwipe = null;
+});
+
+// A swipe to the right on a message or a comment: the next message or comment answers it.
+function replyBySwipe(row) {
+  if (row.matches('.msg-row')) { startChatReply(route().page, row.dataset.msg); return; }
+  const project = projectById(row.dataset.project);
+  const comment = project ? projectComments(project).find(item => item.id === row.dataset.comment) : null;
+  if (!comment) return;
+  replyTarget = { projectId: project.id, id: comment.id, name: comment.name || '' };
+  rerenderComments(project.id);
+  modal.querySelector?.('#comment-form input[name="text"]')?.focus?.();
+}
 
 function closeCommentMenu() {
   if (commentMenuHost?.open) commentMenuHost.close();
@@ -14849,10 +15086,15 @@ function commentsInner(project) {
   const threads = sortComments(all, commentSort);
   const list = threads.length
     ? threads.map(({ comment, replies }) => {
-      const open = replies.length <= 2 || openThreads.has(comment.id);
-      const shown = open ? replies : replies.slice(0, 1);
+      const long = replies.length > THREAD_SHOWN + 1;
+      const open = !long || openThreads.has(comment.id);
+      const shown = open ? replies : replies.slice(0, THREAD_SHOWN);
       const hidden = replies.length - shown.length;
-      return `<div class="thread">${commentHtml(project, comment)}${shown.map(reply => commentHtml(project, reply, true)).join('')}${hidden ? `<button class="thread-more" data-action="thread-open" data-id="${escapeHtml(comment.id)}" data-project="${pid}">${icon('chevronDown')} Ещё ${hidden} ${plural(hidden, 'ответ', 'ответа', 'ответов')}</button>` : ''}</div>`;
+      const cid = escapeHtml(comment.id);
+      const toggle = hidden
+        ? `<button class="thread-more" data-action="thread-open" data-id="${cid}" data-project="${pid}" aria-expanded="false">${icon('chevronDown')} Ещё ${hidden} ${plural(hidden, 'ответ', 'ответа', 'ответов')}</button>`
+        : long ? `<button class="thread-more" data-action="thread-close" data-id="${cid}" data-project="${pid}" aria-expanded="true">${icon('chevronUp')} Свернуть ответы</button>` : '';
+      return `<div class="thread" data-thread="${cid}">${commentHtml(project, comment)}${shown.map(reply => commentHtml(project, reply, true)).join('')}${toggle}</div>`;
     }).join('')
     : `<p class="comments-empty">${icon('comment')} Будь первым</p>`;
   const sorter = threads.length > 1 ? `<div class="comment-sort" role="radiogroup" aria-label="Порядок комментариев">${commentSorts.map(([key, label]) => `<button role="radio" aria-checked="${key === commentSort}" class="${key === commentSort ? 'on' : ''}" data-action="comment-sort" data-sort="${key}" data-id="${pid}">${label}</button>`).join('')}</div>` : '';

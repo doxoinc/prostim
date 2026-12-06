@@ -11,12 +11,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.23.0';
+const VERSION = '0.24.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+// Model names go to the programs as one argument each, never through a shell: «/» and «@» are fine
+// (Codex names a model of another provider openai/gpt-6.2-sol).
+const MODEL_ID = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
+// Codex models list one more level of reasoning than Claude Code has.
+const CODEX_EFFORTS = [...EFFORTS, 'ultra'];
 // The agent's own loop of tools (DeepSeek, Gemini, models of one's own): model names go into JSON, so they may
 // have «/» and «@»; how many steps a task may take and how much of each tool's output the model sees.
 const API_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
@@ -285,10 +289,10 @@ async function codexSetup() {
     .filter(item => item && item.visibility !== 'hide' && MODEL_ID.test(String(item.slug || '')))
     .sort((left, right) => (left.priority ?? 99) - (right.priority ?? 99))
     .slice(0, 12)
-    .map(item => ({ id: item.slug, name: clip(item.display_name || item.slug, 40), efforts: (item.supported_reasoning_levels || []).map(level => level?.effort).filter(level => EFFORTS.includes(level)) }));
+    .map((item, index) => ({ id: item.slug, name: clip(item.display_name || item.slug, 40), efforts: (item.supported_reasoning_levels || []).map(level => level?.effort).filter(level => CODEX_EFFORTS.includes(level)), ...(index === 0 ? { default: true } : {}) }));
   const model = MODEL_ID.test(setting('model')) ? setting('model') : '';
   if (model && !models.some(item => item.id === model)) models.unshift({ id: model, name: model, note: 'из config.toml', efforts: [] });
-  const effort = EFFORTS.includes(setting('model_reasoning_effort')) ? setting('model_reasoning_effort') : '';
+  const effort = CODEX_EFFORTS.includes(setting('model_reasoning_effort')) ? setting('model_reasoning_effort') : '';
   return { models, model, effort, efforts: ['low', 'medium', 'high'] };
 }
 
@@ -610,6 +614,41 @@ async function walk(root) {
   }
   await visit(root, 0);
   return { entries, truncated };
+}
+
+// How much the project weighs on the disk: every file, also those the list leaves out (node_modules, .git,
+// Unity's Library…), which also get a line of their own. Counted for a few seconds at most and kept for 20 seconds.
+const sizeCache = new Map();
+async function folderSize(root) {
+  const cached = sizeCache.get(root);
+  if (cached && Date.now() - cached.at < 20000) return cached.size;
+  const started = Date.now();
+  const size = { bytes: 0, files: 0, partial: false, heavy: [] };
+  const heavy = new Map();
+  async function visit(dir, group) {
+    let items;
+    try { items = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+    const files = items.filter(item => item.isFile());
+    for (let at = 0; at < files.length; at += 64) {
+      if (Date.now() - started > 4000) { size.partial = true; return; }
+      const stats = await Promise.all(files.slice(at, at + 64).map(item => fs.stat(path.join(dir, item.name)).catch(() => null)));
+      for (const stat of stats) {
+        const bytes = stat?.size || 0;
+        size.bytes += bytes;
+        size.files += 1;
+        if (group) heavy.set(group, (heavy.get(group) || 0) + bytes);
+      }
+    }
+    for (const item of items) {
+      if (size.partial) return;
+      if (!item.isDirectory() || item.isSymbolicLink()) continue;
+      await visit(path.join(dir, item.name), group || (SKIP.has(item.name) ? item.name : ''));
+    }
+  }
+  await visit(root, '');
+  size.heavy = [...heavy].sort((left, right) => right[1] - left[1]).slice(0, 3);
+  sizeCache.set(root, { at: Date.now(), size });
+  return size;
 }
 
 async function readProjectFile(workspace, relative) {
@@ -941,7 +980,10 @@ async function handleCommand(command) {
     }
     if (command.type === 'terminal-stop') { terminals.get(String(command.runId || ''))?.stop(); return reply(true, { stopped: true }); }
     const workspace = workspaceByKey(command.workspaceKey);
-    if (command.type === 'tree') return reply(true, await walk(workspace.dir));
+    if (command.type === 'tree') {
+      const [tree, size] = await Promise.all([walk(workspace.dir), folderSize(workspace.dir)]);
+      return reply(true, { ...tree, size });
+    }
     if (command.type === 'read') return reply(true, await readProjectFile(workspace, command.path));
     if (command.type === 'write') return reply(true, await writeProjectFile(workspace, command.path, command.content, command.baseHash));
     if (command.type === 'git') return reply(true, await gitReport(workspace));
@@ -2583,7 +2625,7 @@ async function runCodexExec(command, workspace, mode, engine, emitter, cloud = n
   const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];
   // Codex on the person's own account: the model and all five levels as chosen on the site (each model says
   // which levels it has, the site offers only those); without a choice, what config.toml says.
-  const own = [...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
+  const own = [...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(CODEX_EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
   const provider = [...(cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : own), ...(mcp ? codexMcpArgs(mcp, engine.version) : [])];
   const args = command.sessionId
     ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]

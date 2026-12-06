@@ -280,14 +280,22 @@ const CLAUDE_MODELS = [
   { id: 'haiku', name: 'Haiku', note: 'быстрая, для простых задач' }
 ];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+const MODEL_ID = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
+const CODEX_EFFORTS = [...EFFORTS, 'ultra'];
 // Codex keeps the models of the account in models_cache.json, with the levels of reasoning each one has.
 export function codexModels(cache) {
   return (Array.isArray(cache?.models) ? cache.models : [])
     .filter(item => item && item.visibility !== 'hide' && MODEL_ID.test(String(item.slug || '')))
     .sort((left, right) => (left.priority ?? 99) - (right.priority ?? 99))
     .slice(0, 12)
-    .map(item => ({ id: item.slug, name: String(item.display_name || item.slug).slice(0, 40), efforts: (item.supported_reasoning_levels || []).map(level => level?.effort).filter(level => EFFORTS.includes(level)) }));
+    .map((item, index) => ({ id: item.slug, name: String(item.display_name || item.slug).slice(0, 40), efforts: (item.supported_reasoning_levels || []).map(level => level?.effort).filter(level => CODEX_EFFORTS.includes(level)), ...(index === 0 ? { default: true } : {}) }));
+}
+
+// What Codex runs by itself: the model and the level set at the top of config.toml.
+export function codexSettings(toml) {
+  const head = String(toml || '').split(/^\s*\[/m)[0];
+  const setting = key => (new RegExp(`^\\s*${key}\\s*=\\s*"([^"\\n]*)"`, 'm').exec(head) || [])[1] || '';
+  return { model: MODEL_ID.test(setting('model')) ? setting('model') : '', effort: CODEX_EFFORTS.includes(setting('model_reasoning_effort')) ? setting('model_reasoning_effort') : '' };
 }
 
 // What the dotop agent of this phone may offer the site: kept per account in this browser (phone.js reads it).
@@ -339,9 +347,13 @@ async function lookAtEngines() {
     if (found.claude?.signedIn) Object.assign(found.claude, { models: CLAUDE_MODELS, efforts: EFFORTS });
     if (found.codex?.signedIn) {
       const cache = await vm.exec('sh', ['-c', 'cat "$HOME/.codex/models_cache.json" 2>/dev/null'], { timeout: 30000 }).catch(() => null);
+      const config = await vm.exec('sh', ['-c', 'cat "$HOME/.codex/config.toml" 2>/dev/null'], { timeout: 30000 }).catch(() => null);
       let parsed = null;
       try { parsed = JSON.parse(cache?.stdout || 'null'); } catch {}
-      Object.assign(found.codex, { models: codexModels(parsed), efforts: ['low', 'medium', 'high'] });
+      const models = codexModels(parsed);
+      const { model, effort } = codexSettings(config?.stdout);
+      if (model && !models.some(item => item.id === model)) models.unshift({ id: model, name: model, note: 'из config.toml', efforts: [] });
+      Object.assign(found.codex, { models, model, effort, efforts: ['low', 'medium', 'high'] });
     }
     saveEngines(found);
     for (const id of AGENTS) drawEngine(id);

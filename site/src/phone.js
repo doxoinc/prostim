@@ -94,7 +94,16 @@ async function phoneHash(text) {
 async function phoneTree(key) {
   const files = [];
   const dirs = new Set();
+  // The weight of the project: every file, also those the list hides (node_modules, .git…).
+  const size = { bytes: 0, files: 0, partial: false, heavy: [] };
+  const heavy = new Map();
   for await (const record of scanProject(key)) {
+    if (!record.dir && record.link === undefined) {
+      size.bytes += record.size || 0;
+      size.files += 1;
+      const group = record.path.split('/').find(part => hiddenPath(part));
+      if (group) heavy.set(group, (heavy.get(group) || 0) + (record.size || 0));
+    }
     if (record.link !== undefined || hiddenPath(record.path)) continue;
     const parts = record.path.split('/');
     for (let at = 1; at < parts.length; at += 1) dirs.add(parts.slice(0, at).join('/'));
@@ -102,7 +111,8 @@ async function phoneTree(key) {
   }
   const entries = [...[...dirs].map(dir => ({ path: dir, dir: true })), ...files]
     .sort((left, right) => left.path.localeCompare(right.path));
-  return { entries: entries.slice(0, 4000), truncated: entries.length > 4000 };
+  size.heavy = [...heavy].sort((left, right) => right[1] - left[1]).slice(0, 3);
+  return { entries: entries.slice(0, 4000), truncated: entries.length > 4000, size };
 }
 
 async function phoneRead(key, file) {
@@ -230,7 +240,7 @@ function phoneLinuxEngines() {
   try { saved = JSON.parse(phoneStore()?.getItem('dotop-linux-engines') || '{}')[phone.owner] || null; } catch {}
   return PHONE_LINUX_ENGINES.filter(([id]) => saved?.[id]?.installed).map(([id, title]) => {
     const item = saved[id];
-    return { id, label: `${title} · Linux`, version: String(item.version || ''), ok: Boolean(item.signedIn), note: item.signedIn ? '' : `Войди в ${title} в Linux этого телефона`, ...(item.signedIn ? { models: Array.isArray(item.models) ? item.models : [], model: '', effort: '', efforts: Array.isArray(item.efforts) ? item.efforts : [] } : {}) };
+    return { id, label: `${title} · Linux`, version: String(item.version || ''), ok: Boolean(item.signedIn), note: item.signedIn ? '' : `Войди в ${title} в Linux этого телефона`, ...(item.signedIn ? { models: Array.isArray(item.models) ? item.models : [], model: String(item.model || ''), effort: String(item.effort || ''), efforts: Array.isArray(item.efforts) ? item.efforts : [] } : {}) };
   });
 }
 

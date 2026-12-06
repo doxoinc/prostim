@@ -496,6 +496,49 @@ test('demo reviews: sorted feedback, one task for the AI, an update that pays th
   device.close();
 });
 
+test('direct messages: a reply quotes its message, someone\'s message goes to the AI like a comment and pays its writer when the fix ships', async () => {
+  const author = await person('dmauthor');
+  const nina = await person('dmnina');
+  const other = await person('dmother');
+  const device = await connectAgent(author);
+  const post = await project(author, 'Шторм');
+  const loose = await project(author, 'Без папки');
+  await author('POST', `/api/projects/${post.id}/link`, { workspaceId: device.workspaceId });
+
+  // A reply points at a message of the same conversation and carries a short quote of it.
+  const first = (await nina('POST', '/api/messages/dmauthor', { text: 'На втором уровне игра зависает после двери' })).body.threads[0].messages[0];
+  const elsewhere = (await other('POST', '/api/messages/dmauthor', { text: 'Привет' })).body.threads[0].messages[0];
+  assert.equal((await author('POST', '/api/messages/dmnina', { text: 'Не то', replyTo: elsewhere.id })).status, 404, 'a message of another conversation cannot be answered here');
+  const replied = (await author('POST', '/api/messages/dmnina', { text: 'Спасибо, посмотрю', replyTo: first.id })).body.threads.find(thread => thread.handle === 'dmnina');
+  const answer = replied.messages.at(-1);
+  assert.deepEqual(answer.replyTo, { id: first.id, from: 'them', text: 'На втором уровне игра зависает после двери', kind: '' });
+  const seen = (await nina('GET', '/api/bootstrap')).body.threads.find(thread => thread.handle === 'dmauthor').messages.at(-1);
+  assert.equal(seen.replyTo.from, 'me', 'for the writer of the original it is their own message');
+
+  // Only the other person's message, only into an own post linked to a folder.
+  assert.equal((await author('POST', '/api/messages/dmnina/task', { id: answer.id, projectId: post.id })).status, 400, 'not one\'s own message');
+  assert.equal((await author('POST', '/api/messages/dmnina/task', { id: first.id, projectId: loose.id })).status, 409, 'the post needs a folder');
+  assert.equal((await nina('POST', '/api/messages/dmauthor/task', { id: answer.id, projectId: post.id })).status, 403, 'only into one\'s own post');
+  const prompt = (await author('POST', '/api/messages/dmnina/prompt', { id: first.id, projectId: post.id })).body;
+  assert.equal(prompt.source, 'template');
+  assert.match(prompt.prompt, /@dmnina написал автору в личные сообщения:\n«На втором уровне игра зависает после двери»/);
+  assert.match(prompt.prompt, /Файлы в корне проекта: README\.md, LICENSE/);
+  const sent = (await author('POST', '/api/messages/dmnina/task', { id: first.id, projectId: post.id, prompt: prompt.prompt, mode: 'edit' })).body;
+  assert.equal(sent.workspaceId, device.workspaceId);
+  assert.equal(sent.threads.find(thread => thread.handle === 'dmnina').messages[0].tasked, true);
+  assert.ok((await nina('GET', '/api/notifications')).body.items.some(item => item.type === 'tasked'), 'the writer hears it went to work');
+
+  // The update made from the task closes the message and pays its writer, once.
+  await device.agent('/api/agent/events', { taskId: sent.task.id, status: 'done', events: [{ kind: 'done', ok: true, text: 'Починил дверь' }] });
+  await author('POST', `/api/projects/${post.id}/updates`, { title: 'Дверь больше не вешает игру', taskId: sent.task.id });
+  await author('POST', `/api/projects/${post.id}/updates`, { title: 'Ещё раз', taskId: sent.task.id });
+  assert.equal((await nina('GET', '/api/bootstrap')).body.account.sparks, 50);
+  const after = (await nina('GET', '/api/bootstrap')).body.threads.find(thread => thread.handle === 'dmauthor').messages[0];
+  assert.equal(after.resolved, true, 'the writer sees the message counted in the update');
+  assert.ok((await nina('GET', '/api/notifications')).body.items.some(item => item.type === 'fixed'));
+  device.close();
+});
+
 test('the comment menu: labels, «Помогло» from the one who asked, a Plus prompt in the project context, help in profiles', async () => {
   const author = await person('menuauthor');
   const asker = await person('menuasker');

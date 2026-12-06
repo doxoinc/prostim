@@ -21,7 +21,7 @@ import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
-import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
@@ -322,6 +322,14 @@ function topicView(topic) {
   };
 }
 
+// The message a reply answers, as the small block above the reply: who wrote it and a short excerpt.
+function messageQuote(list, id, meId) {
+  const original = list.find(message => message.id === id);
+  if (!original) return { id, from: '', text: '', kind: 'gone' };
+  const kind = original.text ? '' : original.voice ? 'voice' : original.sticker ? 'sticker' : original.image ? 'image' : original.project ? 'project' : '';
+  return { id, from: original.from === meId ? 'me' : 'them', text: String(original.text || '').slice(0, 160), kind };
+}
+
 function threadsFor(meId) {
   const byOther = new Map();
   for (const message of D.messages) {
@@ -340,7 +348,7 @@ function threadsFor(meId) {
       unread: list.filter(message => message.to === meId && message.createdAt > (reads[other] || 0)).length,
       lastAt: list[list.length - 1].createdAt,
       blocked: blockedBy(meId, other), blockedMe: blockedBy(other, meId),
-      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
+      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), ...(message.replyTo ? { replyTo: messageQuote(list, message.replyTo, meId) } : {}), ...(message.taskId ? { tasked: true } : {}), ...(message.resolved ? { resolved: true } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
     };
   }).sort((left, right) => right.lastAt - left.lastAt);
 }
@@ -378,14 +386,18 @@ const AGENT_LATEST = (/const VERSION = '([\d.]+)'/.exec(readFileSync(agentFile, 
 // An engine as the agent reports it. From 0.9.0 Claude Code and Codex also say which models a task may ask
 // for (with the levels of reasoning each one has), what the program runs by itself, and, on a cloud
 // computer, that the person can sign in to their own account from the site.
-const ENGINE_MODEL = /^[A-Za-z0-9][\w.:-]{0,63}$/;
+// Codex names models of other providers with «/» (openai/gpt-6.2-sol in config.toml); the agent passes them as
+// one argument, never through a shell.
+const ENGINE_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
+// Codex models may think one level more than the cloud offers.
+const LOCAL_EFFORTS = [...CLOUD_EFFORTS, 'ultra'];
 // Models of the agent's own loop (agent 0.15.0) go into JSON, never into a command line: their names may have
 // «/» and «@», as services that resell many providers name them (deepseek/deepseek-chat).
 const API_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
 // Engines of the agent's own loop on the computer itself: models the person runs there (Ollama, LM Studio)
 // or an address they gave the agent. The site never sees their keys.
 const LOCAL_API_ENGINES = ['ollama', 'lmstudio', 'api'];
-const cleanEfforts = list => (Array.isArray(list) ? list : []).filter(level => CLOUD_EFFORTS.includes(level)).filter((level, index, all) => all.indexOf(level) === index);
+const cleanEfforts = list => (Array.isArray(list) ? list : []).filter(level => LOCAL_EFFORTS.includes(level)).filter((level, index, all) => all.indexOf(level) === index);
 
 function cleanEngine(engine) {
   const clean = { id: cleanText(engine?.id, 20), label: cleanText(engine?.label, 60), version: cleanText(engine?.version, 40), ok: Boolean(engine?.ok), note: cleanText(engine?.note, 200) };
@@ -398,9 +410,9 @@ function cleanEngine(engine) {
   }
   if (!['claude', 'codex'].includes(clean.id)) return clean;
   if (Array.isArray(engine.models)) {
-    clean.models = engine.models.slice(0, 16).filter(model => ENGINE_MODEL.test(String(model?.id || ''))).map(model => ({ id: model.id, name: cleanText(model.name, 40) || model.id, note: cleanText(model.note, 60), efforts: cleanEfforts(model.efforts) }));
+    clean.models = engine.models.slice(0, 16).filter(model => ENGINE_MODEL.test(String(model?.id || ''))).map(model => ({ id: model.id, name: cleanText(model.name, 40) || model.id, note: cleanText(model.note, 60), efforts: cleanEfforts(model.efforts), ...(model.default === true ? { default: true } : {}) }));
     clean.model = ENGINE_MODEL.test(String(engine.model || '')) ? engine.model : '';
-    clean.effort = CLOUD_EFFORTS.includes(engine.effort) ? engine.effort : '';
+    clean.effort = LOCAL_EFFORTS.includes(engine.effort) ? engine.effort : '';
     clean.efforts = cleanEfforts(engine.efforts);
   }
   if (engine.login === true) Object.assign(clean, { login: true, account: engine.account === true });
@@ -3876,6 +3888,15 @@ function addProjectUpdate(project, user, { title, text = '', version = '', kind 
         notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
       }
     }
+    // Direct messages the task was made from count the same as comments.
+    const fromMessages = new Set(D.tasks[taskId].messages || []);
+    for (const message of D.messages) {
+      if (message.resolved || !(message.taskId === taskId || fromMessages.has(message.id)) || message.to !== user.id) continue;
+      message.resolved = update.id;
+      if (awardSparks(message.from, 'fixed', `dm:${message.id}`, user.id)) {
+        notifier.notify(message.from, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
+      }
+    }
   }
   db.save();
   // A major update is news of its own: its mark goes into the notification, which opens its page.
@@ -4494,6 +4515,10 @@ on('POST', '/api/orders/:id/cancel', async ({ user, params }) => {
 
 /* Direct messages */
 
+function inConversation(id, one, other) {
+  return D.messages.find(item => item.id === id && ((item.from === one && item.to === other) || (item.from === other && item.to === one))) || null;
+}
+
 on('POST', '/api/messages/:handle', async ({ user, params, body }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
@@ -4513,7 +4538,9 @@ on('POST', '/api/messages/:handle', async ({ user, params, body }) => {
   const duration = voice ? Math.max(1, Math.min(120, Math.round(Number(body.duration) || 0))) : 0;
   const shared = body.project ? D.projects.find(project => project.id === String(body.project) && visibleTo(project, user.id)) || fail(404, 'Проект не найден') : null;
   if (!text && !sticker && !image && !shared && !voice) fail(400, 'Пустое сообщение');
-  D.messages.push({ id: randomUUID(), from: user.id, to: target.id, text, ...(image ? { image } : {}), ...(sticker ? { sticker } : {}), ...(voice ? { voice, duration } : {}), ...(shared ? { project: shared.id } : {}), createdAt: Date.now() });
+  // A reply (swipe a message to the right) points at a message of the same conversation.
+  const replyTo = body.replyTo ? (inConversation(String(body.replyTo), user.id, target.id) || fail(404, 'Сообщение, на которое ты отвечаешь, не найдено')).id : '';
+  D.messages.push({ id: randomUUID(), from: user.id, to: target.id, text, ...(image ? { image } : {}), ...(sticker ? { sticker } : {}), ...(voice ? { voice, duration } : {}), ...(shared ? { project: shared.id } : {}), ...(replyTo ? { replyTo } : {}), createdAt: Date.now() });
   D.reads[user.id] = { ...(D.reads[user.id] || {}), [target.id]: Date.now() };
   db.save();
   pushTo([target.id], 'dm', { from: user.handle });
@@ -4554,6 +4581,54 @@ on('POST', '/api/messages/:handle/react', async ({ user, params, body }) => {
   db.save();
   pushTo([target.id], 'dm', { from: user.handle });
   return { threads: threadsFor(user.id) };
+});
+
+// Someone's direct message becomes a task for the AI in one of the author's posts, like a comment: swipe the
+// message to the left → «В промпт». The message remembers the task; when the task's update comes out, its
+// writer gets sparks for it, the same as for a comment (see addProjectUpdate).
+function dmForTask(user, params, body) {
+  const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
+  const message = inConversation(String(body.id || ''), user.id, target.id) || fail(404, 'Сообщение не найдено');
+  if (message.from === user.id) fail(400, 'В промпт уходят сообщения собеседника');
+  const project = requireOwnProject(String(body.projectId || ''), user);
+  const { workspace, device } = linkedWorkspace(project, user);
+  return { target, message, project, workspace, device };
+}
+
+on('POST', '/api/messages/:handle/prompt', async ({ user, params, body }) => {
+  needUser(user);
+  const { target, message, project, workspace, device } = dmForTask(user, params, body);
+  let files = [];
+  let readme = '';
+  if (agentStreams.has(device?.id)) {
+    try { files = ((await callAgent(device, 'tree', { workspaceKey: workspace.key }, 8000))?.entries || []).filter(entry => !entry.path.includes('/')).map(entry => entry.dir ? `${entry.path}/` : entry.path); } catch {}
+    for (const path of ['README.md', 'readme.md', 'README.ru.md', 'README.txt']) {
+      try {
+        const file = await callAgent(device, 'read', { workspaceKey: workspace.key, path }, 8000);
+        if (file?.content) { readme = file.content; break; }
+      } catch {}
+    }
+  }
+  const plain = promptFromMessage(project, { handle: target.handle, name: target.name, text: message.text || (message.voice ? 'Голосовое сообщение' : '') }, { files, readme });
+  const material = `${plain}\n\nREADME целиком:\n${String(readme).slice(0, 8000)}\n\nОписание поста:\n${String(project.description || '').slice(0, 3000)}`;
+  const allowed = hasPlus(user) || freePrompts(user.id);
+  const written = allowed && message.text ? await aiCommentPrompt(process.env, material, user.lang) : null;
+  return { prompt: written?.prompt || plain, source: written ? 'ai' : 'template', limited: !allowed, context: { files: files.length, readme: Boolean(readme) } };
+});
+
+on('POST', '/api/messages/:handle/task', async ({ user, params, body }) => {
+  needUser(user);
+  const { target, message, project, workspace } = dmForTask(user, params, body);
+  const prompt = cleanText(body.prompt, 8000) || promptFromMessage(project, { handle: target.handle, name: target.name, text: message.text || '' });
+  const task = createTask(user, workspace.id, { prompt, mode: body.mode === 'read' ? 'read' : 'edit', ...(body.engine ? { engine: String(body.engine) } : {}) }, { projectId: project.id, messages: [message.id] });
+  message.taskId = task.id;
+  message.taskProject = project.id;
+  if (!message.taskedAt) {
+    message.taskedAt = Date.now();
+    notifier.notify(target.id, { type: 'tasked', actorId: user.id, projectId: project.id, snippet: message.text || '', url: `/#/project/${project.id}` });
+  }
+  db.save();
+  return { task, workspaceId: workspace.id, threads: threadsFor(user.id) };
 });
 
 on('POST', '/api/messages/:handle/read', async ({ user, params }) => {

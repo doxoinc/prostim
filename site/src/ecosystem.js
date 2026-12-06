@@ -265,6 +265,8 @@ export function demoUrlFromText(text) {
   return found ? found[found.length - 1].replace(/[.,;:!]+$/, '') : '';
 }
 
+const feedbackSteps = 'Что сделать:\n1. Найди в коде, к чему относится этот отзыв.\n2. Если это баг — найди причину; если просьба — придумай самое простое решение, которое подходит игре.\n3. Внеси правку и проверь, что остальное работает.\n4. В конце коротко опиши для игроков, что изменилось.\nЕсли из отзыва непонятно, что именно не так, — не гадай: перечисли, что уточнить у игрока.';
+
 const kindWords = { bug: 'сообщение о баге', idea: 'идею', question: 'вопрос', solution: 'решение', review: 'отзыв', other: 'комментарий' };
 
 // A comment as a task the agent can act on: the project, the player's words, the thread around them and
@@ -282,7 +284,21 @@ export function promptFromComment(project, comment, { thread = [], files = [], r
     `${who} оставил ${kindWords[comment.kind] || kindWords.other}${review}:\n«${String(comment.text || '').trim() || 'без текста'}»`,
     replies ? `Уточнения в обсуждении:\n${replies}` : '',
     top ? `Файлы в корне проекта: ${top}` : '',
-    'Что сделать:\n1. Найди в коде, к чему относится этот отзыв.\n2. Если это баг — найди причину; если просьба — придумай самое простое решение, которое подходит игре.\n3. Внеси правку и проверь, что остальное работает.\n4. В конце коротко опиши для игроков, что изменилось.\nЕсли из отзыва непонятно, что именно не так, — не гадай: перечисли, что уточнить у игрока.'
+    feedbackSteps
+  ].filter(Boolean).join('\n\n');
+}
+
+// A direct message as a task, when someone wrote to the author in private rather than under the post.
+export function promptFromMessage(project, message, { files = [], readme = '' } = {}) {
+  const who = message.handle ? `@${message.handle}` : message.name || 'Игрок';
+  const top = files.filter(Boolean).slice(0, 30).join(', ');
+  const readmeLine = clipText(String(readme || '').replace(/^#.*$/m, ''), 400);
+  return [
+    `Проект «${project.title}»${project.summary ? ` — ${project.summary}` : ''}.`,
+    readmeLine ? `Из README: ${readmeLine}` : '',
+    `${who} написал автору в личные сообщения:\n«${String(message.text || '').trim() || 'без текста'}»`,
+    top ? `Файлы в корне проекта: ${top}` : '',
+    feedbackSteps
   ].filter(Boolean).join('\n\n');
 }
 
