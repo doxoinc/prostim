@@ -12834,14 +12834,20 @@ function updateLeadText(update, limit) {
   return line.replace(/^•\s*/, '').slice(0, limit);
 }
 
-// One update as a row: its picture or the kind's mark; the kind, version and date; the title and the start
-// of the text. A row opens the update on its own page, where the author edits or deletes it. In the post the
-// rows are compact; on the page of all updates they are roomy, with more of the text.
+// One update as a row: the kind, version and date; the title and the start of the text. A row opens the
+// update on its own page, where the author edits or deletes it. In the post the rows are compact, with a
+// small picture on the left; on the page of all updates they are roomy, with more of the text, the capsule
+// behind it all, or the kind's mark on the left when the update has no capsule.
 function updateRowCardHtml(project, update, roomy = false) {
   const kind = updateKinds[cleanUpdateKind(update.kind)];
-  const thumb = updateThumbUrl(update);
   const lead = updateLeadText(update, roomy ? 320 : 160);
-  return `<button class="upd-row ${roomy ? 'roomy' : ''}" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${thumb ? `<img class="upd-thumb" src="${thumb}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, roomy)}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}</span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
+  // Roomy: the capsule fills the whole row behind the text; without one, the kind's mark on the left.
+  const art = roomy ? uploadUrl(update.capsule) : '';
+  const thumb = roomy ? '' : updateThumbUrl(update);
+  const picture = art ? `<img class="upd-art" src="${art}" alt="" loading="lazy">`
+    : roomy ? `<span class="upd-mark">${icon(kind.icon)}</span>`
+      : thumb ? `<img class="upd-thumb" src="${thumb}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`;
+  return `<button class="upd-row ${roomy ? 'roomy' : ''}${art ? ' has-art' : ''}" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${picture}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, roomy)}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}</span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
 }
 
 // The updates of a post, newest first: the two newest as compact rows; «Все» opens all of them on a page of

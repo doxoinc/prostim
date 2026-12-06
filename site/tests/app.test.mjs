@@ -1493,7 +1493,7 @@ test('a post shows its two newest updates as compact rows with «Все»; the p
   runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [
     { id: 'one', handle: 'a', title: 'Один', updates: [{ id: 'u1', title: 'Первое', text: 'Текст', kind: 'small', createdAt: Date.now() }] },
     { id: 'many', handle: 'a', title: 'Много', updates: [
-      { id: 'u3', title: 'Третье', text: 'Новое', kind: 'major', createdAt: Date.now() },
+      { id: 'u3', title: 'Третье', text: 'Новое', kind: 'major', capsule: '/uploads/cap.png', createdAt: Date.now() },
       { id: 'u2', title: 'Второе', blocks: [{ type: 'heading', text: 'Второе' }, { type: 'image', url: '/uploads/shot.png' }, { type: 'text', text: 'Старое' }], kind: 'patch', createdAt: Date.now() - 864e5 },
       { id: 'u1', title: 'Первое', text: 'Самое старое', kind: 'small', createdAt: Date.now() - 2 * 864e5 }
     ] }
@@ -1509,7 +1509,9 @@ test('a post shows its two newest updates as compact rows with «Все»; the p
   assert.doesNotMatch(many, /Самое старое|updates-fog|class="update /);
   runInContext(`openUpdatesPage('many')`, app.context);
   const page = runInContext('modal.innerHTML', app.context);
-  assert.deepEqual([...page.matchAll(/class="upd-row roomy" data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2', 'u1'], 'all of them, newest first');
+  assert.deepEqual([...page.matchAll(/class="upd-row roomy(?: has-art)?" data-action="open-update" data-id="many" data-update="(u\d)"/g)].map(match => match[1]), ['u3', 'u2', 'u1'], 'all of them, newest first');
+  assert.match(page, /class="upd-row roomy has-art" data-action="open-update" data-id="many" data-update="u3"[^>]*><img class="upd-art" src="[^"]*cap\.png"/, 'the capsule fills the row behind the words');
+  assert.match(page, /data-update="u2"[^>]*><span class="upd-mark">/, 'no capsule: the kind\'s mark on the left, not the picture inside');
   assert.equal([...page.matchAll(/data-action="post-back" data-id="many"/g)].length, 1, 'one way back, at the top');
   assert.equal(runInContext('modal.dataset.kind', app.context), 'updates-page');
 });
