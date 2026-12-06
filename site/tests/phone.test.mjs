@@ -19,9 +19,10 @@ const base = `http://127.0.0.1:${port}`;
 function fakeIndexedDb() {
   const databases = new Map();
   const later = fn => setTimeout(fn, 0);
-  class Range { constructor(lower, upper) { this.lower = lower; this.upper = upper; } includes(key) { return key >= this.lower && key <= this.upper; } }
-  globalThis.IDBKeyRange = { bound: (lower, upper) => new Range(lower, upper) };
+  class Range { constructor(lower, upper, lowerOpen) { this.lower = lower; this.upper = upper; this.lowerOpen = lowerOpen; } includes(key) { return (this.lowerOpen ? key > this.lower : key >= this.lower) && key <= this.upper; } }
+  globalThis.IDBKeyRange = { bound: (lower, upper, lowerOpen = false) => new Range(lower, upper, lowerOpen) };
   const done = value => ({ result: value });
+  const inRange = (data, range, count) => [...data.entries()].filter(([key]) => !range || range.includes(key)).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).slice(0, count || undefined);
   return {
     open(name) {
       const request = {};
@@ -39,7 +40,8 @@ function fakeIndexedDb() {
                 get: key => done(data.get(key)),
                 put: (value, key) => { data.set(key, value); return done(key); },
                 delete: key => { for (const known of [...data.keys()]) if (key instanceof Range ? key.includes(known) : known === key) data.delete(known); return done(undefined); },
-                getAll: range => done([...data.entries()].filter(([key]) => !range || range.includes(key)).sort(([left], [right]) => left.localeCompare(right)).map(([, value]) => value))
+                getAll: (range, count) => done(inRange(data, range, count).map(([, value]) => value)),
+                getAllKeys: (range, count) => done(inRange(data, range, count).map(([key]) => key))
               })
             };
             later(() => transaction.oncomplete?.());
@@ -234,6 +236,7 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     phone.stopPhone();
     server.kill();
     provider.server.close();
-    await rm(dataDir, { recursive: true, force: true });
+    // The server may still be writing its data as it exits.
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

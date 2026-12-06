@@ -15,6 +15,7 @@
 // only when someone opens Linux or a task needs it.
 import { icon } from './icons.js';
 import { translateText } from './i18n.js';
+import { attachLinux, flushProjects } from './phone-files.js';
 
 const MEMORY_KEY = 'dotop-linux-memory';
 export const LINUX_ENGINES_KEY = 'dotop-linux-engines';
@@ -1078,6 +1079,7 @@ async function boot() {
     machine.exited.then(result => {
       if (vm !== machine) return;
       vm = null;
+      attachLinux(null);
       clearAlive();
       for (const session of sessions.values()) { if (session.pty) session.ended = true; session.pty = null; }
       const why = `${result.kind}${result.reason ? `: ${result.reason}` : ''}`;
@@ -1091,6 +1093,8 @@ async function boot() {
     markAlive();
     keepCacheSmall(machine);
     checkEngines();
+    // The account's projects on this phone, each as its folder ~/dotop/<name> (phone-files.js).
+    attachLinux(machine, bootedFor);
     // What the layer shows or was asked to start while Linux was loading.
     if (layer && !layer.hidden && view === 'terminal' && active === 'shell') openSession('shell').catch(error => write(error.message, '31'));
     for (const session of sessions.values()) if (session.pendingLaunch) { session.pendingLaunch = false; openSession(session.id).catch(error => write(error.message, '31', session.id)); }
@@ -1183,10 +1187,12 @@ async function openSession(id) {
 export async function stopLinux({ again = false } = {}) {
   const running = vm;
   vm = null;
+  attachLinux(null);
   for (const session of sessions.values()) { session.pty = null; session.pendingLaunch = false; }
   for (const id of AGENTS) if (flows[id].running) cancelFlow(id);
   if (running) {
     setState({ status: 'loading', step: t('Сохраняю диск…') });
+    await flushProjects();
     await running.sync().catch(() => {});
     try { running.stop(); } catch {}
     write(again ? t('Linux выключен.') : t('Linux выключен. Нажми Enter, чтобы включить.'));
@@ -1213,10 +1219,10 @@ async function wipeLinux() {
 // Leaving the page: the disk's last writes are saved, and the person closed it, so its mark goes. Hidden (another
 // app, the screen off): the disk is saved and the mark says the page was not in front. Back: the screen is kept
 // on again while an agent connects.
-addEventListener('pagehide', () => { vm?.sync?.().catch(() => {}); leaving = true; clearAlive(); });
+addEventListener('pagehide', () => { flushProjects(); vm?.sync?.().catch(() => {}); leaving = true; clearAlive(); });
 addEventListener('pageshow', event => { if (event.persisted) { leaving = false; markAlive(); } });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') vm?.sync?.().catch(() => {});
+  if (document.visibilityState === 'hidden') { flushProjects(); vm?.sync?.().catch(() => {}); }
   markAlive();
   keepAwake();
 });

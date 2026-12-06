@@ -9,6 +9,8 @@
 // (lock.js) keeps the screen on and the page safe from a pocket. Files stay as long as the browser keeps the
 // site's storage: on an iPhone that is for good when dotop is on the Home Screen.
 
+import { metaGet, metaSet, cleanPath, scanProject, getRecord, putRecord, deleteRecord, isFileRecord, hiddenPath, projectRange, idb, forgetProject, projectsChanged, projectFolder, mountedRoot } from './phone-files.js';
+
 export const PHONE_KEY = 'dotop-phone';
 const PHONE_VERSION_FALLBACK = '0.23.0';
 const PHONE_STEPS = 120;
@@ -47,61 +49,36 @@ function phoneChanged() {
   for (const listener of phone.listeners) { try { listener(phoneState()); } catch {} }
 }
 
+// Where the Linux of this page has a project: the same files as a folder, not a copy.
+export function phoneProjectPath(key) {
+  const item = phone.workspaces.find(workspace => workspace.key === key);
+  const root = mountedRoot(key);
+  return root ? root.replace(/^\/home\/user/, '~') : item ? `~/dotop/${projectFolder(item.name)}` : '';
+}
+
 export const isThisPhone = deviceId => Boolean(deviceId && phone.linked && deviceId === phone.deviceId);
 export const phoneSupported = () => typeof globalThis.indexedDB?.open === 'function' && typeof globalThis.ReadableStream === 'function';
 
-/* Files: IndexedDB, one record per file, keyed «<project key>/<path>». Folders are what the paths say. */
-let phoneDb = null;
-function phoneOpenDb() {
-  phoneDb ||= new Promise((resolve, reject) => {
-    const request = indexedDB.open('dotop-phone', 1);
-    request.onupgradeneeded = () => { const db = request.result; if (!db.objectStoreNames.contains('files')) db.createObjectStore('files'); if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta'); };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  return phoneDb;
-}
+/* Files: IndexedDB, one record per file, keyed «<project key>/<path>» (phone-files.js, which also gives each project
+   to the Linux of this page as its folder ~/dotop/<name>: the same files, not a copy). */
+const phoneMeta = key => metaGet(key);
+const phoneSetMeta = (key, value) => metaSet(key, value);
+export const phoneCleanPath = value => cleanPath(value);
 
-async function phoneIdb(store, mode, act) {
-  const db = await phoneOpenDb();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(store, mode);
-    const request = act(transaction.objectStore(store));
-    transaction.oncomplete = () => resolve(request?.result);
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error || new Error('Хранилище браузера не ответило'));
-  });
-}
-
-const phoneMeta = key => phoneIdb('meta', 'readonly', store => store.get(key));
-const phoneSetMeta = (key, value) => phoneIdb('meta', 'readwrite', store => store.put(value, key));
-const phoneRange = key => IDBKeyRange.bound(`${key}/`, `${key}/￿`);
-
-export function phoneCleanPath(value) {
-  const parts = String(value || '').replace(/\\/g, '/').split('/').filter(part => part && part !== '.');
-  if (parts.some(part => part === '..' || part.length > 120)) throw new Error('Путь выходит за папку проекта');
-  const clean = parts.join('/');
-  if (clean.length > 400) throw new Error('Слишком длинный путь');
-  return clean;
-}
-
+// The project's files, without its folders and links and without the folders programs make for themselves.
 async function phoneAll(key) {
-  return (await phoneIdb('files', 'readonly', store => store.getAll(phoneRange(key)))) || [];
+  const files = [];
+  for await (const record of scanProject(key)) if (isFileRecord(record) && !hiddenPath(record.path)) files.push(record);
+  return files;
 }
 
 async function phoneGet(key, file) {
-  return phoneIdb('files', 'readonly', store => store.get(`${key}/${file}`));
+  const record = await getRecord(key, file);
+  return isFileRecord(record) ? record : undefined;
 }
 
-async function phonePut(key, file, value) {
-  const record = typeof value === 'string' ? { path: file, text: value, size: new Blob([value]).size, mtime: Date.now() } : { path: file, blob: value, size: value.size, mtime: Date.now() };
-  await phoneIdb('files', 'readwrite', store => store.put(record, `${key}/${file}`));
-  return record;
-}
-
-async function phoneDelete(key, file) {
-  await phoneIdb('files', 'readwrite', store => store.delete(`${key}/${file}`));
-}
+const phonePut = (key, file, value) => putRecord(key, file, value);
+const phoneDelete = (key, file) => deleteRecord(key, file);
 
 async function phoneHash(text) {
   if (globalThis.crypto?.subtle) {
@@ -113,11 +90,17 @@ async function phoneHash(text) {
   return `${value.toString(16)}-${text.length}`;
 }
 
+// Names and sizes only: a big project's contents are not read for its list. A folder the Linux made shows empty.
 async function phoneTree(key) {
-  const files = (await phoneAll(key)).sort((left, right) => left.path.localeCompare(right.path));
+  const files = [];
   const dirs = new Set();
-  for (const file of files) { const parts = file.path.split('/'); for (let at = 1; at < parts.length; at += 1) dirs.add(parts.slice(0, at).join('/')); }
-  const entries = [...[...dirs].map(dir => ({ path: dir, dir: true })), ...files.map(file => ({ path: file.path, size: file.size || 0 }))]
+  for await (const record of scanProject(key)) {
+    if (record.link !== undefined || hiddenPath(record.path)) continue;
+    const parts = record.path.split('/');
+    for (let at = 1; at < parts.length; at += 1) dirs.add(parts.slice(0, at).join('/'));
+    if (record.dir) dirs.add(record.path); else files.push({ path: record.path, size: record.size || 0 });
+  }
+  const entries = [...[...dirs].map(dir => ({ path: dir, dir: true })), ...files]
     .sort((left, right) => left.path.localeCompare(right.path));
   return { entries: entries.slice(0, 4000), truncated: entries.length > 4000 };
 }
@@ -155,29 +138,37 @@ export async function phoneAddFiles(key, files, folder = '') {
 
 /* A project as a ZIP (stored, no compression): the person takes the files off the phone. */
 const phoneCrcTable = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n += 1) { let c = n; for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } return table; })();
-function phoneCrc(bytes) { let crc = 0xFFFFFFFF; for (let index = 0; index < bytes.length; index += 1) crc = phoneCrcTable[(crc ^ bytes[index]) & 0xFF] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
+function phoneCrc(bytes, previous = 0) { let crc = (previous ^ 0xFFFFFFFF) >>> 0; for (let index = 0; index < bytes.length; index += 1) crc = phoneCrcTable[(crc ^ bytes[index]) & 0xFF] ^ (crc >>> 8); return (crc ^ 0xFFFFFFFF) >>> 0; }
+async function phoneBlobCrc(blob) { let crc = 0; for (let at = 0; at < blob.size; at += 4194304) crc = phoneCrc(new Uint8Array(await blob.slice(at, at + 4194304).arrayBuffer()), crc); return crc; }
 
+// A file at a time: a stored file goes into the ZIP as its blob, so a big project is not read into memory.
 export async function phoneZip(key) {
-  const files = await phoneAll(key);
-  const parts = [];
+  let zip = new Blob([]);
+  let parts = [];
+  let waiting = 0;
   const central = [];
   let offset = 0;
-  for (const file of files) {
+  let count = 0;
+  const add = part => { parts.push(part); waiting += part.size ?? part.length; if (waiting > 16777216) { zip = new Blob([zip, ...parts]); parts = []; waiting = 0; } };
+  for await (const file of scanProject(key)) {
+    if (!isFileRecord(file) || hiddenPath(file.path)) continue;
     const name = new TextEncoder().encode(file.path);
-    const data = file.blob ? new Uint8Array(await file.blob.arrayBuffer()) : new TextEncoder().encode(file.text || '');
-    const crc = phoneCrc(data);
+    const data = file.blob || new TextEncoder().encode(file.text || '');
+    const length = data.size ?? data.length;
+    const crc = file.blob ? await phoneBlobCrc(file.blob) : phoneCrc(data);
     const local = new DataView(new ArrayBuffer(30));
-    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true); local.setUint16(26, name.length, true);
-    parts.push(new Uint8Array(local.buffer), name, data);
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true); local.setUint32(14, crc, true); local.setUint32(18, length, true); local.setUint32(22, length, true); local.setUint16(26, name.length, true);
+    add(new Uint8Array(local.buffer)); add(name); add(data);
     const entry = new DataView(new ArrayBuffer(46));
-    entry.setUint32(0, 0x02014b50, true); entry.setUint16(4, 20, true); entry.setUint16(6, 20, true); entry.setUint16(8, 0x0800, true); entry.setUint32(16, crc, true); entry.setUint32(20, data.length, true); entry.setUint32(24, data.length, true); entry.setUint16(28, name.length, true); entry.setUint32(42, offset, true);
+    entry.setUint32(0, 0x02014b50, true); entry.setUint16(4, 20, true); entry.setUint16(6, 20, true); entry.setUint16(8, 0x0800, true); entry.setUint32(16, crc, true); entry.setUint32(20, length, true); entry.setUint32(24, length, true); entry.setUint16(28, name.length, true); entry.setUint32(42, offset, true);
     central.push(new Uint8Array(entry.buffer), name);
-    offset += 30 + name.length + data.length;
+    offset += 30 + name.length + length;
+    count += 1;
   }
   const size = central.reduce((sum, part) => sum + part.length, 0);
   const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, offset, true);
-  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, count, true); end.setUint16(10, count, true); end.setUint32(12, size, true); end.setUint32(16, offset, true);
+  return new Blob([zip, ...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
 }
 
 /* Projects of this phone. */
@@ -187,6 +178,7 @@ async function phoneLoadWorkspaces() {
 
 async function phoneSaveWorkspaces() {
   await phoneSetMeta(`workspaces:${phone.owner}`, phone.workspaces);
+  projectsChanged(phone.owner);
 }
 
 const phoneWorkspace = key => phone.workspaces.find(item => item.key === key) || (() => { throw new Error('Этого проекта на телефоне нет'); })();
@@ -213,8 +205,10 @@ async function phoneForget(command) {
   phone.workspaces = phone.workspaces.filter(item => item.key !== command.workspaceKey);
   if (phone.workspaces.length === before) return { ok: true, missing: true };
   await phoneSaveWorkspaces();
-  // On a phone the files have no other home: a project taken off dotop takes its files with it.
-  await phoneIdb('files', 'readwrite', store => store.delete(phoneRange(command.workspaceKey)));
+  // On a phone the files have no other home: a project taken off dotop takes its files with it, the Linux's
+  // folder of it too.
+  await forgetProject(command.workspaceKey);
+  await idb('files', 'readwrite', store => store.delete(projectRange(command.workspaceKey)));
   phoneChanged();
   return { ok: true, deleted: true };
 }
@@ -740,9 +734,7 @@ async function phoneRun(command, workspace, emitter) {
   // Claude Code or Codex: the task goes to the Linux of this browser (linux-tasks.js, loaded on the first one).
   if (engine === 'claude' || engine === 'codex') {
     const { runLinuxTask } = await import('./linux-tasks.js');
-    const key = workspace.key;
-    const files = { all: () => phoneAll(key), put: (file, value) => phonePut(key, file, value), remove: file => phoneDelete(key, file) };
-    return runLinuxTask({ command, workspace, mode, engine, emitter, entry: phone.tasks.get(command.taskId), accountId: phone.owner, files });
+    return runLinuxTask({ command, workspace, mode, engine, emitter, entry: phone.tasks.get(command.taskId), accountId: phone.owner, workspaces: phone.workspaces });
   }
   const provider = /^cloud-(deepseek|gemini|custom)$/.exec(engine)?.[1] || '';
   const claude = engine === 'cloud' || !provider;

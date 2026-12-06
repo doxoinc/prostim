@@ -14,7 +14,7 @@ import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
-import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip } from './phone.js';
+import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath } from './phone.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
@@ -5169,7 +5169,10 @@ function phoneFilesBar(detail) {
   if (detail.device?.platform !== 'phone') return '';
   if (!isThisPhone(detail.device.id)) return `<div class="phone-files-bar"><button class="btn btn-ghost btn-xs" data-action="open-preview" data-id="${escapeHtml(detail.id)}" ${detail.device.online ? '' : 'disabled'}>${icon('eye')} Превью</button><p class="phone-files-note">${icon('phone')} Файлы живут в браузере телефона «${escapeHtml(detail.device.name || 'Телефон')}»</p></div>`;
   const id = escapeHtml(detail.id);
-  return `<div class="phone-files-bar"><button class="btn btn-primary btn-xs" data-action="open-preview" data-id="${id}">${icon('eye')} Превью</button><label class="btn btn-ghost btn-xs">${icon('upload')} Файлы<input type="file" multiple hidden data-phone-files="${id}"></label><label class="btn btn-ghost btn-xs">${icon('folder')} Папку<input type="file" multiple webkitdirectory hidden data-phone-files="${id}"></label><button class="btn btn-ghost btn-xs" data-action="phone-zip" data-id="${id}">${icon('download')} ZIP</button></div>`;
+  // The project's one home is this browser; the Linux of the page has the same files as a folder. Adding copies
+  // files from the phone into it: Safari lets a page read a folder once, not keep it.
+  const where = escapeHtml(phoneProjectPath(detail.key) || '~/dotop');
+  return `<div class="phone-files-bar"><button class="btn btn-primary btn-xs" data-action="open-preview" data-id="${id}">${icon('eye')} Превью</button><label class="btn btn-ghost btn-xs">${icon('upload')} Добавить файлы<input type="file" multiple hidden data-phone-files="${id}"></label><label class="btn btn-ghost btn-xs">${icon('folder')} Добавить папку<input type="file" multiple webkitdirectory hidden data-phone-files="${id}"></label><button class="btn btn-ghost btn-xs" data-action="phone-zip" data-id="${id}">${icon('download')} ZIP</button></div><p class="phone-files-note">${icon('phone')}<span>Это и есть папка проекта: файлы хранятся в браузере этого телефона, а Linux работает прямо с ними в <code>${where}</code>. «Добавить» копирует файлы с телефона внутрь проекта.</span></p>`;
 }
 
 function fileViewerHtml(detail) {
