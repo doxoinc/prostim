@@ -6,7 +6,7 @@
 // The Linux is the sandbox: the programs run without asking before commands, and in «Анализ» nothing comes back.
 // Folders a program makes for itself (node_modules, .git, caches) stay in the Linux between tasks and never come
 // back to the phone.
-import { ensureLinux, checkEngines, linuxEngines } from './linux.js';
+import { ensureLinux, checkEngines, linuxEngines, HEAVY } from './linux.js';
 
 export const EXCLUDED = ['node_modules', '.git', '.venv', 'venv', '__pycache__', '.cache', '.claude', '.codex', '.next'];
 // The biggest file that comes back from the Linux; bigger ones stay there.
@@ -102,7 +102,7 @@ const recordBytes = async record => record.blob ? new Uint8Array(await record.bl
 async function push(vm, folder, records) {
   const entries = [];
   for (const record of records) if (!excluded(record.path)) entries.push({ path: record.path, bytes: await recordBytes(record) });
-  const script = `set -e; d="$HOME/dotop/$1"; mkdir -p "$d"; cd "$d"; find . -mindepth 1 \\( ${prune} \\) -prune -o -type f -print0 | xargs -0 -r rm -f; tar -xf - --no-same-owner; pwd`;
+  const script = `${HEAVY}set -e; d="$HOME/dotop/$1"; mkdir -p "$d"; cd "$d"; find . -mindepth 1 \\( ${prune} \\) -prune -o -type f -print0 | xargs -0 -r rm -f; tar -xf - --no-same-owner; pwd`;
   const result = await vm.exec('sh', ['-c', script, 'sh', folder], { input: tarPack(entries), timeout: 300000 });
   if (result.exitCode !== 0) throw new Error(`Файлы проекта не попали в Linux: ${clip(result.stderr, 400)}`);
   return result.stdout.trim().split('\n').pop();
@@ -233,7 +233,7 @@ async function runClaude(vm, root, command, workspace, mode, emitter, entry) {
   const prompt = command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt;
   const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', mode === 'read' ? 'plan' : 'bypassPermissions', '--append-system-prompt', note(workspace, mode),
     ...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) ? ['--effort', command.effort] : []), ...(SESSION_ID.test(command.sessionId || '') ? ['--resume', command.sessionId] : [])];
-  const sub = await vm.spawn('bash', ['-lc', 'exec claude "$@"', 'claude', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
+  const sub = await vm.spawn('bash', ['-lc', `${HEAVY}exec claude "$@"`, 'claude', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
   if (entry) entry.cancel = () => { emitter.cancelled = true; try { sub.kill('SIGINT'); setTimeout(() => { try { sub.kill('SIGKILL'); } catch {} }, 4000); } catch {} };
   sub.stdin.close().catch(() => {});
   const draft = drafts(emitter);
@@ -265,7 +265,7 @@ async function runCodex(vm, root, command, workspace, mode, emitter, entry, befo
   const base = ['exec', '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"',
     ...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(['low', 'medium', 'high'].includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
   const args = SESSION_ID.test(command.sessionId || '') ? [...base, 'resume', command.sessionId, prompt] : [...base, prompt];
-  const sub = await vm.spawn('bash', ['-lc', 'exec codex "$@"', 'codex', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
+  const sub = await vm.spawn('bash', ['-lc', `${HEAVY}exec codex "$@"`, 'codex', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
   if (entry) entry.cancel = () => { emitter.cancelled = true; try { sub.kill('SIGINT'); setTimeout(() => { try { sub.kill('SIGKILL'); } catch {} }, 4000); } catch {} };
   sub.stdin.close().catch(() => {});
   const started = Date.now();

@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { once } from 'node:events';
 
 // Tasks of the phone's dotop agent in its Linux (src/linux-tasks.js) and the sign-in screen's reading of what
 // Claude Code and Codex print (src/linux.js). The modules are the page's: the little they touch of a browser is
@@ -193,4 +194,36 @@ test('engines: a program that said it is signed in counts until its files show i
   });
   assert.deepEqual(linux.readEngines('claude ? 1\n'), { claude: { installed: true, version: '', signedIn: true } });
   assert.deepEqual(linux.readEngines(''), {});
+});
+
+// Heavy work waits for the browser to save the disk (linux.js, PACE_SCRIPT): the registered process and every one
+// under it are paused, then go on and finish as if nothing happened; a registration whose process is gone goes.
+test('pace: heavy work and its children pause and go on; a stale registration is dropped', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'heavy-'));
+  const { spawn } = await import('node:child_process');
+  const pace = signal => run('sh', ['-c', linux.PACE_SCRIPT, 'pace', signal, dir]);
+  const states = async () => (await run('ps', ['-o', 'stat=', '-g', String(child.pid)]).catch(() => ({ stdout: '' }))).stdout.trim().split(/\s+/).filter(Boolean);
+  // A shell (its own process group, as the Linux's exec makes it) with a child that writes a line every 100 ms.
+  const child = spawn('sh', ['-c', `${linux.HEAVY.replaceAll('/tmp/dotop-heavy', dir)}sh -c 'i=0; while [ $i -lt 25 ]; do i=$((i+1)); echo $i; sleep 0.1; done'`], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  child.stdout.on('data', chunk => { out += chunk; });
+  try {
+    await writeFile(path.join(dir, '999999'), '');
+    for (let i = 0; i < 50 && !out; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    await pace('STOP');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const stopped = await states();
+    assert.ok(stopped.length >= 2 && stopped.every(state => state.startsWith('T')), `all paused: ${stopped}`);
+    const lines = out.split('\n').length;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.equal(out.split('\n').length, lines, 'nothing runs while paused');
+    await pace('CONT');
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 0);
+    assert.equal(out.trim().split('\n').at(-1), '25', 'it went on to the end');
+    await assert.rejects(readFile(path.join(dir, '999999')), 'a process that is gone is forgotten');
+  } finally {
+    try { process.kill(-child.pid, 'SIGCONT'); process.kill(-child.pid, 'SIGKILL'); } catch {}
+    await rm(dir, { recursive: true, force: true });
+  }
 });

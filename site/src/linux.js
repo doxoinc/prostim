@@ -54,6 +54,8 @@ const AGENTS = ['claude', 'codex'];
 
 const state = { status: 'off', step: '', error: '', memory: 0, crashed: false };
 const listeners = new Set();
+// The disk's queue and the pausing of heavy work (paceDisk).
+const pace = { timer: null, paused: false, since: 0, busy: false, queued: 0, peak: 0, marked: 0 };
 const sessions = new Map();
 // The «Подключить» of each agent: where it is (idle, busy, code, error), what it shows, and which part of the
 // way it is on (`phase`: start, download, signin).
@@ -149,8 +151,12 @@ function markAlive(starting = false) {
   if (leaving || (!starting && !(vm && state.status === 'running'))) return;
   const doing = {};
   for (const id of AGENTS) if (flows[id].running && flows[id].phase) doing[id] = flows[id].phase;
+  // What each one said last («Распаковываю Codex · 410 МБ») and how much waited to be saved, in MB.
+  const said = {};
+  for (const id of Object.keys(doing)) if (flows[id].text) said[id] = flows[id].text;
+  const disk = pace.timer ? { queue: Math.round(pace.queued / 1048576), peak: Math.round(pace.peak / 1048576) } : {};
   try {
-    localStorage.setItem(LINUX_ALIVE_KEY, JSON.stringify({ account: bootedFor || options.accountId, memory: state.memory || linuxMemory(), at: Date.now(), hidden: document.visibilityState === 'hidden', booting: starting, doing }));
+    localStorage.setItem(LINUX_ALIVE_KEY, JSON.stringify({ account: bootedFor || options.accountId, memory: state.memory || linuxMemory(), at: Date.now(), hidden: document.visibilityState === 'hidden', booting: starting, doing, said, ...disk }));
     marked = true;
   } catch {}
 }
@@ -167,31 +173,34 @@ const diskName = () => `dotop-linux-${options.accountId || 'guest'}`;
 // `npm install -g @openai/codex` installs on such a machine, into ~/.local/share/codex; later calls run it.
 // Deleting that folder fetches the newest one. (Claude Code has a shim of its own in the image.)
 // The archive is kept until it is unpacked and a broken download goes on where it stopped: on a phone the page
-// may be closed halfway, and the connection to the dotop server may be coming back after the phone slept.
+// may be closed halfway, and the connection to the dotop server may be coming back after the phone slept. A whole
+// archive is saved to the disk (sync) and marked (.ok) before it is unpacked, so a page closed while unpacking
+// does not download it again; a broken one fails tar and goes with its mark.
 const CODEX_SHIM = `#!/bin/sh
 # dotop: Codex for this Linux. The first call downloads OpenAI's build for linux-arm64 from the npm registry
 # (@openai/codex) into ~/.local/share/codex; later calls run it. Delete that folder to get the newest one.
 home="$HOME/.local/share/codex"
 if [ ! -x "$home/bin/codex" ]; then
-  echo "dotop: downloading Codex from OpenAI's npm package..." >&2
+  echo "dotop: installing Codex from OpenAI's npm package..." >&2
   get="curl -fL --connect-timeout 20 --retry 4 --retry-delay 6 --retry-all-errors"
   meta=$($get -sS https://registry.npmjs.org/@openai/codex/latest) || { echo "dotop: registry.npmjs.org is not reachable" >&2; exit 127; }
   ver=$(printf '%s' "$meta" | grep -o '@openai/codex@[0-9][0-9A-Za-z.+-]*-linux-arm64' | head -n 1 | sed 's/.*codex@//')
   [ -n "$ver" ] || { echo "dotop: no Codex build for linux-arm64" >&2; exit 127; }
   tgz="$home-$ver.tgz"
   mkdir -p "$HOME/.local/share"
-  for old in "$home"-*.tgz; do [ "$old" = "$tgz" ] || rm -f "$old"; done
-  if ! gzip -t "$tgz" 2>/dev/null; then
+  for old in "$home"-*.tgz; do [ "$old" = "$tgz" ] || rm -f "$old" "$old.ok"; done
+  if [ ! -e "$tgz.ok" ]; then
     # 33: the server would not go on from the middle, so the next try starts over.
     $get -C - --progress-bar -o "$tgz" "https://registry.npmjs.org/@openai/codex/-/codex-$ver.tgz" || { code=$?; [ "$code" = 33 ] && rm -f "$tgz"; echo "dotop: the download from registry.npmjs.org broke off, try again" >&2; exit 127; }
+    sync; : > "$tgz.ok"
   fi
   tmp="$home.part"
   rm -rf "$tmp" && mkdir -p "$tmp"
   # Voice (a microphone through GStreamer, 53 MB) is left out: this Linux has no microphone.
-  tar -xzf "$tgz" -C "$tmp" --strip-components=3 --exclude=package/vendor/aarch64-unknown-linux-musl/codex-resources/voice package/vendor/aarch64-unknown-linux-musl || { rm -rf "$tmp" "$tgz"; echo "dotop: the download was broken, try again" >&2; exit 127; }
-  [ -x "$tmp/bin/codex" ] || { rm -rf "$tmp" "$tgz"; echo "dotop: the download did not finish, try again" >&2; exit 127; }
+  tar -xzf "$tgz" -C "$tmp" --strip-components=3 --exclude=package/vendor/aarch64-unknown-linux-musl/codex-resources/voice package/vendor/aarch64-unknown-linux-musl || { rm -rf "$tmp" "$tgz" "$tgz.ok"; echo "dotop: the download was broken, try again" >&2; exit 127; }
+  [ -x "$tmp/bin/codex" ] || { rm -rf "$tmp" "$tgz" "$tgz.ok"; echo "dotop: the download did not finish, try again" >&2; exit 127; }
   printf '%s\\n' "\${ver%-linux-arm64}" > "$tmp/version"
-  rm -rf "$home" && mv "$tmp" "$home" && rm -f "$tgz"
+  rm -rf "$home" && mv "$tmp" "$home" && rm -f "$tgz" "$tgz.ok"
   echo "dotop: Codex $ver is ready" >&2
 fi
 PATH="$home/codex-path:$PATH" exec "$home/bin/codex" "$@"
@@ -227,8 +236,10 @@ const SIGNED_IN_SCRIPT = {
 // takes too much; files read or written once (a download, an unpacked archive) would fill all of it. Freed
 // cache is used again first, so the tab stops growing. Measured on the Codex install at 1024 MB: the tab grew
 // by 690 MB without it, by 130 MB with it. Runs as root (dropping the cache needs it); $1 is the limit in KiB
-// of cache that no program has mapped.
+// of cache that no program has mapped. Data waiting to be written is kept small too (16 MB, instead of a fifth of
+// the memory): what a program writes goes on to the disk at once, and the pages it took are free again.
 const CACHE_KEEPER = `limit=$1
+echo 16777216 > /proc/sys/vm/dirty_bytes; echo 4194304 > /proc/sys/vm/dirty_background_bytes
 while :; do
   c=0 s=0 m=0
   while read -r k v _; do case $k in Cached:) c=$v ;; Shmem:) s=$v ;; Mapped:) m=$v ;; esac; done < /proc/meminfo
@@ -236,6 +247,29 @@ while :; do
   sleep 1
 done`;
 const KEEPER_LIMIT_KIB = 96 * 1024;
+
+// The disk of the Linux keeps every block written in the tab's memory until the browser has saved it (IndexedDB,
+// at each flush), and nothing slows the Linux down meanwhile. A phone's Safari saves slower than an unpacking
+// program writes, so the blocks waiting pile up: the Codex install (500 MB written) closed the tab on an iPhone
+// at the same place every time. Work that writes a lot registers itself (HEAVY: its pid in /tmp/dotop-heavy) and
+// is paused, SIGSTOP to it and every process under it, while more than QUEUE_HIGH waits to be saved, until less
+// than QUEUE_LOW does (PACE_SCRIPT, as root; never longer than PAUSE_MAX, so a save that hangs stops nothing).
+// A paused program only waits: its parent sees nothing, its output goes on after. On Mac Chromium up to 124 MB
+// waited during the Codex install.
+export const HEAVY = 'mkdir -p /tmp/dotop-heavy 2>/dev/null; : > /tmp/dotop-heavy/$$ 2>/dev/null; ';
+export const PACE_SCRIPT = `roots= dir=\${2:-/tmp/dotop-heavy}
+for f in "$dir"/*; do
+  [ -e "$f" ] || continue
+  r=\${f##*/}
+  if kill -0 "$r" 2>/dev/null; then roots="$roots $r"; else rm -f "$f"; fi
+done
+[ -n "$roots" ] || exit 0
+ps -eo pid=,ppid= | awk -v roots="$roots" '{ kids[$2] = kids[$2] " " $1 }
+  END { n = split(roots, todo, " "); for (i = 1; i <= n; i++) { p = todo[i]; if (p in seen) continue; seen[p] = 1; print p; m = split(kids[p], c, " "); for (j = 1; j <= m; j++) todo[++n] = c[j] } }' | xargs -r kill -s "$1" 2>/dev/null
+exit 0`;
+const QUEUE_HIGH = 32 * 1048576;
+const QUEUE_LOW = 8 * 1048576;
+const PAUSE_MAX = 30000;
 
 // Models a task can ask Claude Code for: its aliases always mean the newest model of each kind.
 const CLAUDE_MODELS = [
@@ -552,21 +586,24 @@ async function oneDownloadAtATime(id, work) {
 }
 
 // The download: the first call of the program installs it (the image's shim for Claude Code, ours for Codex).
-// Its folder grows as it downloads, which is the progress.
+// Its folder grows as it downloads, which is the progress; Codex's archive is unpacked into codex.part after.
+// It writes hundreds of MB, so it waits for the disk when the browser saves slowly (HEAVY, paceDisk).
 async function install(id) {
   const tool = TOOLS[id];
   const flow = flows[id];
   flow.abort = new AbortController();
   const watch = setInterval(async () => {
-    const size = await vm?.exec('sh', ['-c', `du -smc ${tool.dirs} 2>/dev/null | tail -n 1 | cut -f 1`], { timeout: 20000 }).catch(() => null);
-    const mb = Number(size?.stdout.trim()) || 0;
-    if (mb && flow.step === 'busy' && flow.running) setFlow(id, { text: `${t(`Скачиваю ${tool.title}`)} · ${mb} ${t('МБ')}` });
+    const size = await vm?.exec('sh', ['-c', `du -smc ${tool.dirs} 2>/dev/null | tail -n 1 | cut -f 1; [ -d "$HOME/.local/share/codex.part" ] && echo unpack`], { timeout: 20000 }).catch(() => null);
+    const [total, phase] = (size?.stdout || '').trim().split('\n');
+    const mb = Number(total) || 0;
+    const doing = phase === 'unpack' && id === 'codex' ? t(`Распаковываю ${tool.title}`) : t(`Скачиваю ${tool.title}`);
+    if (mb && flow.step === 'busy' && flow.running) setFlow(id, { text: `${doing} · ${mb} ${t('МБ')}${pace.paused ? ` · ${t('жду, пока браузер сохранит диск')}` : ''}` });
   }, 3000);
   try {
     // A download that lost the network is tried again a little later, twice: the connection to the dotop server
     // comes back by itself.
     for (let attempt = 1; ; attempt += 1) {
-      const result = await vm.exec('bash', ['-lc', `${tool.command} --version`], { timeout: INSTALL_TIMEOUT, signal: flow.abort.signal, env: ENV });
+      const result = await vm.exec('bash', ['-lc', `${HEAVY}${tool.command} --version`], { timeout: INSTALL_TIMEOUT, signal: flow.abort.signal, env: ENV });
       if (result.exitCode === 0) return;
       const said = lastLine(result.stderr || result.stdout);
       if (attempt < 3 && NETWORK_FAILURE.test(said) && !flow.cancelled && vm) {
@@ -803,13 +840,17 @@ function showCut() {
     text += ` ${t('Память Linux теперь 1024 МБ.')}`;
   }
   if (doing.some(([, phase]) => phase === 'signin')) text += ` ${t('Пока идёт вход, возвращайся в браузер сразу, как скопируешь код.')}`;
+  // What it was doing and how much waited for the browser to save it: what to look at when it happens again.
+  const last = Object.values(mark.said || {}).filter(Boolean).join('; ');
+  const disk = Number.isFinite(mark.queue) ? t(`ждало сохранения на диск ${mark.queue} МБ, больше всего ${mark.peak} МБ`) : '';
+  if (last || disk) text += ` ${t('Последнее перед закрытием')}: ${[last, disk].filter(Boolean).join('; ')}.`;
   showNotice(text, { start: true });
   for (const [id, phase] of doing) {
     if (!flows[id] || flows[id].running) continue;
     setFlow(id, { step: 'error', error: phase === 'signin'
       ? t('Вход прервался вместе со страницей, и старый код уже не подойдёт. Нажми «Попробовать снова» — откроется новый вход.')
       : phase === 'download'
-        ? t('Загрузка прервалась вместе со страницей. Нажми «Попробовать снова» — загрузка пойдёт снова.')
+        ? t('Загрузка прервалась вместе со страницей. Нажми «Попробовать снова» — она продолжится с того, что успело сохраниться.')
         : t('Подключение прервалось вместе со страницей. Нажми «Попробовать снова».') });
   }
   return true;
@@ -1066,10 +1107,36 @@ async function boot() {
   }
 }
 
-// On a phone or a tablet the file cache stays small for as long as the Linux runs (CACHE_KEEPER).
+// On a phone or a tablet the file cache stays small for as long as the Linux runs (CACHE_KEEPER), and heavy
+// writers wait for the disk (paceDisk).
 function keepCacheSmall(machine) {
   if (!isPhone()) return;
   machine.exec('sh', ['-c', CACHE_KEEPER, 'keeper', String(KEEPER_LIMIT_KIB)], { user: 'root', timeout: SHELL_TIMEOUT }).catch(() => {});
+  paceDisk(machine);
+}
+
+// What waits to be saved: read four times a second (the worker reports the disks every 500 ms). `peak` and the
+// last value go into the mark of a running Linux, so the page after a closed one can tell what it was doing.
+function paceDisk(machine) {
+  clearInterval(pace.timer);
+  Object.assign(pace, { paused: false, since: 0, busy: false, queued: 0, peak: 0, marked: 0 });
+  pace.timer = setInterval(() => {
+    if (vm !== machine) { clearInterval(pace.timer); pace.timer = null; return; }
+    pace.queued = machine.disks?.[0]?.memBytes || 0;
+    pace.peak = Math.max(pace.peak, pace.queued);
+    if (AGENTS.some(id => flows[id].running) && Date.now() - pace.marked > 2000) { pace.marked = Date.now(); markAlive(); }
+    if (pace.busy) return;
+    const stop = !pace.paused && pace.queued > QUEUE_HIGH;
+    const go = pace.paused && (pace.queued < QUEUE_LOW || Date.now() - pace.since > PAUSE_MAX);
+    if (!stop && !go) return;
+    pace.busy = true;
+    pace.paused = stop;
+    if (stop) pace.since = Date.now();
+    machine.exec('sh', ['-c', PACE_SCRIPT, 'pace', stop ? 'STOP' : 'CONT'], { user: 'root', timeout: 20000 })
+      // A «go on» that did not get through is sent again: a paused program must not stay paused.
+      .catch(() => { if (!stop) pace.paused = true; })
+      .finally(() => { pace.busy = false; });
+  }, 250);
 }
 
 // Claude Code or Codex in its tab: its own terminal session, so whatever the shell holds does not matter.
