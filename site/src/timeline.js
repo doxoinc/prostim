@@ -256,7 +256,7 @@ function githubStep(step) {
 
 // A question of the AI to the person: may it run a command, or which way to go. While the task waits, the one who
 // may answer gets the buttons; afterwards it is one line with the answer.
-const toolAsks = { Bash: 'команду', run_command: 'команду', PowerShell: 'команду', WebFetch: 'открыть страницу', WebSearch: 'поиск в интернете', Write: 'создать файл', Edit: 'изменить файл', MultiEdit: 'изменить файл', NotebookEdit: 'изменить файл' };
+const toolAsks = { Bash: 'команду', run_command: 'команду', PowerShell: 'команду', WebFetch: 'открыть страницу', WebSearch: 'поиск в интернете', Write: 'создать файл', Edit: 'изменить файл', MultiEdit: 'изменить файл', NotebookEdit: 'изменить файл', Permissions: 'больше прав для команд' };
 function askHtml(step, key, { active = false, answer = {} } = {}) {
   const taskId = escapeHtml(step.taskId || '');
   if (step.type === 'question') {

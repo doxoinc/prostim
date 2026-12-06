@@ -11,7 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.22.0';
+const VERSION = '0.23.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -933,7 +933,7 @@ async function handleCommand(command) {
     if (command.type === 'create') return reply(true, await createProject(command));
     if (command.type === 'forget') { const done = await forgetWorkspace(command); await reply(true, done); return hello().catch(() => {}); }
     // A message the person adds while the task works: taken if the program can hear it now.
-    if (command.type === 'say') return reply(true, { accepted: Boolean(tasks.get(command.taskId)?.say?.(String(command.text || '').slice(0, 8000))) });
+    if (command.type === 'say') return reply(true, { accepted: Boolean(await tasks.get(command.taskId)?.say?.(String(command.text || '').slice(0, 8000))) });
     if (command.type === 'cancel') {
       const task = tasks.get(command.taskId);
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });
@@ -2334,14 +2334,21 @@ function spawnEngine(taskId, bin, args, cwd, emitter, onLine, extraEnv = null, o
     for (const [name, value] of Object.entries(extraEnv || {})) { if (value) env[name] = value; else delete env[name]; }
     // A program that takes messages while it works gets its input as a pipe (onSpawn writes to it).
     const child = spawn(bin, args, { cwd, env, stdio: [onSpawn ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true });
-    if (onSpawn) { child.stdin.on('error', () => {}); onSpawn(child); }
+    // onSpawn may give a gentler stop (Codex interrupts its turn): the process is killed only if it does not end.
+    let interrupt = null;
+    if (onSpawn) { child.stdin.on('error', () => {}); interrupt = onSpawn(child); }
     let stderr = '';
     let rest = '';
     let chain = Promise.resolve();
     const handle = line => { if (!line.trim()) return; let event; try { event = JSON.parse(line); } catch { return; } chain = chain.then(() => onLine(event)).catch(() => {}); };
     const limit = setTimeout(() => { emitter.push({ kind: 'error', text: 'Задача шла дольше 45 минут и остановлена' }); child.kill('SIGTERM'); }, 45 * 60 * 1000);
     const entry = tasks.get(taskId);
-    if (entry) entry.cancel = () => { emitter.cancelled = true; child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 4000).unref(); };
+    const kill = () => { child.kill('SIGTERM'); setTimeout(() => child.kill('SIGKILL'), 4000).unref(); };
+    if (entry) entry.cancel = () => {
+      emitter.cancelled = true;
+      if (typeof interrupt === 'function' && interrupt()) setTimeout(() => { if (child.exitCode === null) kill(); }, 6000).unref();
+      else kill();
+    };
     child.stdout.on('data', chunk => {
       const lines = (rest + chunk.toString('utf8')).split('\n');
       rest = lines.pop();
@@ -2370,6 +2377,8 @@ const COMMAND_TOOLS = new Set(['Bash', 'BashOutput', 'KillShell', 'KillBash', 'P
 
 async function askPerson(taskId, emitter, ask) {
   const where = `/api/agent/tasks/${encodeURIComponent(taskId)}/asks`;
+  // The steps before the question reach the site first, so the question stands after the step it is about.
+  await emitter.flush();
   const created = await api(where, ask).catch(() => null);
   if (!created?.id) return { failed: true };
   while (!emitter.cancelled) {
@@ -2564,7 +2573,8 @@ function codexCloudArgs(access) {
   ];
 }
 
-async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
+// Codex as a one-off run (codex exec): for a Codex without the app server.
+async function runCodexExec(command, workspace, mode, engine, emitter, cloud = null) {
   // dotop's tools as the MCP server «dotop», with a question to the person: Codex has no way of its own to ask.
   const mcp = await openMcp({ command, workspace, mode, emitter, ask: true });
   const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${systemNote(command)}${mcp ? `\n\n${DOTOP_TOOLS_NOTE} Когда без решения человека не обойтись — спроси его через dotop_ask.` : ''}`;
@@ -2620,6 +2630,278 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
   mcp?.close();
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000) }); return 'error'; }
+  return finished;
+}
+
+// Codex as a server (codex app-server): the task is a turn of a thread. Codex asks us before a command or a file
+// outside the sandbox and asks the person questions; we pass both to the site. Its words come as it writes them,
+// a message the person adds while it works joins the turn (turn/steer), and «Стоп» interrupts the turn, so
+// the thread stays whole for the next task. A Codex without the server runs as before (codex exec).
+const codexServers = new Map();
+async function codexServes(engine) {
+  const key = `${engine.bin}@${engine.version}`;
+  if (!codexServers.has(key)) {
+    const usage = await run(engine.bin, ['app-server', '--help'], { timeout: 15000 });
+    codexServers.set(key, usage.ok && /generate-json-schema/.test(usage.stdout + usage.stderr));
+  }
+  return codexServers.get(key);
+}
+
+async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
+  if (process.env.PROSTIM_CODEX_EXEC !== '1' && await codexServes(engine)) {
+    const status = await runCodexServer(command, workspace, mode, engine, emitter, cloud);
+    if (status !== 'unsupported') return status;
+    codexServers.set(`${engine.bin}@${engine.version}`, false);
+  }
+  return runCodexExec(command, workspace, mode, engine, emitter, cloud);
+}
+
+// What Codex changed, as the steps the site draws: its own diff when it gave one, else git's.
+async function codexChanges(item, workspace) {
+  const steps = [];
+  for (const change of item.changes || []) {
+    const relative = relativeTo(workspace.dir, change.path);
+    const kind = change.kind?.type || change.kind;
+    let diff = [];
+    if (/^@@/m.test(change.diff || '')) diff = parseUnifiedDiff(change.diff);
+    else if (kind === 'add' && change.diff) diff = String(change.diff).split('\n').slice(0, 40).map(text => ({ type: '+', text: clip(text, 300) }));
+    else {
+      const git = await run('git', ['diff', '--no-color', '--', relative], { cwd: workspace.dir });
+      if (git.ok) diff = parseUnifiedDiff(git.stdout);
+    }
+    steps.push({ kind: 'tool', id: `${item.id}-${relative}`, tool: kind === 'add' ? 'write' : kind === 'delete' ? 'delete' : 'edit', path: relative, diff });
+  }
+  return steps;
+}
+
+async function runCodexServer(command, workspace, mode, engine, emitter, cloud = null) {
+  const mcp = await openMcp({ command, workspace, mode, emitter, ask: true });
+  const note = `${systemNote(command)}${mcp ? `\n\n${DOTOP_TOOLS_NOTE} Когда без решения человека не обойтись — спроси его через dotop_ask.` : ''}`;
+  // «Анализ» reads only; «Правки» write inside the folder and ask before anything outside; «Полный доступ» asks nothing.
+  const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
+  const approvalPolicy = mode === 'edit' ? 'on-request' : 'never';
+  const effort = cloud ? { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort] : EFFORTS.includes(command.effort) ? command.effort : undefined;
+  const model = !cloud && MODEL_ID.test(command.model || '') ? command.model : undefined;
+  const args = ['app-server', ...(cloud ? codexCloudArgs(cloud) : []), ...(mcp ? codexMcpArgs(mcp, engine.version) : [])];
+  const started = Date.now();
+  const draft = createDraft(emitter);
+  const always = new Set();
+  const pending = new Map();
+  const changes = new Map();
+  const subagents = new Map();
+  let input = null;
+  let child = null;
+  let next = 1;
+  let threadId = '';
+  let turnId = '';
+  let finished = null;
+  let unsupported = false;
+  let lastMessage = '';
+  let tokens = 0;
+  let text = '';
+  let thinking = '';
+  const send = message => { if (input && !input.writableEnded) input.write(`${JSON.stringify(message)}\n`); };
+  const request = (method, params) => new Promise(resolve => {
+    if (!input || input.writableEnded) { resolve({ error: { message: 'Codex закрыт' } }); return; }
+    const id = next++;
+    pending.set(id, resolve);
+    send({ id, method, params });
+  });
+  const end = () => {
+    for (const resolve of pending.values()) resolve({ error: { message: 'Codex закрыт' } });
+    pending.clear();
+    if (input && !input.writableEnded) input.end();
+    if (child) setTimeout(() => { if (child.exitCode === null) child.kill('SIGTERM'); }, 3000).unref();
+  };
+  const entry = tasks.get(command.taskId);
+  bindCancel(command.taskId, emitter);
+  // A message the person adds joins the running turn; between turns there is none to join.
+  if (entry) entry.say = async said => {
+    if (!threadId || !turnId || finished) return false;
+    const answer = await request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text: said, text_elements: [] }] });
+    return !answer.error;
+  };
+  const allowed = verdict => verdict.allow === true;
+  const ask = async (tool, details) => {
+    if (always.has(tool)) return { allow: true };
+    const answer = await askPerson(command.taskId, emitter, { kind: 'tool', tool, command: clip(details.command || '', 1500), text: clip(details.text || '', 300), path: clip(details.path || '', 300) });
+    if (answer.allow && answer.always) always.add(tool);
+    return answer;
+  };
+  // Codex's requests to us, answered while its notes keep coming.
+  const answerRequest = async message => {
+    const params = message.params || {};
+    const decision = (verdict, list, sticky) => allowed(verdict)
+      ? (verdict.always && sticky && (!list || list.includes('acceptForSession')) ? 'acceptForSession' : 'accept')
+      : (!list || list.includes('decline') ? 'decline' : 'cancel');
+    switch (message.method) {
+      case 'item/commandExecution/requestApproval': {
+        if (config.allow !== 'full') return { decision: decision({ allow: false }, params.availableDecisions) };
+        const verdict = await ask('Bash', { command: unwrapShell(params.command || ''), text: params.reason || '' });
+        return { decision: decision(verdict, params.availableDecisions, true) };
+      }
+      case 'item/fileChange/requestApproval': {
+        const paths = (changes.get(params.itemId) || []).map(change => relativeTo(workspace.dir, change.path));
+        const verdict = await ask('Edit', { path: paths.join(', ') || params.grantRoot || '', text: params.reason || '' });
+        return { decision: decision(verdict, null, true) };
+      }
+      case 'item/permissions/requestApproval': {
+        const wants = [params.permissions?.network ? 'сеть' : '', params.permissions?.fileSystem ? 'файлы вне папки' : ''].filter(Boolean).join(', ');
+        const verdict = await ask('Permissions', { text: [params.reason, wants].filter(Boolean).join(' · ') });
+        const granted = Object.fromEntries(Object.entries(params.permissions || {}).filter(([, value]) => value));
+        return allowed(verdict) ? { permissions: granted, scope: 'turn' } : { permissions: {}, scope: 'turn' };
+      }
+      case 'item/tool/requestUserInput': {
+        const list = (params.questions || []).slice(0, 4);
+        const questions = cleanQuestions(list.map(item => ({ question: item.question, header: item.header, options: item.options || [] })));
+        const answer = questions.length ? await askPerson(command.taskId, emitter, { kind: 'question', questions }) : { failed: true };
+        const answers = {};
+        list.forEach((item, at) => {
+          const said = answer.answers?.[questions[at]?.question];
+          if (item.id && said) answers[item.id] = { answers: [String(said)] };
+        });
+        return { answers };
+      }
+      case 'mcpServer/elicitation/request': return { action: 'decline', content: null, _meta: null };
+      default: throw Object.assign(new Error(`dotop не знает запрос ${message.method}`), { code: -32601 });
+    }
+  };
+  // Steps of a subagent belong to the call that started it: the site shows them inside it.
+  const parentOf = thread => thread && thread !== threadId && subagents.has(thread) ? { parent: subagents.get(thread) } : null;
+  const onItem = async (method, item, thread) => {
+    const parent = parentOf(thread);
+    if (thread && thread !== threadId && !parent) return;
+    const extra = parent || {};
+    const done = method === 'item/completed';
+    switch (item.type) {
+      case 'agentMessage':
+        if (!done) { if (!parent) { text = ''; draft.set('', ''); } return; }
+        if (!parent) { lastMessage = item.text || lastMessage; text = ''; }
+        if (item.text?.trim()) emitter.push({ kind: 'text', text: clip(item.text, 12000), ...extra });
+        return;
+      case 'reasoning': {
+        if (!done) { if (!parent) thinking = ''; return; }
+        const said = [...(item.summary || []), ...(item.summary?.length ? [] : item.content || [])].join('\n\n');
+        if (said.trim()) emitter.push({ kind: 'thinking', text: clip(said, 12000), ...extra });
+        if (!parent) thinking = '';
+        return;
+      }
+      case 'commandExecution':
+        if (!done) emitter.push({ kind: 'tool', id: item.id, tool: 'bash', command: clip(unwrapShell(item.command), 1500), ...extra });
+        else emitter.push({ kind: 'tool_result', id: item.id, ok: item.status === 'completed' && item.exitCode === 0, output: clip(item.aggregatedOutput || (item.status === 'declined' ? 'Команда не разрешена' : ''), 4000) });
+        return;
+      case 'fileChange':
+        if (!done) { changes.set(item.id, item.changes || []); return; }
+        changes.delete(item.id);
+        if (item.status === 'completed' || item.status === 'applied' || !item.status) for (const step of await codexChanges(item, workspace)) emitter.push({ ...step, ...extra });
+        return;
+      case 'mcpToolCall': {
+        if (!done) {
+          emitter.push(item.server === 'dotop' ? { kind: 'tool', id: item.id, tool: 'dotop', name: item.tool || '', text: dotopLine(item.arguments), ...extra } : { kind: 'tool', id: item.id, tool: 'other', name: `${item.server || 'mcp'}.${item.tool || ''}`, text: item.arguments ? clip(JSON.stringify(item.arguments), 400) : '', ...extra });
+          return;
+        }
+        const content = item.result?.content;
+        const output = item.error?.message || (Array.isArray(content) ? content.map(part => part?.text || `[${part?.type}]`).join('\n') : '');
+        emitter.push({ kind: 'tool_result', id: item.id, ok: item.status !== 'failed' && !item.error, output: clip(output, 4000) });
+        return;
+      }
+      case 'collabAgentToolCall':
+        if (!done) {
+          for (const receiver of item.receiverThreadIds || []) subagents.set(receiver, item.id);
+          emitter.push({ kind: 'tool', id: item.id, tool: 'agent', text: clip(item.prompt || item.tool || '', 300), ...extra });
+        } else {
+          for (const receiver of item.receiverThreadIds || []) subagents.set(receiver, item.id);
+          const states = Object.values(item.agentsStates || {}).map(state => state?.message).filter(Boolean).join('\n\n');
+          emitter.push({ kind: 'tool_result', id: item.id, ok: item.status !== 'failed', output: clip(states, 4000) });
+        }
+        return;
+      case 'webSearch':
+        if (done) emitter.push({ kind: 'tool', id: item.id, tool: 'web', text: item.query || item.action?.url || '', ...extra });
+        return;
+      case 'plan':
+        if (done && item.text?.trim()) emitter.push({ kind: 'tool', id: item.id, tool: 'plan', text: clip(item.text, 6000), ...extra });
+        return;
+      case 'contextCompaction':
+        if (done && !parent) emitter.push({ kind: 'notice', text: 'Беседа стала длинной: ИИ сжал её начало в краткое содержание' });
+        return;
+      default:
+    }
+  };
+  const onNote = async (method, params) => {
+    const thread = params.threadId || '';
+    if (method === 'item/started' || method === 'item/completed') return onItem(method, params.item || {}, thread);
+    if (thread && thread !== threadId) return;
+    if (method === 'item/agentMessage/delta') { text += params.delta || ''; draft.set(text, ''); }
+    else if (method === 'item/reasoning/summaryTextDelta' || method === 'item/reasoning/textDelta') { thinking += params.delta || ''; if (!text) draft.set('', thinking); }
+    else if (method === 'item/reasoning/summaryPartAdded') thinking += thinking ? '\n\n' : '';
+    else if (method === 'turn/plan/updated') emitter.push({ kind: 'tool', id: `plan-${params.turnId || turnId}`, tool: 'plan', todos: (params.plan || []).map(step => ({ text: clip(step.step, 300), status: step.status === 'inProgress' ? 'in_progress' : step.status === 'completed' ? 'completed' : 'pending' })) });
+    else if (method === 'thread/tokenUsage/updated') tokens += (params.tokenUsage?.last?.inputTokens || 0) + (params.tokenUsage?.last?.outputTokens || 0);
+    else if (method === 'turn/completed') {
+      const turn = params.turn || {};
+      if (turn.id && turnId && turn.id !== turnId) return;
+      finished = turn.status === 'completed' ? 'done' : turn.status === 'interrupted' && emitter.cancelled ? 'cancelled' : 'error';
+      if (finished === 'done') emitter.push({ kind: 'done', ok: true, text: clip(lastMessage, 12000), durationMs: Date.now() - started, tokens, sessionId: threadId });
+      else if (finished === 'error') { const said = turn.error?.message || (turn.status === 'interrupted' ? 'Codex прервал задачу' : 'Ошибка Codex'); emitter.push({ kind: 'error', text: clip(said, 3000), hint: cloud ? '' : codexHint(said) }); }
+      end();
+    }
+  };
+  const begin = async () => {
+    const init = await request('initialize', { clientInfo: { name: 'dotop', title: 'dotop', version: VERSION }, capabilities: { experimentalApi: false, requestAttestation: false } });
+    if (init.error) { unsupported = true; return end(); }
+    send({ method: 'initialized' });
+    const settings = { cwd: workspace.dir, approvalPolicy, sandbox, developerInstructions: note, ...(model ? { model } : {}) };
+    let opened = command.sessionId ? await request('thread/resume', { threadId: command.sessionId, ...settings }) : await request('thread/start', settings);
+    // A thread Codex no longer has (its files were cleaned) starts afresh, with a word about it.
+    if (opened.error && command.sessionId && opened.error.code !== -32601) {
+      emitter.push({ kind: 'notice', text: 'Codex не нашёл прошлую беседу этого чата — начал новую' });
+      opened = await request('thread/start', settings);
+    }
+    if (opened.error) {
+      if (opened.error.code === -32601 || /unknown method|unknown variant|method not found/i.test(opened.error.message || '')) unsupported = true;
+      else { finished = 'error'; emitter.push({ kind: 'error', text: clip(opened.error.message || 'Codex не открыл беседу', 3000), hint: cloud ? '' : codexHint(opened.error.message || '') }); }
+      return end();
+    }
+    threadId = opened.result?.thread?.id || '';
+    emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: cloud ? '' : opened.result?.model || model || engine.model || '', sessionId: threadId, version: engine.version, mode });
+    const turn = await request('turn/start', { threadId, input: [{ type: 'text', text: command.prompt, text_elements: [] }], ...(effort ? { effort } : {}) });
+    if (turn.error) { finished = 'error'; emitter.push({ kind: 'error', text: clip(turn.error.message || 'Codex не начал задачу', 3000), hint: cloud ? '' : codexHint(turn.error.message || '') }); return end(); }
+    turnId = turn.result?.turn?.id || turnId;
+    if (emitter.cancelled) request('turn/interrupt', { threadId, turnId });
+  };
+  const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async message => {
+    if (message.id !== undefined && message.id !== null && !message.method) {
+      const resolve = pending.get(message.id);
+      pending.delete(message.id);
+      resolve?.(message);
+      return;
+    }
+    if (message.id !== undefined && message.id !== null && message.method) {
+      answerRequest(message)
+        .then(answer => send({ id: message.id, result: answer }))
+        .catch(error => send({ id: message.id, error: { code: error.code || -32603, message: error.message } }));
+      return;
+    }
+    if (message.method === 'turn/started' && message.params?.threadId === threadId) turnId = message.params.turn?.id || turnId;
+    if (message.method) await onNote(message.method, message.params || {});
+  }, cloud ? { PROSTIM_CLOUD_TOKEN: cloudToken(command.taskId) } : null, spawned => {
+    child = spawned;
+    input = spawned.stdin;
+    begin().catch(error => { finished ||= 'error'; emitter.push({ kind: 'error', text: clip(error.message, 3000) }); end(); });
+    // «Стоп» interrupts the turn first: Codex saves the thread and ends it itself.
+    return () => {
+      if (!threadId || !turnId || finished) return false;
+      request('turn/interrupt', { threadId, turnId });
+      return true;
+    };
+  });
+  end();
+  mcp?.close();
+  if (entry) delete entry.say;
+  if (unsupported && !threadId) return 'unsupported';
+  // A turn that ended on its own stays as it ended, even if «Стоп» came while Codex was closing.
+  if (finished === 'done' || finished === 'error') return finished;
+  if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
+  if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000), hint: cloud ? '' : codexHint(result.stderr || '') }); return 'error'; }
   return finished;
 }
 
