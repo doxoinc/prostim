@@ -123,6 +123,7 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
   const folder = path.join(home, 'game');
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, 'README.md'), '# Игра\n');
+  await writeFile(path.join(folder, 'AGENTS.md'), 'Пиши код без точек с запятой.\n');
   // The capsule the person gave for the update: a picture file in the folder (the smallest PNG).
   await writeFile(path.join(folder, 'cover.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   // The model's script: write a file (its arguments come in two pieces), write the update, then answer.
@@ -131,6 +132,8 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     const tools = body.messages.filter(message => message.role === 'tool').length;
     if (tools === 0) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'write_file', arguments: '{"path":"src/jump.js",' } }] } }] }, { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"content":"export const jump = 2;\\n"}' } }] }, finish_reason: 'tool_calls' }] }];
     if (tools === 1) return [{ choices: [{ index: 0, delta: { content: 'Пишу обновление.', tool_calls: [{ index: 0, id: 'c2', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: '.prostim/update.json', content: update }) } }] }, finish_reason: 'tool_calls' }] }];
+    // dotop's own tools: the players' comments and a plan the person sees, in one answer.
+    if (tools === 2) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'f1', type: 'function', function: { name: 'dotop_feedback', arguments: '{}' } }, { index: 1, id: 't1', type: 'function', function: { name: 'todo', arguments: JSON.stringify({ items: [{ text: 'Исправить прыжок', status: 'completed' }, { text: 'Ответить игрокам', status: 'in_progress' }] }) } }] }, finish_reason: 'tool_calls' }] }];
     return [{ choices: [{ index: 0, delta: { content: 'Готово: прыжок исправлен.' }, finish_reason: 'stop' }] }];
   });
   const providerPort = await listen(provider.server);
@@ -157,6 +160,10 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     assert.equal(JSON.stringify(workspace.device.engines).includes('local-secret'), false, 'the key stays on the computer');
     assert.equal((await readFile(configFile, 'utf8')).includes('local-secret'), true, 'it is kept in the agent\'s own settings');
     assert.equal((await author('POST', `/api/projects/${project.id}/link`, { workspaceId: workspace.id })).status, 200);
+    // A player's comment under the post: the AI reads it with dotop_feedback.
+    const player = client();
+    await player('POST', '/api/auth/register', { handle: 'jumper', name: 'Игрок', password: 'secret12' });
+    assert.equal((await player('POST', `/api/projects/${project.id}/comments`, { text: 'Прыжок слишком низкий на втором уровне', label: 'bug' })).status, 200);
 
     const task = await author('POST', `/api/workspaces/${workspace.id}/tasks`, { prompt: 'Исправь прыжок и опубликуй патч', mode: 'edit', engine: 'api', model: 'mock-coder' });
     assert.equal(task.status, 200, JSON.stringify(task.body));
@@ -169,10 +176,14 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     assert.equal(await readFile(path.join(folder, 'src/jump.js'), 'utf8'), 'export const jump = 2;\n', 'the tool wrote the file the model asked for');
 
     const chat = provider.calls.filter(item => item.url === '/v1/chat/completions');
-    assert.equal(chat.length, 3);
+    assert.equal(chat.length, 4);
     assert.equal(chat[0].auth, 'Bearer local-secret');
     assert.equal(chat[0].body.model, 'mock-coder');
-    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'ask_user', 'task'], 'no commands in the «Правки» mode on a computer that closes them');
+    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'ask_user', 'web_fetch', 'todo', 'task', 'dotop_post', 'dotop_feedback', 'dotop_publish_update', 'dotop_edit_post', 'dotop_github', 'dotop_show_image'], 'no commands in the «Правки» mode on a computer that closes them; dotop\'s tools for a folder with a post');
+    assert.match(chat[0].body.messages[0].content, /AGENTS\.md:\nПиши код без точек с запятой/, 'the project\'s own rules are in the system prompt');
+    const feedback = chat[3].body.messages.find(message => message.role === 'tool' && message.tool_call_id === 'f1');
+    assert.match(feedback.content, /Прыжок слишком низкий на втором уровне/, 'dotop_feedback gives the model the players\' comments');
+    assert.match(feedback.content, /"author": "jumper"/);
     assert.match(chat[0].body.messages[0].content, /\.prostim\/update\.json/, 'the model is told how to publish an update');
     assert.match(chat[0].body.messages[0].content, /«Прыгалка»/, 'and which post the folder belongs to');
     assert.equal(chat[1].body.messages.at(-1).role, 'tool');
@@ -180,6 +191,8 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     const steps = done.events || (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace.tasks.find(item => item.id === task.body.task.id).events;
     assert.ok(steps.some(step => step.kind === 'tool' && step.tool === 'write' && step.path === 'src/jump.js'), 'the write shows as a step');
     assert.ok(steps.some(step => step.kind === 'update' && step.updateKind === 'patch'), 'and the published update as a card');
+    assert.ok(steps.some(step => step.kind === 'tool' && step.tool === 'dotop' && step.name === 'dotop_feedback'), 'a dotop tool shows as its own step');
+    assert.deepEqual(steps.find(step => step.kind === 'tool' && step.tool === 'plan')?.todos, [{ text: 'Исправить прыжок', status: 'completed' }, { text: 'Ответить игрокам', status: 'in_progress' }], 'the plan shows in the chat');
 
     const post = (await author('GET', '/api/bootstrap')).body.projects.find(item => item.id === project.id);
     const published = post.updates.find(item => item.title === 'Исправлен прыжок');

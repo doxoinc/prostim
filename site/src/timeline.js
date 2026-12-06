@@ -116,6 +116,17 @@ function diffCounts(lines = []) {
 }
 
 // An MCP tool reads as its server and action: mcp__playwright__browser_take_screenshot → playwright · browser take screenshot.
+// dotop's own tools (the MCP server «dotop» and the agent's own loop): what each call does, said simply.
+const DOTOP_TOOLS = {
+  dotop_post: ['doc', 'Смотрит пост проекта'],
+  dotop_feedback: ['comment', 'Читает отзывы игроков'],
+  dotop_publish_update: ['rocket', 'Публикует обновление'],
+  dotop_edit_post: ['pen', 'Меняет пост'],
+  dotop_github: ['code', 'Git и GitHub'],
+  dotop_show_image: ['image', 'Показывает картинку'],
+  dotop_ask: ['comment', 'Спрашивает тебя']
+};
+
 const toolName = name => String(name || 'Инструмент').replace(/^mcp__/, '').replace(/__/g, ' · ').replace(/_/g, ' ');
 
 // What a subagent does right now, as one short line under its call.
@@ -156,6 +167,13 @@ function toolRow(step, key, open = false, opened = {}) {
     case 'bash': iconName = 'code'; label = step.text ? escapeHtml(step.text) : `<code>${escapeHtml(step.command || '')}</code>`; body = `<pre class="cmd">$ ${escapeHtml(step.command || '')}</pre>${outPre(step.result)}`; break;
     case 'search': iconName = 'search'; label = `Ищет <code>${escapeHtml(step.text || '')}</code>${step.path && step.path !== '.' ? ` в ${path}` : ''}`; body = outPre(step.result); break;
     case 'web': iconName = 'external'; label = `Интернет: ${escapeHtml(step.text || '')}`; body = outPre(step.result); break;
+    case 'dotop': {
+      const [glyph, said] = DOTOP_TOOLS[step.name] || ['sparkle', toolName(step.name)];
+      iconName = glyph;
+      label = `${escapeHtml(said)}${step.text ? `: ${escapeHtml(step.text)}` : ''}`;
+      body = outPre(step.result);
+      break;
+    }
     case 'agent': {
       iconName = 'users';
       const kids = allTools(step.children || []);

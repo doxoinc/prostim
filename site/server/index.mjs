@@ -4690,6 +4690,38 @@ function agentTask(device, id) {
   return task;
 }
 
+// The AI of a task reads the post of its folder and what players wrote under it (dotop's tools dotop_post and
+// dotop_feedback): only the post of the task's author linked to this folder, comments without hidden ones.
+const cut = (value, max) => { const text = String(value || ''); return text.length > max ? `${text.slice(0, max)}…` : text; };
+on('GET', '/api/agent/tasks/:id/project', async ({ device, params, query, request }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const task = D.tasks[params.id];
+  if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) fail(404, 'Задача не найдена');
+  const project = D.projects.find(item => item.workspaceId === task.workspaceId && item.ownerId === task.userId) || fail(409, 'Эта папка не связана с постом');
+  const which = ['open', 'all'].includes(query.get('comments')) ? query.get('comments') : 'none';
+  const visible = (project.comments || []).filter(comment => !comment.hidden);
+  const chosen = which === 'none' ? [] : visible.filter(comment => which === 'all' || (!comment.resolved && !comment.accepted && !comment.ai?.noise && comment.userId !== project.ownerId));
+  const limit = Math.min(100, Math.max(1, Number(query.get('limit')) || 40));
+  const comments = chosen.sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0)).slice(0, limit).map(comment => ({
+    id: comment.id, author: personRef(comment.userId, comment.name).handle || comment.name || '', byAuthor: comment.userId === project.ownerId,
+    kind: commentKind(comment), label: comment.label || '', text: cut(comment.text, 2000), at: new Date(comment.createdAt || 0).toISOString(),
+    likes: (comment.likes || []).length, replyTo: comment.replyTo || '', resolved: comment.resolved || '', tasked: Boolean(comment.taskId),
+    ...(comment.voice ? { voice: true } : {}), ...(comment.images?.length ? { images: comment.images.length } : {}),
+    ...(comment.ai ? { ai: { summary: comment.ai.summary || '', priority: comment.ai.priority || '', tags: comment.ai.tags || [] } } : {}),
+    ...(comment.test ? { test: { title: comment.test.title || '', note: cut(comment.test.note, 600), platform: comment.test.platform || '', ...testTally(comment.test.results) } } : {})
+  }));
+  return {
+    project: {
+      id: project.id, title: project.title, summary: project.summary || '', description: cut(project.description, 6000), url: `${siteOrigin(request)}/#/project/${project.id}`,
+      category: project.category || '', tags: project.tags || [], stage: project.stage || '', demo: project.demo || '', theme: project.theme || {}, page: project.page || [],
+      updates: (project.updates || []).slice(0, 20).map(update => ({ id: update.id, kind: update.kind || 'regular', version: update.version || '', title: update.title, text: cut(update.text, 600), at: new Date(update.createdAt || 0).toISOString() })),
+      likes: (project.seedVotes || 0) + (project.votes || []).length, comments: visible.length
+    },
+    total: chosen.length,
+    comments
+  };
+});
+
 on('POST', '/api/agent/tasks/:id/asks', async ({ device, params, body }) => {
   const task = agentTask(device, params.id);
   if (!activeTask(task)) fail(409, 'Задача уже закончилась');

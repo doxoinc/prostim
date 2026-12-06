@@ -6,6 +6,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs, existsSync, readdirSync } from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,7 @@ const MODEL_ID = /^[A-Za-z0-9][\w.:-]{0,63}$/;
 // The agent's own loop of tools (DeepSeek, Gemini, models of one's own): model names go into JSON, so they may
 // have «/» and «@»; how many steps a task may take and how much of each tool's output the model sees.
 const API_MODEL = /^[A-Za-z0-9][\w.:\/@-]{0,99}$/;
-const API_STEPS = 60;
+const API_STEPS = 150;
 const API_OUTPUT = 12000;
 const API_HISTORY = 400000;
 const CHAT_PROVIDER_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'Своя модель' };
@@ -266,7 +267,7 @@ async function claudeSetup(bin, version) {
     const text = usage.stdout + usage.stderr;
     // «live»: messages in while it works (--input-format stream-json) and questions to the host about tools
     // (--permission-prompt-tool stdio, what the Agent SDK itself uses): approvals and questions go to the site.
-    claudeFlags.set(`${bin}@${version}`, { effort: /--effort\b/.test(text), partial: /--include-partial-messages\b/.test(text), live: /--input-format\b/.test(text) && /--replay-user-messages\b/.test(text) && /--permission-prompt-tool\b/.test(text) });
+    claudeFlags.set(`${bin}@${version}`, { effort: /--effort\b/.test(text), partial: /--include-partial-messages\b/.test(text), live: /--input-format\b/.test(text) && /--replay-user-messages\b/.test(text) && /--permission-prompt-tool\b/.test(text), mcp: /--mcp-config\b/.test(text) && /--allowedTools\b/.test(text) });
   }
   const model = typeof settings?.model === 'string' && MODEL_ID.test(settings.model) ? settings.model : '';
   const effort = EFFORTS.includes(settings?.effortLevel) ? settings.effortLevel : '';
@@ -322,6 +323,57 @@ async function detectEngines() {
   engines.push({ id: 'demo', label: 'Демо-движок', bin: '', version: VERSION, ok: true, note: 'Показывает шаги без модели, файлы не меняет' });
   return engines;
 }
+
+/* The MCP server «dotop» */
+
+// Claude Code and Codex start this file with --mcp as their MCP server «dotop» (mcpArgs): it speaks MCP on its
+// input and output and passes each call to the agent that runs the task, over this computer's loopback, by the
+// task's key. It needs no settings of its own and never talks to the site itself.
+async function serveMcp() {
+  const base = process.env.DOTOP_MCP || '';
+  const key = process.env.DOTOP_MCP_KEY || '';
+  const write = message => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  const host = async (step, body) => {
+    const response = await fetch(`${base}/${step}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dotop-Key': key }, body: JSON.stringify(body || {}) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  };
+  const answer = async ({ method, params }) => {
+    if (method === 'initialize') return { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'dotop', version: VERSION } };
+    if (method === 'ping') return {};
+    if (method === 'tools/list') return { tools: (await host('tools').catch(() => ({}))).tools || [] };
+    if (method === 'tools/call') {
+      try {
+        const data = await host('call', { name: String(params?.name || ''), arguments: params?.arguments && typeof params.arguments === 'object' ? params.arguments : {} });
+        return { content: [{ type: 'text', text: String(data.text ?? '') }], ...(data.isError ? { isError: true } : {}) };
+      } catch (error) { return { content: [{ type: 'text', text: error.message }], isError: true }; }
+    }
+    throw Object.assign(new Error(`Нет метода ${method}`), { code: -32601 });
+  };
+  const pending = new Set();
+  let buffer = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) {
+    buffer += chunk;
+    let index;
+    while ((index = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, index).trim();
+      buffer = buffer.slice(index + 1);
+      if (!line) continue;
+      let message;
+      try { message = JSON.parse(line); } catch { write({ id: null, error: { code: -32700, message: 'Parse error' } }); continue; }
+      // Notifications (no id) need no answer.
+      if (message?.id === undefined || message.id === null || typeof message.method !== 'string') continue;
+      const job = answer(message).then(result => write({ id: message.id, result }), error => write({ id: message.id, error: { code: error.code || -32603, message: error.message } }));
+      pending.add(job);
+      job.finally(() => pending.delete(job));
+    }
+  }
+  await Promise.allSettled([...pending]);
+  process.exit(0);
+}
+if (process.argv[2] === '--mcp') await serveMcp();
 
 /* Agent state */
 
@@ -1209,9 +1261,15 @@ const blockList = (value, limit) => (Array.isArray(value) ? value : []).slice(0,
 async function publishAiUpdate(command, workspace, emitter) {
   const taken = await takeAiFile(workspace, UPDATE_FILE);
   if (!taken) return;
-  const refuse = text => emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${text}` });
-  if (taken.error) return refuse(taken.error);
-  const { spec } = taken;
+  if (taken.error) return emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${taken.error}` });
+  return publishUpdate(command, workspace, emitter, taken.spec);
+}
+
+// An update from .prostim/update.json, or from the tool dotop_publish_update while the task runs: its pictures
+// go up from the folder, then it is published. What went wrong is a notice in the chat for a file, the answer
+// of the call for a tool (the AI can fix it and call again).
+async function publishUpdate(command, workspace, emitter, spec, fromTool = false) {
+  const refuse = text => { if (!fromTool) emitter.push({ kind: 'notice', text: `Обновление не опубликовано: ${text}` }); return { ok: false, output: text }; };
   if (typeof spec.title !== 'string' || !spec.title.trim()) return refuse('в update.json нет заголовка');
   const blocks = blockList(spec.blocks, 20);
   const failed = await uploadBlockImages(command, workspace, blocks);
@@ -1231,7 +1289,9 @@ async function publishAiUpdate(command, workspace, emitter) {
   const response = await fetch(`${config.server}/api/agent/updates`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ taskId: command.taskId, id: spec.id, kind: spec.kind, title: spec.title, version: spec.version, text: spec.text, capsule, blocks, post }) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.update?.id) return refuse(data.error || 'сайт не ответил');
-  emitter.push({ kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited), ...(data.linked ? { linked: true } : {}) });
+  const event = { kind: 'update', id: data.update.id, title: data.update.title || spec.title, updateKind: data.update.kind || spec.kind || '', projectId: data.projectId || '', edited: Boolean(data.update.edited), ...(data.linked ? { linked: true } : {}) };
+  emitter.push(event);
+  return { ok: true, output: `Обновление «${event.title}» ${event.edited ? 'изменено' : 'опубликовано'} в посте (id ${event.id})` };
 }
 
 // The AI left .prostim/post.json: the post itself changes — its name, colours, font, pictures and page — or,
@@ -1240,12 +1300,17 @@ const POST_EXTRAS = ['category', 'tags', 'links', 'demo', 'stage', 'platforms', 
 async function publishAiPost(command, workspace, emitter) {
   const taken = await takeAiFile(workspace, POST_FILE);
   if (!taken) return;
+  if (taken.error) return emitter.push({ kind: 'notice', text: `Пост не изменён: ${taken.error}` });
+  return publishPost(command, workspace, emitter, taken.spec);
+}
+
+// The post from .prostim/post.json or from the tool dotop_edit_post. A post made while the task runs is the
+// folder's post from then on: the next call of the same task edits it.
+async function publishPost(command, workspace, emitter, spec, fromTool = false) {
   // A post the AI named ("post") is one of the person's posts, linked to the folder now: it is edited, not made.
-  const naming = !command.project && typeof taken.spec?.post === 'string' && taken.spec.post ? taken.spec.post : '';
-  const creating = !command.project && command.newPost && !naming;
-  const refuse = text => emitter.push({ kind: 'notice', text: `${creating ? 'Пост не опубликован' : 'Пост не изменён'}: ${text}` });
-  if (taken.error) return refuse(taken.error);
-  const { spec } = taken;
+  const naming = !command.project && !emitter.madePost && typeof spec?.post === 'string' && spec.post ? spec.post : '';
+  const creating = !command.project && !emitter.madePost && command.newPost && !naming;
+  const refuse = text => { if (!fromTool) emitter.push({ kind: 'notice', text: `${creating ? 'Пост не опубликован' : 'Пост не изменён'}: ${text}` }); return { ok: false, output: text }; };
   const body = { taskId: command.taskId, ...(naming ? { post: naming } : {}) };
   for (const key of ['title', 'summary', 'description']) if (typeof spec[key] === 'string') body[key] = spec[key];
   if (spec.theme && typeof spec.theme === 'object') body.theme = spec.theme;
@@ -1269,7 +1334,9 @@ async function publishAiPost(command, workspace, emitter) {
   const response = await fetch(`${config.server}/api/agent/post`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.project?.id) return refuse(data.error || 'сайт не ответил');
+  if (data.created || data.linked) emitter.madePost = data.project.id;
   emitter.push({ kind: 'update', post: true, ...(data.created ? { created: true } : { edited: true }), ...(data.linked ? { linked: true } : {}), title: data.project.title || '', projectId: data.project.id });
+  return { ok: true, output: `Пост «${data.project.title || ''}» ${data.created ? 'опубликован в ленте' : data.linked ? 'связан с папкой и изменён' : 'изменён'} (id ${data.project.id})` };
 }
 
 // The AI left .prostim/github.json: save a version, push, make a repository on the owner's GitHub, turn on
@@ -1278,11 +1345,15 @@ async function publishAiPost(command, workspace, emitter) {
 async function publishAiGithub(command, workspace, emitter) {
   const taken = await takeAiFile(workspace, GITHUB_FILE);
   if (!taken) return;
-  const refuse = text => emitter.push({ kind: 'notice', text: `GitHub: ${text}` });
-  if (taken.error) return refuse(taken.error);
+  if (taken.error) return emitter.push({ kind: 'notice', text: `GitHub: ${taken.error}` });
+  return publishGithub(command, workspace, emitter, taken.spec);
+}
+
+// Git and GitHub from .prostim/github.json or from the tool dotop_github.
+async function publishGithub(command, workspace, emitter, spec, fromTool = false) {
+  const refuse = text => { if (!fromTool) emitter.push({ kind: 'notice', text: `GitHub: ${text}` }); return { ok: false, output: text }; };
   const github = command.github || {};
   if (!github.actions) return refuse('из этой задачи dotop ничего не отправляет');
-  const { spec } = taken;
   const asked = value => (value === true ? {} : value && typeof value === 'object' && !Array.isArray(value) ? value : null);
   const create = asked(spec.create);
   const pages = asked(spec.pages);
@@ -1327,11 +1398,127 @@ async function publishAiGithub(command, workspace, emitter) {
     if (!done.url && (github.repo || result?.remote)) done.url = github.repo || result.remote;
     if (done.url && !done.fullName) done.fullName = done.url.replace(/^https:\/\/(github\.com\/)?/, '');
     emitter.push(done);
+    return { ok: true, output: [done.created ? `Создан репозиторий ${done.fullName}` : '', done.committed ? 'коммит сохранён' : '', done.pushed ? 'изменения отправлены' : '', done.pages ? `GitHub Pages: ${done.pages}` : '', done.demo ? 'адрес стал веб-демо поста' : ''].filter(Boolean).join(', ') || 'Нечего сохранять: изменений нет' };
   } catch (error) {
     if (done.created) emitter.push(done);
-    refuse(error.message);
+    return refuse(error.message);
   }
 }
+
+/* dotop's own tools for the AI of a task: the post of the folder and what players wrote under it, publishing an
+   update or the post right away, git and GitHub, a picture for the chat, a question to the person. Claude Code
+   and Codex get them from the MCP server «dotop» (serveMcp → the agent's loopback host), the agent's own loop as
+   its own tools. Each tool keeps to the task's mode; the answer of a call says what came out, so the AI can fix
+   a refused update and call again instead of finding out after the task. */
+
+const string = { type: 'string' };
+const strings = { type: 'array', items: string };
+function dotopTools(task) {
+  const { command, workspace, mode, emitter } = task;
+  const writes = mode !== 'read';
+  const list = [];
+  const add = (name, description, properties, required, run) => list.push({ name, description, schema: { type: 'object', properties, required }, run });
+  const blocks = { type: 'array', items: { type: 'object' }, description: 'блоки страницы, как в заметке dotop' };
+  if (command.project) {
+    add('dotop_post', 'Пост этой папки в ленте dotop сейчас: название, описание, оформление, страница блоками, последние обновления с id. Смотри перед тем, как писать обновление или менять страницу.', {}, [], () => siteProject(command, 'none'));
+    add('dotop_feedback', 'Отзывы и комментарии игроков под постом: кто и что написал, вид (баг, идея, вопрос), разбор ИИ, решён ли. По умолчанию только нерешённые; all=true — все. Бери отсюда, что исправить.', { all: { type: 'boolean' }, limit: { type: 'integer' } }, [], args => siteProject(command, args.all === true ? 'all' : 'open', args.limit));
+  }
+  if (writes && (command.project || command.newPost)) {
+    add('dotop_publish_update', 'Опубликовать обновление в посте сейчас — то же, что .prostim/update.json, поля те же (id — переписать своё обновление). Подписчики получат уведомление. Ответ скажет, что вышло.', { title: string, kind: { type: 'string', enum: ['patch', 'small', 'regular', 'major', 'news'] }, version: string, text: string, blocks, capsule: { type: 'string', description: 'файл картинки в папке проекта' }, id: string, post: { type: 'string', description: 'id поста человека, если папка ещё не связана' } }, ['title'], args => publishUpdate(command, workspace, emitter, args, true));
+    add('dotop_edit_post', command.project ? 'Изменить пост этой папки сейчас — то же, что .prostim/post.json: название, описание, theme (цвета, шрифт), cover (файлы картинок карточки), page (страница блоками, заменяется целиком). Пиши только то, что меняешь.' : 'Сделать пост этой папки в ленте dotop сейчас — то же, что .prostim/post.json (или связать папку с постом человека через post). Нужны title и summary.', { title: string, summary: string, description: string, theme: { type: 'object', description: '{"bg":"#rrggbb","accent":"#rrggbb","font":"display"}' }, cover: strings, page: blocks, post: string, ...(command.project ? {} : { category: string, tags: strings, links: strings, demo: string, stage: string, platforms: strings, pricing: string, madeWith: strings }) }, [], args => publishPost(command, workspace, emitter, args, true));
+  }
+  if (writes && command.github?.actions) add('dotop_github', 'Git и GitHub сейчас — то же, что .prostim/github.json: commit — сохранить версию с сообщением, push — отправить, create — новый репозиторий ({} или {"name":…,"private":false}), pages — включить GitHub Pages ({} или {"path":"/docs"}), demo — сделать Pages веб-демо поста.', { commit: string, push: { type: 'boolean' }, create: { type: 'object' }, pages: { type: 'object' }, demo: { type: 'boolean' } }, [], args => publishGithub(command, workspace, emitter, args, true));
+  add('dotop_show_image', 'Показать человеку в чате картинку из папки проекта: скриншот, макет, график. PNG, JPEG, WebP или GIF до 8 МБ.', { path: string }, ['path'], args => showImage(task, args));
+  if (task.ask) add('dotop_ask', 'Спросить человека на сайте, когда без его решения не обойтись: какой путь выбрать, чего он хочет. Дай 2–4 коротких варианта; он может ответить и своими словами. Ждёт ответа.', { question: string, options: strings }, ['question'], args => askQuestion(command, emitter, args));
+  return list;
+}
+
+// A short line for the step in the chat: what the call is about.
+const dotopLine = args => clip(String(args?.title || args?.path || args?.commit || args?.question || ''), 200);
+
+// The post of the folder and its comments, as the site gives them to the task's computer.
+async function siteProject(command, comments, limit) {
+  const query = new URLSearchParams({ comments, ...(Number(limit) > 0 ? { limit: String(Math.min(100, Number(limit))) } : {}) });
+  const response = await fetch(`${config.server}/api/agent/tasks/${encodeURIComponent(command.taskId)}/project?${query}`, { headers: authHeaders, signal: AbortSignal.timeout(20000) }).catch(error => ({ ok: false, json: async () => ({ error: error.message }) }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return { ok: false, output: data.error || 'сайт не ответил' };
+  return { ok: true, output: JSON.stringify(comments === 'none' ? data.project : { total: data.total, comments: data.comments }, null, 1) };
+}
+
+async function showImage(task, args) {
+  const file = await toolPath(task.workspace.dir, String(args.path || ''));
+  const bytes = await fs.readFile(file).catch(() => null);
+  if (!bytes) return { ok: false, output: `Нет файла ${args.path}` };
+  if (!shotType(bytes)) return { ok: false, output: 'Это не PNG, JPEG, WebP или GIF' };
+  if (bytes.length > SHOT_LIMIT) return { ok: false, output: 'Картинка больше 8 МБ' };
+  return await sendShot(task.command, task.emitter, bytes, path.basename(file)) ? { ok: true, output: 'Картинка в чате' } : { ok: false, output: 'Не удалось показать картинку' };
+}
+
+async function askQuestion(command, emitter, args) {
+  const question = String(args.question || '').trim();
+  if (!question) return { ok: false, output: 'Пустой вопрос' };
+  const options = (Array.isArray(args.options) ? args.options : []).map(String).filter(Boolean).slice(0, 4);
+  const answer = await askPerson(command.taskId, emitter, { kind: 'question', questions: cleanQuestions([{ question, options }]) });
+  if (answer.cancelled) return { ok: false, output: 'Задача остановлена' };
+  const said = Object.values(answer.answers || {}).join('; ');
+  return said ? { ok: true, output: `Ответ человека: ${said}` } : { ok: false, output: 'Человек не ответил — реши сам и скажи, что выбрал' };
+}
+
+async function runDotopTool(task, name, args) {
+  const tool = dotopTools(task).find(item => item.name === name);
+  if (!tool) return { ok: false, output: `Инструмента ${name} нет в этой задаче` };
+  try { return await tool.run(args && typeof args === 'object' ? args : {}); } catch (error) { return { ok: false, output: error.message }; }
+}
+
+// The loopback host of the MCP server «dotop»: the tools of a running task, by the key only it was given.
+const mcpTasks = new Map();
+let mcpHost = null;
+function startMcpHost() {
+  mcpHost ||= new Promise(resolve => {
+    const server = http.createServer(async (request, response) => {
+      const reply = (status, data) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(data)); };
+      const task = mcpTasks.get(String(request.headers['x-dotop-key'] || ''));
+      if (request.method !== 'POST' || !task) return reply(403, { error: 'Задача уже закончилась' });
+      let raw = '';
+      for await (const chunk of request) { raw += chunk; if (raw.length > 4 * 1024 * 1024) return reply(413, { error: 'Слишком большой запрос' }); }
+      let body = {};
+      try { body = JSON.parse(raw || '{}') || {}; } catch {}
+      if (request.url === '/tools') return reply(200, { tools: dotopTools(task).map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.schema })) });
+      if (request.url === '/call') {
+        const result = await runDotopTool(task, String(body.name || ''), body.arguments);
+        return reply(200, { text: result.output, isError: !result.ok });
+      }
+      reply(404, { error: 'Нет такого пути' });
+    });
+    server.on('error', () => resolve(''));
+    server.listen(0, '127.0.0.1', () => { server.unref(); resolve(`http://127.0.0.1:${server.address().port}`); });
+  });
+  return mcpHost;
+}
+
+// A task's place on the host: the address and key its MCP server gets, and the end of it when the task ends.
+async function openMcp(task) {
+  const url = await startMcpHost();
+  if (!url) return null;
+  const key = randomUUID();
+  mcpTasks.set(key, task);
+  return { url, key, close: () => mcpTasks.delete(key) };
+}
+
+const agentFile = () => (process.argv[1] ? path.resolve(process.argv[1]) : '');
+// How Claude Code (--mcp-config) and Codex (-c mcp_servers…) start the server: this same file with --mcp.
+const claudeMcpArgs = mcp => ['--mcp-config', JSON.stringify({ mcpServers: { dotop: { type: 'stdio', command: process.execPath, args: [agentFile(), '--mcp'], env: { DOTOP_MCP: mcp.url, DOTOP_MCP_KEY: mcp.key } } } }), '--allowedTools', 'mcp__dotop'];
+// Codex 0.174+ would ask a human before each MCP call when its settings say so, and «codex exec» turns such a
+// question down: dotop's tools are approved (they keep to the task's mode themselves). Older ones do not know the key.
+const codexMcpArgs = (mcp, version) => [
+  ...(newer(version, '0.173.99') ? ['-c', 'mcp_servers.dotop.default_tools_approval_mode="approve"'] : []),
+  '-c', `mcp_servers.dotop.command=${JSON.stringify(process.execPath)}`,
+  '-c', `mcp_servers.dotop.args=[${JSON.stringify(agentFile())},"--mcp"]`,
+  '-c', `mcp_servers.dotop.env={DOTOP_MCP=${JSON.stringify(mcp.url)},DOTOP_MCP_KEY=${JSON.stringify(mcp.key)}}`,
+  // A question to the person may wait a long time.
+  '-c', 'mcp_servers.dotop.tool_timeout_sec=3600'
+];
+const DOTOP_TOOLS_NOTE = 'Инструменты dotop. У тебя есть инструменты dotop_* (MCP-сервер «dotop»): пост папки (dotop_post), отзывы игроков (dotop_feedback), публикация обновления (dotop_publish_update), правка или создание поста (dotop_edit_post), git и GitHub (dotop_github), картинка в чат (dotop_show_image) — какие из них есть, зависит от задачи. Публикуй ими сразу, а не файлами .prostim/*.json: человек видит результат в чате, а если сайт что-то не принял, ты узнаешь причину в ответе и исправишь. Файлы — запасной путь, когда инструментов нет.';
 
 /* The agent's own loop: a chat model through the OpenAI Chat Completions API — DeepSeek, Gemini, a model of
    one's own or one running on this computer (Ollama, LM Studio) — reads, searches and edits the project with
@@ -1378,7 +1565,7 @@ function hostName(base) { try { return new URL(base).host; } catch { return 'API
 // Commands with the person's approval in «Правки»: only where the computer allows commands at all (--allow full).
 const askedCommands = mode => mode === 'edit' && config.allow === 'full';
 
-function apiTools(mode, { helpers = true, ask = false } = {}) {
+function apiTools(mode, { helpers = true, ask = false, dotop = [] } = {}) {
   const tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
   const tools = [
     tool('list_files', 'Список файлов и папок проекта (без node_modules, .git и сборок). path — папка внутри проекта, по умолчанию корень.', { path: { type: 'string' } }),
@@ -1391,11 +1578,25 @@ function apiTools(mode, { helpers = true, ask = false } = {}) {
   }
   if (mode === 'full' || (ask && askedCommands(mode))) tools.push(tool('run_command', `Выполнить команду в терминале в папке проекта (сборка, тесты, git, установка пакетов). timeout_seconds — до 600.${mode === 'full' ? '' : ' Каждую команду сначала разрешает человек: запускай только нужные.'}`, { command: { type: 'string' }, description: { type: 'string', description: 'Коротко: зачем эта команда' }, timeout_seconds: { type: 'integer' } }, ['command']));
   if (ask) tools.push(tool('ask_user', 'Спросить человека, когда без его решения не обойтись: какой из путей выбрать, чего он хочет. Дай 2–4 коротких варианта; он может ответить и своими словами. Не спрашивай то, что можно узнать из проекта.', { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } } }, ['question']));
+  // Reading the web only where the task may change things: in «Анализ» a page address must not carry the project out.
+  if (ask && mode !== 'read') tools.push(tool('web_fetch', 'Открыть страницу в интернете и прочитать её текст: документацию, README библиотеки, ответ API. Только GET.', { url: { type: 'string' } }, ['url']));
+  if (ask) tools.push(tool('todo', 'План задачи, который человек видит в чате: список шагов со статусами pending, in_progress, completed. Присылай весь список заново, когда шаг меняется. Нужен для задач из трёх шагов и больше.', { items: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, required: ['text', 'status'] } } }, ['items']));
   if (helpers) tools.push(tool('task', 'Поручить исследование помощнику: он сам изучит проект (только чтение: list_files, read_file, search) и вернёт короткий отчёт. Хорош для поиска по большому проекту и для нескольких независимых вопросов: вызови task несколько раз в одном ответе — помощники работают одновременно.', { description: { type: 'string', description: '3–6 слов: что выяснить' }, prompt: { type: 'string', description: 'Подробное задание: что найти и что вернуть в отчёте' } }, ['description', 'prompt']));
+  for (const item of dotop) tools.push(tool(item.name, item.description, item.schema.properties, item.schema.required));
   return tools;
 }
 
-function apiSystem(command, workspace, mode) {
+// The project's own rules for the AI (AGENTS.md, CLAUDE.md), as Claude Code and Codex read them themselves.
+async function projectGuide(dir) {
+  const parts = [];
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+    const text = await fs.readFile(path.join(dir, name), 'utf8').catch(() => '');
+    if (text.trim()) parts.push(`${name}:\n${clip(text.trim(), 12000)}`);
+  }
+  return parts.length ? `Правила этого проекта из его файлов — следуй им:\n\n${parts.join('\n\n')}` : '';
+}
+
+function apiSystem(command, workspace, mode, { guide = '', dotop = false } = {}) {
   const rules = {
     read: 'Режим «Анализ»: только читай и объясняй, ничего не меняй — инструментов правки у тебя нет. Предложи план правок.',
     edit: askedCommands(mode) ? 'Режим «Правки»: можно читать и менять файлы; команды (run_command) — только с разрешения человека, каждую он подтверждает на сайте.' : 'Режим «Правки»: можно читать и менять файлы, команды запускать нельзя.',
@@ -1405,8 +1606,25 @@ function apiSystem(command, workspace, mode) {
     `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' || askedCommands(mode) ? ', run_command' : ''}, task, ask_user. Пути — относительно корня проекта. task поручает исследование помощнику; несколько task в одном ответе работают одновременно — так быстрее изучить большой проект. ask_user — вопрос человеку, когда без его решения не обойтись.`,
     rules,
     'Сначала разберись в проекте (list_files, search, read_file), потом делай. Правь точечно через edit_file, файл целиком переписывай только когда он новый или маленький. Не выдумывай содержимое файлов — читай их. В конце коротко напиши, что сделал и что проверить. Отвечай на языке пользователя.',
-    systemNote(command)
-  ].join('\n\n');
+    ...(mode !== 'read' ? ['Когда нужна документация или чужой код из интернета — открой страницу через web_fetch. Задачу из трёх шагов и больше начни с плана (todo) и отмечай шаги по ходу.'] : []),
+    guide,
+    systemNote(command),
+    dotop ? DOTOP_TOOLS_NOTE : ''
+  ].filter(Boolean).join('\n\n');
+}
+
+// A page of the web as plain text for the model: no scripts and styles, links kept with their address.
+function htmlText(html) {
+  const entity = code => { try { return String.fromCodePoint(code); } catch { return ''; } };
+  return String(html)
+    .replace(/<(script|style|noscript|svg|template|iframe)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<a\b[^>]*\bhref="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => `${text} (${href})`)
+    .replace(/<(br|hr|\/p|\/div|\/li|\/h[1-6]|\/tr|\/pre|li|h[1-6]|pre|tr)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => entity(Number(code))).replace(/&#x([\da-f]+);/gi, (_, code) => entity(parseInt(code, 16))).replace(/&amp;/g, '&')
+    .replace(/[ \t\f\v\r]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // A path of the project for the model's tools: inside the folder, never into .git; a new file's folders are
@@ -1497,6 +1715,29 @@ async function runApiTool(call, workspace, mode, emitter, command, context = nul
       show({ kind: 'tool', id, tool: 'edit', path: relativeTo(root, file), diff: lineDiff(oldText, newText) });
       await fs.writeFile(file, args.replace_all ? text.split(oldText).join(newText) : text.replace(oldText, () => newText));
       return { ok: true, output: `Изменён ${relativeTo(root, file)}${count > 1 ? ` (${count} мест)` : ''}` };
+    }
+    if (name === 'web_fetch' && context?.ask && mode !== 'read') {
+      const url = String(args.url || '').trim();
+      if (!/^https?:\/\/\S+$/i.test(url)) return { ok: false, output: 'Нужен адрес http:// или https://' };
+      show({ kind: 'tool', id, tool: 'web', text: clip(url, 300) });
+      const response = await fetch(url, { headers: { 'User-Agent': `Mozilla/5.0 (compatible; dotop-agent/${VERSION})`, Accept: 'text/html,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
+      const type = response.headers.get('content-type') || '';
+      if (type && !/text|json|xml|javascript|markdown/i.test(type)) return { ok: false, output: `${response.status} · ${type} — это не текст` };
+      if (Number(response.headers.get('content-length')) > 10 * 1024 * 1024) return { ok: false, output: 'Страница больше 10 МБ' };
+      const raw = (await response.text()).slice(0, 3 * 1024 * 1024);
+      const text = /html/i.test(type) || /^\s*<(!doctype|html)/i.test(raw) ? htmlText(raw) : raw;
+      return { ok: response.ok, output: `${response.status} ${response.url || url}\n\n${clip(text, API_OUTPUT - 300)}` };
+    }
+    if (name === 'todo' && context?.ask) {
+      const todos = (Array.isArray(args.items) ? args.items : []).slice(0, 30).map(item => ({ text: clip(String(item?.text || item?.content || ''), 200), status: ['pending', 'in_progress', 'completed'].includes(item?.status) ? item.status : 'pending' })).filter(item => item.text);
+      if (!todos.length) return { ok: false, output: 'Пустой план' };
+      show({ kind: 'tool', id, tool: 'plan', todos });
+      return { ok: true, output: 'План обновлён — человек видит его в чате' };
+    }
+    const own = context?.dotop?.find(tool => tool.name === name);
+    if (own) {
+      show({ kind: 'tool', id, tool: 'dotop', name, text: dotopLine(args) });
+      return await own.run(args);
     }
     if (name === 'task' && context) {
       show({ kind: 'tool', id, tool: 'agent', text: clip(String(args.description || args.prompt || ''), 200) });
@@ -1619,6 +1860,42 @@ function trimHistory(messages) {
   return messages;
 }
 
+// A long chat is not cut blindly: when it grows past API_COMPACT its beginning becomes a short account written by
+// the same model, the last steps stay as they were (hiding old tool outputs, trimHistory, is the last resort).
+const API_COMPACT = 240000;
+async function compactHistory(messages, context, emitter) {
+  if (JSON.stringify(messages).length <= API_COMPACT) return false;
+  // The kept part starts at a message of the person or of the model, never at a tool's answer.
+  let cut = Math.max(2, messages.length - 16);
+  while (cut > 1 && messages[cut]?.role === 'tool') cut -= 1;
+  const old = messages.slice(1, cut);
+  if (cut <= 2 || JSON.stringify(old).length < 60000) return false;
+  const story = old.map(message => {
+    const calls = (message.tool_calls || []).map(call => `→ ${call.function?.name}(${clip(call.function?.arguments || '', 300)})`).join('\n');
+    const text = typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '');
+    return `[${message.role}] ${clip(text, message.role === 'tool' ? 600 : 3000)}${calls ? `\n${calls}` : ''}`;
+  }).join('\n\n');
+  try {
+    const { message, usage } = await apiTurn(context.target, { messages: [
+      { role: 'system', content: 'Сожми историю работы ИИ-разработчика над проектом в краткое содержание для него самого: чего хочет человек, что уже сделано (какие файлы изменены и как), какие решения приняты, что осталось, важные детали (пути, имена, ошибки, ответы человека). Только факты, списком, до 400 слов.' },
+      { role: 'user', content: clip(story, 150000) }
+    ], stream: true, ...(context.model ? { model: context.model } : {}) }, context.signal);
+    context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
+    const summary = String(message.content || '').trim();
+    if (!summary) return false;
+    const rest = messages.slice(cut);
+    const note = `Краткое содержание начала этой беседы (сжато, чтобы она поместилась):\n${summary}`;
+    if (rest[0]?.role === 'user' && typeof rest[0].content === 'string') rest[0] = { ...rest[0], content: `${note}\n\n${rest[0].content}` };
+    else rest.unshift({ role: 'user', content: note });
+    messages.splice(1, messages.length - 1, ...rest);
+    emitter.push({ kind: 'notice', text: 'Беседа стала длинной: ИИ сжал её начало в краткое содержание' });
+    return true;
+  } catch (error) {
+    if (context.signal?.aborted) throw error;
+    return false;
+  }
+}
+
 // A helper of the model (the task tool): its own short conversation with the read-only tools. Its steps carry the
 // call they belong to, so the site shows them inside it; its report goes back to the model that asked.
 const HELPER_STEPS = 25;
@@ -1659,15 +1936,17 @@ async function runApi(command, workspace, mode, engine, emitter) {
   const abort = new AbortController();
   const entry = tasks.get(command.taskId);
   if (entry) entry.cancel = () => { emitter.cancelled = true; abort.abort(); };
-  const limit = setTimeout(() => { emitter.push({ kind: 'error', text: 'Задача шла дольше 45 минут и остановлена' }); emitter.cancelled = true; abort.abort(); }, 45 * 60 * 1000);
+  const limit = setTimeout(() => { emitter.push({ kind: 'error', text: 'Задача шла дольше 90 минут и остановлена' }); emitter.cancelled = true; abort.abort(); }, 90 * 60 * 1000);
   const started = Date.now();
   const sessionId = command.sessionId && /^api-[\w-]+$/.test(command.sessionId) ? command.sessionId : `api-${randomUUID().slice(0, 18)}`;
   const saved = command.sessionId ? await readJson(chatFile(workspace, sessionId)) : null;
   const history = Array.isArray(saved?.messages) ? saved.messages : [];
-  const messages = [{ role: 'system', content: apiSystem(command, workspace, mode) }, ...history, { role: 'user', content: command.prompt }];
+  // dotop's tools (the post, players' comments, publishing, GitHub) are the loop's own tools here.
+  const dotop = dotopTools({ command, workspace, mode, emitter });
+  const messages = [{ role: 'system', content: apiSystem(command, workspace, mode, { guide: await projectGuide(workspace.dir), dotop: dotop.length > 0 }) }, ...history, { role: 'user', content: command.prompt }];
   // The person on the site can answer: commands in «Правки» go to them for approval (only where the computer
   // allows commands at all), and the model may ask them a question.
-  const tools = apiTools(mode, { ask: true });
+  const tools = apiTools(mode, { ask: true, dotop });
   emitter.push({ kind: 'start', engine: engine.id, model: model || (provider ? CHAT_PROVIDER_NAMES[provider] : ''), sessionId, version: VERSION, mode });
   let last = '';
   let turns = 0;
@@ -1675,12 +1954,13 @@ async function runApi(command, workspace, mode, engine, emitter) {
   const draft = createDraft(emitter);
   // What helpers need to ask the same model, and the tokens of the whole task, helpers included; what the person
   // allowed for the rest of the task; messages they added while it works, read before the next request.
-  const context = { target, model, signal: abort.signal, tokens: 0, ask: true, always: new Set(), heard: [] };
+  const context = { target, model, signal: abort.signal, tokens: 0, ask: true, always: new Set(), heard: [], dotop };
   if (entry) entry.say = text => { if (context.over) return false; context.heard.push(text); return true; };
   try {
     for (; turns < API_STEPS; turns += 1) {
       if (emitter.cancelled) break;
       while (context.heard.length) messages.push({ role: 'user', content: `Сообщение человека, пока ты работаешь: ${context.heard.shift()}` });
+      await compactHistory(messages, context, emitter);
       const body = { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
       const { message, reasoning, usage } = await apiTurn(target, body, abort.signal, (text, thinking) => draft.set(text, thinking));
       context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
@@ -1876,6 +2156,7 @@ async function claudePermission(command, emitter, request, always) {
     if (!answer.answers) return { behavior: 'deny', message: answer.cancelled ? 'Задача остановлена' : 'Человек не ответил на вопрос — реши сам и скажи, что выбрал' };
     return { behavior: 'allow', updatedInput: { ...input, answers: answer.answers } };
   }
+  if (tool.startsWith('mcp__dotop__')) return { behavior: 'allow', updatedInput: input };
   if (tool === 'ExitPlanMode') return { behavior: 'deny', message: 'Это режим «Анализ»: человек видит план и сам запустит его кнопкой «Выполнить план». Закончи коротким итогом плана.' };
   const verdict = await approveTool(command, emitter, tool, input, always);
   return verdict.allow ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: verdict.text };
@@ -1904,7 +2185,8 @@ function claudeTool(block, root) {
     case 'WebFetch': return { ...base, tool: 'web', text: input.url || '' };
     case 'WebSearch': return { ...base, tool: 'web', text: input.query || '' };
     case 'Task': case 'Agent': return { ...base, tool: 'agent', text: input.description || input.prompt?.slice(0, 200) || '' };
-    default: return { ...base, tool: 'other', text: clip(JSON.stringify(input), 400) };
+    default:
+      if (block.name?.startsWith('mcp__dotop__')) return { ...base, tool: 'dotop', name: block.name.slice(12), text: dotopLine(input) }; return { ...base, tool: 'other', text: clip(JSON.stringify(input), 400) };
   }
 }
 
@@ -1924,7 +2206,9 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // A «live» one takes the task on its input, more messages while it works, and asks us before tools.
   const flags = claudeFlags.get(`${engine.bin}@${engine.version}`) || {};
   const live = Boolean(flags.live);
-  const rest = [...(flags.partial ? ['--include-partial-messages'] : []), ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  // dotop's tools come as the MCP server «dotop»; the server checks the mode, so Claude Code need not ask.
+  const mcp = flags.mcp ? await openMcp({ command, workspace, mode, emitter }) : null;
+  const rest = [...(flags.partial ? ['--include-partial-messages'] : []), ...modeArgs, ...choice, ...(mcp ? claudeMcpArgs(mcp) : []), '--append-system-prompt', `${systemNote(command)}${mcp ? `\n\n${DOTOP_TOOLS_NOTE}` : ''}`, ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   const args = live
     ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...rest]
     : ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...rest];
@@ -1991,6 +2275,7 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
     }
   }, env, live ? child => { input = child.stdin; say(prompt); written = 1; } : null);
   close();
+  mcp?.close();
   if (entry) delete entry.say;
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) {
@@ -2023,14 +2308,16 @@ function codexCloudArgs(access) {
 }
 
 async function runCodex(command, workspace, mode, engine, emitter, cloud = null) {
-  const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${systemNote(command)}`;
+  // dotop's tools as the MCP server «dotop», with a question to the person: Codex has no way of its own to ask.
+  const mcp = await openMcp({ command, workspace, mode, emitter, ask: true });
+  const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${systemNote(command)}${mcp ? `\n\n${DOTOP_TOOLS_NOTE} Когда без решения человека не обойтись — спроси его через dotop_ask.` : ''}`;
   const sandbox = mode === 'full' ? 'danger-full-access' : mode === 'edit' ? 'workspace-write' : 'read-only';
   // Codex has three levels of reasoning: the top two of the site's become its highest.
   const effort = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }[command.effort];
   // Codex on the person's own account: the model and all five levels as chosen on the site (each model says
   // which levels it has, the site offers only those); without a choice, what config.toml says.
   const own = [...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
-  const provider = cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : own;
+  const provider = [...(cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : own), ...(mcp ? codexMcpArgs(mcp, engine.version) : [])];
   const args = command.sessionId
     ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
     : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
@@ -2039,6 +2326,7 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
   let finished = null;
   let lastMessage = '';
   let sessionId = command.sessionId || '';
+  const mcpSeen = new Set();
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
     const item = event.item || {};
     if (event.type === 'thread.started') { sessionId = event.thread_id || sessionId; emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: cloud ? '' : (MODEL_ID.test(command.model || '') ? command.model : engine.model || ''), sessionId, version: engine.version, mode }); }
@@ -2054,11 +2342,25 @@ async function runCodex(command, workspace, mode, engine, emitter, cloud = null)
       }
     } else if ((event.type === 'item.completed' || event.type === 'item.updated') && item.type === 'todo_list') emitter.push({ kind: 'tool', id: item.id, tool: 'plan', todos: (item.items || []).map(todo => ({ text: todo.text, status: todo.completed ? 'completed' : 'pending' })) });
     else if (event.type === 'item.completed' && item.type === 'web_search') emitter.push({ kind: 'tool', id: item.id, tool: 'web', text: item.query || '' });
-    else if (event.type === 'item.completed' && item.type === 'mcp_tool_call') emitter.push({ kind: 'tool', id: item.id, tool: 'other', name: `${item.server || 'mcp'}.${item.tool || ''}`, text: '' });
+    else if (item.type === 'mcp_tool_call' && (event.type === 'item.started' || event.type === 'item.completed')) {
+      // A call shows when it starts (a question to the person may wait) and gets its answer when it ends.
+      if (event.type === 'item.started' || !mcpSeen.has(item.id)) {
+        mcpSeen.add(item.id);
+        let args = item.arguments;
+        if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+        emitter.push(item.server === 'dotop' ? { kind: 'tool', id: item.id, tool: 'dotop', name: item.tool || '', text: dotopLine(args) } : { kind: 'tool', id: item.id, tool: 'other', name: `${item.server || 'mcp'}.${item.tool || ''}`, text: args ? clip(JSON.stringify(args), 400) : '' });
+      }
+      if (event.type === 'item.completed') {
+        const content = item.result?.content || item.result?.Ok?.content;
+        const output = item.error?.message || item.error || (Array.isArray(content) ? content.map(part => part?.text || `[${part?.type}]`).join('\n') : '');
+        emitter.push({ kind: 'tool_result', id: item.id, ok: item.status !== 'failed' && !item.error && !item.result?.is_error && !item.result?.isError, output: clip(typeof output === 'string' ? output : JSON.stringify(output), 4000) });
+      }
+    }
     else if (event.type === 'item.completed' && item.type === 'error' && !/unrecognized configuration|deprecated/i.test(item.message || '')) emitter.push({ kind: 'notice', text: clip(item.message, 2000) });
     else if (event.type === 'turn.completed') { finished = 'done'; emitter.push({ kind: 'done', ok: true, text: clip(lastMessage, 12000), durationMs: Date.now() - started, tokens: (event.usage?.input_tokens || 0) + (event.usage?.output_tokens || 0), sessionId }); }
     else if (event.type === 'turn.failed' || event.type === 'error') { finished = 'error'; const text = event.error?.message || event.message || 'Ошибка Codex'; emitter.push({ kind: 'error', text: clip(text, 3000), hint: cloud ? '' : codexHint(text) }); }
   }, cloud ? { PROSTIM_CLOUD_TOKEN: cloudToken(command.taskId) } : null);
+  mcp?.close();
   if (emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (!finished) { emitter.push({ kind: 'error', text: clip(result.stderr || `Codex завершился с кодом ${result.code}`, 3000) }); return 'error'; }
   return finished;
