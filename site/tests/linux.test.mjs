@@ -72,7 +72,7 @@ test('the image: downloaded once for everyone, then served in ranges', async () 
     // Another version or another image is not here.
     assert.equal((await fetch(`${site.base}/vendor/unkernel/v-other/tiny.erofs`)).status, 404);
     assert.equal((await fetch(`${site.base}/vendor/unkernel/v-test/other.erofs`)).status, 404);
-    assert.deepEqual(site.files.info('tiny'), { version: 'v-test', sdk: '/vendor/unkernel/v-test/web.mjs', distro: 'tiny', image: '/vendor/unkernel/v-test/tiny.erofs', wisp: '/wisp/', terminal: { module: '/vendor/xterm/xterm.mjs', fit: '/vendor/xterm/addon-fit.mjs', css: '/vendor/xterm/xterm.css' } });
+    assert.deepEqual(site.files.info('tiny'), { version: 'v-test', sdk: '/vendor/unkernel/v-test/web.mjs', distro: 'tiny', image: '/vendor/unkernel/v-test/tiny.erofs', terminal: { module: '/vendor/xterm/xterm.mjs', fit: '/vendor/xterm/addon-fit.mjs', css: '/vendor/xterm/xterm.css' } });
     assert.equal(site.files.info('../etc').distro, 'debian', 'an unknown distro is the default one');
   } finally {
     site.close();

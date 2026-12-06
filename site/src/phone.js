@@ -226,8 +226,21 @@ async function phoneApi(route, body) {
   return data;
 }
 
+// Claude Code and Codex in this browser's Linux (linux.js), once the person connected them there: what the Linux
+// last said about them is kept per account (LINUX_ENGINES_KEY), so the phone offers them without starting it.
+const PHONE_LINUX_ENGINES = [['claude', 'Claude Code'], ['codex', 'Codex']];
+function phoneLinuxEngines() {
+  let saved = null;
+  try { saved = JSON.parse(phoneStore()?.getItem('dotop-linux-engines') || '{}')[phone.owner] || null; } catch {}
+  return PHONE_LINUX_ENGINES.filter(([id]) => saved?.[id]?.installed).map(([id, title]) => {
+    const item = saved[id];
+    return { id, label: `${title} · Linux`, version: String(item.version || ''), ok: Boolean(item.signedIn), note: item.signedIn ? '' : `Войди в ${title}: «Этот телефон» → «Подключить Claude Code или Codex»`, ...(item.signedIn ? { models: Array.isArray(item.models) ? item.models : [], model: '', effort: '', efforts: Array.isArray(item.efforts) ? item.efforts : [] } : {}) };
+  });
+}
+
 function phoneEngines() {
   return [
+    ...phoneLinuxEngines(),
     { id: 'cloud', label: 'Облако dotop · Claude', version: phone.version || PHONE_VERSION_FALLBACK, ok: true, note: '' },
     ...Object.entries(PHONE_CHAT_NAMES).map(([provider, name]) => ({ id: `cloud-${provider}`, label: `Облако dotop · ${name}`, version: phone.version || PHONE_VERSION_FALLBACK, ok: true, note: '' }))
   ];
@@ -722,6 +735,13 @@ function phoneTrim(messages) {
 async function phoneRun(command, workspace, emitter) {
   const mode = ['read', 'edit', 'full'].includes(command.mode) ? command.mode : 'edit';
   const engine = String(command.engine || '');
+  // Claude Code or Codex: the task goes to the Linux of this browser (linux-tasks.js, loaded on the first one).
+  if (engine === 'claude' || engine === 'codex') {
+    const { runLinuxTask } = await import('./linux-tasks.js');
+    const key = workspace.key;
+    const files = { all: () => phoneAll(key), put: (file, value) => phonePut(key, file, value), remove: file => phoneDelete(key, file) };
+    return runLinuxTask({ command, workspace, mode, engine, emitter, entry: phone.tasks.get(command.taskId), accountId: phone.owner, files });
+  }
   const provider = /^cloud-(deepseek|gemini|custom)$/.exec(engine)?.[1] || '';
   const claude = engine === 'cloud' || !provider;
   emitter.flush('running');
@@ -819,6 +839,8 @@ async function phoneBegin() {
   else phoneListen(gen);
   if (!phoneSeen) {
     phoneSeen = true;
+    // Claude Code or Codex connected or signed out in the Linux: the site learns what the phone runs now.
+    globalThis.addEventListener?.('dotop-linux-engines', () => { if (phone.running && phone.token) phoneHello().catch(() => {}); });
     // Back from sleep: the channel is tried again at once instead of after the pause.
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && phone.running && !phone.online) phone.wake?.(); });
     globalThis.navigator?.storage?.persist?.()?.catch?.(() => {});

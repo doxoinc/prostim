@@ -4869,7 +4869,11 @@ function phoneHereHtml() {
   const lock = lockSettings();
   const home = isIos() && !isStandalone() ? connectStep('download', 'На экран «Домой»', '<p class="cstep-hint">Поделиться → «На экран „Домой“». Так Safari не сотрёт файлы проектов, если долго не открывать dotop.</p>') : '';
   const keep = connectStep('lock', 'Пусть работает', `<p class="cstep-hint">ИИ работает, пока dotop открыт. ${lock.awake && lock.after ? 'Экран не гаснет и блокируется сам — телефон можно положить.' : 'Включи «Не давать экрану гаснуть» и блокировку — тогда телефон можно положить, а экран погаснет до чёрного.'}</p>${lock.awake && lock.after ? '' : `<a class="btn btn-ghost btn-sm" href="#/settings">${icon('gear')} Настройки</a>`}`);
-  const linux = connectStep('code', 'Linux: Claude Code и Codex', `<p class="cstep-hint">Настоящие Claude Code и Codex — в Linux прямо в этом браузере, без компьютера. Входишь в свой аккаунт Claude или ChatGPT: вход и файлы остаются здесь.</p><button class="btn btn-ghost" data-action="linux-open">${icon('code')} ${linuxBusy() ? 'Вернуться в Linux' : 'Открыть Linux'}</button>`);
+  const agents = linuxConnected();
+  const here = phoneWord() === 'браузер' ? 'этом браузере' : 'этом телефоне';
+  const linux = connectStep('code', 'Claude Code и Codex', agents.length
+    ? `<p class="cstep-hint">Подключены: ${agents.join(' и ')}. Задачи ИИ-мира на ${here} идут через них — выбери в поле задачи.${state.linked ? '' : ' Сначала включи телефон выше.'}</p><button class="btn btn-ghost" data-action="linux-open">${icon('code')} Открыть</button>`
+    : `<p class="cstep-hint">Настоящие агенты для кода — в Linux прямо в ${here}, без компьютера. Одна кнопка: Linux запустится, агент скачается, останется войти в свой аккаунт Claude или ChatGPT.</p><button class="btn ${state.linked ? 'btn-primary' : 'btn-ghost'}" data-action="linux-open">${icon('sparkle')} Подключить Claude Code или Codex</button>`);
   if (!state.linked) {
     const turnOn = `<p class="cstep-hint">Файлы проектов живут в этом браузере, ИИ работает прямо здесь: пишет код, запускает JavaScript и Python. Без компьютера и программ.</p><button class="btn btn-primary" data-action="phone-link">${icon('phone')} Сделать ${phoneWord()} компьютером</button>${state.error ? `<p class="form-error">${escapeHtml(state.error)}</p>` : ''}`;
     return `<ol class="csteps">${connectStep('phone', 'Включить', turnOn)}${linux}${connectStep('sparkle', 'Модель', '<p class="cstep-hint">Claude, DeepSeek или Gemini из облака dotop — по балансу или в Плюсе. Или свой ключ API — ниже.</p>')}${keep}${home}</ol>`;
@@ -4891,6 +4895,13 @@ async function loadLinux() {
   return linuxModule;
 }
 const linuxBusy = () => ['loading', 'running'].includes(linuxModule?.linuxState().status);
+// Claude Code and Codex signed in in this browser's Linux, as it last said (linux.js keeps it per account).
+function linuxConnected() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('dotop-linux-engines') || '{}')[remote?.account?.id || me?.id] || {}; } catch {}
+  return [['claude', 'Claude Code'], ['codex', 'Codex']].filter(([id]) => saved[id]?.signedIn).map(([, title]) => title);
+}
+globalThis.addEventListener?.('dotop-linux-engines', () => renderKeepingInput());
 
 // The page learns of the phone's agent: the connect page and the projects are drawn again when what they show moved.
 let phoneSeenState = '';
@@ -5513,7 +5524,7 @@ function openEnginePicker(workspaceId) {
   const choice = cloudChoiceOf(detail, 'cloud');
   const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
   const rowIcon = id => id === 'claude' ? 'sparkle' : id === 'codex' ? 'code' : id === 'demo' ? 'play' : LOCAL_API_ENGINES.includes(id) ? 'box' : id === 'cloud-deepseek' ? 'wand' : id === 'cloud-gemini' ? 'star' : id === 'cloud-custom' ? 'key' : 'cloud';
-  const rowNote = item => item.id === 'demo' ? 'показывает шаги без модели' : chatProviderOf(item.id) ? `${(item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · ` : ''}через облако dotop` : isCloudEngine(item.id) ? 'через облако dotop' : LOCAL_API_ENGINES.includes(item.id) ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · бесплатно` : 'на этом компьютере';
+  const rowNote = item => item.id === 'demo' ? 'показывает шаги без модели' : chatProviderOf(item.id) ? `${(item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · ` : ''}через облако dotop` : isCloudEngine(item.id) ? 'через облако dotop' : LOCAL_API_ENGINES.includes(item.id) ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · бесплатно` : detail.device?.platform === 'phone' ? 'в Linux на этом телефоне' : 'на этом компьютере';
   const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(rowIcon(item.id))}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? escapeHtml(rowNote(item)) : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
   const local = all.filter(item => !isCloudEngine(item.id));
   const claude = all.find(item => item.id === 'cloud');
@@ -5531,7 +5542,7 @@ function openEnginePicker(workspaceId) {
   const signIn = programs.some(item => item.login && !item.ok) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/box" data-action="close-modal">Войти своим аккаунтом Claude или ChatGPT</a> — задачи пойдут по твоей подписке</small>` : '';
   const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">На компьютере «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}${keyLink}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}${keyLink}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.

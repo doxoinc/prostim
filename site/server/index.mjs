@@ -2,7 +2,7 @@ import http from 'node:http';
 import { mkdir, open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db.mjs';
@@ -4603,9 +4603,34 @@ const PHONE_LIMIT = 3;
 const linuxFiles = createLinuxFiles({ root, dataDir: DATA_DIR });
 on('GET', '/api/linux', async ({ user }) => {
   needUser(user);
-  linuxFiles.warm().catch(error => console.error('linux:', error.message));
-  return linuxFiles.info();
+  if (process.env.LINUX_WARM !== '0') linuxFiles.warm().catch(error => console.error('linux:', error.message));
+  return { ...linuxFiles.info(), net: `/api/linux/net?key=${linuxNetKey(user.id)}` };
 });
+
+// The Linux's network is opened by the SDK's worker, which may send neither the person's cookie nor the page's
+// Origin the way a page does (Safari): /api/linux gives the page a signed key of the person's for it instead,
+// good for 30 days. Only this socket takes it.
+const LINUX_NET_DAYS = 30;
+function linuxNetSecret() {
+  if (!D.secrets.linuxNet) { D.secrets.linuxNet = randomBytes(32).toString('base64url'); db.save(); }
+  return D.secrets.linuxNet;
+}
+const linuxNetSign = body => createHmac('sha256', linuxNetSecret()).update(body).digest('base64url').slice(0, 32);
+function linuxNetKey(userId) {
+  const body = `${userId}.${(Date.now() + LINUX_NET_DAYS * 86400000).toString(36)}`;
+  return `${body}.${linuxNetSign(body)}`;
+}
+function linuxNetUser(key) {
+  const text = String(key || '');
+  const cut = text.lastIndexOf('.');
+  const body = text.slice(0, cut);
+  const until = parseInt(body.slice(body.lastIndexOf('.') + 1), 36);
+  if (cut < 1 || !(until > Date.now())) return null;
+  const want = Buffer.from(linuxNetSign(body));
+  const given = Buffer.from(text.slice(cut + 1));
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return null;
+  return D.users[body.slice(0, body.lastIndexOf('.'))] || null;
+}
 
 on('POST', '/api/devices/phone', async ({ user, body }) => {
   needUser(user);
@@ -5614,11 +5639,14 @@ server.on('upgrade', (request, socket, head) => {
     const origin = String(request.headers.origin || '');
     const host = String(request.headers['x-forwarded-host'] || request.headers.host || '');
     const allowed = [host, process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean);
-    const foreign = Boolean(origin) && !allowed.includes(new URL(origin).host);
-    // The network of the Linux in a phone's page (wisp.mjs): a signed-in person, a few sockets at a time.
-    if (url.pathname === '/wisp/') {
-      const user = currentUser(request);
-      if (!user || foreign) return refuseUpgrade(socket, 403, 'Forbidden');
+    let originHost = '';
+    try { originHost = new URL(origin).host; } catch {}
+    const foreign = Boolean(origin) && !allowed.includes(originHost);
+    // The network of the Linux in a phone's page (wisp.mjs): the person's key from /api/linux (a worker of the
+    // page may send Origin «null»), a few sockets at a time. Under /api/, where CloudFront passes everything.
+    if (url.pathname === '/api/linux/net') {
+      const user = linuxNetUser(url.searchParams.get('key'));
+      if (!user || (foreign && origin !== 'null')) return refuseUpgrade(socket, 403, 'Forbidden');
       if ((wispSockets.get(user.id) || 0) >= WISP_PER_PERSON) return refuseUpgrade(socket, 429, 'Too Many Requests');
       const connection = acceptWebSocket(request, socket, head);
       if (!connection) return;

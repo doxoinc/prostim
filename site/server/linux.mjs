@@ -143,7 +143,7 @@ export function createLinuxFiles({ root, dataDir, fetch = globalThis.fetch, rele
     // What the page needs to start: where the SDK and the image are.
     info(distro = DEFAULT_DISTRO) {
       const name = distros[distro] ? distro : DEFAULT_DISTRO;
-      return { version, sdk: `/vendor/unkernel/${version}/web.mjs`, distro: name, image: `/vendor/unkernel/${version}/${name}.erofs`, wisp: '/wisp/', terminal: { module: '/vendor/xterm/xterm.mjs', fit: '/vendor/xterm/addon-fit.mjs', css: '/vendor/xterm/xterm.css' } };
+      return { version, sdk: `/vendor/unkernel/${version}/web.mjs`, distro: name, image: `/vendor/unkernel/${version}/${name}.erofs`, terminal: { module: '/vendor/xterm/xterm.mjs', fit: '/vendor/xterm/addon-fit.mjs', css: '/vendor/xterm/xterm.css' } };
     },
     // Fetch the default image ahead, so the first person does not wait for the server's download.
     warm(name = DEFAULT_DISTRO) { return distroFile(name); },

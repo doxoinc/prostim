@@ -45,7 +45,8 @@ test('only the hosts an agent needs, and never the server\'s own networks', () =
 });
 
 test('a stream: the first buffer, data both ways, more room as it is used, the close', async () => {
-  const echo = net.createServer(socket => socket.pipe(socket));
+  // A socket the proxy destroys may reset the server's end: that is expected, not a failure.
+  const echo = net.createServer(socket => { socket.on('error', () => {}); socket.pipe(socket); });
   echo.listen(0, '127.0.0.1');
   await once(echo, 'listening');
   const port = echo.address().port;
@@ -72,7 +73,7 @@ test('a stream: the first buffer, data both ways, more room as it is used, the c
     assert.equal(proxy.streams.size, 0);
 
     // The host closes: the guest hears a voluntary close.
-    const closing = net.createServer(socket => socket.end('пока'));
+    const closing = net.createServer(socket => { socket.on('error', () => {}); socket.end('пока'); });
     closing.listen(0, '127.0.0.1');
     await once(closing, 'listening');
     const closingPort = closing.address().port;
@@ -103,13 +104,13 @@ test('refused: other hosts, other ports, UDP, a host with no public address', as
   connection.onclose?.();
 });
 
-test('the server opens the network only for a signed-in person on its own pages', async () => {
+test('the server opens the network only with the person\'s key from /api/linux, under /api/', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-wisp-'));
   const port = 6010 + Math.floor(Math.random() * 40);
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '' }, stdio: 'ignore' });
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', LINUX_WARM: '0' }, stdio: 'ignore' });
   // The status line of a WebSocket handshake, and the first message if it was accepted.
-  const handshake = (headers = {}) => new Promise((resolve, reject) => {
+  const handshake = (target, headers = {}) => new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1');
     let data = Buffer.alloc(0);
     socket.on('data', chunk => {
@@ -121,7 +122,7 @@ test('the server opens the network only for a signed-in person on its own pages'
       if (status !== 101 || rest.length >= 2 + 9) { socket.destroy(); resolve({ status, first: status === 101 ? rest.subarray(2, 2 + 9) : null }); }
     });
     socket.on('error', reject);
-    socket.write([`GET /wisp/ HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n'));
+    socket.write([`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n'));
   });
   try {
     for (let tries = 0; ; tries += 1) {
@@ -129,12 +130,20 @@ test('the server opens the network only for a signed-in person on its own pages'
       if (tries > 150) throw new Error('server did not start');
       await new Promise(resolve => setTimeout(resolve, 200));
     }
-    assert.equal((await handshake()).status, 403, 'nobody signed in');
+    assert.equal((await handshake('/api/linux/net')).status, 403, 'no key');
     const answer = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: 'linuxer', name: 'Линукс', password: 'secret12' }) });
     assert.equal(answer.status, 200);
     const cookie = answer.headers.get('set-cookie').split(';')[0];
-    assert.equal((await handshake({ Cookie: cookie, Origin: 'https://evil.example' })).status, 403, 'another site with the person\'s cookie');
-    const opened = await handshake({ Cookie: cookie, Origin: base });
+    assert.equal((await handshake('/api/linux/net', { Cookie: cookie, Origin: base })).status, 403, 'the cookie alone is not the key');
+    const info = await (await fetch(`${base}/api/linux`, { headers: { Cookie: cookie } })).json();
+    assert.match(info.net, /^\/api\/linux\/net\?key=/, 'under /api/, where CloudFront passes everything');
+    const key = new URL(info.net, base).searchParams.get('key');
+    const [id, until, sign] = key.split('.');
+    assert.equal((await handshake(`/api/linux/net?key=${id}.${until}.${sign.replace(/^./, sign[0] === 'A' ? 'B' : 'A')}`)).status, 403, 'a key with another signature');
+    assert.equal((await handshake(`/api/linux/net?key=${id}.${(Date.now() + 99 * 86400000).toString(36)}.${sign}`)).status, 403, 'a longer life is not signed');
+    assert.equal((await handshake(info.net, { Origin: 'https://evil.example' })).status, 403, 'another site with the key');
+    assert.equal((await handshake(info.net, { Origin: 'null' })).status, 101, 'a worker of the page may say «null»');
+    const opened = await handshake(info.net, { Origin: base });
     assert.equal(opened.status, 101);
     assert.deepEqual([...opened.first], [3, 0, 0, 0, 0, WISP_BUFFER, 0, 0, 0], 'Wisp v1: the first buffer on stream 0');
   } finally {
