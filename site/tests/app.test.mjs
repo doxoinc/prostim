@@ -1441,6 +1441,12 @@ test('on a computer two buttons: vertical reels, and a grid button that steps 2 
   runInContext('feedLayout = 4;', app.context);
   assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Сетка · 4 колонки\. Нажми — крупнее"/, 'the smallest grid goes back to the largest');
   assert.equal(runInContext('maxLayout()', app.context), 4, 'a wide window has room for 4 columns');
+  runInContext('globalThis.innerWidth = 1700; feedLayout = 6;', app.context);
+  assert.equal(runInContext('maxLayout()', app.context), 6, 'a wide screen fills its width with 6 columns');
+  assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Сетка · 6 колонок\. Нажми — крупнее"/);
+  runInContext('feedLayout = 4;', app.context);
+  assert.match(runInContext('layoutButtonHtml()', app.context), /Сетка · 4 колонки\. Нажми — мельче/, 'and 4 steps on to 5 there');
+  runInContext('globalThis.innerWidth = 1400;', app.context);
   runInContext('globalThis.innerWidth = 800;', app.context);
   assert.equal(runInContext('maxLayout()', app.context), 3);
   assert.ok(runInContext('pinchVisual(0.5, 3)', app.context) > 0.9, 'and 3 is then the last step, with the rubber band');

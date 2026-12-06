@@ -1586,7 +1586,7 @@ function feedDrawCount() {
 }
 
 // The widest a grid of so many columns grows on a computer (the same numbers are in styles.css).
-const GRID_WIDTH = { 2: 720, 3: 900, 4: 1080 };
+const GRID_WIDTH = { 2: 720, 3: 900, 4: 1080, 5: 1400, 6: 1840 };
 
 function renderFeed() {
   if (!feedOrder || feedOrder.key !== feedKey()) buildFeedOrder();
@@ -1604,9 +1604,10 @@ function renderFeed() {
    videos stand still on a frame — so nothing plays and the feed's own logic (video, ads, views) stays as it
    was. A tap on a tile opens the feed on that post, growing out of the tile; holding a tile opens the post. */
 
-// How many columns the grid may have: 3 on a phone or a narrow window, 4 where there is room for it.
-const maxLayout = () => ((globalThis.innerWidth || 0) >= 1100 ? 4 : 3);
-const gridIcons = { 2: 'grid', 3: 'grid9', 4: 'grid16' };
+// How many columns the grid may have: 3 on a phone or a narrow window, 4 where there is room for it, and on a
+// wide screen 6 — the smallest grid then fills the width instead of leaving empty sides.
+const maxLayout = () => { const width = globalThis.innerWidth || 0; return width >= 1600 ? 6 : width >= 1100 ? 4 : 3; };
+const gridIcons = { 2: 'grid', 3: 'grid9', 4: 'grid16', 5: 'grid16', 6: 'grid16' };
 const columnsText = count => `${count} ${plural(count, 'колонка', 'колонки', 'колонок')}`;
 
 // A phone has one button (and pinching): the feed ↔ the grid. A computer has two side by side: «Лента» —
@@ -1696,11 +1697,47 @@ function setupFeedGrid() {
   }
   watchGridTiles(grid);
   grid.addEventListener('wheel', onPinchWheel, { passive: false });
+  grid.addEventListener('pointerover', event => hoverTile(grid, event));
+  grid.addEventListener('pointerleave', stopTileVideo);
   grid.addEventListener('scroll', () => {
     gridScrollTop = grid.scrollTop;
     if (modeMenuOpen()) toggleModeMenu(false);
     if (grid.scrollTop + grid.clientHeight * 2.5 > grid.scrollHeight) growGrid(grid);
   }, { passive: true });
+}
+
+// On a computer the grid's videos stand still; a tile the mouse rests on plays its video, silent, until the
+// mouse leaves. Not with «Экономия трафика», not for touch.
+const TILE_HOVER_MS = 350;
+let hoveredTile = null;
+let tileHoverTimer = 0;
+function stopTileVideo() {
+  clearTimeout(tileHoverTimer);
+  if (hoveredTile) {
+    hoveredTile.querySelector?.('video[data-tile-video]')?.remove();
+    hoveredTile.classList?.remove('playing');
+  }
+  hoveredTile = null;
+}
+function hoverTile(grid, event) {
+  if (event.pointerType && event.pointerType !== 'mouse') return;
+  const tile = event.target?.closest?.('.grid-tile');
+  if (tile === hoveredTile) return;
+  stopTileVideo();
+  if (!tile || dataSaver || grid.classList?.contains('morphing')) return;
+  const first = projectMedia(projectById(tile.dataset.id) || {})[0];
+  if (first?.type !== 'video') return;
+  hoveredTile = tile;
+  tileHoverTimer = setTimeout(() => {
+    const scene = tile.querySelector?.('.scene');
+    if (hoveredTile !== tile || !scene) return;
+    const style = first.focus ? ` style="${focusStyle(first.focus)}"` : '';
+    scene.insertAdjacentHTML('beforeend', `<video src="${escapeHtml(first.url)}" muted loop playsinline autoplay preload="auto"${style} data-tile-video></video>`);
+    const video = scene.querySelector('video[data-tile-video]');
+    video.muted = true;
+    video.addEventListener('playing', () => { if (hoveredTile === tile) tile.classList.add('playing'); }, { once: true });
+    video.play?.()?.catch?.(() => {});
+  }, TILE_HOVER_MS);
 }
 
 // The grid keeps a couple of screens ahead, round after round, like the feed. With only a few posts a round
@@ -1793,6 +1830,7 @@ const LAYOUT_MS = 520;
 
 function setFeedLayout(next, point = null) {
   finishMorphNow();
+  stopTileVideo();
   const layout = Math.max(1, Math.min(maxLayout(), next));
   if (layout === feedLayout || route().section !== 'feed') return;
   haptic('select');
@@ -1894,7 +1932,7 @@ function relayoutGrid(layout, point) {
   dropPinchScale(grid);
   feedLayout = layout;
   gridColumns = layout;
-  grid.classList.remove('cols-2', 'cols-3', 'cols-4');
+  grid.classList.remove('cols-2', 'cols-3', 'cols-4', 'cols-5', 'cols-6');
   grid.classList.add(`cols-${layout}`);
   document.querySelector('.layout-controls')?.replaceWith?.(htmlElement(layoutButtonHtml()));
   fillGrid(grid);
@@ -2160,7 +2198,7 @@ function startMorph(from, to, point) {
 }
 
 function setGridClass(grid, layout) {
-  grid.classList.remove('cols-2', 'cols-3', 'cols-4');
+  grid.classList.remove('cols-2', 'cols-3', 'cols-4', 'cols-5', 'cols-6');
   grid.classList.add(`cols-${layout}`);
 }
 
@@ -8673,7 +8711,7 @@ document.addEventListener('click', async event => {
   else if (action === 'feed-layout') setFeedLayout(feedLayout > 1 ? 1 : gridColumns);
   else if (action === 'feed-reels') setFeedLayout(1);
   else if (action === 'feed-grid-step') setFeedLayout(feedLayout === 1 ? gridColumns : feedLayout < maxLayout() ? feedLayout + 1 : 2);
-  else if (action === 'grid-open') openFromGrid(target);
+  else if (action === 'grid-open') { stopTileVideo(); openFromGrid(target); }
   else if (action === 'step') {
     openStep = id;
     const index = steamSteps.findIndex(step => step.id === id);
@@ -13522,9 +13560,24 @@ function floatPostCta() {
     copy = cta.cloneNode(true);
     copy.className = `${cta.className.replace('store-cta', '')} cta-float`;
     copy.setAttribute('aria-label', cta.textContent.trim());
-    copy.querySelectorAll('small').forEach(node => node.remove());
+    // Only the icon: the words of the button would push it off the middle of the circle.
+    const mark = copy.querySelector?.('.i');
+    copy.replaceChildren(...(mark ? [mark] : []));
+    if (mark && mark.outerHTML?.includes(icon('play').match(/d="[^"]+"/)?.[0] || '\u0000')) copy.classList.add('is-play');
     modal.appendChild(copy);
   } else if (!away && copy) copy.remove();
+  placePostCta(copy && away ? copy : null);
+}
+
+// The round button sits at the bottom right of the post itself, not of the screen: on a computer the post is
+// a window in the middle and the button would hang over its edge.
+function placePostCta(copy) {
+  const box = copy && modal.getBoundingClientRect?.();
+  if (!box || !box.width) return;
+  const width = globalThis.innerWidth || box.right;
+  const height = globalThis.innerHeight || box.bottom;
+  copy.style.right = `${Math.max(16, width - box.right + 20)}px`;
+  if (width > 760) copy.style.bottom = `${Math.max(16, height - box.bottom + 96)}px`;
 }
 
 function openPostMenu(id) {
