@@ -6237,3 +6237,52 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .tree-size span { display: grid; min-width: 0; }
 .tree-size b { color: var(--text); font-size: 15px; }
 .tree-size small { overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; }
+
+/* The «ИИ» square (aiBadgeHtml): two letters in a rounded square, on the card next to the kind, over the post's
+   picture and small in grid tiles. A tap explains (openAiInfo). */
+.ai-badge { display: inline-grid; place-items: center; flex: none; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 6px; border: 1.5px solid currentColor; background: none; color: inherit; font-size: 10.5px; font-weight: 850; font-style: normal; letter-spacing: .04em; line-height: 1; cursor: pointer; }
+.card-kinds { display: flex; align-items: center; gap: 8px; }
+.card-kinds .ai-badge { color: #fff; border-color: rgba(255, 255, 255, .8); background: rgba(0, 0, 0, .28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 1px 10px rgba(0, 0, 0, .25); pointer-events: auto; position: relative; }
+.card-kinds .ai-badge::before { content: ''; position: absolute; inset: -12px; }
+.ai-badge.on-media { position: absolute; z-index: 3; top: 12px; left: 12px; min-width: 30px; height: 26px; border-radius: 8px; font-size: 12.5px; color: #fff; border-color: rgba(255, 255, 255, .85); background: rgba(0, 0, 0, .42); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 2px 12px rgba(0, 0, 0, .3); }
+.ai-badge.mini { min-width: 17px; height: 14px; padding: 0 2px; border-width: 1px; border-radius: 4px; font-size: 8px; margin-left: 2px; cursor: inherit; }
+.ai-badge.big { min-width: 64px; height: 56px; border-width: 2.5px; border-radius: 16px; font-size: 24px; cursor: default; }
+.ai-info { gap: 12px; }
+.ai-info-hero { display: grid; justify-items: center; gap: 8px; padding: 8px 4px 4px; text-align: center; }
+.ai-info-hero h3 { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.ai-info-hero p { color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.ai-info-tools { font-size: 14px; line-height: 1.45; }
+.notes-about p { font-size: 14.5px; line-height: 1.5; }
+.notes-about p + p { color: var(--muted); }
+
+/* Reader notes (notesHtml): under the post's description, a quiet card in the page's own colors. */
+.notes { display: grid; gap: 10px; margin-top: 14px; }
+.notes-shown { display: grid; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: color-mix(in srgb, currentColor 5%, transparent); }
+.notes-head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; }
+.notes-head .i { font-size: 18px; }
+.rnote { display: grid; gap: 8px; justify-items: start; }
+.notes-pending .rnote, .notes > .rnote, .ai-info .rnote { padding: 12px; border-radius: 14px; background: color-mix(in srgb, currentColor 5%, transparent); }
+.notes-pending .rnote + .rnote { margin-top: 8px; }
+.note-kind { display: inline-flex; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 12px; font-weight: 750; }
+.rnote.is-hidden .note-kind { opacity: .6; }
+.note-text { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
+.note-source { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: inherit; font-size: 13px; font-weight: 650; opacity: .8; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.note-source span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-rate { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
+.note-rate > span { margin-right: 4px; opacity: .75; }
+.note-rate button { min-height: 32px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; font-size: 13px; font-weight: 750; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent); }
+.note-rate button.on { background: var(--grad); color: var(--grad-ink); box-shadow: none; }
+.note-own { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; font-weight: 650; opacity: .8; }
+.note-own .text-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: inherit; font-size: 12.5px; }
+.notes-fine { font-size: 12.5px; line-height: 1.45; opacity: .7; }
+.notes-fine .text-link { display: inline-flex; align-items: center; gap: 4px; min-height: 0; color: inherit; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.notes-pending { border-radius: 14px; }
+.notes-pending > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: 13.5px; font-weight: 700; opacity: .85; list-style: none; }
+.notes-pending > summary::-webkit-details-marker { display: none; }
+.notes-pending > summary span { flex: 1; }
+.notes-pending[open] > summary > .i:last-child { transform: rotate(180deg); }
+.notes-pending > .notes-fine { margin-top: 8px; }
+.card-note { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 11px; border-radius: 999px; background: rgba(0, 0, 0, .34); color: #fff; font-size: 12.5px; font-weight: 700; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+.card-note .i { font-size: 14px; }
+.note-reason span { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding-top: 9px; padding-bottom: 9px; }
+.note-reason small { color: var(--muted); font-size: 12.5px; font-weight: 500; line-height: 1.35; }

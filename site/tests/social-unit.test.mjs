@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel } from '../src/social.js';
+import { cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel, noteStatus } from '../src/social.js';
 import { commentHelp, emptyHelp, addHelp, helpSummary } from '../src/trust.js';
 import { rankFeed, hiddenByPrefs, emptyTaste } from '../src/recommend.js';
 import { normalizeUrl, cleanDemoUrl, cleanPage, linkKind, cleanFocus, pageHtml } from '../src/page.js';
@@ -226,4 +226,21 @@ test('help grows from what authors did with a comment, not from how many comment
   assert.equal(help.area, 'bug');
   assert.equal(helpSummary({ points: 5000 }).title, 'Опора сообщества');
   assert.equal(helpSummary({ points: 5000 }).next, null);
+});
+
+test('a reader note shows only when independent readers agree, and the author\'s followers do not all disagree', () => {
+  const yes = (extra = {}) => ({ value: 'yes', independent: true, fan: false, ...extra });
+  const no = (extra = {}) => ({ value: 'no', independent: true, fan: false, ...extra });
+  assert.equal(noteStatus([]), 'pending');
+  assert.equal(noteStatus([yes(), yes()]), 'pending');
+  assert.equal(noteStatus([yes(), yes(), yes()]), 'shown');
+  // Friends of the writer and fresh accounts do not count.
+  assert.equal(noteStatus([yes(), yes(), yes({ independent: false }), yes({ independent: false })]), 'pending');
+  // Too many disagree: 3 of 5 is below 70%.
+  assert.equal(noteStatus([yes(), yes(), yes(), no(), no()]), 'pending');
+  // Two of the author's followers rated and both said no: not shown, however many others agree.
+  assert.equal(noteStatus([yes(), yes(), yes(), yes(), yes(), yes(), yes(), no({ fan: true }), no({ fan: true })]), 'pending');
+  assert.equal(noteStatus([yes(), yes(), yes(), yes({ fan: true }), no({ fan: true })]), 'shown');
+  assert.equal(noteStatus([no(), no(), no()]), 'hidden');
+  assert.equal(noteStatus([no(), no(), no(), yes(), yes()]), 'pending');
 });

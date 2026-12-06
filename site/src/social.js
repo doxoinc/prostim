@@ -245,3 +245,36 @@ export function demoRating(comments) {
   const scores = [...latest.values()];
   return scores.length ? { average: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length * 10) / 10, count: scores.length } : { average: 0, count: 0 };
 }
+
+/* Reader notes, after X's Community Notes: readers add context to a post — that it was made with AI though the
+   author did not say so, that it is someone else's work, that it does not match what it shows. Other readers
+   rate a note «Полезно» or «Не полезно»; it shows to everyone only when people independent of its writer agree,
+   and, once the author's own followers have a say, when some of them agree too. A note never removes the post;
+   who wrote it stays hidden. The status is counted again on every rating. */
+
+export const noteKinds = [
+  ['ai', 'Сделано с ИИ', 'Автор не указал, что использовал генеративный ИИ'],
+  ['stolen', 'Чужая работа', 'Картинки, код, музыка или сама игра взяты у другого автора'],
+  ['misleading', 'Не соответствует', 'Скриншоты, описание или цена не совпадают с тем, что есть на самом деле'],
+  ['context', 'Важный контекст', 'В посте не хватает чего-то важного']
+];
+export const NOTE_SHOW = 3;
+export const NOTE_SHARE = 0.7;
+export const NOTE_HIDE_SHARE = 0.4;
+export const NOTE_TEXT_MIN = 10;
+
+// ratings: [{ value: 'yes' | 'no', independent, fan }] — independent: the rater and the note's writer do not
+// follow each other and the rater's account is old enough; fan: the rater follows the post's author.
+export function noteStatus(ratings) {
+  const counted = (ratings || []).filter(rating => rating.independent);
+  const yes = counted.filter(rating => rating.value === 'yes');
+  const no = counted.filter(rating => rating.value === 'no');
+  const total = yes.length + no.length;
+  const share = total ? yes.length / total : 0;
+  // Bridging, simply: when two or more of the author's followers rated, at least one of them must find it helpful.
+  const fans = counted.filter(rating => rating.fan);
+  const bridged = fans.length < 2 || fans.some(rating => rating.value === 'yes');
+  if (yes.length >= NOTE_SHOW && share >= NOTE_SHARE && bridged) return 'shown';
+  if (no.length >= NOTE_SHOW && share < NOTE_HIDE_SHARE) return 'hidden';
+  return 'pending';
+}

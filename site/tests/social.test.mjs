@@ -47,7 +47,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-social-'));
   mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', ADMIN_HANDLES: 'sparkbank' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', ADMIN_HANDLES: 'sparkbank', NOTE_RATER_DAYS: '0' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -731,4 +731,60 @@ test('a financing request goes to the author, in a folder of its own, only when 
   assert.deepEqual(deal.messages.at(-1), { ...deal.messages.at(-1), text: 'Издадим на консолях', project: post.id, topic: 'funding', funding: { kind: 'publisher', amount: 'large' } });
   assert.equal(threads.find(thread => thread.handle === 'dealfriend').folder, 'personal');
   assert.equal(threads.find(thread => thread.official)?.folder, 'service');
+});
+
+test('reader notes: written anonymously, rated by people independent of the writer, then shown to everyone with the AI badge', async () => {
+  const author = await person('noteauthor');
+  const writer = await person('notewriter');
+  const post = await project(author, 'Пиксельный лес');
+  const url = `/api/projects/${post.id}/notes`;
+  assert.equal((await author('POST', url, { kind: 'ai', text: 'Сам себе пометку пишу' })).status, 400);
+  assert.equal((await writer('POST', url, { kind: 'nope', text: 'Картинки сгенерированы нейросетью' })).status, 400);
+  assert.equal((await writer('POST', url, { kind: 'ai', text: 'ИИ' })).status, 400);
+  assert.equal((await writer('POST', url, { kind: 'ai', text: 'Картинки сгенерированы нейросетью', source: 'javascript:alert(1)' })).status, 400);
+  const added = await writer('POST', url, { kind: 'ai', text: 'Картинки сгенерированы нейросетью: видно по рукам', source: 'https://example.com/proof' });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const note = added.body.project.notes[0];
+  assert.deepEqual([note.kind, note.status, note.mine, note.source], ['ai', 'pending', true, 'https://example.com/proof']);
+  assert.equal((await writer('POST', url, { kind: 'stolen', text: 'И ещё одна пометка от меня' })).status, 409);
+
+  // Not shown to people who are not signed in until it is rated helpful; the writer is never named.
+  const guest = client();
+  assert.deepEqual((await guest('GET', `/api/projects/${post.id}`)).body.project.notes, []);
+  assert.equal((await writer('POST', `${url}/${note.id}/rate`, { value: 'yes' })).status, 400);
+  assert.equal((await author('POST', `${url}/${note.id}/rate`, { value: 'yes' })).status, 403);
+
+  // A friend of the writer does not count.
+  const friend = await person('notefriend');
+  await friend('POST', '/api/users/notewriter/follow');
+  await friend('POST', `${url}/${note.id}/rate`, { value: 'yes' });
+  const raters = [];
+  for (const name of ['noterone', 'notertwo', 'noterthree']) raters.push(await person(name));
+  await raters[0]('POST', `${url}/${note.id}/rate`, { value: 'yes' });
+  const two = await raters[1]('POST', `${url}/${note.id}/rate`, { value: 'yes' });
+  assert.equal(two.body.project.notes[0].status, 'pending');
+  assert.equal(two.body.project.notes[0].rated, 'yes');
+  assert.equal(two.body.project.aiByReaders, false);
+  const three = await raters[2]('POST', `${url}/${note.id}/rate`, { value: 'yes' });
+  assert.equal(three.body.project.notes[0].status, 'shown');
+
+  const seen = (await guest('GET', `/api/projects/${post.id}`)).body.project;
+  assert.equal(seen.aiByReaders, true);
+  assert.equal(seen.notes.length, 1);
+  assert.equal(seen.notes[0].text, 'Картинки сгенерированы нейросетью: видно по рукам');
+  assert.doesNotMatch(JSON.stringify(seen.notes), /notewriter|userId/);
+  await wait(200);
+  assert.equal((await author('GET', '/api/notifications')).body.items.find(item => item.type === 'note').text, 'Читатели добавили контекст к «Пиксельный лес»: «Картинки сгенерированы нейросетью: видно по рукам»');
+  assert.ok((await writer('GET', '/api/notifications')).body.items.some(item => item.type === 'note-shown'));
+
+  // Taking a rating back counts again; the author marking AI themselves drops the readers' badge.
+  const back = await raters[2]('POST', `${url}/${note.id}/rate`, { value: '' });
+  assert.equal(back.body.project.notes[0].status, 'pending');
+  await raters[2]('POST', `${url}/${note.id}/rate`, { value: 'yes' });
+  assert.equal((await author('PATCH', `/api/projects/${post.id}`, { title: post.title, summary: post.summary, category: 'games', ai: true })).status, 200);
+  assert.equal((await guest('GET', `/api/projects/${post.id}`)).body.project.aiByReaders, false);
+
+  // Only the writer (or an admin) deletes a note.
+  assert.equal((await raters[0]('DELETE', `${url}/${note.id}`)).status, 403);
+  assert.deepEqual((await writer('DELETE', `${url}/${note.id}`)).body.project.notes, []);
 });

@@ -22,7 +22,7 @@ import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
-import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, reportReasons } from '../src/social.js';
+import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
@@ -272,6 +272,7 @@ function projectView(project, meId) {
     demoBlocked: Boolean(project.demoBlocked),
     playtest: project.playtest?.open !== false || project.ownerId === meId ? playtestView(project, meId) : null,
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
+    ...notesView(project, meId),
     lastUpdateAt: project.lastUpdateAt || 0,
     updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', capsule: update.capsule || '', image: update.blocks?.length ? '' : update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
@@ -4067,6 +4068,97 @@ on('POST', '/api/reports', async ({ user, body }) => {
     mailer.send({ to: process.env.REPORTS_EMAIL, subject: `Жалоба: ${label}`, text: `Жалоба на ${kind} ${targetId}${projectId ? ` (проект ${projectId})` : ''}\nПричина: ${label}\n${report.note}\nОт: @${user.handle}\nВсего жалоб на это: ${reporters}${hidden ? ' — скрыто автоматически' : ''}` }).catch(() => {});
   }
   return { ok: true, hidden };
+});
+
+/* Reader notes (noteKinds in src/social.js): context readers add to a post, shown to everyone once readers who
+   do not depend on the note's writer find it helpful. Who wrote a note is never shown. */
+
+const NOTE_RATER_DAYS = Math.max(0, Number(process.env.NOTE_RATER_DAYS ?? 1));
+const NOTE_LIMIT = 30;
+const noteLimit = limiter(10, 24 * 3600 * 1000);
+const noteRateLimit = limiter(200, 3600 * 1000);
+
+// A rating counts only from someone who does not follow the note's writer (nor is followed by them), is not the
+// writer or the post's author, and whose account is older than a day: friends and fresh accounts cannot push a note.
+function noteRatings(project, note) {
+  const old = Date.now() - NOTE_RATER_DAYS * 864e5;
+  return Object.entries(note.ratings || {}).map(([userId, value]) => {
+    const rater = D.users[userId];
+    const independent = Boolean(rater) && userId !== note.userId && userId !== project.ownerId && !follows(userId, note.userId) && !follows(note.userId, userId) && (rater.createdAt || 0) <= old;
+    return { value, independent, fan: follows(userId, project.ownerId) };
+  });
+}
+
+const noteStatusOf = (project, note) => noteStatus(noteRatings(project, note));
+
+// Shown notes reach everyone; notes still being rated reach signed-in readers, so they can rate them; a note
+// rated not helpful stays visible only to its writer. The post carries «made with AI» when readers said so.
+function notesView(project, meId) {
+  const list = [];
+  for (const note of project.notes || []) {
+    const status = noteStatusOf(project, note);
+    const mine = Boolean(meId && note.userId === meId);
+    if (!(status === 'shown' || mine || (status === 'pending' && meId && !blockedEither(meId, note.userId)))) continue;
+    const ratings = Object.values(note.ratings || {});
+    list.push({ id: note.id, kind: note.kind, text: note.text, source: note.source || '', status, createdAt: note.createdAt, yes: ratings.filter(value => value === 'yes').length, no: ratings.filter(value => value === 'no').length, mine, rated: meId ? note.ratings?.[meId] || '' : '' });
+  }
+  const order = { shown: 0, pending: 1, hidden: 2 };
+  list.sort((left, right) => order[left.status] - order[right.status] || right.yes - left.yes || right.createdAt - left.createdAt);
+  return { notes: list, aiByReaders: !project.ai && list.some(note => note.kind === 'ai' && note.status === 'shown') };
+}
+
+function requireNote(project, id) {
+  return (project.notes || []).find(note => note.id === String(id)) || fail(404, 'Пометка не найдена');
+}
+
+on('POST', '/api/projects/:id/notes', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  if (project.ownerId === user.id) fail(400, 'К своему посту пометку не пишут: расскажи об этом в посте или обновлении');
+  const kind = noteKinds.some(([key]) => key === body.kind) ? body.kind : fail(400, 'Выбери, о чём пометка');
+  const text = cleanText(body.text, 500);
+  if (text.length < NOTE_TEXT_MIN) fail(400, 'Опиши подробнее: что не так и откуда это известно');
+  const source = body.source ? safeHttpUrl(body.source) || fail(400, 'Ссылка на источник должна начинаться с https://') : '';
+  project.notes ||= [];
+  if (project.notes.some(note => note.userId === user.id)) fail(409, 'У тебя уже есть пометка к этому посту: её можно удалить и написать заново');
+  if (project.notes.length >= NOTE_LIMIT) fail(409, 'К этому посту уже много пометок — оцени те, что есть');
+  if (!noteLimit(user.id)) fail(429, 'Слишком много пометок за день');
+  project.notes.push({ id: randomUUID().slice(0, 12), userId: user.id, kind, text, ...(source ? { source } : {}), ratings: {}, createdAt: Date.now() });
+  db.save();
+  return { project: projectView(project, user.id) };
+});
+
+// «Полезно» / «Не полезно», or '' to take the rating back. When a note first shows, the author of the post and the
+// note's writer hear about it.
+on('POST', '/api/projects/:id/notes/:nid/rate', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  const note = requireNote(project, params.nid);
+  if (note.userId === user.id) fail(400, 'Свою пометку не оценивают');
+  if (project.ownerId === user.id) fail(403, 'Автор поста не оценивает пометки к нему');
+  const value = ['yes', 'no', ''].includes(body.value) ? body.value : fail(400, 'Оценка — «Полезно» или «Не полезно»');
+  if (!noteRateLimit(user.id)) fail(429, 'Слишком много оценок подряд');
+  note.ratings ||= {};
+  if (value) note.ratings[user.id] = value; else delete note.ratings[user.id];
+  if (!note.shownAt && noteStatusOf(project, note) === 'shown') {
+    note.shownAt = Date.now();
+    notifier.notify(project.ownerId, { type: 'note', projectId: project.id, snippet: note.text, url: `/#/project/${project.id}` });
+    notifier.notify(note.userId, { type: 'note-shown', projectId: project.id, snippet: note.text, url: `/#/project/${project.id}` });
+  }
+  db.save();
+  return { project: projectView(project, user.id) };
+});
+
+on('DELETE', '/api/projects/:id/notes/:nid', async ({ user, params }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  const note = requireNote(project, params.nid);
+  if (note.userId !== user.id && !admin.isAdmin(user)) fail(403, 'Удалить пометку может только тот, кто её написал');
+  project.notes = project.notes.filter(item => item !== note);
+  db.save();
+  return { project: projectView(project, user.id) };
 });
 
 on('POST', '/api/users/:handle/block', async ({ user, params }) => {

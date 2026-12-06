@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -65,6 +65,8 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'fork': return `${who} делает свою версию «${title}»`;
     case 'message': return `${who}${quote || ': новое сообщение'}`;
     case 'accepted': return `Автор «${title}» отметил твой отчёт: помогло${quote}`;
+    case 'note': return `Читатели добавили контекст к «${title}»${quote}`;
+    case 'note-shown': return `Твою пометку к «${title}» сочли полезной — теперь её видят все${quote}`;
     case 'tasked': return `Автор «${title}» отдал твой отзыв ИИ в работу — выйдет в обновлении, получишь +50 искр${quote}`;
     case 'publisher': return `Издатель заметил «${title}»: людям интересно. Подай заявку в Steam — её посмотрят первой`;
     case 'views': return `«${title}» набрал ${bigNumber(item.snippet)} просмотров — посмотри статистику поста`;

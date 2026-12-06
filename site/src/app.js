@@ -8,7 +8,7 @@ import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAcc
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
-import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
+import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
@@ -307,13 +307,14 @@ function syncAll() {
 
 // A post that changed: its counts and buttons wherever it is on screen, the comments of the open post (the
 // comment being written stays) and its card when its words or pictures changed.
-const cardFields = ['title', 'summary', 'media', 'tags', 'links', 'stage', 'demo', 'video', 'category', 'ai', 'steam'];
+const cardFields = ['title', 'summary', 'media', 'tags', 'links', 'stage', 'demo', 'video', 'category', 'ai', 'aiByReaders', 'steam'];
 function patchProject(id, before = null) {
   const project = projectById(id);
   if (!project) return;
   if (before && cardFields.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(project[key] ?? null))) redrawCards(id);
   document.querySelectorAll?.(`[data-rail="${id}"]`).forEach(element => { element.innerHTML = railInner(project); });
   document.querySelectorAll?.(`[data-post-actions="${id}"]`).forEach(bar => { bar.outerHTML = postActionsHtml(project); });
+  patchNotes(id);
   patchComments(id);
 }
 
@@ -1638,7 +1639,7 @@ function gridTilesHtml(entries, counts = new Map()) {
     const still = gridStillHtml(project);
     // A tile with a picture is grey with a soft sheen until the picture arrives, then the picture fades in.
     // The kind and the title are there at once, so the grid reads before it has loaded.
-    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${escapeHtml(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}</small></span></button>`;
+    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${escapeHtml(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}${isAiPost(project) ? '<i class="ai-badge mini" aria-label="Сделано с ИИ">ИИ</i>' : ''}</small></span></button>`;
   }).join('');
 }
 
@@ -2888,7 +2889,7 @@ function mediaInner(project, reason = '') {
     : '';
   const from = slideFrom.has(project.id) ? slideFrom.get(project.id) : -1;
   const dots = count > 1 ? `<div class="slide-dots" role="img" aria-label="Слайд ${slide + 1} из ${count}">${Array.from({ length: count }, (_, index) => `<i class="${index === slide ? 'on' : index === from ? 'was' : ''}"></i>`).join('')}</div>` : '';
-  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${escapeHtml(project.title)}</button><p class="card-summary">${escapeHtml(project.summary)}</p>${cardUpdateHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
+  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] || isAiPost(project) ? `<span class="card-kinds">${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}${aiBadgeHtml(project)}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${escapeHtml(project.title)}</button><p class="card-summary">${escapeHtml(project.summary)}</p>${cardUpdateHtml(project)}${cardNoteHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
 }
 
 // The post's own call to action, right on the card: «Играть» for a demo that runs in the browser,
@@ -2928,9 +2929,14 @@ function visibleTags(project) {
 }
 
 // Feed design code "Cinema": facts and tags are one quiet line of text, not coloured pills.
+// «Читатели добавили контекст» on the card when a reader note shows on the post: a tap opens it.
+function cardNoteHtml(project) {
+  return (project.notes || []).some(note => note.status === 'shown') ? `<button class="card-note" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('users')}<span>Читатели добавили контекст</span></button>` : '';
+}
+
 function tagline(project) {
   const stage = labelOf(postStages, project.stage);
-  const parts = [project.ai ? 'Сделано с ИИ' : '', ...visibleTags(project)].filter(Boolean).slice(0, stage ? 3 : 4).map(escapeHtml);
+  const parts = visibleTags(project).slice(0, stage ? 3 : 4).map(escapeHtml);
   if (stage) parts.unshift(`<span class="stage">${escapeHtml(stage)}</span>`);
   return parts.length ? `<p class="card-tagline">${parts.join(' · ')}</p>` : '';
 }
@@ -6959,7 +6965,7 @@ function storeGalleryHtml(project) {
   const controls = count > 1
     ? `<button class="gallery-arrow prev" data-action="gallery" data-direction="-1" aria-label="Назад">${icon('chevronLeft')}</button><button class="gallery-arrow next" data-action="gallery" data-direction="1" aria-label="Дальше">${icon('chevronRight')}</button><div class="store-dots" aria-hidden="true">${Array.from({ length: count }, (_, index) => `<i class="${index ? '' : 'on'}"></i>`).join('')}</div>`
     : '';
-  return `<div class="store-media"><div class="store-gallery">${slidesHtml}</div>${controls}</div>`;
+  return `<div class="store-media"><div class="store-gallery">${slidesHtml}</div>${controls}${aiBadgeHtml(project, 'on-media')}</div>`;
 }
 
 // «$0.99», on sale «$4.99 −50%»: the price the Steam store shows, read when the post is made and every 12 hours.
@@ -7004,7 +7010,7 @@ function storeLinksHtml(project) {
 
 function storeFactsHtml(project) {
   const list = (options, keys) => (keys || []).map(key => labelOf(options, key)).filter(Boolean).join(', ');
-  const made = [...(project.ai ? ['ИИ'] : []), ...(project.madeWith || [])].join(', ');
+  const made = [...(isAiPost(project) ? ['ИИ'] : []), ...(project.madeWith || [])].join(', ');
   const seeking = list(postSeeking, project.seeking);
   return [
     ['flag', 'Стадия', labelOf(postStages, project.stage), ''],
@@ -7012,7 +7018,7 @@ function storeFactsHtml(project) {
     ['monitor', 'Платформы', list(postPlatforms, project.platforms), ''],
     ['gamepad', 'Режим игры', list(postPlayers, project.players), ''],
     ['users', 'Автор ищет', seeking ? `Ищет: ${seeking}` : '', ''],
-    [project.ai ? 'sparkle' : 'code', 'Сделано с', made ? `Сделано с ${made}` : '', '']
+    [isAiPost(project) ? 'sparkle' : 'code', 'Сделано с', made ? `Сделано с ${made}` : '', '']
   ].filter(([, , value]) => value);
 }
 
@@ -7027,7 +7033,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   freshProject(project.id);
@@ -9083,6 +9089,11 @@ document.addEventListener('click', async event => {
   else if (action === 'user-menu') openUserMenu(target.dataset.handle);
   else if (action === 'watch') toggleWatch(id, target);
   else if (action === 'report') openReport(target.dataset.kind, id || target.dataset.handle, target.dataset.project || '');
+  else if (action === 'note-add') openNoteForm(id);
+  else if (action === 'note-rate') rateNote(id, target.dataset.note, target.dataset.value);
+  else if (action === 'note-delete') deleteNote(id, target.dataset.note);
+  else if (action === 'notes-about') openNotesAbout();
+  else if (action === 'ai-info') openAiInfo(id);
   else if (action === 'block') toggleBlock(target.dataset.handle);
   else if (action === 'feed-prefs') openFeedPrefs();
   else if (action === 'pref-set') setPref(target.dataset.key, target.dataset.kind || '', id);
@@ -9806,6 +9817,18 @@ document.addEventListener('submit', async event => {
       hideReported(form.dataset.kind, form.dataset.id, form.dataset.project);
       closeDialog();
       toast('Спасибо. Жалоба у модераторов, автор не узнает, кто её отправил');
+    } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
+  } else if (form.id === 'note-form') {
+    if (!data.get('kind')) { formError(form, 'Выбери, о чём пометка'); return; }
+    if (value('text').length < NOTE_TEXT_MIN) { formError(form, 'Опиши подробнее: что не так и откуда это известно'); return; }
+    let source = value('source');
+    if (source && !/^https?:\/\//i.test(source)) source = `https://${source}`;
+    if (submit) submit.disabled = true;
+    try {
+      const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(form.dataset.id)}/notes`, { kind: data.get('kind'), text: value('text'), source });
+      replaceProject(project);
+      openProject(project.id);
+      toast('Пометка на проверке: её оценят другие читатели');
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'update-form') {
     if (!value('title')) { formError(form, 'Напиши, что нового'); return; }
@@ -13121,7 +13144,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell' };
+const noticeIcons = { 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -14174,6 +14197,7 @@ function openPostMenu(id) {
     online && !mine ? menuItem('repost', 'repost', repostedList().includes(id) ? 'Убрать репост' : 'Репост к себе', `data-id="${pid}"`) : '',
     menuItem('copy-link', 'link', 'Скопировать ссылку', `data-id="${pid}"`),
     menuItem('feed-prefs', 'gear', 'Настроить ленту'),
+    online && !mine && !(project.notes || []).some(note => note.mine) ? menuItem('note-add', 'pen', 'Добавить пометку', `data-id="${pid}"`) : '',
     online && !mine ? menuItem('report', 'flag', 'Пожаловаться', `data-kind="project" data-id="${pid}"`, true) : '',
     online && !mine ? menuItem('block', 'ban', blockedList().includes(project.handle) ? `Разблокировать @${handle}` : `Заблокировать @${handle}`, `data-handle="${handle}"`, true) : ''
   ].join('');
@@ -14273,6 +14297,106 @@ function hideReported(kind, id, projectId) {
     hiddenLocally.add(`c:${id}`);
     if (projectId) rerenderComments(projectId);
   }
+}
+
+/* Reader notes, after X's Community Notes (noteKinds and noteStatus in social.js): readers add context to a post,
+   others rate it «Полезно» or «Не полезно», and it shows to everyone once readers who do not depend on its
+   writer agree. The post stays; who wrote a note is never shown. */
+
+const noteKindOf = key => noteKinds.find(([kind]) => kind === key) || noteKinds[noteKinds.length - 1];
+const noteStatusNames = { shown: 'видят все', pending: 'на проверке', hidden: 'сочли неполезной, видишь только ты' };
+
+function noteCardHtml(project, note) {
+  const pid = escapeHtml(project.id);
+  const nid = escapeHtml(note.id);
+  const host = note.source ? linkHost(note.source) : '';
+  const source = host ? externalLink(note.source, 'note-source', `${icon('link')}<span>${escapeHtml(host)}</span>`) : '';
+  const canRate = online && me && !note.mine && !isMine(project.handle);
+  const rate = canRate ? `<div class="note-rate"><span>Полезно?</span>${[['yes', 'Да'], ['no', 'Нет']].map(([value, word]) => `<button class="${note.rated === value ? 'on' : ''}" aria-pressed="${note.rated === value}" data-action="note-rate" data-id="${pid}" data-note="${nid}" data-value="${value}">${word}</button>`).join('')}</div>` : '';
+  const own = note.mine ? `<div class="note-own"><span>Твоя пометка · ${noteStatusNames[note.status]}</span><button class="text-link" data-action="note-delete" data-id="${pid}" data-note="${nid}">${icon('trash')}<span>Удалить</span></button></div>` : '';
+  return `<div class="rnote is-${escapeHtml(note.status)}"><span class="note-kind">${escapeHtml(noteKindOf(note.kind)[1])}</span><p class="note-text">${escapeHtml(note.text)}</p>${source}${rate}${own}</div>`;
+}
+
+// Under the post's description: the notes everyone sees, your own note, and the ones still being rated —
+// folded, so a post is not buried under them. `open` keeps the fold open when the block is drawn again.
+function notesHtml(project, open = false) {
+  const pid = escapeHtml(project.id);
+  const notes = project.notes || [];
+  const shown = notes.filter(note => note.status === 'shown');
+  const own = notes.find(note => note.mine && note.status !== 'shown');
+  const pending = notes.filter(note => note.status === 'pending' && !note.mine);
+  if (!shown.length && !own && !pending.length) return `<div data-notes="${pid}" hidden></div>`;
+  const about = `<button class="text-link" data-action="notes-about">${icon('question')}<span>Как это работает</span></button>`;
+  const mine = isMine(project.handle);
+  const head = shown.length ? `<div class="notes-shown"><b class="notes-head">${icon('users')} Читатели добавили контекст</b>${shown.map(note => noteCardHtml(project, note)).join('')}<p class="notes-fine">${mine ? 'Пометку к твоему посту сочли полезной читатели с разными взглядами. Если что-то изменилось, поправь пост — пометку оценят заново.' : 'Пометку написали читатели, и её сочли полезной люди с разными взглядами.'} ${about}</p></div>` : '';
+  const pendingHtml = pending.length ? `<details class="notes-pending"${open ? ' open' : ''}><summary>${icon('flag')}<span>${mine ? 'Читатели проверяют пометки к посту' : 'Пометки на проверке — оцени'} · ${pending.length}</span>${icon('chevronDown')}</summary>${pending.map(note => noteCardHtml(project, note)).join('')}<p class="notes-fine">Пометку увидят все, когда её сочтут полезной читатели, которые обычно не соглашаются друг с другом. ${shown.length ? '' : about}</p></details>` : '';
+  return `<section class="notes" data-notes="${pid}">${head}${own ? noteCardHtml(project, own) : ''}${pendingHtml}</section>`;
+}
+
+function patchNotes(id) {
+  const project = projectById(id);
+  if (!project) return;
+  document.querySelectorAll?.(`[data-notes="${id}"]`).forEach(element => { element.outerHTML = notesHtml(project, Boolean(element.querySelector?.('details')?.open)); });
+}
+
+function openNoteForm(id) {
+  const project = projectById(id);
+  if (!project || needLogin('Чтобы добавить пометку, войди в аккаунт')) return;
+  if (isMine(project.handle)) { toast('К своему посту пометку не пишут: расскажи об этом в посте или обновлении'); return; }
+  if ((project.notes || []).some(note => note.mine)) { toast('У тебя уже есть пометка к этому посту'); openProject(id); return; }
+  const kinds = noteKinds.map(([key, label, hint]) => `<label class="report-reason note-reason"><input type="radio" name="kind" value="${key}"><span><b>${label}</b><small>${hint}</small></span></label>`).join('');
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Добавить пометку</h2><p class="hub-hint">К посту «${escapeHtml(project.title)}». Её увидят все, когда пометку сочтут полезной читатели с разными взглядами. Кто её написал, не узнает никто.</p><form id="note-form" class="form" data-id="${escapeHtml(project.id)}"><div class="report-reasons">${kinds}</div><textarea class="field" name="text" rows="4" maxlength="500" placeholder="Что не так и откуда это известно. Спокойно и по фактам" aria-label="Текст пометки"></textarea><input class="field" name="source" maxlength="500" inputmode="url" placeholder="Ссылка на источник · необязательно" aria-label="Ссылка на источник" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon('send')} Отправить на проверку</button><p class="fine">Пост не удаляется. Если автор не указал ИИ, а читатели согласились с пометкой «Сделано с ИИ», у поста появится значок ИИ.</p></form></div>`, { kind: 'note-form', id });
+}
+
+async function rateNote(projectId, noteId, value) {
+  if (needLogin('Чтобы оценивать пометки, войди в аккаунт')) return;
+  const before = projectById(projectId);
+  const note = before?.notes?.find(item => item.id === noteId);
+  if (!note) return;
+  try {
+    const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}/rate`, { value: note.rated === value ? '' : value });
+    replaceProject(project);
+    patchProject(projectId, before);
+    if (note.status !== 'shown' && project.notes?.find(item => item.id === noteId)?.status === 'shown') toast('Пометку сочли полезной — теперь её видят все');
+  } catch (error) { toast(error.message); }
+}
+
+async function deleteNote(projectId, noteId) {
+  if (!askConfirm('Удалить пометку? Оценки к ней тоже пропадут.')) return;
+  const before = projectById(projectId);
+  try {
+    const { project } = await apiCall('DELETE', `/api/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`);
+    replaceProject(project);
+    patchProject(projectId, before);
+    toast('Пометка удалена');
+  } catch (error) { toast(error.message); }
+}
+
+function openNotesAbout() {
+  openLayer(`<div class="crop notes-about"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Пометки читателей</b><span></span></div><p>Читатели добавляют к посту контекст: сделано с ИИ, хотя автор этого не указал; работа чужая; скриншоты или описание не совпадают с тем, что есть на самом деле.</p><p>Другие читатели оценивают пометку: «Полезно» или «Не полезно». Её видят все, только когда полезной её сочли люди, которые не подписаны на автора пометки и друг на друга. Если оценивали подписчики автора поста, с пометкой должен согласиться и кто-то из них. Голоса друзей и аккаунтов, созданных вчера, не считаются.</p><p>Оценки считаются заново с каждым голосом: пометка может появиться и пропасть. Пост при этом не удаляется, а кто написал пометку, не видит никто.</p></div>`, 'notes-about');
+}
+
+/* The «ИИ» square: on a post its author marked as made with AI, or that readers noted so. A tap explains. */
+
+const isAiPost = project => Boolean(project?.ai || project?.aiByReaders);
+
+function aiBadgeHtml(project, extra = '') {
+  return isAiPost(project) ? `<button class="ai-badge ${extra}" data-action="ai-info" data-id="${escapeHtml(project.id)}" aria-label="Сделано с помощью ИИ — подробнее">ИИ</button>` : '';
+}
+
+function openAiInfo(id) {
+  const project = projectById(id);
+  if (!project) return;
+  const tools = (project.madeWith || []).filter(Boolean);
+  const note = project.ai ? null : (project.notes || []).find(item => item.kind === 'ai' && item.status === 'shown');
+  const mine = isMine(project.handle);
+  const who = project.ai
+    ? 'Автор указал, что в работе есть то, что создал генеративный ИИ: код, картинки, текст, музыка или голос.'
+    : 'Автор этого не указал. Пометку добавили читатели, и её сочли полезной люди с разными взглядами.';
+  const host = note?.source ? linkHost(note.source) : '';
+  const noteHtml = note ? `<div class="rnote is-shown"><span class="note-kind">Пометка читателей</span><p class="note-text">${escapeHtml(note.text)}</p>${host ? externalLink(note.source, 'note-source', `${icon('link')}<span>${escapeHtml(host)}</span>`) : ''}</div>` : '';
+  const owner = mine && !project.ai ? '<p class="hub-hint">Если ИИ правда был, включи «Сделано с помощью ИИ» в посте. Если пометка ошибочна, её оценят заново: она пропадёт, когда читатели перестанут считать её полезной.</p>' : '';
+  openLayer(`<div class="crop ai-info"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Сделано с ИИ</b><span></span></div><div class="ai-info-hero"><span class="ai-badge big" aria-hidden="true">ИИ</span><h3>Сделано с помощью генеративного ИИ</h3><p>${who}</p></div>${tools.length ? `<p class="ai-info-tools"><b>Чем сделано:</b> ${tools.map(escapeHtml).join(', ')}</p>` : ''}${noteHtml}${owner}<p class="hub-hint">Значок не оценка проекта: он честно показывает, как сделана работа.</p></div>`, 'ai-info');
 }
 
 async function toggleBlock(handle) {
