@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 // runs the AI's loop itself, the model reached through the dotop cloud. Here the page is Node with the browser's
 // storage stood in for, against the real server and a stand-in model.
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = 5940 + Math.floor(Math.random() * 40);
+const port = 6100 + Math.floor(Math.random() * 40); // apart from the other suites (mcp, triage: 5920–5979)
 const base = `http://127.0.0.1:${port}`;
 
 // IndexedDB as far as phone.js uses it: stores of records by key, ranges of keys, transactions that complete.

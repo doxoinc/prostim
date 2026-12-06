@@ -5215,7 +5215,8 @@ on('POST', '/api/workspaces/:id/remove', async ({ user, params, body }) => {
   delete D.workspaces[workspace.id];
   db.save();
   if (device) notifyDevice(device);
-  return { ok: true, tasks: tasks.length, files: files.length, deletedFiles: deleteFiles };
+  // A phone deletes the files of a project it forgets: they live only in its browser.
+  return { ok: true, tasks: tasks.length, files: files.length, deletedFiles: deleteFiles || (gone && device?.platform === 'phone') };
 });
 
 /* Device agent protocol */

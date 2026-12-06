@@ -122,6 +122,8 @@ function drawStatus() {
     alert.querySelector('span').textContent = state.status !== 'error' ? '' : state.crashed ? t(state.error) : `${t('Linux не запустился')}: ${t(state.error)}`;
   }
   for (const id of Object.keys(TOOLS)) drawTab(id);
+  // A card waiting for Linux to start says how far the start is.
+  for (const id of AGENTS) if (flows[id].phase === 'start' && flows[id].step === 'busy' && state.status === 'loading' && state.step) flows[id].text = `${t('Запускаю Linux')} · ${state.step}`;
   for (const id of AGENTS) drawEngine(id);
 }
 
@@ -185,19 +187,55 @@ if [ ! -x "$home/bin/codex" ]; then
   fi
   tmp="$home.part"
   rm -rf "$tmp" && mkdir -p "$tmp"
-  tar -xzf "$tgz" -C "$tmp" --strip-components=3 package/vendor/aarch64-unknown-linux-musl || { rm -rf "$tmp" "$tgz"; echo "dotop: the download was broken, try again" >&2; exit 127; }
+  # Voice (a microphone through GStreamer, 53 MB) is left out: this Linux has no microphone.
+  tar -xzf "$tgz" -C "$tmp" --strip-components=3 --exclude=package/vendor/aarch64-unknown-linux-musl/codex-resources/voice package/vendor/aarch64-unknown-linux-musl || { rm -rf "$tmp" "$tgz"; echo "dotop: the download was broken, try again" >&2; exit 127; }
   [ -x "$tmp/bin/codex" ] || { rm -rf "$tmp" "$tgz"; echo "dotop: the download did not finish, try again" >&2; exit 127; }
+  printf '%s\\n' "\${ver%-linux-arm64}" > "$tmp/version"
   rm -rf "$home" && mv "$tmp" "$home" && rm -f "$tgz"
   echo "dotop: Codex $ver is ready" >&2
 fi
 PATH="$home/codex-path:$PATH" exec "$home/bin/codex" "$@"
 `;
 
-// Whether Claude Code and Codex are installed and signed in, one line each: «claude <version|-> <1|0>».
-// It never installs anything: a program that is not there yet is «-».
-const ENGINES_SCRIPT = `c="$HOME/.local/bin/claude"; x="$HOME/.local/share/codex/bin/codex"
-if [ -x "$c" ]; then v=$("$c" --version 2>/dev/null | head -n 1 | cut -d ' ' -f 1); s=$("$c" auth status 2>/dev/null | tr -d ' \\n'); case "$s" in *'"loggedIn":true'*) l=1 ;; *) l=0 ;; esac; echo "claude \${v:--} $l"; else echo "claude - 0"; fi
-if [ -x "$x" ]; then v=$("$x" --version 2>/dev/null | awk '{print $NF}'); s=$("$x" login status 2>&1); case "$s" in *[Nn]'ot logged in'*) l=0 ;; *[Ll]'ogged in'*) l=1 ;; *) l=0 ;; esac; echo "codex \${v:--} $l"; else echo "codex - 0"; fi`;
+// Whether Claude Code and Codex are installed and signed in, one line each: «claude <version|?|-> <1|0>».
+// It reads files and starts neither program: Claude Code is a 400 MB program, and starting it only to ask took
+// tens of seconds on an iPhone and some 300 MB of the tab's memory. Installed: the program is on the disk (the
+// version is the name of the file Claude Code's ~/.local/bin/claude links to, and the file Codex's shim writes);
+// signed in: the sign-in the program keeps (~/.claude/.credentials.json or a Console key in ~/.claude.json;
+// ~/.codex/auth.json), only looked for, never read out. Never installs anything: a program not there yet is «-».
+export const ENGINES_SCRIPT = `c="$HOME/.local/bin/claude"; x="$HOME/.local/share/codex"
+if [ -x "$c" ] && ! head -n 2 "$c" 2>/dev/null | grep -q '^# kw-shim'; then
+  v=$(basename "$(readlink -f "$c")"); case "$v" in [0-9]*.[0-9]*) ;; *) v='?' ;; esac
+  l=0; grep -qs '"refreshToken"' "$HOME/.claude/.credentials.json" && l=1; grep -qsE '"primaryApiKey": *"[^"]' "$HOME/.claude.json" && l=1
+  echo "claude $v $l"
+else echo "claude - 0"; fi
+if [ -x "$x/bin/codex" ]; then
+  v=$(cat "$x/version" 2>/dev/null)
+  [ -n "$v" ] || { v=$("$x/bin/codex" --version 2>/dev/null | awk '{print $NF}'); [ -n "$v" ] && printf '%s\\n' "$v" > "$x/version"; }
+  l=0; grep -qsE '"refresh_token"|"OPENAI_API_KEY": *"[^"]' "$HOME/.codex/auth.json" && l=1
+  echo "codex \${v:-?} $l"
+else echo "codex - 0"; fi`;
+// What the program itself says about its sign-in, when the files say no right after a sign-in (a program may
+// keep it elsewhere one day): slow, so only then.
+const SIGNED_IN_SCRIPT = {
+  claude: `"$HOME/.local/bin/claude" auth status 2>/dev/null | tr -d ' \\n' | grep -q '"loggedIn":true'`,
+  codex: `s=$("$HOME/.local/share/codex/bin/codex" login status 2>&1); case "$s" in *[Nn]'ot logged in'*) exit 1 ;; *[Ll]'ogged in'*) exit 0 ;; *) exit 1 ;; esac`
+};
+
+// The file cache of the Linux, kept small on phones and tablets. Memory the Linux has once used stays with the
+// tab even after Linux frees it (a WebAssembly memory does not give pages back), and Safari closes a tab that
+// takes too much; files read or written once (a download, an unpacked archive) would fill all of it. Freed
+// cache is used again first, so the tab stops growing. Measured on the Codex install at 1024 MB: the tab grew
+// by 690 MB without it, by 130 MB with it. Runs as root (dropping the cache needs it); $1 is the limit in KiB
+// of cache that no program has mapped.
+const CACHE_KEEPER = `limit=$1
+while :; do
+  c=0 s=0 m=0
+  while read -r k v _; do case $k in Cached:) c=$v ;; Shmem:) s=$v ;; Mapped:) m=$v ;; esac; done < /proc/meminfo
+  if [ $((c - s - m)) -gt "$limit" ]; then sync; echo 1 > /proc/sys/vm/drop_caches; fi
+  sleep 1
+done`;
+const KEEPER_LIMIT_KIB = 96 * 1024;
 
 // Models a task can ask Claude Code for: its aliases always mean the newest model of each kind.
 const CLAUDE_MODELS = [
@@ -230,15 +268,39 @@ function saveEngines(found) {
   localStorage.setItem(LINUX_ENGINES_KEY, JSON.stringify(all));
   if (before !== JSON.stringify({ ...found, at: 0 })) dispatchEvent(new CustomEvent('dotop-linux-engines'));
 }
-export async function checkEngines() {
+// One look at a time: the screen, the agent of this phone and a sign-in that ended may all ask at once.
+// `fresh`: a look that starts after now, not one already under way.
+let checking = null;
+// Agents whose program said it is signed in when its files did not (programSignedIn).
+const signedByProgram = new Set();
+export async function checkEngines(fresh = false) {
   if (!vm || state.status !== 'running' || !bootedFor) return linuxEngines(options.accountId);
+  if (fresh && checking) await checking.catch(() => {});
+  checking ||= lookAtEngines().finally(() => { checking = null; });
+  return checking;
+}
+// Asks the program itself whether it is signed in (slow: it starts the program).
+async function programSignedIn(id) {
+  const result = await vm?.exec('sh', ['-c', SIGNED_IN_SCRIPT[id]], { timeout: 60000, env: ENV }).catch(() => null);
+  return result?.exitCode === 0;
+}
+// ENGINES_SCRIPT's lines («claude 2.1.337 1», «codex - 0»): what is installed, its version, whether it is signed in.
+// `trusted` holds the programs that said they are signed in although their files did not show it.
+export function readEngines(stdout, trusted = new Set()) {
+  const found = {};
+  for (const line of String(stdout || '').split('\n')) {
+    const [name, version, signed] = line.trim().split(' ');
+    if (name !== 'claude' && name !== 'codex') continue;
+    const installed = Boolean(version) && version !== '-';
+    found[name] = { installed, version: installed && version !== '?' ? version : '', signedIn: installed && (signed === '1' || trusted.has(name)) };
+  }
+  return found;
+}
+
+async function lookAtEngines() {
   try {
     const { stdout } = await vm.exec('sh', ['-c', ENGINES_SCRIPT], { timeout: 60000 });
-    const found = { at: Date.now() };
-    for (const line of stdout.split('\n')) {
-      const [name, version, signed] = line.trim().split(' ');
-      if (name === 'claude' || name === 'codex') found[name] = { installed: version !== '-', version: version === '-' ? '' : version, signedIn: signed === '1' };
-    }
+    const found = { at: Date.now(), ...readEngines(stdout, signedByProgram) };
     if (found.claude?.signedIn) Object.assign(found.claude, { models: CLAUDE_MODELS, efforts: EFFORTS });
     if (found.codex?.signedIn) {
       const cache = await vm.exec('sh', ['-c', 'cat "$HOME/.codex/models_cache.json" 2>/dev/null'], { timeout: 30000 }).catch(() => null);
@@ -432,21 +494,28 @@ async function connect(id) {
   try {
     const machine = await ensureLinux();
     started = true;
+    setFlow(id, { text: t(`Проверяю ${tool.title}…`) });
     let status = (await checkEngines())?.[id];
     if (!status?.signedIn && !flow.cancelled) {
       setFlow(id, { text: t('Проверяю интернет в Linux…') });
       await checkNetwork(machine, id);
     }
     if (!status?.installed && !flow.cancelled) {
-      setFlow(id, { text: t(`Скачиваю ${tool.title}…`), phase: 'download' });
-      await install(id);
-      status = (await checkEngines())?.[id];
+      await oneDownloadAtATime(id, async () => {
+        setFlow(id, { text: t(`Скачиваю ${tool.title}…`), phase: 'download' });
+        await install(id);
+      });
+      if (flow.cancelled) throw new Error('cancelled');
+      status = (await checkEngines(true))?.[id];
       if (!status?.installed) throw new Error(t(`${tool.title} не скачался — попробуй ещё раз`));
     }
     if (!status.signedIn && !flow.cancelled) {
       setFlow(id, { text: t('Открываю вход…'), phase: 'signin' });
       const ended = await signIn(id);
-      status = (await checkEngines())?.[id];
+      setFlow(id, { step: 'busy', text: t('Проверяю вход…') });
+      status = (await checkEngines(true))?.[id];
+      // The files say no: the program itself has the last word (slow, so only now).
+      if (!status?.signedIn && !flow.cancelled && await programSignedIn(id)) { signedByProgram.add(id); status = (await checkEngines(true))?.[id]; }
       if (!status?.signedIn && !flow.cancelled) throw new Error(ended ? `${t('Вход не завершился')}: ${ended}` : t('Вход не завершился — попробуй ещё раз'));
     }
     setFlow(id, { step: 'idle' });
@@ -462,6 +531,23 @@ async function connect(id) {
     drawEngine(id);
     markAlive();
     keepAwake();
+  }
+}
+
+// One download at a time: two at once take twice the memory and disk writes of a phone. The second waits,
+// saying for what.
+let downloadTurn = Promise.resolve();
+async function oneDownloadAtATime(id, work) {
+  const previous = downloadTurn;
+  let done;
+  downloadTurn = new Promise(resolve => { done = resolve; });
+  try {
+    const other = AGENTS.find(name => name !== id && flows[name].phase === 'download');
+    if (other) setFlow(id, { text: t(`Жду, пока скачается ${TOOLS[other].title}…`) });
+    await previous;
+    if (!flows[id].cancelled) await work();
+  } finally {
+    done();
   }
 }
 
@@ -540,7 +626,8 @@ async function logout(id) {
     await ensureLinux();
     await vm.exec('bash', ['-lc', TOOLS[id].logout], { timeout: 60000, env: ENV });
   } catch {}
-  await checkEngines();
+  signedByProgram.delete(id);
+  await checkEngines(true);
   setFlow(id, { step: 'idle' });
 }
 
@@ -635,7 +722,7 @@ async function onClick(event) {
   else if (action === 'open-link') { const link = sessions.get(active)?.link; if (link) window.open(link, '_blank', 'noopener'); }
   else if (action === 'copy-link') copyText(sessions.get(active)?.link, 'Ссылка скопирована');
   else if (action === 'copy-code') copyText(sessions.get(active)?.code, 'Код скопирован');
-  else if (action === 'restart') { await stopLinux(); await startLinux(); }
+  else if (action === 'restart') { await stopLinux({ again: true }); await startLinux(); }
   else if (action === 'stop') await stopLinux();
   else if (action === 'wipe') await wipeLinux();
 }
@@ -679,7 +766,7 @@ function drawUsage() {
   navigator.storage.estimate().then(({ usage }) => {
     if (!usage) return;
     const gb = usage / 1073741824;
-    line.textContent = `${t('Занято в браузере')}: ${gb >= 1 ? `${gb.toFixed(1)} ${t('ГБ')}` : `${Math.round(usage / 1048576)} ${t('МБ')}`}`;
+    line.textContent = `${t('Диск Linux и файлы в браузере')}: ${gb >= 1 ? `${gb.toFixed(1)} ${t('ГБ')}` : `${Math.round(usage / 1048576)} ${t('МБ')}`}`;
     line.hidden = false;
   }).catch(() => {});
 }
@@ -757,6 +844,8 @@ function write(text, tone = '2', id = 'shell') {
 
 function send(data) {
   const session = sessions.get(active);
+  // A switched-off Linux: Enter starts it again (the terminal says so), other keys have nowhere to go.
+  if (data && !vm && !booting && /[\r\n]/.test(data) && (state.status === 'off' || state.status === 'error')) { startLinux().catch(() => {}); return; }
   if (!data || !session?.pty) return;
   if (ctrl && data.length === 1) {
     const code = data.toUpperCase().charCodeAt(0);
@@ -959,6 +1048,7 @@ async function boot() {
     await machine.exec('sh', ['-c', 'mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"'], { input: CODEX_SHIM, timeout: SHELL_TIMEOUT });
     setState({ status: 'running', step: '' });
     markAlive();
+    keepCacheSmall(machine);
     checkEngines();
     // What the layer shows or was asked to start while Linux was loading.
     if (layer && !layer.hidden && view === 'terminal' && active === 'shell') openSession('shell').catch(error => write(error.message, '31'));
@@ -974,6 +1064,12 @@ async function boot() {
     if (/другой вкладке/.test(message)) releaseLock = null;
     setState({ status: 'error', crashed: false, error: message });
   }
+}
+
+// On a phone or a tablet the file cache stays small for as long as the Linux runs (CACHE_KEEPER).
+function keepCacheSmall(machine) {
+  if (!isPhone()) return;
+  machine.exec('sh', ['-c', CACHE_KEEPER, 'keeper', String(KEEPER_LIMIT_KIB)], { user: 'root', timeout: SHELL_TIMEOUT }).catch(() => {});
 }
 
 // Claude Code or Codex in its tab: its own terminal session, so whatever the shell holds does not matter.
@@ -1010,14 +1106,14 @@ async function openSession(id) {
       if (id === 'shell') { const again = session.term?.onData(() => { again.dispose(); if (vm && !session.pty) openSession('shell').catch(error => write(error.message, '31')); }); }
       drawTab(id);
       // A sign-in may have happened: the dotop agent learns what it can run now.
-      checkEngines();
+      checkEngines(true);
     });
   } finally {
     session.opening = false;
   }
 }
 
-export async function stopLinux() {
+export async function stopLinux({ again = false } = {}) {
   const running = vm;
   vm = null;
   for (const session of sessions.values()) { session.pty = null; session.pendingLaunch = false; }
@@ -1026,7 +1122,7 @@ export async function stopLinux() {
     setState({ status: 'loading', step: t('Сохраняю диск…') });
     await running.sync().catch(() => {});
     try { running.stop(); } catch {}
-    write(t('Linux выключен.'));
+    write(again ? t('Linux выключен.') : t('Linux выключен. Нажми Enter, чтобы включить.'));
   }
   clearAlive();
   releaseLock?.();

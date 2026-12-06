@@ -121,7 +121,7 @@ const out = event => process.stdout.write(JSON.stringify(event) + '\\n');
 `;
 
 test('Claude Code gets dotop\'s tools as the MCP server «dotop»: players\' comments, an update published from the call, nothing to write in «Анализ»', async () => {
-  const port = 5940 + Math.floor(Math.random() * 40);
+  const port = 6140 + Math.floor(Math.random() * 40); // apart from triage (5920–5959) and phone (6100–6139)
   const base = `http://127.0.0.1:${port}`;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-mcp-data-'));
   const home = await mkdtemp(path.join(os.tmpdir(), 'dotop-mcp-home-'));

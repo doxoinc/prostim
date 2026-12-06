@@ -151,3 +151,46 @@ test('a phone gets no more than 1024 MB of Linux memory, even when 2048 was chos
     localStorage.removeItem('dotop-linux-memory');
   }
 });
+
+// The check of Claude Code and Codex reads files only (linux.js, ENGINES_SCRIPT): starting the 400 MB programs took
+// tens of seconds on an iPhone. Here it runs in a real shell on a made-up home folder.
+test('engines: found by their files, the image shim and empty keys do not count', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'engines-'));
+  const look = async () => linux.readEngines((await run('sh', ['-c', linux.ENGINES_SCRIPT], { env: { ...process.env, HOME: home } })).stdout);
+  try {
+    assert.deepEqual(await look(), { claude: { installed: false, version: '', signedIn: false }, codex: { installed: false, version: '', signedIn: false } });
+    // The image's shim at ~/.local/bin/claude is not Claude Code yet: it downloads it on the first start.
+    await mkdir(path.join(home, '.local/bin'), { recursive: true });
+    await writeFile(path.join(home, '.local/bin/claude'), '#!/bin/sh\n# kw-shim 3\nexit 1\n', { mode: 0o755 });
+    assert.equal((await look()).claude.installed, false);
+    // Installed Claude Code: a link to versions/<version>; a Console key with no value is no sign-in.
+    await mkdir(path.join(home, '.local/share/claude/versions'), { recursive: true });
+    await writeFile(path.join(home, '.local/share/claude/versions/2.1.337'), '#!/bin/sh\n', { mode: 0o755 });
+    await rm(path.join(home, '.local/bin/claude'));
+    await run('ln', ['-s', path.join(home, '.local/share/claude/versions/2.1.337'), path.join(home, '.local/bin/claude')]);
+    await writeFile(path.join(home, '.claude.json'), '{ "primaryApiKey": "" }');
+    assert.deepEqual((await look()).claude, { installed: true, version: '2.1.337', signedIn: false });
+    await mkdir(path.join(home, '.claude'));
+    await writeFile(path.join(home, '.claude/.credentials.json'), '{"claudeAiOauth":{"accessToken":"x","refreshToken":"y"}}');
+    assert.equal((await look()).claude.signedIn, true);
+    // Codex without its version file asks the program once and keeps the answer.
+    await mkdir(path.join(home, '.local/share/codex/bin'), { recursive: true });
+    await writeFile(path.join(home, '.local/share/codex/bin/codex'), '#!/bin/sh\necho "codex-cli 0.174.0"\n', { mode: 0o755 });
+    assert.deepEqual((await look()).codex, { installed: true, version: '0.174.0', signedIn: false });
+    assert.equal((await readFile(path.join(home, '.local/share/codex/version'), 'utf8')).trim(), '0.174.0');
+    await mkdir(path.join(home, '.codex'));
+    await writeFile(path.join(home, '.codex/auth.json'), '{ "OPENAI_API_KEY": null, "tokens": { "refresh_token": "z" } }');
+    assert.equal((await look()).codex.signedIn, true);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('engines: a program that said it is signed in counts until its files show it', () => {
+  assert.deepEqual(linux.readEngines('claude 2.1.337 0\ncodex - 0\n', new Set(['claude', 'codex'])), {
+    claude: { installed: true, version: '2.1.337', signedIn: true },
+    codex: { installed: false, version: '', signedIn: false }
+  });
+  assert.deepEqual(linux.readEngines('claude ? 1\n'), { claude: { installed: true, version: '', signedIn: true } });
+  assert.deepEqual(linux.readEngines(''), {});
+});

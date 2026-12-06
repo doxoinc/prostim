@@ -193,9 +193,11 @@ const phoneWorkspace = key => phone.workspaces.find(item => item.key === key) ||
 
 async function phoneCreate(command) {
   const title = String(command.title || command.name || 'Проект').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Проект';
-  const base = String(command.name || title).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|-+$/g, '').slice(0, 48) || 'project';
+  // A phone project has no folder on a disk, so it keeps the name the person typed («Тест Linux»), not the
+  // Latin folder name the site makes for computers («Test-Linux»).
+  const base = title.replace(/[\\/\p{Cc}]+/gu, ' ').trim().slice(0, 60) || 'Проект';
   let name = base;
-  for (let index = 2; phone.workspaces.some(item => item.name === name); index += 1) name = `${base}-${index}`;
+  for (let index = 2; phone.workspaces.some(item => item.name === name); index += 1) name = `${base} ${index}`;
   const key = [...(globalThis.crypto?.getRandomValues?.(new Uint8Array(8)) || [])].map(byte => byte.toString(16).padStart(2, '0')).join('') || Date.now().toString(16);
   phone.workspaces.push({ key, name, createdAt: Date.now() });
   await phoneSaveWorkspaces();
@@ -234,7 +236,7 @@ function phoneLinuxEngines() {
   try { saved = JSON.parse(phoneStore()?.getItem('dotop-linux-engines') || '{}')[phone.owner] || null; } catch {}
   return PHONE_LINUX_ENGINES.filter(([id]) => saved?.[id]?.installed).map(([id, title]) => {
     const item = saved[id];
-    return { id, label: `${title} · Linux`, version: String(item.version || ''), ok: Boolean(item.signedIn), note: item.signedIn ? '' : `Войди в ${title}: «Этот телефон» → «Подключить Claude Code или Codex»`, ...(item.signedIn ? { models: Array.isArray(item.models) ? item.models : [], model: '', effort: '', efforts: Array.isArray(item.efforts) ? item.efforts : [] } : {}) };
+    return { id, label: `${title} · Linux`, version: String(item.version || ''), ok: Boolean(item.signedIn), note: item.signedIn ? '' : `Войди в ${title} в Linux этого телефона`, ...(item.signedIn ? { models: Array.isArray(item.models) ? item.models : [], model: '', effort: '', efforts: Array.isArray(item.efforts) ? item.efforts : [] } : {}) };
   });
 }
 
