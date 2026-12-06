@@ -172,7 +172,7 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     assert.equal(chat.length, 3);
     assert.equal(chat[0].auth, 'Bearer local-secret');
     assert.equal(chat[0].body.model, 'mock-coder');
-    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file'], 'no commands in the «Правки» mode');
+    assert.deepEqual(chat[0].body.tools.map(item => item.function.name), ['list_files', 'read_file', 'search', 'write_file', 'edit_file', 'task'], 'no commands in the «Правки» mode');
     assert.match(chat[0].body.messages[0].content, /\.prostim\/update\.json/, 'the model is told how to publish an update');
     assert.match(chat[0].body.messages[0].content, /«Прыгалка»/, 'and which post the folder belongs to');
     assert.equal(chat[1].body.messages.at(-1).role, 'tool');

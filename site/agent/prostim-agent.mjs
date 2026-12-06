@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.20.0';
+const VERSION = '0.21.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -263,11 +263,12 @@ async function claudeSetup(bin, version) {
   const settings = await readJson(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json'));
   if (!claudeFlags.has(`${bin}@${version}`)) {
     const usage = await run(bin, ['--help'], { timeout: 15000 });
-    claudeFlags.set(`${bin}@${version}`, /--effort\b/.test(usage.stdout + usage.stderr));
+    const text = usage.stdout + usage.stderr;
+    claudeFlags.set(`${bin}@${version}`, { effort: /--effort\b/.test(text), partial: /--include-partial-messages\b/.test(text) });
   }
   const model = typeof settings?.model === 'string' && MODEL_ID.test(settings.model) ? settings.model : '';
   const effort = EFFORTS.includes(settings?.effortLevel) ? settings.effortLevel : '';
-  return { models: CLAUDE_MODELS, model, effort, efforts: claudeFlags.get(`${bin}@${version}`) ? EFFORTS : [] };
+  return { models: CLAUDE_MODELS, model, effort, efforts: claudeFlags.get(`${bin}@${version}`)?.effort ? EFFORTS : [] };
 }
 
 // Codex keeps the models of the account in models_cache.json (with the levels each one has) and its own
@@ -909,15 +910,19 @@ function enqueueTask(command) {
   queues.set(workspace.key, next);
 }
 
+// The steps of a task go to the site in small batches. A «draft» is the text the model is writing right now:
+// only the newest one waits to go out, so the answer appears word by word without flooding the site.
 function createEmitter(taskId) {
   let buffer = [];
   let timer = null;
   let sending = Promise.resolve();
+  let batch = 0;
   const emitter = {
     cancelled: false,
     push(event) {
+      if (event.kind === 'draft') buffer = buffer.filter(item => item.kind !== 'draft');
       buffer.push({ ...event, t: Date.now() });
-      if (!timer) timer = setTimeout(() => emitter.flush(), 350);
+      if (!timer) timer = setTimeout(() => emitter.flush(), event.kind === 'draft' ? 250 : 350);
     },
     flush(status) {
       clearTimeout(timer);
@@ -925,7 +930,8 @@ function createEmitter(taskId) {
       const events = buffer;
       buffer = [];
       if (!events.length && !status) return sending;
-      sending = sending.then(() => api('/api/agent/events', { taskId, events, status })).catch(() => {});
+      const body = { taskId, events, status, batch: ++batch };
+      sending = sending.then(() => deliverEvents(body)).catch(() => {});
       return sending;
     },
     status(status) { return emitter.flush(status); },
@@ -935,6 +941,52 @@ function createEmitter(taskId) {
     }
   };
   return emitter;
+}
+
+// The words of the model as they come — Claude Code's stream events or a chat model's stream — go out as drafts,
+// at most five times a second; the finished text of the block takes the draft's place on the site.
+function createDraft(emitter) {
+  let text = '';
+  let thinking = '';
+  let at = 0;
+  const send = () => {
+    if (Date.now() - at < 200) return;
+    at = Date.now();
+    if (text.trim()) emitter.push({ kind: 'draft', text: clip(text, 12000) });
+    else if (thinking.trim()) emitter.push({ kind: 'draft', of: 'thinking', text: thinking.slice(-1500) });
+  };
+  return {
+    take(event) {
+      if (!event || typeof event !== 'object') return;
+      if (event.type === 'message_start') { text = ''; thinking = ''; return; }
+      if (event.type === 'content_block_start') {
+        if (event.content_block?.type === 'text') text = '';
+        if (event.content_block?.type === 'thinking') thinking = '';
+        return;
+      }
+      if (event.type !== 'content_block_delta') return;
+      if (event.delta?.type === 'text_delta') text += event.delta.text || '';
+      else if (event.delta?.type === 'thinking_delta') thinking += event.delta.thinking || '';
+      else return;
+      send();
+    },
+    set(nextText, nextThinking = '') { text = String(nextText || ''); thinking = String(nextThinking || ''); send(); }
+  };
+}
+
+// A batch of steps that did not reach the site (a phone on a bad network, the site restarting) is sent again,
+// in order, for up to ten minutes: the site knows each batch by its number and skips one it already has.
+async function deliverEvents(body) {
+  const until = Date.now() + 10 * 60 * 1000;
+  for (let wait = 1000; ; wait = Math.min(15000, wait * 2)) {
+    try {
+      const response = await fetch(`${config.server}/api/agent/events`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) });
+      if (response.status === 401) { console.error('Сайт не узнал этот компьютер. Привяжи заново: --code НОВЫЙ-КОД'); process.exit(1); }
+      if (response.ok || (response.status < 500 && response.status !== 429)) return;
+    } catch {}
+    if (Date.now() > until) return;
+    await new Promise(resolve => setTimeout(resolve, wait));
+  }
 }
 
 // Files attached on the site go to .prostim/inbox inside the project; git ignores that folder.
@@ -1319,7 +1371,7 @@ async function apiEngines() {
 function hostName(base) { try { return new URL(base).host; } catch { return 'API'; } }
 
 // The tools the model may call. Which of them it gets depends on the mode of the task.
-function apiTools(mode) {
+function apiTools(mode, { helpers = true } = {}) {
   const tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
   const tools = [
     tool('list_files', 'Список файлов и папок проекта (без node_modules, .git и сборок). path — папка внутри проекта, по умолчанию корень.', { path: { type: 'string' } }),
@@ -1331,6 +1383,7 @@ function apiTools(mode) {
     tools.push(tool('edit_file', 'Заменить в файле точный фрагмент old_text на new_text. old_text должен встречаться в файле один раз (или задай replace_all).', { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' }, replace_all: { type: 'boolean' } }, ['path', 'old_text', 'new_text']));
   }
   if (mode === 'full') tools.push(tool('run_command', 'Выполнить команду в терминале в папке проекта (сборка, тесты, git, установка пакетов). timeout_seconds — до 600.', { command: { type: 'string' }, timeout_seconds: { type: 'integer' } }, ['command']));
+  if (helpers) tools.push(tool('task', 'Поручить исследование помощнику: он сам изучит проект (только чтение: list_files, read_file, search) и вернёт короткий отчёт. Хорош для поиска по большому проекту и для нескольких независимых вопросов: вызови task несколько раз в одном ответе — помощники работают одновременно.', { description: { type: 'string', description: '3–6 слов: что выяснить' }, prompt: { type: 'string', description: 'Подробное задание: что найти и что вернуть в отчёте' } }, ['description', 'prompt']));
   return tools;
 }
 
@@ -1341,7 +1394,7 @@ function apiSystem(command, workspace, mode) {
     full: 'Режим «Полный доступ»: можно менять файлы и запускать команды.'
   }[mode];
   return [
-    `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' ? ', run_command' : ''}. Пути — относительно корня проекта.`,
+    `Ты — ИИ-разработчик dotop. Работаешь в папке проекта «${workspace.name}» на устройстве пользователя через инструменты: list_files, read_file, search${mode !== 'read' ? ', write_file, edit_file' : ''}${mode === 'full' ? ', run_command' : ''}, task. Пути — относительно корня проекта. task поручает исследование помощнику; несколько task в одном ответе работают одновременно — так быстрее изучить большой проект.`,
     rules,
     'Сначала разберись в проекте (list_files, search, read_file), потом делай. Правь точечно через edit_file, файл целиком переписывай только когда он новый или маленький. Не выдумывай содержимое файлов — читай их. В конце коротко напиши, что сделал и что проверить. Отвечай на языке пользователя.',
     systemNote(command)
@@ -1367,7 +1420,7 @@ async function toolPath(root, relative, forWrite = false) {
 
 const globRegex = glob => new RegExp(`^${String(glob).split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
 
-async function runApiTool(call, workspace, mode, emitter, command) {
+async function runApiTool(call, workspace, mode, emitter, command, context = null) {
   let args = {};
   try { args = JSON.parse(call.function?.arguments || '{}') || {}; } catch { return { ok: false, output: 'Аргументы инструмента — не JSON' }; }
   const name = call.function?.name;
@@ -1437,6 +1490,10 @@ async function runApiTool(call, workspace, mode, emitter, command) {
       await fs.writeFile(file, args.replace_all ? text.split(oldText).join(newText) : text.replace(oldText, () => newText));
       return { ok: true, output: `Изменён ${relativeTo(root, file)}${count > 1 ? ` (${count} мест)` : ''}` };
     }
+    if (name === 'task' && context) {
+      show({ kind: 'tool', id, tool: 'agent', text: clip(String(args.description || args.prompt || ''), 200) });
+      return await runHelper(call, args, workspace, emitter, command, context);
+    }
     if (name === 'run_command' && mode === 'full') {
       const line = String(args.command || '').trim();
       if (!line) return { ok: false, output: 'Пустая команда' };
@@ -1488,9 +1545,10 @@ async function apiTurn(target, body, signal, onText) {
     if (!choice) return;
     if (choice.finish_reason) finish = choice.finish_reason;
     const delta = choice.delta || choice.message || {};
-    if (typeof delta.content === 'string') { message.content += delta.content; onText?.(); }
+    if (typeof delta.content === 'string') message.content += delta.content;
     if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
     else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
+    if (delta.content || delta.reasoning_content || delta.reasoning) onText?.(message.content, reasoning);
     for (const part of delta.tool_calls || []) {
       const at = Number.isInteger(part.index) ? part.index : message.tool_calls.length;
       const call = message.tool_calls[at] ||= { id: '', type: 'function', function: { name: '', arguments: '' } };
@@ -1540,6 +1598,32 @@ function trimHistory(messages) {
   return messages;
 }
 
+// A helper of the model (the task tool): its own short conversation with the read-only tools. Its steps carry the
+// call they belong to, so the site shows them inside it; its report goes back to the model that asked.
+const HELPER_STEPS = 25;
+async function runHelper(call, args, workspace, emitter, command, context) {
+  const child = { push: event => emitter.push({ ...event, parent: call.id }), get cancelled() { return emitter.cancelled; } };
+  const messages = [
+    { role: 'system', content: `Ты — помощник ИИ-разработчика dotop в папке проекта «${workspace.name}». Тебе дали одно задание на исследование. Изучи проект инструментами list_files, search и read_file (только чтение, пути — от корня проекта) и верни короткий точный отчёт: что нашёл, в каких файлах и строках. Не выдумывай — читай. Отвечай на языке задания.` },
+    { role: 'user', content: String(args.prompt || args.description || '') }
+  ];
+  const tools = apiTools('read', { helpers: false });
+  let last = '';
+  for (let turn = 0; turn < HELPER_STEPS && !emitter.cancelled; turn += 1) {
+    const { message, usage } = await apiTurn(context.target, { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(context.model ? { model: context.model } : {}) }, context.signal);
+    context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
+    if (message.content?.trim()) last = message.content;
+    messages.push(message);
+    if (!message.tool_calls) return { ok: Boolean(last.trim()), output: last.trim() || 'Помощник ничего не ответил' };
+    for (const inner of message.tool_calls) {
+      const result = emitter.cancelled ? { ok: false, output: 'Задача остановлена' } : await runApiTool(inner, workspace, 'read', child, command);
+      child.push({ kind: 'tool_result', id: inner.id, ok: result.ok, output: clip(result.output, 4000) });
+      messages.push({ role: 'tool', tool_call_id: inner.id, content: clip(result.output, API_OUTPUT) });
+    }
+  }
+  return { ok: Boolean(last.trim()), output: last.trim() || `Помощник не закончил за ${HELPER_STEPS} шагов` };
+}
+
 async function runApi(command, workspace, mode, engine, emitter) {
   const provider = /^cloud-(deepseek|gemini|custom)$/.exec(engine.id)?.[1] || '';
   if (provider && !cloudAccess?.token) {
@@ -1564,23 +1648,28 @@ async function runApi(command, workspace, mode, engine, emitter) {
   emitter.push({ kind: 'start', engine: engine.id, model: model || (provider ? CHAT_PROVIDER_NAMES[provider] : ''), sessionId, version: VERSION, mode });
   let last = '';
   let turns = 0;
-  let tokens = 0;
   let status = 'done';
+  const draft = createDraft(emitter);
+  // What helpers need to ask the same model, and the tokens of the whole task, helpers included.
+  const context = { target, model, signal: abort.signal, tokens: 0 };
   try {
     for (; turns < API_STEPS; turns += 1) {
       if (emitter.cancelled) break;
       const body = { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
-      const { message, reasoning, usage } = await apiTurn(target, body, abort.signal);
-      tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
+      const { message, reasoning, usage } = await apiTurn(target, body, abort.signal, (text, thinking) => draft.set(text, thinking));
+      context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
       if (reasoning.trim()) emitter.push({ kind: 'thinking', text: clip(reasoning, 12000) });
       if (message.content?.trim()) { last = message.content; emitter.push({ kind: 'text', text: clip(message.content, 12000) }); }
       messages.push(message);
       if (!message.tool_calls) break;
+      // Helpers (task) work side by side; every other tool runs in turn, in the model's order. Each answer is
+      // in the conversation before the next request, also when the task was stopped half way.
+      const results = new Map();
+      const report = (call, result) => { results.set(call.id, result); emitter.push({ kind: 'tool_result', id: call.id, ok: result.ok, output: clip(result.output, 4000) }); };
+      await Promise.all(message.tool_calls.filter(call => call.function?.name === 'task').map(async call => report(call, await runApiTool(call, workspace, mode, emitter, command, context).catch(error => ({ ok: false, output: error.message })))));
       for (const call of message.tool_calls) {
-        if (emitter.cancelled) break;
-        const result = await runApiTool(call, workspace, mode, emitter, command);
-        emitter.push({ kind: 'tool_result', id: call.id, ok: result.ok, output: clip(result.output, 4000) });
-        messages.push({ role: 'tool', tool_call_id: call.id, content: clip(result.output, API_OUTPUT) });
+        if (!results.has(call.id)) report(call, emitter.cancelled ? { ok: false, output: 'Задача остановлена' } : await runApiTool(call, workspace, mode, emitter, command, context));
+        messages.push({ role: 'tool', tool_call_id: call.id, content: clip(results.get(call.id).output, API_OUTPUT) });
       }
     }
     if (turns >= API_STEPS) emitter.push({ kind: 'notice', text: `Модель сделала ${API_STEPS} шагов — задача остановлена, продолжи её следующим сообщением` });
@@ -1603,7 +1692,7 @@ async function runApi(command, workspace, mode, engine, emitter) {
   await fs.writeFile(chatFile(workspace, sessionId), JSON.stringify({ engine: engine.id, model, at: Date.now(), messages: messages.slice(1) })).catch(() => {});
   if (status === 'cancelled' || emitter.cancelled) { emitter.push({ kind: 'error', text: 'Задача остановлена' }); return 'cancelled'; }
   if (status === 'error') return 'error';
-  emitter.push({ kind: 'done', ok: true, text: clip(last, 12000), durationMs: Date.now() - started, turns: turns + 1, tokens, sessionId });
+  emitter.push({ kind: 'done', ok: true, text: clip(last, 12000), durationMs: Date.now() - started, turns: turns + 1, tokens: context.tokens, sessionId });
   return 'done';
 }
 
@@ -1745,19 +1834,28 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // On the person's own account the model and the level of reasoning chosen on the site go to Claude Code;
   // without them it runs what its settings say. In the cloud the site applies them itself.
   const choice = env ? [] : [...(MODEL_ID.test(command.model || '') ? ['--model', command.model] : []), ...(EFFORTS.includes(command.effort) && engine.efforts?.length ? ['--effort', command.effort] : [])];
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
+  // Claude Code that can stream its words (2.x) sends the answer as it writes it: the site shows it word by word.
+  const partial = Boolean(claudeFlags.get(`${engine.bin}@${engine.version}`)?.partial);
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', ...(partial ? ['--include-partial-messages'] : []), ...modeArgs, ...choice, '--append-system-prompt', systemNote(command), ...(command.sessionId ? ['--resume', command.sessionId] : [])];
   bindCancel(command.taskId, emitter);
   let finished = null;
+  const draft = createDraft(emitter);
   // Tool names by call: a picture in the answer of a browser or screen tool is a screenshot for the person;
   // a picture Read returns is a file of the project they already have.
   const toolNames = new Map();
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
+    // Steps of a subagent (the Task tool) carry the call they belong to: the site shows them inside it.
+    const parent = typeof event.parent_tool_use_id === 'string' && event.parent_tool_use_id ? { parent: event.parent_tool_use_id } : {};
+    if (event.type === 'stream_event') {
+      if (!parent.parent) draft.take(event.event);
+      return;
+    }
     if (event.type === 'system' && event.subtype === 'init') emitter.push({ kind: 'start', engine: env ? 'cloud' : 'claude', model: event.model || '', sessionId: event.session_id || '', version: event.claude_code_version || engine.version, mode });
     else if (event.type === 'assistant') {
       for (const block of event.message?.content || []) {
-        if (block.type === 'text' && block.text?.trim()) emitter.push({ kind: 'text', text: clip(block.text, 12000) });
-        else if (block.type === 'thinking' && block.thinking?.trim()) emitter.push({ kind: 'thinking', text: clip(block.thinking, 12000) });
-        else if (block.type === 'tool_use') { toolNames.set(block.id, block.name); emitter.push(claudeTool(block, workspace.dir)); }
+        if (block.type === 'text' && block.text?.trim()) emitter.push({ kind: 'text', text: clip(block.text, 12000), ...parent });
+        else if (block.type === 'thinking' && block.thinking?.trim()) emitter.push({ kind: 'thinking', text: clip(block.thinking, 12000), ...parent });
+        else if (block.type === 'tool_use') { toolNames.set(block.id, block.name); emitter.push({ ...claudeTool(block, workspace.dir), ...parent }); }
       }
     } else if (event.type === 'user') {
       for (const block of event.message?.content || []) {

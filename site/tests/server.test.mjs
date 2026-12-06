@@ -240,11 +240,21 @@ test('a paired device receives tasks and streams events back to the owner', asyn
   const created = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Привет', mode: 'edit' });
   assert.equal(created.body.task.status, 'waiting', 'offline device: task waits');
   await agent('/api/agent/events', { taskId: created.body.task.id, status: 'running', events: [{ kind: 'start', engine: 'demo' }, { kind: 'tool', id: 't1', tool: 'read', path: 'README.md' }] });
-  await agent('/api/agent/events', { taskId: created.body.task.id, status: 'done', events: [{ kind: 'done', ok: true, text: 'Готово', sessionId: 's-1' }] });
+  // A draft is shown while the model writes, never kept as a step; a batch sent again is skipped.
+  await agent('/api/agent/events', { taskId: created.body.task.id, batch: 1, events: [{ kind: 'draft', text: 'Пишу ответ' }] });
+  const writing = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.tasks[0];
+  assert.deepEqual(writing.draft, { text: 'Пишу ответ', of: 'text' });
+  assert.equal(writing.events.length, 2);
+  await agent('/api/agent/events', { taskId: created.body.task.id, batch: 2, events: [{ kind: 'text', text: 'Пишу ответ целиком' }] });
+  const again = await agent('/api/agent/events', { taskId: created.body.task.id, batch: 2, events: [{ kind: 'text', text: 'Пишу ответ целиком' }] });
+  assert.equal(again.repeated, true);
+  await agent('/api/agent/events', { taskId: created.body.task.id, status: 'done', batch: 3, events: [{ kind: 'done', ok: true, text: 'Готово', sessionId: 's-1' }] });
   const detail = await owner('GET', `/api/workspaces/${workspaceId}`);
   const task = detail.body.workspace.tasks[0];
   assert.equal(task.status, 'done');
-  assert.deepEqual(task.events.map(event => event.seq), [1, 2, 3]);
+  assert.equal(task.draft, null);
+  assert.deepEqual(task.events.map(event => event.seq), [1, 2, 3, 4]);
+  assert.equal(task.events.filter(event => event.kind === 'text').length, 1, 'the repeated batch is not added twice');
   await owner('POST', `/api/workspaces/${workspaceId}/shares`, { handle: 'guest1', role: 'view' });
   assert.equal((await guest('GET', `/api/workspaces/${workspaceId}`)).status, 200);
   assert.equal((await guest('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'read' })).status, 403, 'viewers cannot run tasks');

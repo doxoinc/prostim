@@ -44,17 +44,22 @@ export function buildSteps(events = []) {
     }
     const step = { ...event };
     if (event.kind === 'tool' && event.id) byId.set(event.id, step);
-    steps.push(step);
+    // A subagent's step goes inside the call that started it.
+    const parent = event.parent && byId.get(event.parent);
+    if (parent) (parent.children ||= []).push(step);
+    else steps.push(step);
   }
   return steps;
 }
+
+// Every tool call, subagents' included.
+const allTools = steps => steps.flatMap(step => step.kind === 'tool' ? [step, ...allTools(step.children || [])] : []);
 
 export function summarizeTask(events = []) {
   const steps = buildSteps(events);
   const files = new Set();
   let tools = 0;
-  for (const step of steps) {
-    if (step.kind !== 'tool') continue;
+  for (const step of allTools(steps)) {
     tools += 1;
     if (['edit', 'write', 'delete'].includes(step.tool) && step.path) files.add(step.path);
   }
@@ -105,7 +110,26 @@ function diffCounts(lines = []) {
 // An MCP tool reads as its server and action: mcp__playwright__browser_take_screenshot → playwright · browser take screenshot.
 const toolName = name => String(name || 'Инструмент').replace(/^mcp__/, '').replace(/__/g, ' · ').replace(/_/g, ' ');
 
-function toolRow(step, key, open = false) {
+// What a subagent does right now, as one short line under its call.
+function nowLine(step) {
+  const path = step.path ? ` ${step.path}` : '';
+  if (step.tool === 'read') return `Читает${path}`;
+  if (step.tool === 'edit') return `Изменяет${path}`;
+  if (step.tool === 'write') return `Создаёт${path}`;
+  if (step.tool === 'search') return `Ищет ${step.text || ''}`;
+  if (step.tool === 'bash') return step.text || step.command || '';
+  if (step.tool === 'web') return `Интернет: ${step.text || ''}`;
+  return toolName(step.name);
+}
+
+// A subagent's own steps inside its call: tool lines and what it said, then its report.
+function helperBody(step, key, opened) {
+  const kids = step.children || [];
+  const rows = kids.map((kid, at) => kid.kind === 'tool' ? toolRow(kid, `${key}c${at}`, opened[`${key}c${at}`], opened) : kid.kind === 'text' && kid.text?.trim() !== String(step.result || '').trim() ? `<div class="tstep say small">${inlineMarkdown(kid.text)}</div>` : '').join('');
+  return `${rows ? `<div class="tgroup-steps">${rows}</div>` : ''}${outPre(step.result, rows ? 'Итог' : '')}`;
+}
+
+function toolRow(step, key, open = false, opened = {}) {
   const state = step.finished ? (step.ok ? 'ok' : 'fail') : 'pending';
   const mark = `<span class="tool-state ${state}">${state === 'fail' ? icon('close') : state === 'ok' ? icon('check') : ''}</span>`;
   const path = step.path ? `<code>${escapeHtml(step.path)}</code>` : '';
@@ -124,7 +148,15 @@ function toolRow(step, key, open = false) {
     case 'bash': iconName = 'code'; label = step.text ? escapeHtml(step.text) : `<code>${escapeHtml(step.command || '')}</code>`; body = `<pre class="cmd">$ ${escapeHtml(step.command || '')}</pre>${outPre(step.result)}`; break;
     case 'search': iconName = 'search'; label = `Ищет <code>${escapeHtml(step.text || '')}</code>${step.path && step.path !== '.' ? ` в ${path}` : ''}`; body = outPre(step.result); break;
     case 'web': iconName = 'external'; label = `Интернет: ${escapeHtml(step.text || '')}`; body = outPre(step.result); break;
-    case 'agent': iconName = 'users'; label = `Подзадача: ${escapeHtml(step.text || '')}`; body = outPre(step.result); break;
+    case 'agent': {
+      iconName = 'users';
+      const kids = allTools(step.children || []);
+      const current = !step.finished && kids.at(-1);
+      label = `Подзадача: ${escapeHtml(step.text || '')}${current ? `<small class="tnow">${escapeHtml(nowLine(current))}</small>` : ''}`;
+      counts = kids.length ? `<em class="tcount">${kids.length} ${stepPlural(kids.length, 'шаг', 'шага', 'шагов')}</em>` : '';
+      body = helperBody(step, key, opened);
+      break;
+    }
     default: label = escapeHtml(toolName(step.name)); body = `${step.text ? `<pre class="cmd">${escapeHtml(step.text)}</pre>` : ''}${outPre(step.result)}`;
   }
   const kind = `tstep tool${change ? ' change' : ''}${failed ? ' fail' : ''}`;
@@ -149,7 +181,7 @@ function groupHtml(items, key, open, opened = {}, live = false) {
   if (other) parts.push(['другое', other]);
   const failed = steps.filter(step => step.finished && !step.ok).length;
   const state = live && steps.some(step => !step.finished) ? '<span class="tool-state pending"></span>' : failed ? `<span class="tgroup-fail">ошибок: ${failed}</span>` : '';
-  const rows = items.map(item => toolRow(item.step, `s${item.index}`, opened[`s${item.index}`])).join('');
+  const rows = items.map(item => toolRow(item.step, `s${item.index}`, opened[`s${item.index}`], opened)).join('');
   return `<details class="tstep tgroup" data-key="${key}"${open ? ' open' : ''}><summary>${icon('rows')}<span class="tl"><b>${steps.length} ${stepPlural(steps.length, 'шаг', 'шага', 'шагов')}</b>${parts.length ? ` · ${parts.map(([label, count]) => `${label} ${count}`).join(' · ')}` : ''}</span>${state}${icon('chevronDown')}</summary><div class="tgroup-steps">${rows}</div></details>`;
 }
 
@@ -239,7 +271,7 @@ export function runBlocks(task, opened = {}) {
         const key = `g${index}`;
         const live = active && end === visible.length;
         blocks.push({ key, html: groupHtml(items, key, opened[key] ?? live, opened, live) });
-      } else for (const item of items) blocks.push({ key: `s${item.index}`, html: toolRow(item.step, `s${item.index}`, opened[`s${item.index}`]) });
+      } else for (const item of items) blocks.push({ key: `s${item.index}`, html: toolRow(item.step, `s${item.index}`, opened[`s${item.index}`], opened) });
       at = end;
     } else if (step.kind === 'image') {
       const end = same(item => item.kind === 'image');
@@ -251,6 +283,10 @@ export function runBlocks(task, opened = {}) {
       at += 1;
     }
   }
+  // The words the model is writing now, until the finished text takes their place.
+  const draft = active && task.draft?.text?.trim() ? task.draft : null;
+  if (draft?.of === 'thinking') blocks.push({ key: 'draft', html: `<div class="tstep thinking live" data-key="draft"><p>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(draft.text.trim().split('\n').at(-1).slice(-120))}</em></p></div>` });
+  else if (draft) blocks.push({ key: 'draft', html: `<div class="tstep say draft" data-key="draft">${inlineMarkdown(draft.text)}<i class="caret"></i></div>` });
   if (active) blocks.push({ key: 'live', html: `<div class="run-live" data-key="live"><span class="dots"><i></i><i></i><i></i></span>${task.status === 'waiting' ? 'Компьютер не в сети — задача начнётся, когда агент подключится' : task.status === 'running' ? 'Работает…' : 'Передаём задачу…'}</div>` });
   return blocks;
 }

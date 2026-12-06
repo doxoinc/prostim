@@ -360,9 +360,13 @@ function workspaceAudience(workspace) {
   return [workspace.ownerId, ...(workspace.shares || []).map(share => share.userId)];
 }
 
+// The text the model is writing right now, per running task: kept in memory only, never saved — the finished
+// text replaces it.
+const taskDrafts = new Map();
+
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
+  return { draft: taskDrafts.get(task.id) || null, id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
     model: task.model || '', effort: task.effort || '', cloud: task.cloud ? { usd: task.cloud.usd, input: task.cloud.input, output: task.cloud.output, cacheRead: task.cloud.cacheRead || 0, requests: task.cloud.requests, model: task.cloud.model || '', own: Boolean(task.cloud.own) } : null, cloudIssue: task.cloudIssue || '' };
 }
 
@@ -650,6 +654,7 @@ function deliverTask(task) {
 
 function updateTask(task, patch, events = []) {
   const finishing = patch.status === 'done' && task.status !== 'done';
+  if (patch.status && !['waiting', 'sent', 'queued', 'running'].includes(patch.status)) taskDrafts.delete(task.id);
   Object.assign(task, patch);
   if (finishing && task.projectId && !task.doneNotified) {
     task.doneNotified = true;
@@ -5010,7 +5015,23 @@ on('POST', '/api/agent/events', async ({ device, request }) => {
   const body = await readJson(request, 2 * 1024 * 1024);
   const task = D.tasks[String(body.taskId || '')];
   if (!task || D.workspaces[task.workspaceId]?.deviceId !== device.id) return { ok: false };
-  const events = (Array.isArray(body.events) ? body.events : []).map(sanitizeEvent).filter(Boolean);
+  // Agents from 0.21.0 number their batches and send one again when the answer got lost: a batch the task
+  // already has is skipped.
+  if (Number.isInteger(body.batch) && body.batch > 0) {
+    if (body.batch <= (task.agentBatch || 0)) return { ok: true, repeated: true };
+    task.agentBatch = body.batch;
+  }
+  // A draft — the words the model is writing now — is not a step: the newest one is shown until the finished
+  // text, a tool call or the end of the task takes its place. A helper's draft is not shown.
+  let draft;
+  const events = [];
+  for (const event of (Array.isArray(body.events) ? body.events : []).map(sanitizeEvent).filter(Boolean)) {
+    if (event.kind === 'draft') { if (!event.parent) draft = { text: event.text || '', of: event.of === 'thinking' ? 'thinking' : 'text' }; continue; }
+    if (!event.parent && ['text', 'thinking', 'tool', 'done', 'error'].includes(event.kind)) draft = null;
+    events.push(event);
+  }
+  if (['done', 'error', 'cancelled'].includes(body.status)) draft = null;
+  if (draft) taskDrafts.set(task.id, draft); else if (draft === null) taskDrafts.delete(task.id);
   const patch = {};
   if (['queued', 'running', 'done', 'error', 'cancelled'].includes(body.status)) patch.status = body.status;
   if (['done', 'error', 'cancelled'].includes(body.status)) patch.finishedAt = Date.now();
@@ -5018,7 +5039,11 @@ on('POST', '/api/agent/events', async ({ device, request }) => {
     if (event.sessionId) patch.sessionId = event.sessionId;
     if (typeof event.costUsd === 'number') patch.costUsd = event.costUsd;
   }
-  updateTask(task, patch, events);
+  // Only a draft: the open pages get it at once, nothing is saved.
+  if (!events.length && !Object.keys(patch).length) {
+    const workspace = D.workspaces[task.workspaceId];
+    if (draft !== undefined && workspace) pushTo(workspaceAudience(workspace), 'task', { workspaceId: workspace.id, task: taskSummary(task), events: [] });
+  } else updateTask(task, patch, events);
   boxes.touch(device.id);
   return { ok: true };
 });

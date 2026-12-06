@@ -837,6 +837,13 @@ details.tstep[open] > summary > .i:last-child { transform: rotate(180deg); }
 @media (min-width: 720px) { .shot img { height: 136px; } }
 .run-tail:empty { display: none; }
 .tstep.say { display: block; padding: 8px 6px; color: var(--text); font-size: 15px; line-height: 1.55; }
+.tstep.say.small { padding: 4px 6px; color: var(--muted); font-size: 13.5px; }
+.tstep.say.draft .caret { display: inline-block; width: 7px; height: 1.05em; margin-left: 2px; vertical-align: -2px; border-radius: 2px; background: currentColor; opacity: .7; animation: caret-blink 1s steps(2, start) infinite; }
+@keyframes caret-blink { to { visibility: hidden; } }
+.tstep.thinking.live p { display: flex; align-items: center; gap: 10px; margin: 0; padding: 7px 6px; color: var(--dim); font-size: 13px; font-weight: 650; }
+.tstep.thinking.live p .i { font-size: 16px; color: #c8a8f0; }
+.tstep.thinking.live em { flex: 1; min-width: 0; overflow: hidden; font-style: italic; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.tl .tnow { display: block; overflow: hidden; color: var(--dim); font-size: 12px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .say { white-space: pre-wrap; overflow-wrap: anywhere; }
 .say code, .run-answer code { font-size: .88em; }
 .md-code { margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: #0b0d0c; overflow-x: auto; font: 12.5px/1.6 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; }

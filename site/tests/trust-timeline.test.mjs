@@ -101,3 +101,35 @@ test('what the AI did with GitHub from the chat shows as a step: the repository,
   assert.match(pushed, /Отправлено на GitHub/);
   assert.doesNotMatch(pushed, /javascript:/, 'only GitHub addresses become links');
 });
+
+test('a subagent\'s steps sit inside its call, count among the task\'s steps, and show what it does now', () => {
+  const events = [
+    { kind: 'tool', id: 'a1', tool: 'agent', text: 'Найти сохранения' },
+    { kind: 'tool', id: 'c1', tool: 'read', path: 'save.js', parent: 'a1' },
+    { kind: 'tool_result', id: 'c1', ok: true, output: '1\tsave()' },
+    { kind: 'tool', id: 'c2', tool: 'edit', path: 'save.js', parent: 'a1', diff: [{ type: '+', text: 'x' }] }
+  ];
+  const steps = buildSteps(events);
+  assert.equal(steps.length, 1, 'the subagent\'s steps are not top-level steps');
+  assert.equal(steps[0].children.length, 2);
+  const summary = summarizeTask(events);
+  assert.equal(summary.tools, 3);
+  assert.deepEqual(summary.files, ['save.js'], 'a file a subagent changed counts');
+  const running = runBlocks({ id: 'sa', status: 'running', events })[0].html;
+  assert.match(running, /Подзадача: Найти сохранения/);
+  assert.match(running, /class="tnow">Изменяет save\.js/);
+  assert.match(running, /Читает <code>save\.js<\/code>/);
+  const done = runBlocks({ id: 'sa', status: 'done', events: [...events, { kind: 'tool_result', id: 'c2', ok: true, output: '' }, { kind: 'tool_result', id: 'a1', ok: true, output: 'Сохранения в save.js' }] })[0].html;
+  assert.doesNotMatch(done, /tnow/);
+  assert.match(done, /Итог/);
+});
+
+test('the words the model is writing show with a caret until the finished text arrives', () => {
+  const blocks = runBlocks({ id: 'd1', status: 'running', draft: { text: 'Сейчас **поправлю**', of: 'text' }, events: [{ kind: 'start', engine: 'claude' }] });
+  const draft = blocks.find(block => block.key === 'draft');
+  assert.match(draft.html, /Сейчас <b>поправлю<\/b><i class="caret"><\/i>/);
+  assert.ok(blocks.findIndex(block => block.key === 'draft') < blocks.findIndex(block => block.key === 'live'));
+  const thinking = runBlocks({ id: 'd2', status: 'running', draft: { text: 'первое\nвторое', of: 'thinking' }, events: [] }).find(block => block.key === 'draft');
+  assert.match(thinking.html, /Размышляет<\/span><em>второе<\/em>/);
+  assert.equal(runBlocks({ id: 'd3', status: 'done', draft: { text: 'старое' }, events: [] }).find(block => block.key === 'draft'), undefined, 'a finished task has no draft');
+});
