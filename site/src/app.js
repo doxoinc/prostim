@@ -4902,6 +4902,17 @@ function linuxConnected() {
   return [['claude', 'Claude Code'], ['codex', 'Codex']].filter(([id]) => saved[id]?.signedIn).map(([, title]) => title);
 }
 globalThis.addEventListener?.('dotop-linux-engines', () => renderKeepingInput());
+// The browser closed the page while its Linux was connecting Claude Code or Codex (linux.js leaves a mark while
+// it runs, and only a page closed by its person takes it away): the page that comes back opens Linux again, on a
+// note of what happened, without starting it.
+function linuxWasCut() {
+  try {
+    const mark = JSON.parse(localStorage.getItem('dotop-linux-alive') || 'null');
+    return Boolean(mark && mark.account === (remote?.account?.id || me?.id) && Object.keys(mark.doing || {}).length && Date.now() - mark.at < 2 * 3600000);
+  } catch {
+    return false;
+  }
+}
 
 // The page learns of the phone's agent: the connect page and the projects are drawn again when what they show moved.
 let phoneSeenState = '';
@@ -15038,6 +15049,7 @@ async function boot() {
     if (!me && remote?.config?.referrals) toast(`Тебя пригласил @${invitedBy} — зарегистрируйся, и тебя ждёт подарок`);
   }
   if (online && me) openPlusFromLink();
+  if (online && me && !remote?.account?.onboarding && linuxWasCut()) loadLinux().then(module => module.openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id })).catch(() => {});
   if (params?.has('auth_error') || params?.has('payment') || params?.has('ref') || github) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
 }
 

@@ -5619,8 +5619,13 @@ on('GET', '/api/events', async ({ request, response, user, query }) => {
 // default five minutes; CloudFront streams the upload body straight through to here.
 server.requestTimeout = 15 * 60 * 1000;
 
-// Open Linux networks (wisp.mjs) per person: a page keeps one, a reload briefly two.
+// Open Linux networks (wisp.mjs) per person: a page keeps one, a reload briefly two. A page Safari closed (out of
+// memory, or in the background) may leave its socket open behind CloudFront: a new one replaces the oldest instead
+// of being refused, and a socket that answers no ping for a few minutes is closed. The pings also keep CloudFront
+// from closing a quiet one.
 const WISP_PER_PERSON = 3;
+const WISP_PING_MS = Number(process.env.LINUX_NET_PING_MS) || 30000;
+const WISP_SILENT_MS = WISP_PING_MS * 6;
 const wispSockets = new Map();
 
 // WebSocket for the screens of cloud computers: the page of the owner (signed in, from this site) and the agent
@@ -5647,14 +5652,19 @@ server.on('upgrade', (request, socket, head) => {
     if (url.pathname === '/api/linux/net') {
       const user = linuxNetUser(url.searchParams.get('key'));
       if (!user || (foreign && origin !== 'null')) return refuseUpgrade(socket, 403, 'Forbidden');
-      if ((wispSockets.get(user.id) || 0) >= WISP_PER_PERSON) return refuseUpgrade(socket, 429, 'Too Many Requests');
       const connection = acceptWebSocket(request, socket, head);
       if (!connection) return;
-      wispSockets.set(user.id, (wispSockets.get(user.id) || 0) + 1);
+      const before = wispSockets.get(user.id) || [];
+      const replaced = before.slice(0, Math.max(0, before.length - (WISP_PER_PERSON - 1)));
+      wispSockets.set(user.id, [...before.filter(item => !replaced.includes(item)), connection]);
+      for (const old of replaced) old.close(1008, 'replaced by a newer page');
+      const beat = setInterval(() => { if (Date.now() - connection.heard > WISP_SILENT_MS) connection.close(1001, 'no answer'); else connection.ping(); }, WISP_PING_MS);
+      beat.unref?.();
       serveWisp(connection, {
         onclose: stats => {
-          const left = (wispSockets.get(user.id) || 1) - 1;
-          if (left > 0) wispSockets.set(user.id, left); else wispSockets.delete(user.id);
+          clearInterval(beat);
+          const left = (wispSockets.get(user.id) || []).filter(item => item !== connection);
+          if (left.length) wispSockets.set(user.id, left); else wispSockets.delete(user.id);
           if (stats.up + stats.down > 1024 * 1024) console.log(`linux: ${user.id} ${stats.streams} соединений, ${Math.round(stats.up / 1048576)} МБ туда, ${Math.round(stats.down / 1048576)} МБ обратно`);
         }
       });

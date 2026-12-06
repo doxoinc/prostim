@@ -108,7 +108,27 @@ test('the server opens the network only with the person\'s key from /api/linux, 
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-wisp-'));
   const port = 6010 + Math.floor(Math.random() * 40);
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', LINUX_WARM: '0' }, stdio: 'ignore' });
+  const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', LINUX_WARM: '0', LINUX_NET_PING_MS: '300' }, stdio: 'ignore' });
+  const upgrade = (target, headers = {}) => [`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n');
+  // A page that keeps its network open and never answers: the frames the server sends it, and how it was closed.
+  const keep = target => new Promise(resolve => {
+    const socket = net.connect(port, '127.0.0.1');
+    const page = { opcodes: [], code: null, closed: new Promise(done => socket.on('close', done)) };
+    let data = Buffer.alloc(0);
+    let open = false;
+    socket.on('data', chunk => {
+      data = Buffer.concat([data, chunk]);
+      if (!open) { const end = data.indexOf('\r\n\r\n'); if (end < 0) return; open = true; data = data.subarray(end + 4); resolve(page); }
+      while (data.length >= 2 && (data[1] & 0x7f) < 126 && data.length >= 2 + (data[1] & 0x7f)) {
+        const opcode = data[0] & 0x0f;
+        if (opcode === 8) page.code = data.readUInt16BE(2);
+        page.opcodes.push(opcode);
+        data = data.subarray(2 + (data[1] & 0x7f));
+      }
+    });
+    socket.on('error', () => {});
+    socket.write(upgrade(target));
+  });
   // The status line of a WebSocket handshake, and the first message if it was accepted.
   const handshake = (target, headers = {}) => new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1');
@@ -146,6 +166,17 @@ test('the server opens the network only with the person\'s key from /api/linux, 
     const opened = await handshake(info.net, { Origin: base });
     assert.equal(opened.status, 101);
     assert.deepEqual([...opened.first], [3, 0, 0, 0, 0, WISP_BUFFER, 0, 0, 0], 'Wisp v1: the first buffer on stream 0');
+    // Safari closed a page without closing its socket: a newer page replaces the oldest instead of being refused.
+    await new Promise(done => setTimeout(done, 200));
+    const pages = [await keep(info.net), await keep(info.net), await keep(info.net)];
+    const newest = await keep(info.net);
+    await Promise.race([pages[0].closed, new Promise(done => setTimeout(done, 2000))]);
+    assert.equal(pages[0].code, 1008, 'the oldest page made room');
+    assert.equal(pages[1].code, null);
+    // The server pings; a page that answers nothing for six pings is closed.
+    await Promise.race([newest.closed, new Promise(done => setTimeout(done, 5000))]);
+    assert.ok(newest.opcodes.includes(9), 'pinged');
+    assert.equal(newest.code, 1001, 'closed when silent');
   } finally {
     server.kill();
   }

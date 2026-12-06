@@ -129,3 +129,25 @@ test('Codex\'s models come from its cache, in its order, without hidden ones', (
   ] });
   assert.deepEqual(models, [{ id: 'gpt-a', name: 'A', efforts: [] }, { id: 'gpt-b', name: 'B', efforts: ['low', 'high'] }]);
 });
+
+test('a phone gets no more than 1024 MB of Linux memory, even when 2048 was chosen before', () => {
+  const was = { navigator: globalThis.navigator, screen: globalThis.screen };
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X)' }, configurable: true });
+    globalThis.screen = { width: 393, height: 852 };
+    assert.deepEqual(linux.memoryChoices(), [512, 1024]);
+    localStorage.setItem('dotop-linux-memory', '2048');
+    assert.equal(linux.linuxMemory(), 1024);
+    linux.setLinuxMemory(2048);
+    assert.equal(localStorage.getItem('dotop-linux-memory'), '2048', 'a choice the phone does not offer is not saved');
+    localStorage.setItem('dotop-linux-memory', '512');
+    assert.equal(linux.linuxMemory(), 512);
+    // A tablet keeps every size.
+    globalThis.screen = { width: 1024, height: 1366 };
+    assert.deepEqual(linux.memoryChoices(), [512, 1024, 2048]);
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: was.navigator, configurable: true });
+    globalThis.screen = was.screen;
+    localStorage.removeItem('dotop-linux-memory');
+  }
+});

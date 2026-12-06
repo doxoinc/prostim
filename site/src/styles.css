@@ -6117,6 +6117,11 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .linux-alert { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(255, 122, 122, .1); color: #ffb9b9; font-size: 13.5px; }
 .linux-alert[hidden] { display: none; }
 .linux-alert span { flex: 1; min-width: 0; }
+.linux-notice { display: grid; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 196, 92, .1); border: 1px solid rgba(255, 196, 92, .22); color: #ffe2b0; font-size: 13.5px; line-height: 1.45; }
+.linux-notice[hidden] { display: none; }
+.linux-notice p { margin: 0; }
+.linux-notice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.linux-notice-actions [hidden] { display: none; }
 .linux-engine { display: grid; gap: 14px; padding: 16px; border-radius: 22px; background: var(--l-soft); border: 1px solid var(--l-line); }
 .linux-engine.ready { border-color: rgba(111, 220, 140, .3); }
 .linux-engine-head { display: flex; align-items: center; gap: 12px; }
@@ -6140,7 +6145,11 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .linux-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .linux-steps li { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; }
 .linux-steps b { flex: none; width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 50%; background: rgba(185, 163, 255, .2); color: #d8ccff; font-size: 12px; }
-.linux-code-form { display: flex; gap: 8px; }
+.linux-code-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.linux-code-form input { grid-column: 1 / -1; }
+.linux-code-form .btn { padding: 0 12px; }
+.linux-fallback { margin: 0; color: var(--l-muted); font-size: 12.5px; line-height: 1.45; }
+.linux-inline { padding: 0; color: #d8ccff; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .linux-code-form input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); color: inherit; font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .linux-code-form input:focus { outline: none; border-color: var(--brand); }
 .linux-engine-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -6149,6 +6158,8 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .linux-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .14); color: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .linux-chip:hover { background: var(--l-soft); }
 .linux-home-foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0 0; color: rgba(230, 232, 238, .45); font-size: 12px; text-align: center; }
+.linux-tip { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); color: var(--l-muted); font-size: 12.5px; line-height: 1.45; }
+.linux-tip .i { flex: none; margin-top: 1px; font-size: 15px; }
 
 /* The terminal: a shell, Claude Code and Codex, each a session of its own */
 .linux-console { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--l-line); background: #0b0d12; }

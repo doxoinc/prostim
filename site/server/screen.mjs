@@ -41,7 +41,10 @@ function wrap(socket, head) {
     onclose: null,
     // The socket under it, for flow control (wisp.mjs).
     raw: socket,
+    // When the other side last sent anything (a pong too): a page that vanished stops answering pings.
+    heard: Date.now(),
     send(data) { if (!closed) socket.write(frame(0x2, Buffer.from(data))); },
+    ping() { if (!closed) socket.write(frame(0x9)); },
     close(code = 1000, reason = '') {
       if (closed) return;
       closed = true;
@@ -87,7 +90,7 @@ function wrap(socket, head) {
       }
     }
   };
-  socket.on('data', chunk => { buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; read(); });
+  socket.on('data', chunk => { connection.heard = Date.now(); buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk; read(); });
   socket.on('close', gone);
   socket.on('error', gone);
   socket.setNoDelay?.(true);

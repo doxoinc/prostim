@@ -18,7 +18,15 @@ import { translateText } from './i18n.js';
 
 const MEMORY_KEY = 'dotop-linux-memory';
 export const LINUX_ENGINES_KEY = 'dotop-linux-engines';
+// Kept while Linux runs in a page of this browser (markAlive): a page that Safari closes leaves it behind.
+export const LINUX_ALIVE_KEY = 'dotop-linux-alive';
 export const LINUX_MEMORY = [512, 1024, 2048];
+// A phone's Safari closes a tab that takes much more than a gigabyte, and the Linux's memory is most of what the
+// tab takes: when a download fills it, the page is gone. A phone gets no more than this.
+const PHONE_MEMORY_MAX = 1024;
+// Asked before a download or a sign-in: a network that is down says so at once, not after a silent wait.
+const NET_PROBE = { claude: 'https://downloads.claude.ai/', codex: 'https://registry.npmjs.org/-/ping' };
+const NETWORK_FAILURE = /reach|resolve|network|timed? ?out|connection|broke off|unavailable|refused/i;
 // The disk grows as it is written, up to this size; only the blocks written are stored.
 const DISK_SIZE = 8 * 1024 * 1024 * 1024;
 const DISK_VERSION = 'v1';
@@ -38,17 +46,18 @@ const TOOLS = {
   },
   codex: {
     title: 'Codex', icon: 'code', command: 'codex', maker: 'OpenAI', account: 'Аккаунт ChatGPT',
-    login: 'codex login --device-auth', logout: 'codex logout', dirs: '"$HOME/.local/share/codex.part" "$HOME/.local/share/codex"',
+    login: 'codex login --device-auth', logout: 'codex logout', dirs: '"$HOME/.local/share/codex.part" "$HOME/.local/share/codex" "$HOME/.local/share/"codex-*.tgz',
     about: 'Агент OpenAI для кода. Вход — аккаунт ChatGPT: выбери «Sign in with Device Code».', start: 'Запустить Codex'
   }
 };
 const AGENTS = ['claude', 'codex'];
 
-const state = { status: 'off', step: '', error: '', memory: 0 };
+const state = { status: 'off', step: '', error: '', memory: 0, crashed: false };
 const listeners = new Set();
 const sessions = new Map();
-// The «Подключить» of each agent: where it is (idle, busy, code, error) and what it shows.
-const flows = Object.fromEntries(AGENTS.map(id => [id, { step: 'idle', text: '', error: '', link: '', code: '', pty: null, abort: null, drawn: '' }]));
+// The «Подключить» of each agent: where it is (idle, busy, code, error), what it shows, and which part of the
+// way it is on (`phase`: start, download, signin).
+const flows = Object.fromEntries(AGENTS.map(id => [id, { step: 'idle', text: '', error: '', link: '', code: '', pty: null, abort: null, drawn: '', phase: '' }]));
 let options = { api: null, accountId: '' };
 let info = null;
 let sdk = null;
@@ -62,9 +71,24 @@ let ctrl = false;
 let consoleTail = '';
 let Terminal = null;
 let FitAddon = null;
+// This page set the mark of a running Linux (markAlive), and the mark an earlier page left (read once, below).
+let marked = false;
+// The person is leaving the page (pagehide): no mark is written after that, the hidden page's included.
+let leaving = false;
+// The account whose disk the running Linux has: what it learns is kept for that account, whatever asks later.
+let bootedFor = '';
+let leftBehind = readMark();
+// The screen kept on while an agent downloads or signs in (keepAwake).
+let awake = null;
 
 const t = text => translateText(text);
 const isPhone = () => /iPhone|iPad|iPod|Android/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Opened from the Home Screen: Safari keeps such a site's data even when it is not visited for long.
+const isStandalone = () => Boolean(globalThis.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone);
+// A phone, not a tablet: the short side of its screen.
+const isSmallPhone = () => isPhone() && Math.min(globalThis.screen?.width || 0, globalThis.screen?.height || 0) < 700;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const api = async (method, path) => {
   if (options.api) return options.api(method, path);
@@ -84,7 +108,7 @@ function setState(change) {
 function statusText() {
   if (state.status === 'running') return t(`Работает · ${state.memory} МБ памяти`);
   if (state.status === 'loading') return state.step;
-  if (state.status === 'error') return t('Не запустился');
+  if (state.status === 'error') return t(state.crashed ? 'Остановился' : 'Не запустился');
   return t('Выключен');
 }
 function drawStatus() {
@@ -95,18 +119,44 @@ function drawStatus() {
   const alert = layer.querySelector('.linux-alert');
   if (alert) {
     alert.hidden = state.status !== 'error';
-    alert.querySelector('span').textContent = state.status === 'error' ? `${t('Linux не запустился')}: ${t(state.error)}` : '';
+    alert.querySelector('span').textContent = state.status !== 'error' ? '' : state.crashed ? t(state.error) : `${t('Linux не запустился')}: ${t(state.error)}`;
   }
   for (const id of Object.keys(TOOLS)) drawTab(id);
   for (const id of AGENTS) drawEngine(id);
 }
 
-// The memory the Linux gets: a phone's browser closes a tab that takes too much, so phones start smaller.
+// The memory the Linux gets: a phone's browser closes a tab that takes too much, so phones start smaller and a
+// phone (not a tablet) never gets more than PHONE_MEMORY_MAX, even when more was chosen before.
+export function memoryChoices() { return isSmallPhone() ? LINUX_MEMORY.filter(mib => mib <= PHONE_MEMORY_MAX) : LINUX_MEMORY; }
 export function linuxMemory() {
+  const choices = memoryChoices();
   const saved = Number(localStorage.getItem(MEMORY_KEY));
-  return LINUX_MEMORY.includes(saved) ? saved : isPhone() ? 1024 : 2048;
+  if (choices.includes(saved)) return saved;
+  if (saved > choices.at(-1)) return choices.at(-1);
+  return isPhone() ? 1024 : 2048;
 }
-export function setLinuxMemory(mib) { if (LINUX_MEMORY.includes(mib)) localStorage.setItem(MEMORY_KEY, String(mib)); }
+export function setLinuxMemory(mib) { if (memoryChoices().includes(mib)) localStorage.setItem(MEMORY_KEY, String(mib)); }
+
+// The mark of a running Linux: who, how much memory, whether the page was in front, and what each «Подключить»
+// was doing. A page closed by its person (pagehide) takes it away; a page that Safari closes (out of memory, or
+// unloaded while the person was in another app) cannot, and the next page tells what happened (showCut).
+function readMark() {
+  try { return JSON.parse(globalThis.localStorage?.getItem(LINUX_ALIVE_KEY) || 'null'); } catch { return null; }
+}
+function markAlive(starting = false) {
+  if (leaving || (!starting && !(vm && state.status === 'running'))) return;
+  const doing = {};
+  for (const id of AGENTS) if (flows[id].running && flows[id].phase) doing[id] = flows[id].phase;
+  try {
+    localStorage.setItem(LINUX_ALIVE_KEY, JSON.stringify({ account: bootedFor || options.accountId, memory: state.memory || linuxMemory(), at: Date.now(), hidden: document.visibilityState === 'hidden', booting: starting, doing }));
+    marked = true;
+  } catch {}
+}
+function clearAlive() {
+  if (!marked) return;
+  marked = false;
+  try { localStorage.removeItem(LINUX_ALIVE_KEY); } catch {}
+}
 
 // Each account on this browser has a disk of its own: its files, its installed programs, its sign-ins.
 const diskName = () => `dotop-linux-${options.accountId || 'guest'}`;
@@ -114,20 +164,30 @@ const diskName = () => `dotop-linux-${options.accountId || 'guest'}`;
 // Codex for this Linux. The first call downloads OpenAI's own build for linux-arm64, the npm package that
 // `npm install -g @openai/codex` installs on such a machine, into ~/.local/share/codex; later calls run it.
 // Deleting that folder fetches the newest one. (Claude Code has a shim of its own in the image.)
+// The archive is kept until it is unpacked and a broken download goes on where it stopped: on a phone the page
+// may be closed halfway, and the connection to the dotop server may be coming back after the phone slept.
 const CODEX_SHIM = `#!/bin/sh
 # dotop: Codex for this Linux. The first call downloads OpenAI's build for linux-arm64 from the npm registry
 # (@openai/codex) into ~/.local/share/codex; later calls run it. Delete that folder to get the newest one.
 home="$HOME/.local/share/codex"
 if [ ! -x "$home/bin/codex" ]; then
   echo "dotop: downloading Codex from OpenAI's npm package..." >&2
-  meta=$(curl -fsSL https://registry.npmjs.org/@openai/codex/latest) || { echo "dotop: registry.npmjs.org is not reachable" >&2; exit 127; }
+  get="curl -fL --connect-timeout 20 --retry 4 --retry-delay 6 --retry-all-errors"
+  meta=$($get -sS https://registry.npmjs.org/@openai/codex/latest) || { echo "dotop: registry.npmjs.org is not reachable" >&2; exit 127; }
   ver=$(printf '%s' "$meta" | grep -o '@openai/codex@[0-9][0-9A-Za-z.+-]*-linux-arm64' | head -n 1 | sed 's/.*codex@//')
   [ -n "$ver" ] || { echo "dotop: no Codex build for linux-arm64" >&2; exit 127; }
+  tgz="$home-$ver.tgz"
+  mkdir -p "$HOME/.local/share"
+  for old in "$home"-*.tgz; do [ "$old" = "$tgz" ] || rm -f "$old"; done
+  if ! gzip -t "$tgz" 2>/dev/null; then
+    # 33: the server would not go on from the middle, so the next try starts over.
+    $get -C - --progress-bar -o "$tgz" "https://registry.npmjs.org/@openai/codex/-/codex-$ver.tgz" || { code=$?; [ "$code" = 33 ] && rm -f "$tgz"; echo "dotop: the download from registry.npmjs.org broke off, try again" >&2; exit 127; }
+  fi
   tmp="$home.part"
   rm -rf "$tmp" && mkdir -p "$tmp"
-  curl -fL --progress-bar "https://registry.npmjs.org/@openai/codex/-/codex-$ver.tgz" | tar -xz -C "$tmp" --strip-components=3 package/vendor/aarch64-unknown-linux-musl
-  [ -x "$tmp/bin/codex" ] || { rm -rf "$tmp"; echo "dotop: the download did not finish, try again" >&2; exit 127; }
-  rm -rf "$home" && mv "$tmp" "$home"
+  tar -xzf "$tgz" -C "$tmp" --strip-components=3 package/vendor/aarch64-unknown-linux-musl || { rm -rf "$tmp" "$tgz"; echo "dotop: the download was broken, try again" >&2; exit 127; }
+  [ -x "$tmp/bin/codex" ] || { rm -rf "$tmp" "$tgz"; echo "dotop: the download did not finish, try again" >&2; exit 127; }
+  rm -rf "$home" && mv "$tmp" "$home" && rm -f "$tgz"
   echo "dotop: Codex $ver is ready" >&2
 fi
 PATH="$home/codex-path:$PATH" exec "$home/bin/codex" "$@"
@@ -164,13 +224,14 @@ export function linuxEngines(accountId) {
 function saveEngines(found) {
   let all = {};
   try { all = JSON.parse(localStorage.getItem(LINUX_ENGINES_KEY) || '{}'); } catch {}
-  const before = JSON.stringify({ ...all[options.accountId], at: 0 });
-  if (found) all[options.accountId] = found; else delete all[options.accountId];
+  const account = vm ? bootedFor : options.accountId;
+  const before = JSON.stringify({ ...all[account], at: 0 });
+  if (found) all[account] = found; else delete all[account];
   localStorage.setItem(LINUX_ENGINES_KEY, JSON.stringify(all));
   if (before !== JSON.stringify({ ...found, at: 0 })) dispatchEvent(new CustomEvent('dotop-linux-engines'));
 }
 export async function checkEngines() {
-  if (!vm || state.status !== 'running' || !options.accountId) return linuxEngines(options.accountId);
+  if (!vm || state.status !== 'running' || !bootedFor) return linuxEngines(options.accountId);
   try {
     const { stdout } = await vm.exec('sh', ['-c', ENGINES_SCRIPT], { timeout: 60000 });
     const found = { at: Date.now() };
@@ -218,8 +279,8 @@ function buildLayer() {
   layer.setAttribute('aria-label', 'Linux');
   const keys = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~']];
   layer.innerHTML = `<header class="linux-head"><button class="linux-icon" data-linux="hide" aria-label="Свернуть">${icon('chevronDown')}</button><div class="linux-title"><b>Linux</b><span class="linux-status"><i></i><small></small></span></div><button class="linux-switch" data-linux="view">${icon('terminal')}<span>Терминал</span></button><button class="linux-icon" data-linux="menu" aria-label="Ещё" aria-expanded="false">${icon('more')}</button>`
-    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${LINUX_MEMORY.map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.</p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
-    + `<div class="linux-home"><div class="linux-hero"><h2>Claude Code и Codex на этом телефоне</h2><p>Настоящие агенты для кода работают в Linux прямо в этом браузере. Подключи свой аккаунт — и задачи из ИИ-мира пойдут через них.</p></div><p class="linux-alert" hidden>${icon('flag')}<span></span><button class="linux-chip" data-linux="retry">Ещё раз</button></p>${AGENTS.map(engineCard).join('')}<p class="linux-home-foot">${icon('lock')} Вход и файлы остаются в этом браузере — dotop их не видит.</p></div>`
+    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${memoryChoices().map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">${isSmallPhone() ? 'На телефоне — не больше 1024 МБ: с большим Safari закрывает вкладку. Действует после перезапуска.' : 'Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.'}</p><p class="linux-menu-hint linux-usage" hidden></p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
+    + `<div class="linux-home"><div class="linux-hero"><h2>Claude Code и Codex на этом телефоне</h2><p>Настоящие агенты для кода работают в Linux прямо в этом браузере. Подключи свой аккаунт — и задачи из ИИ-мира пойдут через них.</p></div><p class="linux-alert" hidden>${icon('flag')}<span></span><button class="linux-chip" data-linux="retry">Ещё раз</button></p><div class="linux-notice" hidden><p></p><div class="linux-notice-actions"><button class="linux-chip" data-linux="notice-start">Запустить Linux</button><button class="linux-chip" data-linux="notice-ok">Понятно</button></div></div>${AGENTS.map(engineCard).join('')}<p class="linux-home-foot">${icon('lock')} Вход и файлы остаются в этом браузере — dotop их не видит.</p>${isIos() && !isStandalone() ? `<p class="linux-tip">${icon('home')}<span>Добавь dotop на экран «Домой» (Поделиться → «На экран «Домой»»): тогда Safari не сотрёт диск Linux и входы, даже если долго не заходить.</span></p>` : ''}</div>`
     + `<div class="linux-console"><nav class="linux-tabs" role="tablist">${Object.entries(TOOLS).map(([id, tool]) => `<button class="linux-tab" role="tab" data-tab="${id}" aria-selected="false"><span class="linux-tab-mark ${id}">${icon(tool.icon)}</span><span>${tool.title}</span><i class="linux-live" aria-hidden="true"></i></button>`).join('')}</nav>`
     + `<div class="linux-panes">${Object.keys(TOOLS).map(id => `<section class="linux-pane" data-pane="${id}" hidden><div class="linux-term" translate="no"></div>${id === 'shell' ? '' : launchCard(id)}</section>`).join('')}</div>`
     + `<div class="linux-link" hidden>${icon('link')}<span></span><button class="linux-chip" data-linux="open-link">Открыть</button><button class="linux-chip" data-linux="copy-link">Скопировать</button><button class="linux-chip" data-linux="copy-code" hidden></button></div>`
@@ -257,11 +318,15 @@ function engineBody(id) {
   if (flow.step === 'busy') {
     return { key: `busy|${flow.text}`, html: `<p class="linux-progress"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${escapeHtml(flow.text)}</span></p><button class="linux-chip" data-linux="cancel" data-engine="${id}">Отмена</button>` };
   }
+  // The page of the sign-in is a real link: a tap opens it (on an iPhone with the Claude app, in the app), and a
+  // long press offers to open it in Safari instead. The link can also be copied into the address bar, which
+  // never hands it to an app.
+  const loginLink = (label, copy) => `<a class="btn ${copy ? 'btn-primary' : 'btn-ghost'} btn-block" href="${escapeHtml(flow.link)}" target="_blank" rel="noopener" data-linux="open-login" data-engine="${id}"${copy ? ' data-copy="1"' : ''}>${icon('external')} ${label}</a>`;
   if (flow.step === 'code' && id === 'claude') {
-    return { key: `code|${flow.link}`, html: `<ol class="linux-steps"><li><b>1</b><span>Войди в аккаунт Claude на странице Anthropic.</span></li><li><b>2</b><span>Скопируй код, который покажет страница, и вставь сюда.</span></li></ol><button class="btn btn-ghost btn-block" data-linux="open-login" data-engine="${id}">${icon('external')} Открыть вход Claude</button><form class="linux-code-form" data-engine="${id}"><input name="code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no" placeholder="Код со страницы Claude" aria-label="Код со страницы Claude" required><button class="btn btn-primary">Готово</button></form><button class="linux-chip" data-linux="cancel" data-engine="${id}">Отмена</button>` };
+    return { key: `code|${flow.link}`, html: `<ol class="linux-steps"><li><b>1</b><span>Открой вход и войди в аккаунт Claude. Может открыться приложение Claude — так тоже можно.</span></li><li><b>2</b><span>Нажми «Authorize». Кнопка иногда думает 10–20 секунд — подожди.</span></li><li><b>3</b><span>Скопируй код, вернись на эту страницу и вставь его сюда.</span></li></ol>${loginLink('Открыть вход Claude')}<form class="linux-code-form" data-engine="${id}"><input name="code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" translate="no" placeholder="Код со страницы Claude" aria-label="Код со страницы Claude" required><button type="button" class="btn btn-ghost" data-linux="paste-code">Вставить</button><button class="btn btn-primary">Готово</button></form><p class="linux-fallback">Код не появляется или кнопка крутится долго? <button class="linux-inline" data-linux="copy-login" data-engine="${id}">Скопируй ссылку</button> и вставь её в адресную строку браузера — вход пройдёт там, без приложения.</p><button class="linux-chip" data-linux="cancel" data-engine="${id}">Отмена</button>` };
   }
   if (flow.step === 'code') {
-    return { key: `code|${flow.link}|${flow.code}`, html: `<p class="linux-hint">Открой страницу OpenAI, войди в ChatGPT и введи этот код:</p><p class="linux-devcode" translate="no">${escapeHtml(flow.code)}</p><button class="btn btn-primary btn-block" data-linux="open-login" data-engine="${id}" data-copy="1">${icon('external')} Скопировать код и открыть</button><p class="linux-progress"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Жду, пока ты войдёшь. Код действует 15 минут.</span></p><button class="linux-chip" data-linux="cancel" data-engine="${id}">Отмена</button>` };
+    return { key: `code|${flow.link}|${flow.code}`, html: `<p class="linux-hint">Открой страницу OpenAI, войди в ChatGPT и введи этот код:</p><p class="linux-devcode" translate="no">${escapeHtml(flow.code)}</p>${loginLink('Скопировать код и открыть', true)}<p class="linux-progress"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Жду, пока ты войдёшь, — потом вернись сюда, Codex подключится сам. Код действует 15 минут.</span></p><p class="linux-fallback">Страница не открылась? <button class="linux-inline" data-linux="copy-login" data-engine="${id}">Скопируй ссылку</button> и вставь её в адресную строку браузера.</p><button class="linux-chip" data-linux="cancel" data-engine="${id}">Отмена</button>` };
   }
   if (flow.step === 'error') {
     return { key: `error|${flow.error}`, html: `<p class="linux-error">${escapeHtml(flow.error)}</p><button class="btn btn-primary btn-block" data-linux="connect" data-engine="${id}">Попробовать снова</button>` };
@@ -287,6 +352,50 @@ function drawEngine(id) {
 function setFlow(id, change) {
   Object.assign(flows[id], change);
   drawEngine(id);
+  markAlive();
+}
+
+// While an agent downloads or signs in, the screen stays on: a phone that goes to sleep stops the page, and the
+// Linux with it. The system drops the lock when the page hides; it is taken again when the page comes back.
+function keepAwake() {
+  const want = AGENTS.some(id => flows[id].running) && document.visibilityState === 'visible';
+  if (!want) {
+    const held = awake;
+    awake = null;
+    Promise.resolve(held).then(sentinel => sentinel?.release?.()).catch(() => {});
+    return;
+  }
+  if (awake || typeof navigator.wakeLock?.request !== 'function') return;
+  const asking = navigator.wakeLock.request('screen').then(sentinel => {
+    if (awake !== asking) { sentinel.release().catch(() => {}); return null; }
+    awake = sentinel;
+    sentinel.addEventListener?.('release', () => { if (awake === sentinel) awake = null; });
+    return sentinel;
+  }, () => { if (awake === asking) awake = null; return null; });
+  awake = asking;
+}
+
+// Whether the Linux reaches the internet, asked of the host the agent comes from: three times, a few seconds
+// apart, since the page's connection to the dotop server may be coming back after the phone slept (the Linux's
+// network client waits 5 s after a failed connection before it tries again).
+async function checkNetwork(machine, id) {
+  let said = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await wait(6000);
+    if (flows[id].cancelled || vm !== machine) return;
+    const result = await machine.exec('curl', ['-sS', '-o', '/dev/null', '--connect-timeout', '15', '-m', '30', NET_PROBE[id]], { timeout: 60000, env: ENV }).catch(error => ({ exitCode: -1, stderr: error.message }));
+    if (result.exitCode === 0) return;
+    said = lastLine(result.stderr || '');
+  }
+  throw new Error(`${t('Linux не выходит в интернет')}${said ? ` (${said})` : ''}. ${t('Проверь связь телефона и нажми «Попробовать снова». Не помогает — «…» → «Перезапустить».')}`);
+}
+
+// What a failed download said, in words a person can act on.
+function installError(said, code) {
+  if (/read-only file system|input\/output error/i.test(said)) return t('Диск Linux повреждён — скорее всего, страница закрылась посреди записи. Сотри его: «…» → «Стереть диск Linux» — и подключи заново.');
+  if (/no space left/i.test(said)) return t('На диске Linux кончилось место. Сотри его: «…» → «Стереть диск Linux» — и подключи заново.');
+  if (NETWORK_FAILURE.test(said)) return `${t('Загрузка оборвалась: Linux потерял связь')} (${said}). ${t('Нажми «Попробовать снова» — Codex продолжит с того места, Claude Code начнёт заново.')}`;
+  return `${t('Не получилось скачать')}: ${said || code}`;
 }
 
 // Plain text of what a program printed: links of OSC 8 kept, other escapes become spaces (full-screen programs
@@ -317,30 +426,42 @@ async function connect(id) {
   const tool = TOOLS[id];
   flow.running = true;
   flow.cancelled = false;
-  setFlow(id, { step: 'busy', text: t('Запускаю Linux…'), error: '' });
+  keepAwake();
+  setFlow(id, { step: 'busy', text: t('Запускаю Linux…'), error: '', phase: 'start' });
+  let started = false;
   try {
-    await ensureLinux();
+    const machine = await ensureLinux();
+    started = true;
     let status = (await checkEngines())?.[id];
+    if (!status?.signedIn && !flow.cancelled) {
+      setFlow(id, { text: t('Проверяю интернет в Linux…') });
+      await checkNetwork(machine, id);
+    }
     if (!status?.installed && !flow.cancelled) {
-      setFlow(id, { text: t(`Скачиваю ${tool.title}…`) });
+      setFlow(id, { text: t(`Скачиваю ${tool.title}…`), phase: 'download' });
       await install(id);
       status = (await checkEngines())?.[id];
       if (!status?.installed) throw new Error(t(`${tool.title} не скачался — попробуй ещё раз`));
     }
     if (!status.signedIn && !flow.cancelled) {
-      setFlow(id, { text: t('Открываю вход…') });
+      setFlow(id, { text: t('Открываю вход…'), phase: 'signin' });
       const ended = await signIn(id);
       status = (await checkEngines())?.[id];
       if (!status?.signedIn && !flow.cancelled) throw new Error(ended ? `${t('Вход не завершился')}: ${ended}` : t('Вход не завершился — попробуй ещё раз'));
     }
     setFlow(id, { step: 'idle' });
   } catch (error) {
-    setFlow(id, flow.cancelled ? { step: 'idle' } : { step: 'error', error: error.message || String(error) });
+    // Linux stopped under the flow: what it was waiting for will never come, and what it said is beside the point.
+    const stopped = started && !(vm && state.status === 'running');
+    setFlow(id, flow.cancelled ? { step: 'idle' } : { step: 'error', error: stopped ? t('Linux остановился, пока шло подключение. Нажми «Попробовать снова».') : error.message || String(error) });
   } finally {
     flow.running = false;
     flow.pty = null;
     flow.abort = null;
+    flow.phase = '';
     drawEngine(id);
+    markAlive();
+    keepAwake();
   }
 }
 
@@ -356,8 +477,19 @@ async function install(id) {
     if (mb && flow.step === 'busy' && flow.running) setFlow(id, { text: `${t(`Скачиваю ${tool.title}`)} · ${mb} ${t('МБ')}` });
   }, 3000);
   try {
-    const result = await vm.exec('bash', ['-lc', `${tool.command} --version`], { timeout: INSTALL_TIMEOUT, signal: flow.abort.signal, env: ENV });
-    if (result.exitCode !== 0) throw new Error(`${t('Не получилось скачать')}: ${lastLine(result.stderr || result.stdout) || result.exitCode}`);
+    // A download that lost the network is tried again a little later, twice: the connection to the dotop server
+    // comes back by itself.
+    for (let attempt = 1; ; attempt += 1) {
+      const result = await vm.exec('bash', ['-lc', `${tool.command} --version`], { timeout: INSTALL_TIMEOUT, signal: flow.abort.signal, env: ENV });
+      if (result.exitCode === 0) return;
+      const said = lastLine(result.stderr || result.stdout);
+      if (attempt < 3 && NETWORK_FAILURE.test(said) && !flow.cancelled && vm) {
+        setFlow(id, { text: t('Связь оборвалась — пробую ещё раз…') });
+        await wait(6000);
+        continue;
+      }
+      throw new Error(installError(said, result.exitCode));
+    }
   } finally {
     clearInterval(watch);
   }
@@ -470,15 +602,24 @@ async function onClick(event) {
     menu.hidden = !menu.hidden;
     layer.querySelector('[data-linux="menu"]').setAttribute('aria-expanded', String(!menu.hidden));
     markMemory();
+    if (!menu.hidden) drawUsage();
   } else if (action === 'memory') { setLinuxMemory(Number(button.dataset.mib)); markMemory(); }
-  else if (action === 'connect') connect(engine);
+  else if (action === 'connect') { hideNotice(); connect(engine); }
   else if (action === 'cancel') cancelFlow(engine);
   else if (action === 'logout') logout(engine);
   else if (action === 'open-login') {
+    // The link itself opens the page; the one-time code goes to the clipboard on the way.
     const flow = flows[engine];
     if (button.dataset.copy && flow.code) navigator.clipboard?.writeText(flow.code).catch(() => {});
-    if (flow.link) window.open(flow.link, '_blank', 'noopener');
+  } else if (action === 'copy-login') copyText(flows[engine]?.link, 'Ссылка скопирована');
+  else if (action === 'paste-code') {
+    // Safari shows its «Вставить» bubble for this; without it the field gets the focus, for a long press.
+    const input = button.closest('form')?.elements.code;
+    try { const text = (await navigator.clipboard.readText()).trim(); if (text && input) { input.value = text; return; } } catch {}
+    input?.focus();
   } else if (action === 'open-tool') { active = engine; await setView('terminal'); launch(engine); }
+  else if (action === 'notice-ok') hideNotice();
+  else if (action === 'notice-start') { hideNotice(); startLinux(); }
   else if (action === 'retry') startLinux();
   else if (action === 'launch') launch(button.dataset.tool);
   else if (action === 'paste') paste();
@@ -531,6 +672,63 @@ function markMemory() {
   const current = linuxMemory();
   for (const button of layer.querySelectorAll('[data-linux="memory"]')) button.classList.toggle('on', Number(button.dataset.mib) === current);
 }
+// How much this site keeps in the browser: the Linux's disk is most of it.
+function drawUsage() {
+  const line = layer?.querySelector('.linux-usage');
+  if (!line || !navigator.storage?.estimate) return;
+  navigator.storage.estimate().then(({ usage }) => {
+    if (!usage) return;
+    const gb = usage / 1073741824;
+    line.textContent = `${t('Занято в браузере')}: ${gb >= 1 ? `${gb.toFixed(1)} ${t('ГБ')}` : `${Math.round(usage / 1048576)} ${t('МБ')}`}`;
+    line.hidden = false;
+  }).catch(() => {});
+}
+
+// A note over the cards: what happened to the last Linux, or to its disk.
+function showNotice(text, { start = false } = {}) {
+  const box = layer?.querySelector('.linux-notice');
+  if (!box) return;
+  box.querySelector('p').textContent = text;
+  box.querySelector('[data-linux="notice-start"]').hidden = !start;
+  box.hidden = false;
+}
+function hideNotice() { const box = layer?.querySelector('.linux-notice'); if (box) box.hidden = true; }
+
+// The mark an earlier page of this browser left (markAlive): Safari closed it while Linux ran. Says what happened,
+// marks the «Подключить» that were cut off, and takes a phone's Linux down to 1024 MB when the page was in
+// front (it ran out of memory then). True when there was something to say: Linux then waits for the person,
+// since started at once it could be closed the same way.
+function showCut() {
+  const mark = leftBehind;
+  leftBehind = null;
+  if (!mark || mark.account !== options.accountId || !(Date.now() - mark.at < 86400000)) return false;
+  const doing = Object.entries(mark.doing || {});
+  // Unloaded while the person was in another app, with nothing under way: what Safari does, nothing to tell.
+  if (mark.hidden && !doing.length) return false;
+  clearStaleMark();
+  let text = mark.hidden
+    ? t('Браузер выгрузил страницу, пока она была не на экране (другое приложение или погасший экран), и Linux остановился вместе с ней.')
+    : mark.booting
+      ? t('Браузер закрыл страницу, пока запускался Linux, — похоже, не хватило памяти.')
+      : t('Браузер закрыл страницу, пока работал Linux, — похоже, не хватило памяти.');
+  if (!mark.hidden && mark.memory > PHONE_MEMORY_MAX && memoryChoices().includes(PHONE_MEMORY_MAX)) {
+    setLinuxMemory(PHONE_MEMORY_MAX);
+    text += ` ${t('Память Linux теперь 1024 МБ.')}`;
+  }
+  if (doing.some(([, phase]) => phase === 'signin')) text += ` ${t('Пока идёт вход, возвращайся в браузер сразу, как скопируешь код.')}`;
+  showNotice(text, { start: true });
+  for (const [id, phase] of doing) {
+    if (!flows[id] || flows[id].running) continue;
+    setFlow(id, { step: 'error', error: phase === 'signin'
+      ? t('Вход прервался вместе со страницей, и старый код уже не подойдёт. Нажми «Попробовать снова» — откроется новый вход.')
+      : phase === 'download'
+        ? t('Загрузка прервалась вместе со страницей. Нажми «Попробовать снова» — загрузка пойдёт снова.')
+        : t('Подключение прервалось вместе со страницей. Нажми «Попробовать снова».') });
+  }
+  return true;
+}
+// The mark itself: read already, and gone from the browser unless a Linux of this page wrote it.
+function clearStaleMark() { if (!marked) { try { localStorage.removeItem(LINUX_ALIVE_KEY); } catch {} } }
 
 function screenText() {
   const term = sessions.get(active)?.term;
@@ -658,8 +856,10 @@ export async function openLinux(settings = {}) {
   document.documentElement.classList.add('linux-open');
   if (tab && TOOLS[tab]) active = tab;
   for (const id of AGENTS) { flows[id].drawn = ''; drawEngine(id); }
-  await setView(wanted || view);
+  const cut = !vm && !booting && state.status !== 'running' && showCut();
+  await setView(cut ? 'home' : wanted || view);
   layer.place();
+  if (cut) return;
   if (state.status === 'off' || state.status === 'error') startLinux().catch(() => {});
   else checkEngines();
 }
@@ -685,6 +885,8 @@ function takeDisk() {
 
 // Linux running, with or without the layer (a task of the dotop agent needs no screen). Resolves with the machine.
 export async function ensureLinux(settings = {}) {
+  // A Linux running for one account is not lent to another: its disk holds the other's sign-ins and files.
+  if (settings.accountId && (vm || booting) && bootedFor && settings.accountId !== bootedFor) throw new Error(t('Linux сейчас открыт для другого аккаунта этого браузера — выключи его в меню «…» и попробуй снова.'));
   options = { ...options, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value)) };
   if (vm && state.status === 'running') return vm;
   await (booting || startLinux());
@@ -700,7 +902,8 @@ export function startLinux() {
 }
 
 async function boot() {
-  setState({ status: 'loading', step: t('Готовлю Linux…'), error: '' });
+  bootedFor = options.accountId || '';
+  setState({ status: 'loading', step: t('Готовлю Linux…'), error: '', crashed: false });
   consoleTail = '';
   try {
     info ||= await api('GET', '/api/linux');
@@ -711,6 +914,10 @@ async function boot() {
     navigator.storage?.persist?.().catch(() => {});
     const memory = linuxMemory();
     write(t('Запускаю Linux в этом браузере…'));
+    // From here on a page that the browser closes leaves the mark behind; an older mark is read already.
+    leftBehind = null;
+    state.memory = memory;
+    markAlive(true);
     vm = await sdk.createKernel({
       worker: true,
       distro: new URL(info.image, location.href).href,
@@ -727,7 +934,12 @@ async function boot() {
         else if (progress.stage === 'memory') setState({ step: t('Выделяю память…') });
         else if (progress.stage === 'start') setState({ step: t('Загружается…') });
       },
-      onDiskError: (index, error) => write(`${t('Диск Linux не сохранил изменения')}: ${error?.message || error}`, '33'),
+      onDiskError: (index, error) => {
+        const message = `${t('Диск Linux не сохранил изменения')}: ${error?.message || error}`;
+        write(message, '33');
+        // A full browser storage: the person sees it on the screen of the agents too.
+        showNotice(/quota/i.test(`${error?.name} ${error?.message}`) ? `${message}. ${t('Браузеру не хватает места — освободи память телефона.')}` : message);
+      },
       log: message => console.debug('[linux]', message)
     });
     const machine = vm;
@@ -736,13 +948,17 @@ async function boot() {
     machine.exited.then(result => {
       if (vm !== machine) return;
       vm = null;
+      clearAlive();
       for (const session of sessions.values()) { if (session.pty) session.ended = true; session.pty = null; }
-      write(`${t('Linux выключился')} (${result.kind}${result.reason ? `: ${result.reason}` : ''})`, '33');
-      setState({ status: 'off' });
+      const why = `${result.kind}${result.reason ? `: ${result.reason}` : ''}`;
+      write(`${t('Linux выключился')} (${why})`, '33');
+      // Not asked to stop: the screen says so, with a button to start again.
+      setState({ status: 'error', crashed: true, error: `${t('Linux остановился сам')} (${why}). ${t('Нажми «Ещё раз», чтобы запустить его снова.')}` });
     });
     setState({ step: t('Загружается…'), memory: machine.memoryMiB || memory });
     await machine.exec('sh', ['-c', 'mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"'], { input: CODEX_SHIM, timeout: SHELL_TIMEOUT });
     setState({ status: 'running', step: '' });
+    markAlive();
     checkEngines();
     // What the layer shows or was asked to start while Linux was loading.
     if (layer && !layer.hidden && view === 'terminal' && active === 'shell') openSession('shell').catch(error => write(error.message, '31'));
@@ -753,9 +969,10 @@ async function boot() {
     if (consoleTail) sessions.get('shell')?.term?.write(`\r\n\x1b[2m${consoleTail.slice(-1500).replace(/\r?\n/g, '\r\n')}\x1b[0m\r\n`);
     const broken = vm;
     vm = null;
+    clearAlive();
     try { broken?.stop(); } catch {}
     if (/другой вкладке/.test(message)) releaseLock = null;
-    setState({ status: 'error', error: message });
+    setState({ status: 'error', crashed: false, error: message });
   }
 }
 
@@ -811,6 +1028,7 @@ export async function stopLinux() {
     try { running.stop(); } catch {}
     write(t('Linux выключен.'));
   }
+  clearAlive();
   releaseLock?.();
   releaseLock = null;
   setState({ status: 'off', step: '' });
@@ -829,6 +1047,13 @@ async function wipeLinux() {
   } catch (error) { write(`${t('Не получилось стереть диск')}: ${error.message}`, '31'); }
 }
 
-// Leaving the page: the disk's last writes are saved.
-addEventListener('pagehide', () => { vm?.sync?.().catch(() => {}); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') vm?.sync?.().catch(() => {}); });
+// Leaving the page: the disk's last writes are saved, and the person closed it, so its mark goes. Hidden (another
+// app, the screen off): the disk is saved and the mark says the page was not in front. Back: the screen is kept
+// on again while an agent connects.
+addEventListener('pagehide', () => { vm?.sync?.().catch(() => {}); leaving = true; clearAlive(); });
+addEventListener('pageshow', event => { if (event.persisted) { leaving = false; markAlive(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') vm?.sync?.().catch(() => {});
+  markAlive();
+  keepAwake();
+});
