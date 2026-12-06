@@ -50,7 +50,8 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || request.headers.has('range')) return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs') return;
+  // A preview of a person's project (/preview/…) is never cached: it is their computer answering, live.
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs') return;
   if (url.pathname.startsWith('/uploads/')) {
     if (/\.(jpe?g|png|webp|gif)$/i.test(url.pathname)) event.respondWith(cacheFirst(request));
     return;

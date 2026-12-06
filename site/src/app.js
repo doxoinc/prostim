@@ -243,6 +243,7 @@ function connectEvents() {
   // A post, a person or the account changed: the screen shows it where it stands (see «Live updates» below).
   liveEvents.addEventListener('sync', event => applySync(parse(event)));
   liveEvents.addEventListener('task', event => onTaskEvent(parse(event)));
+  liveEvents.addEventListener('terminal', event => onTerminalEvent(parse(event)));
   liveEvents.addEventListener('workspaces', () => refreshWorkspaces());
   liveEvents.addEventListener('paired', event => { ai.paired = parse(event); toast(`Компьютер «${ai.paired.name}» подключён`); refreshWorkspaces(); });
   liveEvents.addEventListener('dm', () => syncAll());
@@ -5195,6 +5196,8 @@ const isApiEngine = id => Boolean(chatProviderOf(id)) || LOCAL_API_ENGINES.inclu
 const apiEngineNames = { 'cloud-deepseek': 'DeepSeek', 'cloud-gemini': 'Gemini', 'cloud-custom': 'Своя модель', ollama: 'Ollama', lmstudio: 'LM Studio', api: 'Своя модель' };
 const isCloudEngine = id => id === 'cloud' || id === 'cloud-gpt' || Boolean(chatProviderOf(id));
 const CLOUD_CHOICE_AGENT = '0.7.0';
+// The agent that keeps checkpoints, runs the terminal and the preview, and puts a chat in a copy of the project.
+const WORKBENCH_AGENT = '0.22.0';
 const effortNames = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
 const effortTicks = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', xhigh: 'Очень высокое', max: 'Максимум' };
 const effortHints = { low: 'быстро и дёшево — простые правки', medium: 'обычные задачи', high: 'сложные задачи — по умолчанию', xhigh: 'большие изменения и отладка', max: 'когда важнее всего результат, а не цена' };
@@ -5500,7 +5503,16 @@ function turnExtrasHtml(task, detail) {
   const modes = allowedModes(detail);
   const plan = task.mode === 'read' && task.status === 'done' && last?.id === task.id && canRun(detail) && (modes.includes('edit') || modes.includes('full'))
     ? `<button class="btn btn-primary btn-sm turn-plan" data-action="run-plan" data-id="${escapeHtml(detail.id)}" data-chat="${escapeHtml(task.chatId || task.id)}">${icon('play')} Выполнить план</button>` : '';
-  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${plan}${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
+  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${plan}${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}${revertHtml(task, detail)}</div>`;
+}
+
+// «Откатить»: the folder back to how it was before the task (the agent saved it); «Вернуть» undoes that.
+// The owner only, once the task is over and if it changed something.
+function revertHtml(task, detail) {
+  if (detail.role !== 'owner' || isActive(task.status) || !(task.events || []).some(event => event.kind === 'checkpoint')) return '';
+  if (task.reverted) return `<button class="btn btn-ghost btn-sm turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" data-undo="1">${icon('refresh')} Вернуть изменения</button>`;
+  if (!taskChangedFiles(task)) return '';
+  return `<button class="btn btn-ghost btn-sm turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}">${icon('undo')} Откатить</button>`;
 }
 
 function taskCostHtml(task) {
@@ -5536,7 +5548,7 @@ function renderWorkspace(id, tab = '') {
   }
   // The post tied to this folder: its players' feedback has a tab here, next to the tasks it turns into.
   const post = detail.role === 'owner' ? projects().find(item => item.workspaceId === id && isMine(item.handle)) : null;
-  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [['access', 'users', 'Доступ']] : [])];
+  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [['terminal', 'code', 'Терминал'], ['access', 'users', 'Доступ']] : [])];
   const active = tabs.some(([key]) => key === tab) ? tab : '';
   const base = `#/ai/w/${encodeURIComponent(id)}`;
   const tabBar = `<nav class="ws-nav" aria-label="Разделы проекта">${tabs.map(([key, iconName, label]) => `<a href="${base}${key ? `/${key}` : ''}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>${icon(iconName)}<span>${label}</span></a>`).join('')}</nav>`;
@@ -5544,9 +5556,99 @@ function renderWorkspace(id, tab = '') {
   if (active === 'files') content = `<div class="files-layout ${ai.file?.id === id ? 'has-file' : ''}"><aside class="files-tree">${treeHtml(id)}</aside><section class="files-view">${fileViewerHtml(detail)}</section></div>`;
   else if (active === 'changes') content = changesHtml(id);
   else if (active === 'access') content = accessHtml(detail);
+  else if (active === 'terminal') content = terminalHtml(detail);
   else if (active === 'reviews') content = `<div class="ws-reviews"><a class="ws-post-link" href="#/project/${escapeHtml(post.id)}">${icon('grid')}<span><b>${escapeHtml(post.title)}</b><small>Отзывы игроков из поста: нажми на отзыв — в задачу ИИ как есть или промпт с ИИ</small></span>${icon('chevronRight')}</a>${hubFeedbackHtml(post)}</div>`;
   else content = `${guideBannerHtml(detail)}${chatBarHtml(detail)}<div class="runs" id="runs">${runsHtml(detail)}</div><div class="composer-dock"><button type="button" class="to-end" data-action="runs-end" aria-label="К последнему шагу" title="К последнему шагу">${icon('chevronDown')}</button>${detail.device?.online ? '' : `<p class="offline-note">${icon('lock')} Компьютер не в сети — задача начнётся, когда агент подключится</p>`}${composerHtml(detail)}</div>`;
   return `<div class="page ws-page ${active ? '' : 'tasks'}"><header class="ws-head" data-ws-head="${escapeHtml(id)}" ${detail.role === 'owner' && detail.device?.id ? `data-device-menu="${escapeHtml(id)}"` : ''}>${workspaceHeadInner(detail)}</header>${tabBar}${content}</div>`;
+}
+
+/* The terminal of the folder: commands run on the computer, their output comes back as it is written. Only the
+   owner, only where the computer allows commands (--allow full). */
+const terminalOf = id => (ai.term ||= {})[id] ||= { text: '', running: '', cwd: '.', history: [], back: 0 };
+const TERM_KEEP = 400 * 1024;
+
+function terminalHtml(detail) {
+  const term = terminalOf(detail.id);
+  if (detail.device?.version && !agentAtLeast(detail.device.version, WORKBENCH_AGENT)) return `<div class="term-closed note">${icon('refresh')}<p><b>Терминалу нужен агент ${WORKBENCH_AGENT} или новее.</b> Агент обновится сам при следующем запуске — перезапусти его на компьютере.</p></div>`;
+  if (detail.device?.allow !== 'full') return `<div class="term-closed note">${icon('lock')}<p><b>Терминал закрыт.</b> Команды на этом компьютере запускаются только с вопросом или не запускаются вовсе. Чтобы открыть терминал, перезапусти агент с <code>--allow full</code>: команды из браузера будут выполняться в папке проекта сразу.</p></div>`;
+  const offline = !detail.device?.online;
+  return `<section class="term" data-term="${escapeHtml(detail.id)}"><div class="term-bar"><span>${icon('code')} ${escapeHtml(detail.device?.name || 'Компьютер')} · <code class="term-cwd">${escapeHtml(term.cwd)}</code></span><button class="btn btn-ghost btn-xs" type="button" data-action="term-clear" data-id="${escapeHtml(detail.id)}">Очистить</button></div><form class="preview-form" data-preview-form="${escapeHtml(detail.id)}" autocomplete="off">${icon('eye')}<input name="preview-port" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Порт сервера, например 5173" aria-label="Порт сервера проекта"><button class="btn btn-ghost btn-sm" type="submit">Открыть превью</button><button class="btn btn-ghost btn-sm" type="button" data-action="open-preview" data-id="${escapeHtml(detail.id)}">Файлы как сайт</button></form><pre class="term-out" id="term-out" aria-live="polite">${escapeHtml(term.text) || '<span class="term-hint">Команды выполняются в папке проекта на компьютере. cd меняет папку для следующих команд.</span>'}</pre><form class="term-form" data-term-form="${escapeHtml(detail.id)}" autocomplete="off"><span class="term-prompt">$</span><input name="term-line" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="${offline ? 'Компьютер не в сети' : 'npm test'}" ${offline ? 'disabled' : ''}>${term.running ? `<button class="btn btn-ghost btn-sm" type="button" data-action="term-stop" data-id="${escapeHtml(detail.id)}">${icon('close')} Стоп</button>` : `<button class="btn btn-primary btn-sm" type="submit" ${offline ? 'disabled' : ''}>${icon('play')}</button>`}</form></section>`;
+}
+
+function termWrite(id, text) {
+  const term = terminalOf(id);
+  term.text = (term.text + text).slice(-TERM_KEEP);
+  const out = document.querySelector(`[data-term="${cssId(id)}"] .term-out`);
+  if (!out) return;
+  const follow = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+  out.textContent = term.text;
+  if (follow) out.scrollTop = out.scrollHeight;
+}
+
+function termRedrawForm(id) {
+  const detail = ai.details.get(id);
+  const section = document.querySelector(`[data-term="${cssId(id)}"]`);
+  if (!detail || !section) return;
+  const field = section.querySelector('[name="term-line"]');
+  const typed = field?.value || '';
+  const focused = document.activeElement === field;
+  section.outerHTML = terminalHtml(detail);
+  const fresh = document.querySelector(`[data-term="${cssId(id)}"]`);
+  const again = fresh?.querySelector('[name="term-line"]');
+  if (again) { again.value = typed; if (focused) again.focus(); }
+  const out = fresh?.querySelector('.term-out');
+  if (out) out.scrollTop = out.scrollHeight;
+}
+
+function onTerminalEvent({ workspaceId, runId, chunk, done, code, cwd }) {
+  const term = terminalOf(workspaceId);
+  if (term.running && term.running !== runId) return;
+  if (chunk) termWrite(workspaceId, chunk);
+  if (done) {
+    term.running = '';
+    if (cwd) term.cwd = cwd;
+    termWrite(workspaceId, `${term.text.endsWith('\n') || !term.text ? '' : '\n'}${code === null ? '[остановлено]\n' : code ? `[код выхода ${code}]\n` : ''}`);
+    termRedrawForm(workspaceId);
+  }
+}
+
+// The preview opens in a new tab: the tab is opened at the tap (Safari lets only that through), its address
+// comes from the site a moment later.
+async function openPreview(workspaceId, port, page = '') {
+  const tab = window.open('', '_blank');
+  try {
+    const { url } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/preview`, { ...(port ? { port: Number(port) } : {}), path: page });
+    if (tab) tab.location.href = url;
+    else location.href = url;
+  } catch (error) {
+    tab?.close?.();
+    toast(error.message);
+  }
+}
+
+async function runTerminal(form) {
+  const id = form.dataset.termForm;
+  const field = form.querySelector('[name="term-line"]');
+  const command = String(field?.value || '').trim();
+  const term = terminalOf(id);
+  if (!command || term.running) return;
+  if (command === 'clear') { term.text = ''; field.value = ''; termRedrawForm(id); return; }
+  term.history = [...term.history.filter(item => item !== command), command].slice(-50);
+  term.back = 0;
+  field.value = '';
+  termWrite(id, `${term.text && !term.text.endsWith('\n') ? '\n' : ''}${term.cwd} $ ${command}\n`);
+  term.running = 'starting';
+  termRedrawForm(id);
+  try {
+    const started = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/terminal`, { command });
+    // Output may have come before the answer: it waited for this run.
+    if (term.running === 'starting') term.running = started.runId;
+    if (started.cwd) term.cwd = started.cwd;
+  } catch (error) {
+    term.running = '';
+    termWrite(id, `${translateText(error.message)}\n`);
+    termRedrawForm(id);
+  }
 }
 
 function workspaceHeadInner(detail) {
@@ -5795,6 +5897,16 @@ function chatSwitchHtml(before, task) {
   return `<div class="turn-switch">${icon('refresh')}<span>${escapeHtml([chatEngineNames[task.engine] || task.engine, turnModel(task)].filter(Boolean).join(' · '))}</span></div>`;
 }
 
+// Under the chat bar, for a chat in a copy of the project: what that means and the way back into the folder.
+function copyNoteHtml(detail) {
+  const fresh = ai.chat?.[detail.id] === 'new';
+  if (fresh && ai.isolated?.[detail.id]) return `<p class="copy-note">${icon('branch')}<span>Чат в отдельной копии проекта: задачи меняют копию с последнего коммита и идут параллельно с другими чатами. В папку проекта изменения попадут, когда ты их перенесёшь.</span></p>`;
+  const chat = !fresh && (detail.chats || []).find(item => item.id === detail.chat);
+  if (!chat?.worktree) return '';
+  const merge = detail.role === 'owner' ? `<button class="btn btn-ghost btn-xs" data-action="chat-merge" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(chat.id)}">${icon('download')} ${chat.merged ? 'Перенести ещё раз' : 'Перенести в проект'}</button>` : '';
+  return `<p class="copy-note">${icon('branch')}<span>Копия проекта, ветка <code>dotop/${escapeHtml(chat.id)}</code>${chat.merged ? ` · перенесено ${escapeHtml(timeAgo(chat.merged.at))}` : ' · папку проекта не трогает'}</span>${merge}</p>`;
+}
+
 function chatBarHtml(detail) {
   const chats = detail.chats || [];
   const fresh = ai.chat?.[detail.id] === 'new';
@@ -5802,10 +5914,12 @@ function chatBarHtml(detail) {
   const wid = escapeHtml(detail.id);
   const openId = fresh ? '' : detail.chat;
   const chip = chat => chat.id === openId
-    ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon('comment')}<span>${escapeHtml(chat.title)}</span></button>`
+    ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon(chat.worktree ? 'branch' : 'comment')}<span>${escapeHtml(chat.title)}</span></button>`
     : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
-  const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon('plus')}<span>Новый чат</span></span>` : '';
-  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh ? 'disabled' : ''}>${icon('plus')}</button></div>`;
+  const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon(ai.isolated?.[detail.id] ? 'branch' : 'plus')}<span>${ai.isolated?.[detail.id] ? 'Новый чат в копии' : 'Новый чат'}</span></span>` : '';
+  // A chat in a copy of the project (a git worktree): only for a folder with git, for those who run tasks.
+  const copy = detail.branch && canRun(detail) && agentAtLeast(detail.device?.version, WORKBENCH_AGENT) ? `<button class="icon-btn chat-new" data-action="chat-copy" data-id="${wid}" aria-label="Новый чат в отдельной копии проекта" title="Новый чат в копии: работает параллельно, папку не трогает, пока не перенесёшь" ${fresh && ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('branch')}</button>` : '';
+  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}${copy}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh && !ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('plus')}</button></div>${copyNoteHtml(detail)}`;
 }
 
 /* The pill under the open chat. Drawn again with the page, it starts where it stood before (inkFrom) and slides
@@ -5912,9 +6026,10 @@ async function deleteChat(workspaceId, chatId) {
   }
 }
 
-function startChat(workspaceId) {
+function startChat(workspaceId, isolated = false) {
   if (modal.open) closeAnimated();
   ai.chat = { ...(ai.chat || {}), [workspaceId]: 'new' };
+  ai.isolated = { ...(ai.isolated || {}), [workspaceId]: isolated };
   renderKeepingInput();
   setTimeout(() => document.querySelector?.(`#task-form[data-id="${workspaceId}"] textarea`)?.focus?.(), 60);
 }
@@ -6443,8 +6558,9 @@ async function submitTask(form) {
     }
     await Promise.all(files.filter(item => item.task).map(item => item.task));
     if (files.some(item => item.status === 'error')) throw new Error('Убери файлы с ошибкой');
-    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
+    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true, ...(ai.isolated?.[id] ? { isolated: true } : {}) } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
     joinChat(detail, task);
+    if (ai.isolated) delete ai.isolated[id];
     if (!detail.tasks.some(item => item.id === task.id)) detail.tasks.push(task);
     for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
     ai.attachments[id] = [];
@@ -8948,6 +9064,18 @@ document.addEventListener('click', async event => {
   else if (action === 'chat-rename') openChatRename(target.dataset.workspace, id);
   else if (action === 'chat-delete') deleteChat(target.dataset.workspace, id);
   else if (action === 'chat-new') startChat(id);
+  else if (action === 'chat-copy') startChat(id, true);
+  else if (action === 'chat-merge') {
+    if (!askConfirm('Перенести изменения этого чата в папку проекта? Они придут как несохранённые изменения — посмотришь их во вкладке «Изменения» и сохранишь коммитом.')) return;
+    target.disabled = true;
+    try {
+      const { files, workspace } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(target.dataset.workspace)}/chats/${encodeURIComponent(id)}/merge`);
+      const detail = ai.details.get(target.dataset.workspace);
+      if (detail && workspace) Object.assign(detail, { chats: workspace.chats });
+      toast(files ? `Перенесено в проект: ${files} ${plural(files, 'файл', 'файла', 'файлов')}` : 'Переносить нечего: чат ничего не изменил');
+      render();
+    } catch (error) { toast(error.message); target.disabled = false; }
+  }
   else if (action === 'chat-open') openChat(target.dataset.workspace, id);
   else if (action === 'guide-fix') guideTo(target.dataset.href, target.dataset.target, target.dataset.say || '');
   else if (action === 'box-screen') openBoxScreen(target.dataset.id);
@@ -9033,6 +9161,27 @@ document.addEventListener('click', async event => {
       render();
       scrollRunsToEnd();
     } catch (error) { ai.sending = false; target.disabled = false; toast(error.message); }
+  } else if (action === 'open-preview') {
+    // From the terminal (the folder's id) or from a task's step (the task's folder).
+    const workspaceId = target.dataset.task ? [...ai.details.values()].find(detail => (detail.tasks || []).some(task => task.id === target.dataset.task))?.id : id;
+    if (workspaceId) await openPreview(workspaceId, target.dataset.port || '', target.dataset.path || '');
+  } else if (action === 'term-stop') {
+    const term = terminalOf(id);
+    if (term.running && term.running !== 'starting') await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/terminal/stop`, { runId: term.running }).catch(error => toast(error.message));
+  } else if (action === 'term-clear') {
+    terminalOf(id).text = '';
+    termRedrawForm(id);
+  } else if (action === 'revert-task') {
+    const undo = target.dataset.undo === '1';
+    const known = [...ai.details.values()].flatMap(detail => detail.tasks || []).find(task => task.id === id);
+    if (!undo && !askConfirm('Вернуть папку к тому, какой она была до этой задачи? Изменения этой задачи и всех задач после неё пропадут. Передумаешь — нажми «Вернуть изменения».')) return;
+    target.disabled = true;
+    try {
+      const { task } = await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/revert`, undo ? { undo: true } : {});
+      if (known) Object.assign(known, task);
+      toast(undo ? 'Изменения задачи вернулись' : 'Папка откачена');
+      render();
+    } catch (error) { toast(error.message); target.disabled = false; }
   } else if (action === 'cancel-task') {
     target.disabled = true;
     try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message); target.disabled = false; }
@@ -9471,6 +9620,12 @@ document.addEventListener('submit', async event => {
       toast('Спасибо, оценка сохранена');
     } catch (error) { toast(error.message); }
   } else if (form.id === 'task-form') await submitTask(form);
+  else if (form.dataset?.termForm) await runTerminal(form);
+  else if (form.dataset?.previewForm) {
+    const port = String(data.get('preview-port') || '').trim();
+    if (!/^\d{4,5}$/.test(port)) { toast('Напиши порт сервера проекта: 4–5 цифр, например 5173'); return; }
+    await openPreview(form.dataset.previewForm, port);
+  }
   else if (form.dataset?.askForm) {
     // The answers by question: the chosen options, or one's own words.
     const answers = {};
@@ -9844,6 +9999,14 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   const target = event.target;
   if (event.key === 'Escape') { toggleModeMenu(false); if (ai.tuneOpen) toggleTune(ai.tuneOpen, false); }
+  // The terminal's arrows go through the commands typed before, as in a shell.
+  if (target?.name === 'term-line' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    const term = terminalOf(target.closest?.('[data-term-form]')?.dataset.termForm || '');
+    if (!term.history.length) return;
+    event.preventDefault();
+    term.back = Math.max(0, Math.min(term.history.length, term.back + (event.key === 'ArrowUp' ? 1 : -1)));
+    target.value = term.back ? term.history[term.history.length - term.back] : '';
+  }
   if (target?.name === 'topup-own' && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault();
     modal.querySelector?.('[data-action="topup-go"]')?.click?.();

@@ -285,6 +285,8 @@ function stepHtml(step, key = '', open = false, options = {}) {
   if (step.kind === 'thinking') return keyed(`<details class="tstep thinking"${open ? ' open' : ''}><summary>${icon('sparkle')}<span>Размышляет</span><em>${escapeHtml(step.text.split('\n')[0].slice(0, 90))}</em></summary><div class="say">${inlineMarkdown(step.text)}</div></details>`, key);
   if (step.kind === 'text') return keyed(`<div class="tstep say">${inlineMarkdown(step.text)}</div>`, key);
   if (step.kind === 'tool') return step.tool === 'plan' ? keyed(planStep(step), key) : toolRow(step, key, open);
+  if (step.kind === 'preview') return keyed(`<div class="tstep preview">${icon('eye')}<div class="tstep-main"><p>Проект можно открыть в браузере${step.port ? ` · сервер на порту ${step.port}` : ' · файлы папки как сайт'}</p><button class="btn btn-primary btn-sm" type="button" data-action="open-preview" data-task="${escapeHtml(step.taskId || '')}" data-port="${Number(step.port) || ''}" data-path="${escapeHtml(step.path || '')}">${icon('external')} Открыть превью</button></div></div>`, key);
+  if (step.kind === 'revert') return keyed(`<div class="tstep meta">${icon(step.undo ? 'refresh' : 'undo')}<span>${step.undo ? 'Изменения задачи вернулись в папку' : `Папка откачена к началу этой задачи · ${step.files} ${stepPlural(step.files, 'файл', 'файла', 'файлов')}`}</span></div>`, key);
   if (step.kind === 'notice') return keyed(`<div class="tstep meta">${icon('lock')}<span>${escapeHtml(step.text)}</span></div>`, key);
   if (step.kind === 'image') return shotsHtml([step], '', key);
   if (step.kind === 'update') return keyed(postedStep(step), key);
@@ -331,7 +333,7 @@ export function runBlocks(task, opened = {}, options = {}) {
       blocks.push({ key: `i${index}`, html: shotsHtml(visible.slice(at, end).map(item => item.step), task.id, `i${index}`) });
       at = end;
     } else {
-      const html = stepHtml(step.kind === 'ask' ? { ...step, taskId: task.id } : step, `s${index}`, opened[`s${index}`], { ...options, active });
+      const html = stepHtml(step.kind === 'ask' || step.kind === 'preview' ? { ...step, taskId: task.id } : step, `s${index}`, opened[`s${index}`], { ...options, active });
       if (html) blocks.push({ key: `s${index}`, html });
       at += 1;
     }

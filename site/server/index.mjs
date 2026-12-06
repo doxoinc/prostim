@@ -2,7 +2,7 @@ import http from 'node:http';
 import { mkdir, open, readdir, readFile, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db.mjs';
@@ -366,7 +366,7 @@ const taskDrafts = new Map();
 
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { draft: taskDrafts.get(task.id) || null, id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
+  return { draft: taskDrafts.get(task.id) || null, reverted: task.reverted ? { at: task.reverted.at, files: task.reverted.files } : null, id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
     model: task.model || '', effort: task.effort || '', cloud: task.cloud ? { usd: task.cloud.usd, input: task.cloud.input, output: task.cloud.output, cacheRead: task.cloud.cacheRead || 0, requests: task.cloud.requests, model: task.cloud.model || '', own: Boolean(task.cloud.own) } : null, cloudIssue: task.cloudIssue || '' };
 }
 
@@ -437,6 +437,7 @@ function chatList(tasks, titles = {}) {
     const chat = chats.get(task.chatId) || { id: task.chatId, title: titles[task.chatId] || clip(task.prompt, 80), named: Boolean(titles[task.chatId]), createdAt: task.createdAt, updatedAt: task.createdAt, count: 0, engines: [] };
     chat.updatedAt = task.createdAt;
     chat.count += 1;
+    if (task.worktree) chat.worktree = true;
     if (!chat.engines.includes(task.engine)) chat.engines.push(task.engine);
     chats.set(task.chatId, chat);
   }
@@ -460,7 +461,7 @@ function workspaceView(workspace, userId, detailed = false, chatId = '') {
     taskCount: tasks.length
   };
   if (detailed) {
-    const chats = chatList(tasks, workspace.chatTitles || {});
+    const chats = chatList(tasks, workspace.chatTitles || {}).map(chat => workspace.chatMerged?.[chat.id] ? { ...chat, merged: workspace.chatMerged[chat.id] } : chat);
     view.chats = chats.slice(0, 60);
     view.chat = chats.some(chat => chat.id === chatId) ? chatId : chats[0]?.id || '';
     view.tasks = tasks.filter(task => task.chatId === view.chat).slice(-60).map(task => ({ ...taskSummary(task), events: task.events }));
@@ -648,7 +649,7 @@ function deliverTask(task) {
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
   // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
   const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true, myPosts: ownPostsFor(task, workspace) } : {}), ...githubCommand(task, workspace) });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, ...(task.worktree ? { worktree: task.worktree } : {}), attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true, myPosts: ownPostsFor(task, workspace) } : {}), ...githubCommand(task, workspace) });
   return true;
 }
 
@@ -4652,7 +4653,10 @@ function createTask(user, workspaceId, body, extra = {}) {
   // «В обновления поста»: when the task is done, its result becomes an update of the post linked to the folder.
   const post = body.publish === true && mode !== 'read' ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === user.id) : null;
   const auto = post ? { projectId: post.id, autoPublish: true } : {};
-  const task = { id: taskId, chatId: chatId || taskId, workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
+  // A chat in a copy of the project (a git worktree on the computer): asked for when the chat starts, kept by its
+  // tasks. Its tasks run side by side with the folder's own.
+  const worktree = chatId ? here.find(item => item.chatId === chatId && item.worktree)?.worktree || '' : body.isolated === true ? taskId : '';
+  const task = { id: taskId, chatId: chatId || taskId, ...(worktree ? { worktree } : {}), workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
   D.tasks[task.id] = task;
   const delivered = deliverTask(task);
   updateTask(task, { status: delivered ? 'sent' : 'waiting' });
@@ -4803,6 +4807,183 @@ on('POST', '/api/tasks/:id/cancel', async ({ user, params }) => {
   return { task: taskSummary(task) };
 });
 
+// «Откатить»: the folder goes back to how it was before this task (the agent saves a checkpoint before every task
+// that may change files, in a git of dotop's own); «Вернуть» undoes the revert. The owner only, and only while no
+// task runs in the folder. Going back to an older task takes the later tasks' changes away too.
+on('POST', '/api/tasks/:id/revert', async ({ user, params, body }) => {
+  needUser(user);
+  const task = D.tasks[params.id] || fail(404, 'Задача не найдена');
+  const { workspace, role, device } = requireWorkspace(task.workspaceId, user, 'run');
+  if (role !== 'owner') fail(403, 'Откатить может только владелец папки');
+  if (folderTasks(workspace.id).some(item => activeTask(item) && (item.worktree || '') === (task.worktree || ''))) fail(409, 'В папке идёт задача — дождись её конца или останови');
+  const undo = body.undo === true;
+  const checkpoint = undo ? task.reverted?.undo : (task.events || []).find(event => event.kind === 'checkpoint')?.id;
+  if (!checkpoint) fail(409, undo ? 'Возвращать нечего' : 'У этой задачи нет точки отката');
+  const result = await callAgent(device, 'revert', { workspaceKey: workspace.key, checkpoint, ...(task.worktree ? { worktree: task.worktree } : {}) }, 180000);
+  const now = Date.now();
+  if (undo) delete task.reverted;
+  else task.reverted = { at: now, undo: String(result?.undo || ''), files: Number(result?.files) || 0 };
+  updateTask(task, {}, [{ kind: 'revert', undo, files: Number(result?.files) || 0, handle: user.handle, t: now }]);
+  return { task: taskSummary(task) };
+});
+
+/* The terminal of a folder: the owner's commands run on the computer (only where it allows commands without
+   questions, --allow full); their output comes back in pieces and goes to the owner's open pages. */
+const terminalRuns = new Map();
+on('POST', '/api/workspaces/:id/terminal', async ({ user, params, body }) => {
+  needUser(user);
+  const { workspace, role, device } = requireWorkspace(params.id, user, 'run');
+  if (role !== 'owner') fail(403, 'Терминал — только у владельца папки');
+  if ((device?.allow || 'edit') !== 'full') fail(403, 'Терминал открывается, когда компьютер разрешает команды: перезапусти агент с --allow full');
+  const command = String(body.command || '').trim().slice(0, 4000);
+  if (!command) fail(400, 'Напиши команду');
+  for (const [id, run] of terminalRuns) if (Date.now() - run.at > 2 * 60 * 60 * 1000) terminalRuns.delete(id);
+  const runId = `t-${randomUUID().slice(0, 12)}`;
+  terminalRuns.set(runId, { workspaceId: workspace.id, userId: user.id, deviceId: device.id, at: Date.now() });
+  try {
+    const started = await callAgent(device, 'terminal', { workspaceKey: workspace.key, runId, command }, 10000);
+    return { runId, cwd: String(started?.cwd || '.') };
+  } catch (error) {
+    terminalRuns.delete(runId);
+    throw error;
+  }
+});
+
+on('POST', '/api/workspaces/:id/terminal/stop', async ({ user, params, body }) => {
+  needUser(user);
+  const { role, device } = requireWorkspace(params.id, user, 'run');
+  if (role !== 'owner') fail(403, 'Терминал — только у владельца папки');
+  const run = terminalRuns.get(String(body.runId || ''));
+  if (!run || run.workspaceId !== params.id) return { stopped: false };
+  await callAgent(device, 'terminal-stop', { runId: String(body.runId) }, 8000).catch(() => null);
+  return { stopped: true };
+});
+
+on('POST', '/api/agent/terminal/:run', async ({ device, params, body }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const run = terminalRuns.get(params.run);
+  if (!run || run.deviceId !== device.id) fail(404, 'Нет такой команды');
+  const data = { workspaceId: run.workspaceId, runId: params.run, ...(typeof body.chunk === 'string' ? { chunk: body.chunk.slice(0, 256 * 1024) } : {}) };
+  if (body.done) Object.assign(data, { done: true, code: Number.isInteger(body.code) ? body.code : null, cwd: cleanText(body.cwd, 400) || '.' });
+  pushTo([run.userId], 'terminal', data);
+  if (body.done) terminalRuns.delete(params.run);
+  return { ok: true };
+});
+
+/* Preview of what runs on the person's computer: /preview/<token>/… goes to the agent, which asks the project's own
+   web server there (a port of 127.0.0.1) or reads the folder's files, and comes back. The page is sandboxed: CSP
+   sandbox without allow-same-origin gives it an origin of its own, so it reaches no dotop cookie, page or account,
+   and it sets no cookie here (Set-Cookie never passes). Absolute paths of the project («/src/main.js») stay inside
+   the preview: the HTML and CSS get the prefix, module imports go through an import map, fetch and XHR are patched.
+   A token is the key to one preview for three hours; a port is the owner's to open, the folder's files anyone's who
+   may run tasks there. */
+const previews = new Map();
+const previewBodies = new Map();
+const PREVIEW_TTL = 3 * 60 * 60 * 1000;
+const PREVIEW_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads allow-orientation-lock allow-presentation; frame-ancestors 'self'";
+
+function openPreview(workspace, device, userId, port) {
+  for (const [token, item] of previews) if (item.until < Date.now()) previews.delete(token);
+  const same = [...previews.entries()].find(([, item]) => item.workspaceId === workspace.id && item.port === port && item.userId === userId);
+  if (same) { same[1].until = Date.now() + PREVIEW_TTL; return same[0]; }
+  const token = randomBytes(18).toString('base64url');
+  previews.set(token, { workspaceId: workspace.id, deviceId: device.id, userId, port, until: Date.now() + PREVIEW_TTL });
+  return token;
+}
+
+on('POST', '/api/workspaces/:id/preview', async ({ user, params, body }) => {
+  needUser(user);
+  const { workspace, role, device } = requireWorkspace(params.id, user, 'run');
+  const port = body.port === undefined || body.port === null || body.port === '' ? 0 : Number(body.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535 || (port > 0 && port < 1024)) fail(400, 'Порт — число от 1024 до 65535, без порта — файлы папки');
+  if (port && role !== 'owner') fail(403, 'Сервер на порту компьютера открывает только владелец');
+  if (!device || !agentStreams.has(device.id)) fail(409, 'Компьютер не в сети. Запусти агент dotop.');
+  const page = cleanText(body.path, 300).replace(/^\/+/, '');
+  return { url: `/preview/${openPreview(workspace, device, user.id, port)}/${page.split('/').map(encodeURIComponent).join('/')}` };
+});
+
+// The body of a preview answer comes up by itself, before the agent replies with its status and headers.
+on('POST', '/api/agent/preview/:id', async ({ device, params, request }) => {
+  if (!device) fail(401, 'Компьютер не подключён');
+  const wait = previewBodies.get(params.id);
+  if (!wait || wait.deviceId !== device.id) fail(404, 'Нет такого запроса');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 40 * 1024 * 1024) fail(413, 'Ответ больше 40 МБ');
+    chunks.push(chunk);
+  }
+  wait.body = Buffer.concat(chunks);
+  return { ok: true };
+});
+
+function previewHtml(html, prefix) {
+  const map = JSON.stringify({ imports: { [`${prefix}/`]: `${prefix}/`, '/': `${prefix}/` } });
+  const patch = `(()=>{const p=${JSON.stringify(prefix)};const fix=u=>typeof u==='string'&&u[0]==='/'&&u[1]!=='/'&&!u.startsWith(p+'/')?p+u:u;const f=window.fetch;if(f)window.fetch=(i,o)=>f(fix(i),o);const x=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u,...r){return x.call(this,m,fix(u),...r)};const E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(fix(u),o)};window.EventSource.prototype=E.prototype}})();`;
+  const head = `<script type="importmap">${map.replace(/</g, '\\u003c')}</script><script>${patch}</script>`;
+  const text = html.replace(/(\s(?:src|href|action|poster|data-src)\s*=\s*)(["'])\/(?!\/)/gi, (all, attr, quote) => `${attr}${quote}${prefix}/`).replace(new RegExp(`${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/${prefix.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`, 'g'), `${prefix}/`);
+  const at = /<head\b[^>]*>/i.exec(text);
+  if (at) return `${text.slice(0, at.index + at[0].length)}${head}${text.slice(at.index + at[0].length)}`;
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(text);
+  return doctype ? `${doctype[0]}${head}${text.slice(doctype[0].length)}` : `${head}${text}`;
+}
+
+const previewCss = (css, prefix) => css.replace(/url\(\s*(["']?)\/(?!\/)/g, `url($1${prefix}/`).replace(/@import\s+(["'])\/(?!\/)/g, `@import $1${prefix}/`);
+
+async function handlePreview(request, response, url) {
+  const match = /^\/preview\/([\w-]{20,64})(\/.*)?$/.exec(url.pathname);
+  const preview = match && previews.get(match[1]);
+  const plain = (status, text) => {
+    response.removeHeader('Content-Security-Policy');
+    response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP });
+    response.end(text);
+  };
+  if (!preview || preview.until < Date.now()) return plain(404, 'Превью закрыто или устарело — открой его снова в dotop');
+  const device = D.devices[preview.deviceId];
+  const workspace = D.workspaces[preview.workspaceId];
+  if (!device || !workspace || workspace.deviceId !== device.id) return plain(404, 'Папки больше нет');
+  // The page has an origin of its own: its module scripts and fetches here are cross-origin requests.
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Type, ETag, Last-Modified' };
+  if (request.method === 'OPTIONS') {
+    response.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, HEAD', 'Access-Control-Allow-Headers': String(request.headers['access-control-request-headers'] || 'Content-Type').slice(0, 400), 'Access-Control-Max-Age': '600' });
+    return response.end();
+  }
+  const prefix = `/preview/${match[1]}`;
+  let body = null;
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) { size += chunk.length; if (size > 4 * 1024 * 1024) return plain(413, 'Запрос больше 4 МБ'); chunks.push(chunk); }
+    body = Buffer.concat(chunks).toString('base64');
+  }
+  const requestId = randomUUID();
+  previewBodies.set(requestId, { deviceId: device.id, body: null });
+  let reply;
+  try {
+    reply = await callAgent(device, 'preview', { workspaceKey: workspace.key, requestId, port: preview.port, method: request.method, path: `${match[2] || '/'}${url.search}`, headers: { accept: request.headers.accept || '', 'accept-language': request.headers['accept-language'] || '', 'content-type': request.headers['content-type'] || '' }, body }, 60000);
+  } catch (error) {
+    previewBodies.delete(requestId);
+    return plain(error.status === 409 ? 503 : 502, error.message || 'Компьютер не ответил');
+  }
+  let bytes = previewBodies.get(requestId)?.body || Buffer.alloc(0);
+  previewBodies.delete(requestId);
+  const headers = reply?.headers && typeof reply.headers === 'object' ? reply.headers : {};
+  const type = String(headers['content-type'] || 'application/octet-stream');
+  if (/text\/html/i.test(type)) bytes = Buffer.from(previewHtml(bytes.toString('utf8'), prefix));
+  else if (/text\/css/i.test(type)) bytes = Buffer.from(previewCss(bytes.toString('utf8'), prefix));
+  const out = { ...cors, 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Length': bytes.length };
+  if (typeof headers.location === 'string') {
+    const location = headers.location.replace(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i, '');
+    out.Location = location.startsWith('/') && !location.startsWith('//') ? `${prefix}${location}` : location;
+  }
+  for (const name of ['content-disposition', 'etag', 'last-modified']) if (typeof headers[name] === 'string') out[name] = headers[name];
+  response.removeHeader('Content-Security-Policy');
+  response.removeHeader('X-Frame-Options');
+  response.writeHead(Number(reply?.status) || 200, out);
+  response.end(request.method === 'HEAD' ? undefined : bytes);
+}
+
 on('GET', '/api/workspaces/:id/tree', async ({ user, params }) => {
   needUser(user);
   const { workspace, device } = requireWorkspace(params.id, user);
@@ -4910,12 +5091,31 @@ on('POST', '/api/workspaces/:id/chats/:chatId', async ({ user, params, body }) =
   return { workspace: workspaceView(workspace, user.id, true, params.chatId) };
 });
 
+// «Перенести в проект»: what a chat in a copy changed comes into the folder as staged changes, not committed.
+on('POST', '/api/workspaces/:id/chats/:chatId/merge', async ({ user, params }) => {
+  needUser(user);
+  const { workspace, role, device } = requireWorkspace(params.id, user, 'run');
+  if (role !== 'owner') fail(403, 'Перенести изменения может только владелец папки');
+  const tasks = requireChat(workspace, params.chatId);
+  const copy = tasks.find(task => task.worktree)?.worktree;
+  if (!copy) fail(409, 'Этот чат работает в самой папке — переносить нечего');
+  if (folderTasks(workspace.id).some(activeTask)) fail(409, 'Идёт задача — дождись её конца или останови');
+  const title = workspace.chatTitles?.[params.chatId] || clip(tasks[0]?.prompt || '', 80);
+  const result = await callAgent(device, 'worktree-merge', { workspaceKey: workspace.key, worktree: copy, message: `dotop: ${title}` }, 180000);
+  workspace.chatMerged = { ...(workspace.chatMerged || {}), [params.chatId]: { at: Date.now(), files: Number(result?.files) || 0 } };
+  db.save();
+  return { files: Number(result?.files) || 0, workspace: workspaceView(workspace, user.id, true, params.chatId) };
+});
+
 on('DELETE', '/api/workspaces/:id/chats/:chatId', async ({ user, params }) => {
   needUser(user);
-  const { workspace, role } = requireWorkspace(params.id, user, 'run');
+  const { workspace, role, device } = requireWorkspace(params.id, user, 'run');
   const tasks = requireChat(workspace, params.chatId);
   if (role !== 'owner' && tasks.some(task => task.userId !== user.id)) fail(403, 'В этом чате есть задачи других людей — удалить его может владелец');
   if (tasks.some(task => ['sent', 'queued', 'running'].includes(task.status))) fail(409, 'Сначала останови задачу, которая идёт');
+  // A chat in a copy of the project takes its copy and branch with it (the computer may be off: then they stay).
+  const copy = tasks.find(task => task.worktree)?.worktree;
+  if (copy) await callAgent(device, 'worktree-remove', { workspaceKey: workspace.key, worktree: copy }, 60000).catch(() => null);
   const files = tasks.flatMap(task => [...(task.attachments || []).map(item => item.id), ...(task.events || []).filter(event => event.kind === 'image' && event.id).map(event => event.id)]).filter(name => D.uploads[name]);
   if (files.length) { await db.deleteUploads(files).catch(() => {}); for (const name of files) delete D.uploads[name]; }
   for (const task of tasks) delete D.tasks[task.id];
@@ -5239,6 +5439,10 @@ const server = http.createServer(async (request, response) => {
     try { await cloud.handle(request, response, pathname); } catch (error) { console.error('cloud:', error); if (!response.headersSent) sendJson(response, 500, { type: 'error', error: { type: 'api_error', message: 'Ошибка сервера' } }); }
     return;
   }
+  if (pathname.startsWith('/preview/')) {
+    try { await handlePreview(request, response, url); } catch (error) { console.error('preview:', error); if (!response.headersSent) { response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); response.end('Ошибка превью'); } }
+    return;
+  }
   if (pathname.startsWith('/api/')) {
     const route = routes.find(item => item.method === request.method && item.regex.test(pathname));
     if (!route) return sendJson(response, 404, { error: 'Не найдено' });
@@ -5248,7 +5452,7 @@ const server = http.createServer(async (request, response) => {
       const rawPart = request.method === 'PUT' && /^\/api\/uploads\/parts\/[^/]+$/.test(pathname);
       if (!isAgent && !formPost && !rawPart && !['/api/uploads', '/api/files'].includes(pathname) && !['GET', 'HEAD'].includes(request.method) && !String(request.headers['content-type'] || '').startsWith('application/json')) fail(415, 'Нужен JSON');
       const params = route.regex.exec(pathname).groups || {};
-      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/tasks\/[^/]+\/(shots|images)$/.test(pathname);
+      const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/(tasks\/[^/]+\/(shots|images)|preview\/[^/]+)$/.test(pathname);
       // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
       const wideBody = ['/api/agent/updates', '/api/agent/post'].includes(pathname) || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
       const body = formPost ? await readForm(request) : needsBody ? await readJson(request, wideBody ? 256 * 1024 : 64 * 1024) : {};

@@ -11,7 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.21.0';
+const VERSION = '0.22.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -939,12 +939,18 @@ async function handleCommand(command) {
       if (task) task.cancel(); else await api('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });
       return reply(true, { ok: true });
     }
+    if (command.type === 'terminal-stop') { terminals.get(String(command.runId || ''))?.stop(); return reply(true, { stopped: true }); }
     const workspace = workspaceByKey(command.workspaceKey);
     if (command.type === 'tree') return reply(true, await walk(workspace.dir));
     if (command.type === 'read') return reply(true, await readProjectFile(workspace, command.path));
     if (command.type === 'write') return reply(true, await writeProjectFile(workspace, command.path, command.content, command.baseHash));
     if (command.type === 'git') return reply(true, await gitReport(workspace));
     if (command.type === 'git-sync') return reply(true, await gitSync(workspace, command));
+    if (command.type === 'revert') return reply(true, await revertFolder(command.worktree ? await worktreeFor(workspace, command.worktree) : workspace, command));
+    if (command.type === 'worktree-merge') return reply(true, await mergeWorktree(workspace, command));
+    if (command.type === 'worktree-remove') return reply(true, await removeWorktree(workspace, command));
+    if (command.type === 'terminal') return reply(true, startTerminal(workspace, command));
+    if (command.type === 'preview') return reply(true, await servePreview(workspace, command));
     return reply(false, null, 'Неизвестная команда');
   } catch (error) {
     return reply(false, null, error.message);
@@ -955,15 +961,85 @@ async function handleCommand(command) {
 
 function enqueueTask(command) {
   const workspace = workspaceByKey(command.workspaceKey);
-  const queue = queues.get(workspace.key) || Promise.resolve();
+  // A chat in a copy of its own (a git worktree) has its own queue: it works side by side with the folder.
+  const lane = command.worktree ? `${workspace.key}#${command.worktree}` : workspace.key;
+  const queue = queues.get(lane) || Promise.resolve();
   const emitter = createEmitter(command.taskId);
   tasks.set(command.taskId, { cancel: () => { emitter.cancelled = true; } });
-  if (queues.has(workspace.key)) emitter.status('queued');
-  const next = queue.then(() => emitter.cancelled ? emitter.finish('cancelled', [{ kind: 'error', text: 'Задача остановлена до запуска' }]) : runTask(command, workspace, emitter)).catch(error => emitter.finish('error', [{ kind: 'error', text: error.message }])).finally(() => {
+  if (queues.has(lane)) emitter.status('queued');
+  const start = async () => {
+    if (emitter.cancelled) return emitter.finish('cancelled', [{ kind: 'error', text: 'Задача остановлена до запуска' }]);
+    let place = workspace;
+    if (command.worktree) {
+      try { place = await worktreeFor(workspace, command.worktree); } catch (error) { return emitter.finish('error', [{ kind: 'error', text: `Копия проекта не создалась: ${error.message}` }]); }
+    }
+    return runTask(command, place, emitter);
+  };
+  const next = queue.then(start).catch(error => emitter.finish('error', [{ kind: 'error', text: error.message }])).finally(() => {
     tasks.delete(command.taskId);
-    if (queues.get(workspace.key) === next) queues.delete(workspace.key);
+    if (queues.get(lane) === next) queues.delete(lane);
   });
-  queues.set(workspace.key, next);
+  queues.set(lane, next);
+}
+
+/* Chats in a copy of the project: a git worktree on a branch dotop/<chat>, kept beside the agent's settings (not
+   inside the project, where builds and tests would find it). It starts from the last commit; the chat's tasks
+   change only it, so several chats work at once. «Перенести в проект» brings its changes into the folder as
+   staged, uncommitted changes (git merge --squash): the person looks at them and commits. */
+const worktreeId = id => { const clean = String(id || '').replace(/[^\w-]/g, '').slice(0, 40); if (!clean) throw new Error('Нет такой копии'); return clean; };
+const worktreeDir = (workspace, id) => path.join(configDir, 'worktrees', hashText(workspace.dir).slice(0, 12), worktreeId(id));
+const worktreeGit = (dir, args, timeout = 60000) => run('git', ['-c', 'user.name=dotop', '-c', 'user.email=agent@dotop.app', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: dir, timeout });
+
+async function worktreeFor(workspace, id) {
+  const dir = worktreeDir(workspace, id);
+  const branch = `dotop/${worktreeId(id)}`;
+  if (!existsSync(path.join(dir, '.git'))) {
+    if (!(await run('git', ['rev-parse', '--verify', 'HEAD'], { cwd: workspace.dir })).ok) throw new Error('у папки нет git или ни одного коммита');
+    await fs.mkdir(path.dirname(dir), { recursive: true });
+    await run('git', ['worktree', 'prune'], { cwd: workspace.dir });
+    const exists = (await run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: workspace.dir })).ok;
+    const made = await run('git', ['worktree', 'add', '-q', ...(exists ? [dir, branch] : ['-b', branch, dir, 'HEAD'])], { cwd: workspace.dir, timeout: 120000 });
+    if (!made.ok) throw new Error(clip(made.stderr || 'git worktree add', 400));
+  }
+  return { ...workspace, dir, main: workspace.dir, name: `${workspace.name} · копия` };
+}
+
+async function mergeWorktree(workspace, command) {
+  const id = worktreeId(command.worktree);
+  const dir = worktreeDir(workspace, id);
+  const branch = `dotop/${id}`;
+  if (!existsSync(dir)) throw new Error('Копии этого чата уже нет');
+  if (queues.has(`${workspace.key}#${id}`) || queues.has(workspace.key)) throw new Error('Идёт задача — дождись её конца или останови');
+  // All the chat did goes into its branch first.
+  await worktreeGit(dir, ['add', '-A']);
+  if (!(await worktreeGit(dir, ['diff', '--cached', '--quiet'])).ok) {
+    const saved = await worktreeGit(dir, ['commit', '-q', '--no-verify', '-m', clip(String(command.message || 'Изменения чата dotop'), 200)]);
+    if (!saved.ok) throw new Error(clip(saved.stderr || 'git commit', 400));
+  }
+  const base = (await run('git', ['merge-base', 'HEAD', branch], { cwd: workspace.dir })).stdout.trim();
+  const touched = base ? (await run('git', ['diff', '--name-only', '-z', base, branch], { cwd: workspace.dir })).stdout.split('\0').filter(Boolean) : [];
+  if (!touched.length) return { files: 0 };
+  // The folder's own unsaved changes in the same files would be mixed with the chat's: those are the person's to settle.
+  const dirty = (await run('git', ['status', '--porcelain=v1', '-z', '--', ...touched.slice(0, 500)], { cwd: workspace.dir })).stdout.split('\0').filter(Boolean).map(line => line.slice(3));
+  if (dirty.length) throw new Error(`В папке проекта есть свои несохранённые правки в тех же файлах: ${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? '…' : ''}. Сохрани их коммитом или откати — и перенеси снова`);
+  const merged = await run('git', ['merge', '--squash', branch], { cwd: workspace.dir, timeout: 120000 });
+  if (!merged.ok) {
+    await run('git', ['reset', '--merge'], { cwd: workspace.dir });
+    throw new Error(`Изменения не сошлись с папкой проекта (конфликт): ${clip(`${merged.stdout}\n${merged.stderr}`.trim(), 400)}`);
+  }
+  gitCache.delete(workspace.dir);
+  return { files: touched.length };
+}
+
+async function removeWorktree(workspace, command) {
+  const id = worktreeId(command.worktree);
+  const dir = worktreeDir(workspace, id);
+  if (queues.has(`${workspace.key}#${id}`)) throw new Error('В копии идёт задача — сначала останови её');
+  if (existsSync(dir)) await run('git', ['worktree', 'remove', '--force', dir], { cwd: workspace.dir, timeout: 60000 });
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  await run('git', ['worktree', 'prune'], { cwd: workspace.dir });
+  await run('git', ['branch', '-D', `dotop/${id}`], { cwd: workspace.dir });
+  return { removed: true };
 }
 
 // The steps of a task go to the site in small batches. A «draft» is the text the model is writing right now:
@@ -1429,6 +1505,7 @@ function dotopTools(task) {
   }
   if (writes && command.github?.actions) add('dotop_github', 'Git и GitHub сейчас — то же, что .prostim/github.json: commit — сохранить версию с сообщением, push — отправить, create — новый репозиторий ({} или {"name":…,"private":false}), pages — включить GitHub Pages ({} или {"path":"/docs"}), demo — сделать Pages веб-демо поста.', { commit: string, push: { type: 'boolean' }, create: { type: 'object' }, pages: { type: 'object' }, demo: { type: 'boolean' } }, [], args => publishGithub(command, workspace, emitter, args, true));
   add('dotop_show_image', 'Показать человеку в чате картинку из папки проекта: скриншот, макет, график. PNG, JPEG, WebP или GIF до 8 МБ.', { path: string }, ['path'], args => showImage(task, args));
+  add('dotop_preview', 'Дать человеку открыть проект в браузере — с телефона тоже: веб-сервер проекта на порту этого компьютера (port) или файлы папки как сайт (без port; path — страница, например game/index.html). Сервер запусти так, чтобы он жил и после задачи: nohup npm run dev > .prostim/dev.log 2>&1 &. В чате появится кнопка «Открыть превью». Пути в проекте лучше относительные: превью живёт по адресу /preview/…/.', { port: { type: 'integer' }, path: string }, [], args => previewTool(task, args));
   if (task.ask) add('dotop_ask', 'Спросить человека на сайте, когда без его решения не обойтись: какой путь выбрать, чего он хочет. Дай 2–4 коротких варианта; он может ответить и своими словами. Ждёт ответа.', { question: string, options: strings }, ['question'], args => askQuestion(command, emitter, args));
   return list;
 }
@@ -1452,6 +1529,18 @@ async function showImage(task, args) {
   if (!shotType(bytes)) return { ok: false, output: 'Это не PNG, JPEG, WebP или GIF' };
   if (bytes.length > SHOT_LIMIT) return { ok: false, output: 'Картинка больше 8 МБ' };
   return await sendShot(task.command, task.emitter, bytes, path.basename(file)) ? { ok: true, output: 'Картинка в чате' } : { ok: false, output: 'Не удалось показать картинку' };
+}
+
+async function previewTool(task, args) {
+  const port = Number(args.port) || 0;
+  if (port && (!Number.isInteger(port) || port < 1024 || port > 65535)) return { ok: false, output: 'Порт — число от 1024 до 65535' };
+  const page = String(args.path || '').replace(/^\/+/, '').slice(0, 300);
+  if (port) {
+    const answer = await fetch(`http://127.0.0.1:${port}/${page}`, { signal: AbortSignal.timeout(4000), redirect: 'manual' }).catch(() => null);
+    if (!answer) return { ok: false, output: `На порту ${port} никто не отвечает — запусти сервер проекта (в фоне) и проверь его` };
+  } else if (!existsSync(path.join(task.workspace.dir, page || 'index.html')) && !existsSync(path.join(task.workspace.dir, page, 'index.html'))) return { ok: false, output: `В папке нет ${page || 'index.html'} — укажи страницу в path` };
+  task.emitter.push({ kind: 'preview', port, path: page });
+  return { ok: true, output: 'В чате появилась кнопка «Открыть превью»: человек откроет проект у себя в браузере' };
 }
 
 async function askQuestion(command, emitter, args) {
@@ -1788,6 +1877,120 @@ function shellRun(line, cwd, timeout, taskId) {
   });
 }
 
+/* The terminal of the site: the owner types a command, it runs here in the project folder (only where the computer
+   allows commands without questions, --allow full) and its output goes back in pieces as it comes. Each folder
+   keeps its own current folder between commands, so «cd» works as in a terminal. */
+const terminals = new Map();
+const termCwd = new Map();
+const TERM_LIMIT = 2 * 1024 * 1024;
+const stripAnsi = text => text.replace(/\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)|\u001b[@-Z\\-_]/g, '');
+const shellQuote = text => `'${String(text).replace(/'/g, `'\\''`)}'`;
+
+function startTerminal(workspace, command) {
+  if (config.allow !== 'full') throw new Error('Терминал закрыт: агент запущен без --allow full');
+  const runId = String(command.runId || '');
+  const line = String(command.command || '').trim();
+  if (!/^[\w-]{6,40}$/.test(runId) || !line) throw new Error('Пустая команда');
+  if ([...terminals.values()].some(item => item.workspace === workspace.key)) throw new Error('Команда ещё идёт — дождись её или останови');
+  const windows = process.platform === 'win32';
+  let cwd = termCwd.get(workspace.key) || workspace.dir;
+  if (!existsSync(cwd)) cwd = workspace.dir;
+  const shell = windows ? (process.env.ComSpec || 'cmd.exe') : existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh';
+  // After the command the shell writes where it stands into a file of its own: «cd» carries to the next command.
+  const where = path.join(os.tmpdir(), `dotop-cwd-${runId}`);
+  const script = windows ? line : `${line}\n__dotop_code=$?\npwd > ${shellQuote(where)}\nexit $__dotop_code`;
+  const child = spawn(shell, windows ? ['/d', '/s', '/c', script] : ['-lc', script], { cwd, env: { ...process.env, PROSTIM_AGENT: '1', TERM: 'dumb', NO_COLOR: '1', FORCE_COLOR: '0' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: !windows });
+  let pending = '';
+  let sent = 0;
+  let timer = null;
+  let sending = Promise.resolve();
+  const post = body => { sending = sending.then(() => api(`/api/agent/terminal/${encodeURIComponent(runId)}`, body)).catch(() => {}); return sending; };
+  // Pieces of up to 16 000 letters: the site takes up to 64 KB in one request.
+  const flush = () => { clearTimeout(timer); timer = null; while (pending) { post({ chunk: pending.slice(0, 16000) }); pending = pending.slice(16000); } };
+  let ended = false;
+  const take = (chunk, decoder = null) => {
+    if (ended || sent >= TERM_LIMIT) return;
+    // A letter split between two pieces is put together by the stream's own decoder.
+    const text = stripAnsi(decoder ? decoder.decode(chunk, { stream: true }) : chunk.toString('utf8'));
+    sent += text.length;
+    pending += sent >= TERM_LIMIT ? `${text}\n… вывода больше 2 МБ, дальше он не показывается\n` : text;
+    if (pending.length > 16000) flush();
+    else timer ||= setTimeout(flush, 150);
+  };
+  const out = new TextDecoder();
+  const err = new TextDecoder();
+  child.stdout.on('data', chunk => take(chunk, out));
+  child.stderr.on('data', chunk => take(chunk, err));
+  const stop = () => { try { if (windows) child.kill(); else process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } };
+  const limit = setTimeout(() => { take(Buffer.from('\n… команда шла дольше 30 минут и остановлена\n')); stop(); }, 30 * 60 * 1000);
+  const finish = async code => {
+    if (ended) return;
+    // What the command printed last is still in the pipe for a moment.
+    await new Promise(resolve => setTimeout(resolve, 120));
+    ended = true;
+    clearTimeout(limit);
+    flush();
+    terminals.delete(runId);
+    const moved = (await fs.readFile(where, 'utf8').catch(() => '')).trim();
+    await fs.rm(where, { force: true }).catch(() => {});
+    if (moved && existsSync(moved)) termCwd.set(workspace.key, moved);
+    post({ done: true, code: code ?? null, cwd: relativeTo(workspace.dir, termCwd.get(workspace.key) || workspace.dir) });
+  };
+  child.on('error', error => { take(Buffer.from(`${error.message}\n`)); finish(127); });
+  // The shell's end is the command's end: a server it left running in the background («npm run dev &») keeps
+  // going and keeps the pipe open, so «close» would never come.
+  child.on('exit', finish);
+  terminals.set(runId, { workspace: workspace.key, stop });
+  return { started: true, cwd: relativeTo(workspace.dir, cwd) };
+}
+
+/* The preview of the site (/preview/<token>/…): the project's own web server on a port of this computer, or the
+   folder's files as a site. The site sends each request of the page here; the answer's body goes up by itself
+   (it may be a big picture or a sound), its status and headers come back as the reply. */
+const PREVIEW_TYPES = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', cjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', map: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', xml: 'application/xml', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', wasm: 'application/wasm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', webm: 'video/webm', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', glb: 'model/gltf-binary', gltf: 'model/gltf+json', pck: 'application/octet-stream', data: 'application/octet-stream' };
+const PREVIEW_LIMIT = 40 * 1024 * 1024;
+const PREVIEW_HEADERS = ['content-type', 'location', 'content-disposition', 'last-modified', 'etag'];
+
+async function previewAnswer(workspace, command) {
+  const target = String(command.path || '/').startsWith('/') ? String(command.path || '/') : `/${command.path}`;
+  const port = Number(command.port) || 0;
+  if (port) {
+    const asked = Object.fromEntries(Object.entries(command.headers && typeof command.headers === 'object' ? command.headers : {}).filter(([name, value]) => typeof value === 'string' && ['accept', 'accept-language', 'content-type', 'if-none-match', 'if-modified-since', 'x-requested-with'].includes(name)));
+    const response = await fetch(`http://127.0.0.1:${port}${target}`, { method: String(command.method || 'GET'), headers: asked, body: command.body ? Buffer.from(String(command.body), 'base64') : undefined, redirect: 'manual', signal: AbortSignal.timeout(25000) })
+      .catch(error => { throw new Error(error.cause?.code === 'ECONNREFUSED' ? `На порту ${port} этого компьютера никто не отвечает — сервер проекта не запущен` : error.message); });
+    const headers = {};
+    for (const name of PREVIEW_HEADERS) if (response.headers.get(name)) headers[name] = response.headers.get(name);
+    if (Number(response.headers.get('content-length')) > PREVIEW_LIMIT) return { status: 413, headers: { 'content-type': 'text/plain; charset=utf-8' }, bytes: Buffer.from('Ответ больше 40 МБ — превью его не передаёт') };
+    return { status: response.status, headers, bytes: Buffer.from(await response.arrayBuffer()) };
+  }
+  // The folder as a site: index.html for a folder; hidden files and folders (.git, .env, .prostim) stay closed.
+  let pathname = '/';
+  try { pathname = decodeURIComponent(new URL(target, 'http://preview').pathname); } catch {}
+  const notFound = { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' }, bytes: Buffer.from(`Нет файла ${pathname}`) };
+  if (pathname.split('/').some(part => part.startsWith('.'))) return notFound;
+  let file;
+  try { file = await resolveInside(workspace.dir, pathname.replace(/^\/+/, '') || '.'); } catch { return notFound; }
+  let stats = await fs.stat(file).catch(() => null);
+  if (stats?.isDirectory()) {
+    if (!pathname.endsWith('/')) return { status: 301, headers: { location: `${pathname}/` }, bytes: Buffer.alloc(0) };
+    file = path.join(file, 'index.html');
+    stats = await fs.stat(file).catch(() => null);
+  }
+  if (!stats?.isFile()) return notFound;
+  if (stats.size > PREVIEW_LIMIT) return { status: 413, headers: { 'content-type': 'text/plain; charset=utf-8' }, bytes: Buffer.from('Файл больше 40 МБ — превью его не передаёт') };
+  return { status: 200, headers: { 'content-type': PREVIEW_TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream' }, bytes: await fs.readFile(file) };
+}
+
+async function servePreview(workspace, command) {
+  const answer = await previewAnswer(workspace, command).catch(error => ({ status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' }, bytes: Buffer.from(error.message) }));
+  const id = String(command.requestId || '');
+  if (answer.bytes.length) {
+    const sent = await fetch(`${config.server}/api/agent/preview/${encodeURIComponent(id)}`, { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/octet-stream' }, body: answer.bytes }).catch(() => null);
+    if (!sent?.ok) throw new Error('Не удалось передать ответ превью');
+  }
+  return { status: answer.status, headers: answer.headers, size: answer.bytes.length };
+}
+
 // One answer of the model, streamed: its text, its reasoning and its tool calls put together from the pieces.
 async function apiTurn(target, body, signal, onText) {
   const response = await fetch(target.url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(target.key ? { Authorization: `Bearer ${target.key}` } : {}), 'User-Agent': `prostim-agent/${VERSION}` }, body: JSON.stringify(body), signal });
@@ -2017,6 +2220,11 @@ async function runTask(command, workspace, emitter) {
   const started = Date.now();
   command = { ...command, prompt: await fetchAttachments(command, workspace, emitter) };
   const before = await folderSnapshot(workspace.dir);
+  // A task that may change files starts from a checkpoint: the site offers to go back to it.
+  if (mode !== 'read') {
+    const checkpoint = await takeCheckpoint(workspace, `До задачи: ${command.prompt.split('\n')[0]}`).catch(() => '');
+    if (checkpoint) emitter.push({ kind: 'checkpoint', id: checkpoint });
+  }
   await fs.mkdir(path.join(workspace.dir, '.prostim', 'outbox'), { recursive: true }).catch(() => {});
   await fs.writeFile(path.join(workspace.dir, '.prostim', '.gitignore'), '*\n').catch(() => {});
   const stopOutbox = watchOutbox(command, workspace, emitter);
@@ -2053,6 +2261,55 @@ async function runTask(command, workspace, emitter) {
   console.log(`${status === 'done' ? '✓' : '✕'} [${workspace.name}] ${status} за ${Math.round((Date.now() - started) / 1000)} с`);
   await emitter.finish(status);
   hello().catch(() => {});
+}
+
+/* Checkpoints: before a task that may change files, the folder as it is goes into a git of dotop's own
+   (.prostim/checkpoints.git), apart from the project's own git and its history; «Откатить» on the site brings the
+   folder back to it. What the project's .gitignore leaves out (secrets, builds) is neither saved nor touched. */
+const checkpointDir = workspace => path.join(workspace.dir, '.prostim', 'checkpoints.git');
+function checkpointGit(workspace, args, timeout = 60000) {
+  return run('git', ['--git-dir', checkpointDir(workspace), '--work-tree', workspace.dir, '-c', 'user.name=dotop', '-c', 'user.email=agent@dotop.app', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotepath=false', ...args], { cwd: workspace.dir, timeout, maxBuffer: 16 * 1024 * 1024 });
+}
+
+async function takeCheckpoint(workspace, label) {
+  const dir = checkpointDir(workspace);
+  if (!existsSync(path.join(dir, 'HEAD'))) {
+    await fs.mkdir(path.dirname(dir), { recursive: true }).catch(() => {});
+    if (!(await run('git', ['init', '-q', '--bare', dir], { timeout: 15000 })).ok) return '';
+    await fs.writeFile(path.join(dir, 'info', 'exclude'), ['.prostim/', ...[...SKIP].filter(name => !['.git', '.prostim', '.DS_Store'].includes(name)).map(name => `${name}/`), '.DS_Store'].join('\n')).catch(() => {});
+  }
+  if (!(await checkpointGit(workspace, ['add', '-A', '--ignore-errors', '.'], 120000)).ok) return '';
+  if (!(await checkpointGit(workspace, ['commit', '-q', '--allow-empty', '--no-verify', '-m', clip(label, 200)])).ok) return '';
+  checkpointGit(workspace, ['gc', '--auto', '--quiet'], 120000).catch(() => {});
+  const head = await checkpointGit(workspace, ['rev-parse', 'HEAD']);
+  return head.ok ? head.stdout.trim() : '';
+}
+
+// Back to a checkpoint: files made since are removed, changed and deleted ones come back. The state before the
+// revert is a checkpoint too, so «Вернуть» undoes it.
+async function revertFolder(workspace, command) {
+  const target = String(command.checkpoint || '');
+  if (!/^[0-9a-f]{40}$/.test(target)) throw new Error('Нет такой точки отката');
+  if (queues.has(command.worktree ? `${workspace.key}#${command.worktree}` : workspace.key)) throw new Error('В папке идёт задача — дождись её конца или останови');
+  if (!(await checkpointGit(workspace, ['cat-file', '-e', `${target}^{commit}`])).ok) throw new Error('Точка отката не найдена: папку чистили или переносили');
+  const before = await takeCheckpoint(workspace, 'Перед откатом');
+  if (!before) throw new Error('Не удалось сохранить то, что в папке сейчас, — откат не сделан');
+  const list = async filter => (await checkpointGit(workspace, ['diff', '--name-only', '--no-renames', ...(filter ? [`--diff-filter=${filter}`] : []), '-z', target, before])).stdout.split('\0').filter(Boolean);
+  const changed = await list('');
+  for (const file of await list('A')) {
+    const full = path.join(workspace.dir, file);
+    if (!isInside(workspace.dir, full)) continue;
+    await fs.rm(full, { force: true });
+    // Folders left empty go too, up to the project's root.
+    for (let dir = path.dirname(full); dir !== workspace.dir && isInside(workspace.dir, dir); dir = path.dirname(dir)) if (!(await fs.rmdir(dir).then(() => true, () => false))) break;
+  }
+  const files = (await checkpointGit(workspace, ['ls-tree', '-r', '--name-only', target])).stdout.trim();
+  if (files) {
+    const restored = await checkpointGit(workspace, ['checkout', '-f', target, '--', '.'], 120000);
+    if (!restored.ok) throw new Error(clip(restored.stderr || 'git не вернул файлы', 500));
+  }
+  gitCache.delete(workspace.dir);
+  return { undo: before, files: changed.length };
 }
 
 // Dirty files with a content hash, so a task reports only what it changed itself.
