@@ -6506,17 +6506,6 @@ function postBack(projectId) {
   } else go(`#/project/${encodeURIComponent(projectId)}`);
 }
 
-// «К посту»: down the trail to the post when it is there, else the post in place of this page.
-function backToPost(projectId) {
-  const target = `#/project/${encodeURIComponent(projectId)}`;
-  const at = projectTrail.lastIndexOf(target);
-  if (at >= 0 && projectTrail.at(-1) === location.hash && at < projectTrail.length - 1) {
-    const steps = projectTrail.length - 1 - at;
-    projectTrail.length = at + 1;
-    history.go(-steps);
-  } else go(target);
-}
-
 function navigateToProject(id) {
   trackSignal(projectById(id), 'open');
   stepInto(`#/project/${encodeURIComponent(id)}`);
@@ -8544,7 +8533,6 @@ document.addEventListener('click', async event => {
   else if (action === 'stat-metric') { statView[target.dataset.kind === 'post' ? 'post' : 'account'] = target.dataset.metric; drawStats(target.dataset.kind, target.dataset.id || route().page || ''); }
   else if (action === 'stat-retry') drawStats(target.dataset.kind, target.dataset.id || '');
   else if (action === 'post-back') postBack(id);
-  else if (action === 'to-post') backToPost(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
   else if (action === 'media') {
     // One tap opens the post, two support it, three switch the sound. The second tap waits a moment
@@ -12897,7 +12885,7 @@ function openUpdatePage(projectId, updateId) {
   const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   // Opened from the list of all updates, «back» says where it leads.
   const fromList = projectTrail.length > 1 && projectTrail.at(-1) === location.hash && /\/updates$/.test(projectTrail.at(-2));
-  showDialog(`<article class="store update-full ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${backdropHtml(theme)}${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Раньше', 'chevronLeft', true)}${step(list[index - 1], 'Позже', 'chevronRight', false)}</nav><div class="store-foot"><button class="btn btn-ghost btn-block" data-action="to-post" data-id="${pid}">${icon('chevronLeft')} К посту «${escapeHtml(project.title)}»</button></div></article>`, { kind: 'update-page', id: project.id, update: update.id });
+  showDialog(`<article class="store update-full ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${backdropHtml(theme)}${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Предыдущее обновление', 'chevronLeft', true)}${step(list[index - 1], 'Следующее обновление', 'chevronRight', false)}</nav></article>`, { kind: 'update-page', id: project.id, update: update.id });
 }
 
 /* Statistics: a post's (#/project/<id>/stats) and the whole account's (#/me/stats), for the author.

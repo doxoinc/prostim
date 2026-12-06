@@ -2406,7 +2406,7 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 .update-full-body .update-page { display: grid; gap: 16px; --brand: var(--page-accent, var(--accent)); --brand-ink: var(--page-accent-ink, var(--accent-ink)); --accent: var(--brand); --accent-ink: var(--brand-ink); }
 .update-full-body > p { color: var(--muted); font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
 .update-full-body > img { width: 100%; border-radius: 16px; }
-.update-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: var(--store-col, 760px); margin: 12px auto 0; padding: 0 24px; }
+.update-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: var(--store-col, 760px); margin: 12px auto 0; padding: 0 24px 32px; }
 .update-step { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--page-ink, var(--text)) 4%, transparent); color: inherit; text-align: left; }
 .update-step + .update-step, .update-steps > span + .update-step { justify-content: flex-end; text-align: right; }
 .update-step span { display: grid; min-width: 0; }
@@ -2416,8 +2416,8 @@ body.scrolling :is(.boost-frame .frame-line, .boost-frame .frame-comet) { animat
 @media (max-width: 760px) {
   .update-full-head { padding: 18px 16px 6px; }
   .update-full-head .store-title { font-size: calc(26px * var(--font-k, 1)); }
-  .update-steps { grid-template-columns: 1fr; padding: 0 16px; }
-  .update-step + .update-step, .update-steps > span + .update-step { justify-content: flex-start; text-align: left; flex-direction: row-reverse; }
+  .update-steps { grid-template-columns: 1fr; padding: 0 16px 24px; }
+  .update-step + .update-step, .update-steps > span + .update-step { justify-content: space-between; text-align: left; }
 }
 /* The kind of the update the author writes: one chip each, the chosen one filled with its colour. */
 .kind-picks { display: flex; flex-wrap: wrap; gap: 6px; }
