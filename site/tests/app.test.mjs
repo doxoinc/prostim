@@ -1041,6 +1041,39 @@ test('«Опубликовать как обновление» is grey until the
   assert.match(done, /disabled/);
 });
 
+test('under the answer: «Скопировать», «Повторить» on the chat\'s last turn when it makes sense, «Откатить» for the owner, «Изменить» on the prompt', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [] };`, app.context);
+  const changed = { kind: 'changes', files: [{ path: 'a.js', status: 'M' }] };
+  const tasks = [
+    { id: 't1', chatId: 'c', handle: 'm', status: 'done', prompt: 'Сделай меню', events: [{ kind: 'checkpoint' }, changed, { kind: 'done', ok: true, text: 'Сделал меню' }] },
+    { id: 't2', chatId: 'c', handle: 'm', status: 'error', prompt: 'Добавь звук', events: [{ kind: 'text', text: 'Начал' }] }
+  ];
+  const detail = role => JSON.stringify({ id: 'w1', role, tasks });
+  const actions = (index, role = 'owner') => runInContext(`turnActionsHtml(${detail(role)}.tasks[${index}], ${detail(role)})`, app.context);
+  const first = actions(0);
+  assert.match(first, /<div class="turn-actions"><button type="button" class="turn-act" data-action="copy-answer" data-id="t1"/);
+  assert.match(first, /data-action="revert-task" data-id="t1"[^>]*>.*Откатить/);
+  assert.doesNotMatch(first, /retry-task/, 'only the last turn of the chat');
+  const last = actions(1);
+  assert.match(last, /data-action="copy-answer" data-id="t2"[\s\S]*data-action="retry-task" data-id="t2"/, 'a failed task can be sent again');
+  assert.doesNotMatch(actions(1, 'view'), /retry-task/, 'not for one who only looks');
+  assert.doesNotMatch(actions(0, 'run'), /revert-task/, 'the owner reverts');
+  assert.equal(runInContext(`turnActionsHtml({ id: 't3', status: 'running', events: [{ kind: 'text', text: 'Работаю' }] }, ${detail('owner')})`, app.context), '', 'nothing while it works');
+  const doneLast = JSON.stringify({ id: 'w1', role: 'owner', tasks: [tasks[0]] });
+  assert.doesNotMatch(runInContext(`turnActionsHtml(${doneLast}.tasks[0], ${doneLast})`, app.context), /retry-task/, 'a task that changed files is undone first, not repeated');
+  const reverted = JSON.stringify({ id: 'w1', role: 'owner', tasks: [{ ...tasks[0], reverted: { at: 1, files: 1 } }] });
+  assert.match(runInContext(`turnActionsHtml(${reverted}.tasks[0], ${reverted})`, app.context), /retry-task[\s\S]*data-undo="1"[^>]*>.*Вернуть изменения/, 'after «Откатить» it can be tried again');
+  const extras = runInContext(`turnExtrasHtml(${detail('owner')}.tasks[0], ${detail('owner')})`, app.context);
+  assert.match(extras, /^<div class="turn-extras" data-turn-extras="t1"><div class="turn-actions">/, 'the row comes first, right under the answer');
+  const turns = runInContext(`runsHtml(${detail('owner')})`, app.context);
+  assert.match(turns, /data-action="prompt-edit" data-id="t1"/);
+  assert.doesNotMatch(runInContext(`runsHtml(${detail('view')})`, app.context), /prompt-edit/);
+  runInContext(`ai.details.set('w1', ${detail('owner')});`, app.context);
+  app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'prompt-edit', id: 't2' } } : null) });
+  assert.equal(runInContext('ai.draft', app.context), 'Добавь звук', 'the prompt goes to the field to fix and send');
+});
+
 test('thumbnails mark a video with a small triangle and photos with two pictures, not a button in the middle', () => {
   const app = createApp();
   runInContext('online = true;', app.context);

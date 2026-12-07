@@ -5,7 +5,7 @@ import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, 
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
-import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask } from './timeline.js';
+import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
@@ -5778,16 +5778,37 @@ function turnExtrasHtml(task, detail) {
   const modes = allowedModes(detail);
   const plan = task.mode === 'read' && task.status === 'done' && last?.id === task.id && canRun(detail) && (modes.includes('edit') || modes.includes('full'))
     ? `<button class="btn btn-primary btn-sm turn-plan" data-action="run-plan" data-id="${escapeHtml(detail.id)}" data-chat="${escapeHtml(task.chatId || task.id)}">${icon('play')} Выполнить план</button>` : '';
-  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${plan}${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}${revertHtml(task, detail)}</div>`;
+  return `<div class="turn-extras" data-turn-extras="${escapeHtml(task.id)}">${turnActionsHtml(task, detail)}${plan}${taskCostHtml(task)}${autoPublishHtml(task, linked)}${publish}</div>`;
+}
+
+// Under the answer, as under a message in the chats of Claude and ChatGPT: copy it, send the task again, undo
+// what it did to the folder.
+function turnActionsHtml(task, detail) {
+  if (isActive(task.status)) return '';
+  const id = escapeHtml(task.id);
+  const copy = answerText(task) ? `<button type="button" class="turn-act" data-action="copy-answer" data-id="${id}" title="Скопировать ответ">${icon('copy')}<span>Скопировать</span></button>` : '';
+  const retry = canRetry(task, detail) ? `<button type="button" class="turn-act" data-action="retry-task" data-id="${id}" title="Отправить эту задачу ещё раз в этот чат">${icon('repost')}<span>Повторить</span></button>` : '';
+  const buttons = `${copy}${retry}${revertHtml(task, detail)}`;
+  return buttons ? `<div class="turn-actions">${buttons}</div>` : '';
+}
+
+// «Повторить» on the last turn of a chat: after a failure or a stop, after «Откатить» (a new try from the same
+// files) or after an answer that changed nothing. A task that changed files is undone first, not repeated over
+// its own changes.
+function canRetry(task, detail) {
+  if (!canRun(detail) || !(detail.role === 'owner' || isMine(task.handle))) return false;
+  const chat = task.chatId || task.id;
+  if ((detail.tasks || []).filter(item => (item.chatId || item.id) === chat).at(-1)?.id !== task.id) return false;
+  return task.status !== 'done' || Boolean(task.reverted) || !taskChangedFiles(task);
 }
 
 // «Откатить»: the folder back to how it was before the task (the agent saved it); «Вернуть» undoes that.
 // The owner only, once the task is over and if it changed something.
 function revertHtml(task, detail) {
   if (detail.role !== 'owner' || isActive(task.status) || !(task.events || []).some(event => event.kind === 'checkpoint')) return '';
-  if (task.reverted) return `<button class="btn btn-ghost btn-sm turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" data-undo="1">${icon('refresh')} Вернуть изменения</button>`;
+  if (task.reverted) return `<button type="button" class="turn-act turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" data-undo="1" title="Вернуть в папку то, что сделала эта задача">${icon('refresh')}<span>Вернуть изменения</span></button>`;
   if (!taskChangedFiles(task)) return '';
-  return `<button class="btn btn-ghost btn-sm turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}">${icon('undo')} Откатить</button>`;
+  return `<button type="button" class="turn-act turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" title="Вернуть папку к тому, какой она была до этой задачи">${icon('undo')}<span>Откатить</span></button>`;
 }
 
 function taskCostHtml(task) {
@@ -5810,7 +5831,7 @@ function runsHtml(detail) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', ...(detail.isGit === false ? [] : ['Что изменилось в последних коммитах?'])];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" title="Поставить текст в поле задачи, чтобы поправить и отправить снова">${icon('pen')}<span>Изменить</span></button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -8718,11 +8739,27 @@ function download(name, text, type = 'text/plain;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// The old way to copy, for browsers without the clipboard API or that refuse it (in-app browsers, a page on http).
+function copyByCommand(text) {
+  const field = document.createElement?.('textarea');
+  if (!field || typeof document.execCommand !== 'function') return false;
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.append(field);
+  field.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch {}
+  field.remove();
+  return copied;
+}
+
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
     toast('Скопировано');
   } catch {
+    if (copyByCommand(text)) { toast('Скопировано'); return; }
     showDialog(`<div class="sheet-body"><h2 id="modal-title">Скопируй вручную</h2><textarea class="field" rows="4" readonly aria-label="Текст">${escapeHtml(text)}</textarea></div>`);
   }
 }
@@ -9465,6 +9502,35 @@ document.addEventListener('click', async event => {
   } else if (action === 'ask-allow') {
     target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = true; });
     try { await apiCall('POST', `/api/tasks/${encodeURIComponent(target.dataset.task)}/asks/${encodeURIComponent(target.dataset.ask)}`, { allow: target.dataset.allow === '1', always: target.dataset.always === '1' }); } catch (error) { toast(error.message); target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = false; }); }
+  } else if (action === 'copy-answer' || action === 'prompt-edit') {
+    const task = [...ai.details.values()].flatMap(detail => detail.tasks || []).find(item => item.id === id);
+    if (!task) return;
+    if (action === 'copy-answer') copyText(answerText(task));
+    else {
+      ai.draft = task.prompt || '';
+      const field = document.querySelector('[name="task-prompt"]');
+      if (field) { field.value = ai.draft; field.focus?.(); field.setSelectionRange?.(field.value.length, field.value.length); }
+    }
+  } else if (action === 'retry-task') {
+    // The same words, files, program and mode, in the same chat: a new turn under this one.
+    const detail = [...ai.details.values()].find(item => (item.tasks || []).some(task => task.id === id));
+    const task = detail?.tasks.find(item => item.id === id);
+    if (!task || ai.sending) return;
+    const modes = allowedModes(detail);
+    const engines = (detail.device?.engines || []).filter(engine => engine.ok).map(engine => engine.id);
+    const engine = engines.includes(task.engine) ? task.engine : ai.engine[detail.id] || engines[0] || 'demo';
+    const same = engine === task.engine;
+    const files = isMine(task.handle) ? (task.attachments || []).filter(item => !item.removed).map(item => item.id) : [];
+    ai.sending = true;
+    target.disabled = true;
+    try {
+      const { task: again } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(detail.id)}/tasks`, { prompt: task.prompt, mode: modes.includes(task.mode) ? task.mode : ai.mode, engine, chatId: task.chatId || task.id, attachments: files, ...(same && task.model ? { model: task.model } : {}), ...(same && task.effort ? { effort: task.effort } : {}) });
+      joinChat(detail, again);
+      if (!detail.tasks.some(item => item.id === again.id)) detail.tasks.push(again);
+      ai.sending = false;
+      render();
+      scrollRunsToEnd();
+    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message); }
   } else if (action === 'run-plan') {
     const detail = ai.details.get(id);
     if (!detail || ai.sending) return;

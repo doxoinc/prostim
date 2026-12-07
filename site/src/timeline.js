@@ -309,12 +309,16 @@ export function runMeta(task, now = Date.now()) {
 }
 
 const isRow = step => step.kind === 'tool' && step.tool !== 'plan';
+// What the task left to open — the preview, the post in the feed or its update, GitHub — and a revert of its
+// folder: under the answer once the task is over, as the cards under a message in a chat. While it works they
+// come in the order the AI made them.
+const isResult = step => ['preview', 'update', 'github', 'revert'].includes(step.kind);
 
 // The run as keyed blocks: `opened` holds what the person opened or closed by hand (key → true/false).
 export function runBlocks(task, opened = {}, options = {}) {
   const { steps, done } = summarizeTask(task.events);
   const active = isActive(task.status);
-  const visible = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind !== 'done' && !(step.kind === 'text' && done?.text && step.text.trim() === done.text.trim()));
+  const visible = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind !== 'done' && (active || !isResult(step)) && !(step.kind === 'text' && done?.text && step.text.trim() === done.text.trim()));
   const blocks = [];
   for (let at = 0; at < visible.length;) {
     const { step, index } = visible[at];
@@ -352,10 +356,17 @@ export function runHeadHtml(task, { canCancel = false, now = Date.now() } = {}) 
 }
 
 export function runTailHtml(task) {
-  const { done } = summarizeTask(task.events);
+  const { steps, done } = summarizeTask(task.events);
   const answer = done?.text ? `<div class="run-answer">${inlineMarkdown(done.text)}</div>` : '';
   const denied = done?.denied?.length ? `<p class="run-denied">${icon('lock')} Не разрешено в этом режиме: ${escapeHtml([...new Set(done.denied)].join(', '))}. Выбери режим выше, если нужно.</p>` : '';
-  return `<div class="run-tail" data-run-tail>${answer}${denied}</div>`;
+  const results = isActive(task.status) ? '' : steps.filter(isResult).map(step => stepHtml(step.kind === 'preview' ? { ...step, taskId: task.id } : step)).join('');
+  return `<div class="run-tail" data-run-tail>${answer}${denied}${results ? `<div class="run-results">${results}</div>` : ''}</div>`;
+}
+
+// The words of the answer, to copy: the last thing the AI said (a task that stopped has no final answer).
+export function answerText(task) {
+  const { steps, done } = summarizeTask(task.events);
+  return String(done?.text || steps.filter(step => step.kind === 'text').at(-1)?.text || '').trim();
 }
 
 export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null, answer = {}, me = '' } = {}) {
