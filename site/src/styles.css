@@ -1214,17 +1214,17 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   #dock { inset: auto 0 0 0; width: auto; height: calc(var(--tab-h) + var(--safe-b)); flex-direction: row; align-items: flex-start; justify-content: space-around; gap: 0; padding: 0 4px var(--safe-b); border-right: 0; border-top: 1px solid var(--line); background: rgba(12, 14, 13, .94); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); }
   body[data-view="feed"] #dock { background: #000; border-top-color: rgba(255, 255, 255, .06); }
   .dock-brand { display: none; }
-  .dock-item { flex: 1 1 0; width: auto; min-width: 0; min-height: var(--tab-h); flex-direction: row; justify-content: center; gap: 0; padding: 0; border-radius: 0; font-size: 13px; font-weight: 700; transition: flex-grow .45s var(--ease), color .25s; }
-  .dock-item:not(.dock-publish)::before { content: ''; position: absolute; z-index: -1; inset: 10px 3px; border-radius: 99px; background: color-mix(in srgb, var(--sec, var(--text)) 15%, transparent); opacity: 0; transform: scale(.7); transition: opacity .25s, transform .45s var(--ease); }
-  .dock-item .label { display: block; min-width: 0; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: max-width .45s var(--ease), opacity .2s, margin .45s var(--ease); }
+  /* Every item keeps its slot, so the «+» in the middle and the others never move. The chosen one has a pill behind
+     its icon and its label under it; the pill slides over from the item chosen before (slideTabs in app.js). */
+  .dock-item { flex: 1 1 0; width: auto; min-width: 0; min-height: var(--tab-h); flex-direction: column; justify-content: center; gap: 4px; padding: 0; border-radius: 0; font-size: 10.5px; font-weight: 700; transition: color .25s; }
+  .dock-item:not(.dock-publish)::before { content: ''; position: absolute; z-index: -1; top: 5px; left: 50%; width: 58px; height: 32px; margin-left: -29px; border-radius: 99px; background: color-mix(in srgb, var(--sec, var(--text)) 16%, transparent); opacity: 0; transform: scaleX(.5); transition: opacity .25s, transform .45s var(--ease); }
+  .dock-item .label { display: block; max-width: 100%; line-height: 12px; opacity: 0; transform: translateY(-3px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: opacity .2s, transform .35s var(--ease); }
   .dock-item:hover { background: none; color: var(--dim); }
   .dock-item.active, .dock-item.active:hover { color: var(--text); }
-  .dock-item.active:not(.dock-publish) { flex-grow: 1.9; }
   .dock-item.active:not(.dock-publish)::before { opacity: 1; transform: none; }
-  .dock-item.active .label { max-width: 7.5em; opacity: 1; margin-left: 7px; }
+  .dock-item.active .label { opacity: 1; transform: none; }
   .dock-item .i { flex: none; font-size: 24px; }
-  .dock-item.active .badge { position: static; order: 3; margin-left: 6px; }
-  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 50px; height: 34px; min-height: 34px; margin: 0 6px; border-radius: 11px; }
+  .dock-publish { order: 0; flex: 0 0 auto; align-self: flex-start; width: 50px; height: 34px; min-height: 34px; margin: 4px 6px 0; border-radius: 11px; }
   .dock-publish .label, .dock-publish.active .label { display: none; }
   .dock-publish:hover { background: transparent; }
   .badge { top: 5px; left: calc(50% + 3px); }

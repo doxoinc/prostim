@@ -912,7 +912,7 @@ function slideTabs(bar, name, chosen = 'on') {
   const label = item => item.querySelector(':scope > span, :scope > .label');
   const [shown, hidden] = [label(items[now]), label(items[from])];
   if (shown && hidden) {
-    const pick = css => ({ maxWidth: css.maxWidth, opacity: css.opacity, marginLeft: css.marginLeft });
+    const pick = css => ({ maxWidth: css.maxWidth, opacity: css.opacity, marginLeft: css.marginLeft, transform: css.transform });
     const [open, shut] = [pick(style(shown)), pick(style(hidden))];
     if (open.maxWidth !== shut.maxWidth || open.opacity !== shut.opacity) {
       play(shown, [shut, open]);
@@ -925,10 +925,12 @@ function slideTabs(bar, name, chosen = 'on') {
     play(items[now], [fill(last), fill(next)], { composite: 'replace' });
     play(items[from], [fill(next), fill(last)]);
   }
+  // A pill drawn behind the item (the bottom bar) slides over from the one chosen before; the items stay put.
   const [glow, dim] = [style(items[now], '::before'), style(items[from], '::before')];
   if (glow.content !== 'none' && glow.opacity !== dim.opacity) {
-    play(items[now], [{ opacity: dim.opacity, transform: dim.transform }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
-    play(items[from], [{ opacity: glow.opacity, transform: glow.transform }, { opacity: dim.opacity, transform: dim.transform }], { pseudoElement: '::before' });
+    const centre = item => { const box = item.getBoundingClientRect(); return box.left + box.width / 2; };
+    const shift = Math.round(centre(items[from]) - centre(items[now]));
+    play(items[now], [{ opacity: glow.opacity, transform: `translateX(${shift}px)` }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
   }
   // And its icon jumps a little.
   play(items[now].querySelector(':scope > .i, :scope > .lvl, :scope > .dock-avatar'), [{ transform: 'scale(.8)' }, { transform: 'scale(1.14)', offset: 0.55 }, { transform: 'none' }], { duration: 500 });
