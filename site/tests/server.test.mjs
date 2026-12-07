@@ -1945,3 +1945,18 @@ test('live updates: a like on a comment, a follower, a like on a post and a dele
     for (const channel of [annTab, benTab, benPhone, catTab]) channel.close();
   }
 });
+
+test('the background check: its page, script and worker are served under the page CSP, and /api/ping answers', async () => {
+  const page = await fetch(`${base}/lab/background.html`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<script type="module" src="\/lab\/background\.js"><\/script>/);
+  assert.doesNotMatch(html.replace(/<script[^>]*src="[^"]+"[^>]*><\/script>/g, ''), /<script/, 'the CSP allows no inline script');
+  for (const file of ['/lab/background.js', '/lab/background-worker.js']) {
+    const answer = await fetch(`${base}${file}`);
+    assert.equal(answer.status, 200, file);
+    assert.match(answer.headers.get('content-type'), /javascript/);
+  }
+  const ping = await (await fetch(`${base}/api/ping`)).json();
+  assert.ok(Number.isFinite(ping.at));
+});

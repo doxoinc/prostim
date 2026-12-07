@@ -5808,6 +5808,10 @@ const server = http.createServer(async (request, response) => {
   return serveFile(request, response, file);
 });
 
+// The cheapest answer there is: the background check (src/lab/background.html) asks it to see whether a phone's
+// page still reaches the network while it is not on screen.
+on('GET', '/api/ping', async () => ({ at: Date.now() }));
+
 on('GET', '/api/events', async ({ request, response, user, query }) => {
   needUser(user);
   openStream(request, response);
