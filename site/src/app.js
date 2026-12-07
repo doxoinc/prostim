@@ -5788,13 +5788,18 @@ function turnActionsHtml(task, detail) {
   const id = escapeHtml(task.id);
   const copy = answerText(task) ? `<button type="button" class="turn-act" data-action="copy-answer" data-id="${id}" title="Скопировать ответ">${icon('copy')}<span>Скопировать</span></button>` : '';
   const retry = canRetry(task, detail) ? `<button type="button" class="turn-act" data-action="retry-task" data-id="${id}" title="Отправить эту задачу ещё раз в этот чат">${icon('repost')}<span>Повторить</span></button>` : '';
-  const buttons = `${copy}${retry}${revertHtml(task, detail)}`;
+  // «Новый чат отсюда»: an icon with a hint (on hover, or a long press on a phone, see holdTip).
+  const fork = canRun(detail) ? `<button type="button" class="turn-act turn-icon has-tip" data-action="chat-fork" data-workspace="${escapeHtml(detail.id)}" data-id="${id}" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа">${icon('fork')}</button>` : '';
+  const buttons = `${copy}${retry}${revertHtml(task, detail)}${fork}`;
   return buttons ? `<div class="turn-actions">${buttons}</div>` : '';
 }
 
 // «Повторить» on the last turn of a chat: after a failure or a stop, after «Откатить» (a new try from the same
 // files) or after an answer that changed nothing. A task that changed files is undone first, not repeated over
 // its own changes.
+// The first line of a text, cut to a length: a message quoted in one line.
+const clipLine = (text, limit) => { const line = String(text || '').trim().split('\n')[0]; return line.length > limit ? `${line.slice(0, limit - 1)}…` : line; };
+
 function canRetry(task, detail) {
   if (!canRun(detail) || !(detail.role === 'owner' || isMine(task.handle))) return false;
   const chat = task.chatId || task.id;
@@ -5827,11 +5832,17 @@ function taskCostHtml(task) {
 
 function runsHtml(detail) {
   const tasks = ai.chat?.[detail.id] === 'new' ? [] : detail.tasks || [];
+  const fork = ai.chat?.[detail.id] === 'new' && ai.fork?.[detail.id];
+  if (!tasks.length && fork) return `<div class="runs-empty fork-start"><span class="ai-orb">${icon('fork')}</span><h2>Новый чат отсюда</h2><p>ИИ получит разговор до ответа на «${escapeHtml(clipLine(fork.prompt, 90))}»: твои сообщения и его ответы, без шагов.<br>${fork.copy ? 'Чат работает в той же копии проекта.' : 'Файлы папки остаются как есть.'}</p><button class="btn btn-ghost btn-sm" data-action="chat-fork-cancel" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(fork.chatId)}">${icon('close')} Отменить</button></div>`;
   if (!tasks.length) {
     const suggestions = ['Объясни структуру проекта', 'Найди возможные ошибки', 'Напиши README для проекта', ...(detail.isGit === false ? [] : ['Что изменилось в последних коммитах?'])];
     return `<div class="runs-empty"><span class="ai-orb">${icon('sparkle')}</span><h2>Что сделаем?</h2><p>Агент выполнит задачу на компьютере «${escapeHtml(detail.device?.name || '')}», а шаги появятся здесь.</p><div class="suggestions">${suggestions.map(text => `<button class="suggestion" data-action="prompt-chip" data-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join('')}</div></div>`;
   }
-  return tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" title="Поставить текст в поле задачи, чтобы поправить и отправить снова">${icon('pen')}<span>Изменить</span></button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  // A chat begun from another one says where from, and opens it.
+  const from = tasks[0]?.forkOf;
+  const source = from && (detail.chats || []).find(chat => chat.id === from.chatId);
+  const fromHtml = from ? `<button type="button" class="turn-from" ${source ? `data-action="chat-open" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(source.id)}"` : 'disabled'}>${icon('fork')}<span>${source ? `Продолжение чата «${escapeHtml(source.title)}»` : 'Продолжение другого чата'}</span></button>` : '';
+  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" title="Поставить текст в поле задачи, чтобы поправить и отправить снова">${icon('pen')}<span>Изменить</span></button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -6234,10 +6245,11 @@ function chatBarHtml(detail) {
   const chip = chat => chat.id === openId
     ? `<button class="chat-chip on" data-action="chat-pick" data-id="${wid}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" aria-current="true" title="${escapeHtml(chat.title)}">${icon(chat.worktree ? 'branch' : 'comment')}<span>${escapeHtml(chat.title)}</span></button>`
     : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
-  const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon(ai.isolated?.[detail.id] ? 'branch' : 'plus')}<span>${ai.isolated?.[detail.id] ? 'Новый чат в копии' : 'Новый чат'}</span></span>` : '';
+  const forked = fresh && ai.fork?.[detail.id];
+  const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon(forked ? 'fork' : ai.isolated?.[detail.id] ? 'branch' : 'plus')}<span>${forked ? 'Новый чат отсюда' : ai.isolated?.[detail.id] ? 'Новый чат в копии' : 'Новый чат'}</span></span>` : '';
   // A chat in a copy of the project (a git worktree): only for a folder with git, for those who run tasks.
   const copy = detail.branch && canRun(detail) && detail.device?.platform !== 'phone' && agentAtLeast(detail.device?.version, WORKBENCH_AGENT) ? `<button class="icon-btn chat-new" data-action="chat-copy" data-id="${wid}" aria-label="Новый чат в отдельной копии проекта" title="Новый чат в копии: работает параллельно, папку не трогает, пока не перенесёшь" ${fresh && ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('branch')}</button>` : '';
-  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}${copy}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh && !ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('plus')}</button></div>${copyNoteHtml(detail)}`;
+  return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}${copy}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh && !ai.isolated?.[detail.id] && !forked ? 'disabled' : ''}>${icon('plus')}</button></div>${copyNoteHtml(detail)}`;
 }
 
 /* The pill under the open chat. Drawn again with the page, it starts where it stood before (inkFrom) and slides
@@ -6344,11 +6356,15 @@ async function deleteChat(workspaceId, chatId) {
   }
 }
 
-function startChat(workspaceId, isolated = false) {
+// `fork`: «Новый чат отсюда» — the turn it starts from ({ taskId, chatId, prompt, copy }).
+function startChat(workspaceId, isolated = false, fork = null) {
   if (modal.open) closeAnimated();
   ai.chat = { ...(ai.chat || {}), [workspaceId]: 'new' };
   ai.isolated = { ...(ai.isolated || {}), [workspaceId]: isolated };
+  ai.fork = { ...(ai.fork || {}), [workspaceId]: fork };
   renderKeepingInput();
+  // On a touch screen the keyboard would cover what a chat from here gets and its «Отменить»: no focus there.
+  if (fork && window.matchMedia?.('(pointer: coarse)').matches) { scrollRunsToEnd(); return; }
   setTimeout(() => document.querySelector?.(`#task-form[data-id="${workspaceId}"] textarea`)?.focus?.(), 60);
 }
 
@@ -6366,6 +6382,7 @@ async function openChat(workspaceId, chatId) {
   noteChatInk();
   document.querySelector?.('#runs')?.classList?.add('chat-leaving');
   ai.chat = { ...(ai.chat || {}), [workspaceId]: chatId };
+  if (ai.fork) ai.fork[workspaceId] = null;
   await loadWorkspace(workspaceId, { force: true });
   noteChatInk();
   renderKeepingInput();
@@ -6880,9 +6897,10 @@ async function submitTask(form) {
     }
     await Promise.all(files.filter(item => item.task).map(item => item.task));
     if (files.some(item => item.status === 'error')) throw new Error('Убери файлы с ошибкой');
-    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true, ...(ai.isolated?.[id] ? { isolated: true } : {}) } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
+    const { task } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/tasks`, { prompt, mode: ai.mode, engine, ...(fresh ? { newChat: true, ...(ai.fork?.[id] ? { forkOf: ai.fork[id].taskId } : ai.isolated?.[id] ? { isolated: true } : {}) } : { chatId: detail.chat }), attachments: files.map(item => item.id), ...(publish ? { publish: true } : {}), ...cloudChoice });
     joinChat(detail, task);
     if (ai.isolated) delete ai.isolated[id];
+    if (ai.fork) ai.fork[id] = null;
     if (!detail.tasks.some(item => item.id === task.id)) detail.tasks.push(task);
     for (const item of files) if (item.preview) URL.revokeObjectURL(item.preview);
     ai.attachments[id] = [];
@@ -8884,6 +8902,26 @@ if (typeof document.addEventListener === 'function') document.addEventListener('
   pressStart = { element: event.target?.closest?.('[data-action]') || null, at: Date.now() };
 }, true);
 
+// A touch screen has no hover: a long press on an icon with a hint (.has-tip, its words in aria-label) shows them,
+// and the tap that ends the press does nothing. A short tap does what the icon does.
+const tipHold = { timer: null, shown: null };
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('pointerdown', event => {
+    clearTimeout(tipHold.timer);
+    tipHold.shown = null;
+    const target = event.pointerType === 'mouse' ? null : event.target?.closest?.('.has-tip');
+    if (target) tipHold.timer = setTimeout(() => { tipHold.shown = target; haptic('select'); toast(target.getAttribute('aria-label') || ''); }, 450);
+  }, true);
+  for (const name of ['pointerup', 'pointercancel']) document.addEventListener(name, () => clearTimeout(tipHold.timer), true);
+  document.addEventListener('contextmenu', event => { if (event.target?.closest?.('.has-tip')) event.preventDefault(); }, true);
+  document.addEventListener('click', event => {
+    if (!tipHold.shown) return;
+    const held = event.target?.closest?.('.has-tip') === tipHold.shown;
+    tipHold.shown = null;
+    if (held) { event.preventDefault(); event.stopImmediatePropagation(); }
+  }, true);
+}
+
 // A click that really began on this button: a press that started elsewhere and ended here after the screen
 // moved does not count; Enter or Space on the focused button (no pointer) does.
 function pressedHere(target, event) {
@@ -9424,6 +9462,13 @@ document.addEventListener('click', async event => {
   else if (action === 'chat-delete') deleteChat(target.dataset.workspace, id);
   else if (action === 'chat-new') startChat(id);
   else if (action === 'chat-copy') startChat(id, true);
+  else if (action === 'chat-fork') {
+    const detail = ai.details.get(target.dataset.workspace);
+    const task = detail?.tasks?.find(item => item.id === id);
+    if (!task) return;
+    const chatId = task.chatId || task.id;
+    startChat(detail.id, false, { taskId: task.id, chatId, prompt: task.prompt || '', copy: Boolean((detail.chats || []).find(chat => chat.id === chatId)?.worktree) });
+  } else if (action === 'chat-fork-cancel') openChat(target.dataset.workspace, id);
   else if (action === 'chat-merge') {
     if (!askConfirm('Перенести изменения этого чата в папку проекта? Они придут как несохранённые изменения — посмотришь их во вкладке «Изменения» и сохранишь коммитом.')) return;
     target.disabled = true;

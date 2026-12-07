@@ -377,7 +377,7 @@ const taskDrafts = new Map();
 
 function taskSummary(task) {
   const author = D.users[task.userId];
-  return { draft: taskDrafts.get(task.id) || null, reverted: task.reverted ? { at: task.reverted.at, files: task.reverted.files } : null, id: task.id, chatId: task.chatId || task.id, prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
+  return { draft: taskDrafts.get(task.id) || null, reverted: task.reverted ? { at: task.reverted.at, files: task.reverted.files } : null, id: task.id, chatId: task.chatId || task.id, ...(task.forkOf ? { forkOf: { taskId: task.forkOf, chatId: D.tasks[task.forkOf]?.chatId || '' } } : {}), prompt: task.prompt, attachments: task.attachments || [], mode: task.mode, status: task.status, engine: task.engine, createdAt: task.createdAt, finishedAt: task.finishedAt || null, costUsd: task.costUsd ?? null, handle: author?.handle || '', author: author?.name || '', projectId: task.projectId || '', purpose: task.purpose || '', demoUrl: task.demoUrl || '', feedback: (task.feedback || []).length, autoPublish: Boolean(task.autoPublish), publishedUpdate: task.publishedUpdate || '',
     model: task.model || '', effort: task.effort || '', cloud: task.cloud ? { usd: task.cloud.usd, input: task.cloud.input, output: task.cloud.output, cacheRead: task.cloud.cacheRead || 0, requests: task.cloud.requests, model: task.cloud.model || '', own: Boolean(task.cloud.own) } : null, cloudIssue: task.cloudIssue || '' };
 }
 
@@ -661,6 +661,39 @@ function ownPostsFor(task, workspace) {
     .map(item => ({ id: item.id, title: item.title, summary: String(item.summary || '').slice(0, 120), ...(item.workspaceId && item.workspaceId !== workspace.id && D.workspaces[item.workspaceId] ? { otherFolder: D.workspaces[item.workspaceId].name || true } : {}) }));
 }
 
+/* «Новый чат отсюда»: a chat begun from a turn of another chat of the folder. The sessions of Claude Code, Codex
+   and the others grow under one id, so none can be taken back to the middle: the new chat's AI gets that
+   conversation up to the turn as text after the person's words — what people asked and what the AI answered,
+   the newest kept within 12 000 characters (a command line on Windows holds 32 000). */
+const FORK_LIMIT = 12000;
+function forkContext(tasks, from, lang = '') {
+  const say = line => (lang === 'en' ? translateFor('en', line) : line);
+  const chat = tasks.filter(task => task.chatId === from.chatId);
+  const turns = chat.slice(0, chat.indexOf(from) + 1).map(task => {
+    const events = task.events || [];
+    const answer = events.findLast(event => event.kind === 'done' && event.text)?.text || events.findLast(event => event.kind === 'text' && event.text)?.text || '';
+    const files = [...new Set(events.filter(event => event.kind === 'changes').flatMap(event => (event.files || []).map(item => item.path)))];
+    return [`${say('Человек')}: ${clip(task.prompt, 1500)}`, `${say('ИИ')}: ${answer ? clip(answer, 3000) : say('(без ответа)')}`, files.length ? `(${say('изменены файлы')}: ${files.slice(0, 12).join(', ')}${files.length > 12 ? '…' : ''})` : ''].filter(Boolean).join('\n');
+  });
+  const kept = [];
+  let size = 0;
+  for (const turn of [...turns].reverse()) {
+    if (kept.length && size + turn.length > FORK_LIMIT) break;
+    kept.unshift(turn);
+    size += turn.length + 2;
+  }
+  const head = say('Это первое сообщение нового чата, начатого с середины другого чата этой папки. Ниже тот разговор до этого места: слова человека и твои ответы, без шагов и вывода команд. Продолжай с него; файлы папки могут отличаться от описанного — смотри их сами.');
+  return `\n\n— ${say('Заметка dotop')}: ${head}${kept.length < turns.length ? `\n\n${say('…более ранние сообщения опущены')}` : ''}\n\n${kept.join('\n\n')}`;
+}
+
+// What the AI reads: the person's words and, in a chat begun from another one, that conversation — for each
+// program the first time it works in the chat (it has no session there yet).
+function taskPrompt(task) {
+  if (task.resumeSessionId) return task.prompt;
+  const context = task.forkContext || folderTasks(task.workspaceId).find(item => item.chatId === task.chatId && item.forkContext)?.forkContext || '';
+  return `${task.prompt}${context}`;
+}
+
 function deliverTask(task) {
   const workspace = D.workspaces[task.workspaceId];
   const device = workspace && D.devices[workspace.deviceId];
@@ -670,7 +703,7 @@ function deliverTask(task) {
   const project = D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === task.userId);
   // No post yet: the owner's AI may make one from the chat (`.prostim/post.json`, POST /api/agent/post).
   const newPost = !project && task.mode !== 'read' && roleFor(workspace, task.userId) === 'owner';
-  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: task.prompt, mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, ...(task.worktree ? { worktree: task.worktree } : {}), attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true, myPosts: ownPostsFor(task, workspace) } : {}), ...githubCommand(task, workspace) });
+  sse(stream, 'cmd', { id: randomUUID(), type: 'task', taskId: task.id, workspaceKey: workspace.key, prompt: taskPrompt(task), mode: task.mode, engine: task.engine, sessionId: task.resumeSessionId || null, ...(task.worktree ? { worktree: task.worktree } : {}), attachments: task.attachments || [], ...(task.model ? { model: task.model } : {}), ...(task.effort ? { effort: task.effort } : {}), ...(project ? { project: { id: project.id, title: project.title, summary: project.summary || '', description: String(project.description || '').slice(0, 1200), theme: cleanTheme(project.theme), updates: (project.updates || []).slice(0, 10).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, version: update.version || '', at: update.createdAt })), page: agentPage(project) } } : {}), ...(newPost ? { newPost: true, myPosts: ownPostsFor(task, workspace) } : {}), ...githubCommand(task, workspace) });
   return true;
 }
 
@@ -4873,6 +4906,9 @@ function createTask(user, workspaceId, body, extra = {}) {
   if (!chatId && body.continue && !body.newChat) chatId = here.filter(task => task.engine === engine && task.sessionId).at(-1)?.chatId || '';
   const previous = chatId ? here.filter(task => task.chatId === chatId && task.engine === engine && task.sessionId).at(-1) : null;
   const resumeSessionId = previous?.sessionId || null;
+  // «Новый чат отсюда»: the turn of another chat of this folder the new chat starts from.
+  const forkFrom = body.newChat && body.forkOf ? here.find(task => task.id === String(body.forkOf)) : null;
+  if (body.newChat && body.forkOf && !forkFrom) fail(404, 'Сообщение, с которого начинается чат, не найдено');
   const attachments = (Array.isArray(body.attachments) ? body.attachments.slice(0, 8) : []).map(id => {
     const meta = D.uploads[String(id)];
     if (!meta || meta.type !== 'file' || meta.userId !== user.id) fail(400, 'Вложение не найдено, загрузи его ещё раз');
@@ -4882,9 +4918,11 @@ function createTask(user, workspaceId, body, extra = {}) {
   const post = body.publish === true && mode !== 'read' ? D.projects.find(item => item.workspaceId === workspace.id && item.ownerId === user.id) : null;
   const auto = post ? { projectId: post.id, autoPublish: true } : {};
   // A chat in a copy of the project (a git worktree on the computer): asked for when the chat starts, kept by its
-  // tasks. Its tasks run side by side with the folder's own.
-  const worktree = chatId ? here.find(item => item.chatId === chatId && item.worktree)?.worktree || '' : body.isolated === true ? taskId : '';
-  const task = { id: taskId, chatId: chatId || taskId, ...(worktree ? { worktree } : {}), workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
+  // tasks. Its tasks run side by side with the folder's own. A chat begun from a chat in a copy works in that copy.
+  const worktree = chatId ? here.find(item => item.chatId === chatId && item.worktree)?.worktree || ''
+    : forkFrom ? here.find(item => item.chatId === forkFrom.chatId && item.worktree)?.worktree || ''
+    : body.isolated === true ? taskId : '';
+  const task = { id: taskId, chatId: chatId || taskId, ...(worktree ? { worktree } : {}), workspaceId: workspace.id, userId: user.id, prompt, attachments, mode, engine, resumeSessionId, ...(forkFrom ? { forkOf: forkFrom.id, forkContext: forkContext(here, forkFrom, user.lang) } : {}), ...cloudChoice, status: 'waiting', createdAt: Date.now(), events: [], ...extra, ...auto };
   D.tasks[task.id] = task;
   const delivered = deliverTask(task);
   updateTask(task, { status: delivered ? 'sent' : 'waiting' });
@@ -5344,7 +5382,8 @@ on('DELETE', '/api/workspaces/:id/chats/:chatId', async ({ user, params }) => {
   if (tasks.some(task => ['sent', 'queued', 'running'].includes(task.status))) fail(409, 'Сначала останови задачу, которая идёт');
   // A chat in a copy of the project takes its copy and branch with it (the computer may be off: then they stay).
   const copy = tasks.find(task => task.worktree)?.worktree;
-  if (copy) await callAgent(device, 'worktree-remove', { workspaceKey: workspace.key, worktree: copy }, 60000).catch(() => null);
+  const shared = copy && folderTasks(workspace.id).some(task => task.worktree === copy && task.chatId !== params.chatId);
+  if (copy && !shared) await callAgent(device, 'worktree-remove', { workspaceKey: workspace.key, worktree: copy }, 60000).catch(() => null);
   const files = tasks.flatMap(task => [...(task.attachments || []).map(item => item.id), ...(task.events || []).filter(event => event.kind === 'image' && event.id).map(event => event.id)]).filter(name => D.uploads[name]);
   if (files.length) { await db.deleteUploads(files).catch(() => {}); for (const name of files) delete D.uploads[name]; }
   for (const task of tasks) delete D.tasks[task.id];

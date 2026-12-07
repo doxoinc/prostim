@@ -445,6 +445,14 @@ test('a chat in a copy of the project changes only its copy, runs apart from the
     assert.match(await git('status', '--porcelain'), /^A {2}feature\.txt$/m, 'as a staged change, not a commit');
     assert.equal((await git('log', '--oneline')).trim().split('\n').length, 1);
 
+    // «Новый чат отсюда» from a chat in a copy works in that copy; the copy stays until the last of its chats goes.
+    const forked = await author('POST', `/api/workspaces/${workspace.id}/tasks`, { prompt: 'Дальше', mode: 'read', engine: 'api', model: 'mock-coder', newChat: true, forkOf: task.id });
+    assert.equal(forked.status, 200, JSON.stringify(forked.body));
+    await until(async () => { const found = (await author('GET', `/api/workspaces/${workspace.id}?chat=${forked.body.task.chatId}`)).body.workspace.tasks.find(item => item.id === forked.body.task.id); return ['done', 'error'].includes(found?.status) ? found : null; }, 'the task of the new chat finished');
+    assert.ok(provider.calls.some(call => call.body?.messages?.some(message => message.role === 'user' && /^Дальше\n\n— Заметка dotop: [\s\S]*Человек: Сделай фичу/.test(message.content))), 'the model got the conversation');
+    assert.equal((await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace.chats.find(chat => chat.id === forked.body.task.chatId)?.worktree, true, 'the new chat works in the same copy');
+    assert.equal((await author('DELETE', `/api/workspaces/${workspace.id}/chats/${forked.body.task.chatId}`)).status, 200);
+    assert.match(await git('branch', '--list', 'dotop/*'), /dotop\//, 'the copy stays while the other chat has it');
     assert.equal((await author('DELETE', `/api/workspaces/${workspace.id}/chats/${task.chatId}`)).status, 200);
     assert.doesNotMatch(await git('branch', '--list', 'dotop/*'), /dotop\//, 'deleting the chat takes its copy and branch away');
   } finally {

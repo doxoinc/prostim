@@ -1074,6 +1074,32 @@ test('under the answer: «Скопировать», «Повторить» on th
   assert.equal(runInContext('ai.draft', app.context), 'Добавь звук', 'the prompt goes to the field to fix and send');
 });
 
+test('«Новый чат отсюда»: an icon with a hint under the answer, a new chat that says what it gets, and the way back', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [] };`, app.context);
+  const tasks = [
+    { id: 't1', chatId: 'c', handle: 'm', status: 'done', prompt: 'Сделай меню\nс кнопками', events: [{ kind: 'done', ok: true, text: 'Сделал' }] },
+    { id: 't2', chatId: 'c', handle: 'm', status: 'running', prompt: 'Добавь звук', events: [] }
+  ];
+  const detail = role => ({ id: 'w1', role, tasks, chats: [{ id: 'c', title: 'Меню', count: 2, engines: ['claude'] }], device: { engines: [] } });
+  const actions = role => runInContext(`turnActionsHtml(${JSON.stringify(tasks[0])}, ${JSON.stringify(detail(role))})`, app.context);
+  assert.match(actions('owner'), /<button type="button" class="turn-act turn-icon has-tip" data-action="chat-fork" data-workspace="w1" data-id="t1" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа"><svg/, 'an icon whose words are its hint');
+  assert.doesNotMatch(actions('view'), /chat-fork/, 'not for one who only looks');
+  runInContext(`ai.details.set('w1', ${JSON.stringify(detail('owner'))});`, app.context);
+  app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'chat-fork', workspace: 'w1', id: 't1' } } : null) });
+  assert.equal(runInContext(`ai.chat.w1`, app.context), 'new');
+  assert.equal(runInContext(`JSON.stringify(ai.fork.w1)`, app.context), JSON.stringify({ taskId: 't1', chatId: 'c', prompt: 'Сделай меню\nс кнопками', copy: false }));
+  const fresh = runInContext(`runsHtml(ai.details.get('w1'))`, app.context);
+  assert.match(fresh, /<h2>Новый чат отсюда<\/h2><p>ИИ получит разговор до ответа на «Сделай меню»/, 'what the new chat gets, in one line');
+  assert.match(fresh, /data-action="chat-fork-cancel" data-workspace="w1" data-id="c"/);
+  assert.match(runInContext(`chatBarHtml(ai.details.get('w1'))`, app.context), /data-chat-key="new" aria-current="true"><svg[^]*?<\/svg><span>Новый чат отсюда<\/span>/);
+  runInContext(`startChat('w1')`, app.context);
+  assert.equal(runInContext(`ai.fork.w1`, app.context), null, '«+» starts a plain new chat');
+  const begun = { ...detail('owner'), chat: 'k9', tasks: [{ id: 'k9', chatId: 'k9', handle: 'm', status: 'done', prompt: 'Пауза', forkOf: { taskId: 't1', chatId: 'c' }, events: [] }] };
+  runInContext(`ai.chat.w1 = 'k9'`, app.context);
+  assert.match(runInContext(`runsHtml(${JSON.stringify(begun)})`, app.context), /^<button type="button" class="turn-from" data-action="chat-open" data-workspace="w1" data-id="c"><svg[^]*?<\/svg><span>Продолжение чата «Меню»<\/span><\/button>/, 'the new chat says where it comes from');
+});
+
 test('thumbnails mark a video with a small triangle and photos with two pictures, not a button in the middle', () => {
   const app = createApp();
   runInContext('online = true;', app.context);

@@ -356,6 +356,25 @@ test('chats of a folder: a task goes on in its chat, resumes that chat\'s sessio
     assert.equal(dropped.body.deleted, 1);
     assert.deepEqual(dropped.body.workspace.chats.map(chat => chat.id).sort(), [first.chatId, other.chatId].sort());
     assert.equal(dropped.body.workspace.chat, dropped.body.workspace.chats[0].id, 'the newest chat that is left opens');
+
+    // «Новый чат отсюда»: a chat of its own from a turn of another; its AI gets that conversation up to the turn.
+    const forked = await send({ prompt: 'А теперь меню паузы', engine: 'claude', newChat: true, forkOf: second.id });
+    assert.equal(forked.chatId, forked.id, 'a chat of its own');
+    assert.deepEqual(forked.forkOf, { taskId: second.id, chatId: first.chatId }, 'it says where it comes from');
+    const told = await sent(forked.id);
+    assert.equal(told.sessionId, null, 'no session is taken back to the middle');
+    assert.match(told.prompt, /^А теперь меню паузы\n\n— Заметка dotop: Это первое сообщение нового чата/, 'the person\'s words come first');
+    assert.match(told.prompt, /\n\nЧеловек: Сделай меню\nИИ: Готово\n\nЧеловек: Добавь звук\nИИ: Готово$/, 'the conversation up to that turn');
+    assert.doesNotMatch(told.prompt, /Проверь код|Вернёмся к меню/, 'nothing after it');
+    await finish(forked.id, 's-f');
+    const goesOn = await send({ prompt: 'Ещё кнопку', engine: 'claude', chatId: forked.chatId });
+    assert.deepEqual([(await sent(goesOn.id)).prompt, (await sent(goesOn.id)).sessionId], ['Ещё кнопку', 's-f'], 'its session has the conversation now');
+    const codex = await send({ prompt: 'Проверь', engine: 'codex', chatId: forked.chatId });
+    assert.match((await sent(codex.id)).prompt, /^Проверь\n\n— Заметка dotop: [\s\S]*Человек: Добавь звук/, 'another program starting in that chat gets it too');
+    assert.equal((await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'x', mode: 'edit', engine: 'claude', newChat: true, forkOf: 'k-nope' })).status, 404);
+    const shown = (await owner('GET', `/api/workspaces/${workspaceId}?chat=${forked.chatId}`)).body.workspace;
+    assert.deepEqual(shown.tasks[0].forkOf, { taskId: second.id, chatId: first.chatId });
+    assert.equal(shown.tasks[0].forkContext, undefined, 'the text for the AI stays on the server');
   } finally {
     await reader.cancel().catch(() => {});
     await reading;

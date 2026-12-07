@@ -824,6 +824,18 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .turn-act > .i { font-size: 15px; }
 .turn-act:hover, .turn-act:focus-visible { background: var(--surface-2); color: var(--text); }
 .turn-act:active { transform: scale(.96); }
+.turn-act.turn-icon { width: 34px; padding: 0; justify-content: center; }
+/* «Новый чат отсюда» and the like: an icon whose words (its aria-label, so translated too) show over it on hover or
+   keyboard focus; on a touch screen a long press shows them as a toast (app.js, tipHold). */
+.has-tip { position: relative; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.has-tip::after { content: attr(aria-label); position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 30; width: max-content; max-width: 230px; padding: 7px 10px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 650; line-height: 1.35; text-align: center; white-space: normal; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); opacity: 0; visibility: hidden; transform: translate(-50%, 4px); pointer-events: none; transition: opacity .14s var(--ease), transform .14s var(--ease), visibility 0s .14s; }
+@media (hover: hover) { .has-tip:hover::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: .3s, .3s, 0s; } }
+.has-tip:focus-visible::after { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+.runs-empty.fork-start .btn { margin-top: 4px; }
+.turn-from { justify-self: center; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 650; }
+.turn-from > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.turn-from .i { flex: none; font-size: 14px; color: var(--accent); }
+.turn-from:not(:disabled):hover { color: var(--text); }
 .run-results { display: grid; gap: 8px; margin: 0 10px 10px; }
 .run-results > * { min-width: 0; }
 .run-results .tstep.preview { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
