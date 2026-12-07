@@ -350,9 +350,11 @@ export function runBlocks(task, opened = {}, options = {}) {
   return blocks;
 }
 
-export function runHeadHtml(task, { canCancel = false, now = Date.now() } = {}) {
+// mini: '' (no button), 'off' or 'on' — the mini window (src/mini.js) of a task that runs on this phone.
+export function runHeadHtml(task, { canCancel = false, now = Date.now(), mini = '' } = {}) {
   const active = isActive(task.status);
-  return `<header class="run-head"><span class="run-status">${active ? '<i class="spin"></i>' : task.status === 'done' ? icon('check') : icon('close')}</span><span class="run-meta" data-run-meta>${escapeHtml(runMeta(task, now))}</span>${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header>`;
+  const miniButton = mini && active ? `<button type="button" class="run-mini has-tip" data-action="mini-window" data-id="${escapeHtml(task.id)}" aria-pressed="${mini === 'on'}" aria-label="Мини-окно — задача не остановится, даже если уйти из Safari">${icon('pip')}</button>` : '';
+  return `<header class="run-head"><span class="run-status">${active ? '<i class="spin"></i>' : task.status === 'done' ? icon('check') : icon('close')}</span><span class="run-meta" data-run-meta>${escapeHtml(runMeta(task, now))}</span>${miniButton}${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header>`;
 }
 
 export function runTailHtml(task) {
@@ -369,8 +371,8 @@ export function answerText(task) {
   return String(done?.text || steps.filter(step => step.kind === 'text').at(-1)?.text || '').trim();
 }
 
-export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null, answer = {}, me = '' } = {}) {
+export function renderRun(task, { canCancel = false, now = Date.now(), opened = {}, remember = null, answer = {}, me = '', mini = '' } = {}) {
   const blocks = runBlocks(task, opened, { answer, me });
   remember?.(blocks);
-  return `<article class="run ${escapeHtml(task.status)}" data-run="${escapeHtml(task.id)}">${runHeadHtml(task, { canCancel, now })}<div class="run-steps">${blocks.map(block => block.html).join('')}</div>${runTailHtml(task)}</article>`;
+  return `<article class="run ${escapeHtml(task.status)}" data-run="${escapeHtml(task.id)}">${runHeadHtml(task, { canCancel, now, mini })}<div class="run-steps">${blocks.map(block => block.html).join('')}</div>${runTailHtml(task)}</article>`;
 }

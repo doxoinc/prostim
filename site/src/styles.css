@@ -820,6 +820,16 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 /* Under the answer, as under a message in a chat: quiet buttons to copy it, send the task again and undo it;
    the preview, the post and GitHub the task left come right under the answer's text, inside the card. */
 .turn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: -4px 0 2px 4px; }
+.run-mini { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 10px; color: var(--muted); transition: background .15s var(--ease), color .15s var(--ease); }
+.run-mini > .i { font-size: 17px; }
+.run-mini:hover, .run-mini:focus-visible { background: var(--surface-2); color: var(--text); }
+.run-mini[aria-pressed="true"] { color: var(--accent); }
+/* The run card clips what goes past its edge: the hint opens down, into the steps. */
+.run-mini.has-tip::after { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; transform: translateY(-4px); }
+@media (hover: hover) { .run-mini.has-tip:hover::after { transform: none; } }
+.run-mini.has-tip:focus-visible::after { transform: none; }
+/* The mini window's video plays out of sight: Safari opens a window only on a video that already has frames. */
+.mini-video { position: fixed; right: 0; bottom: 0; width: 64px; height: 40px; opacity: .01; pointer-events: none; z-index: -1; }
 .turn-act { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--muted); transition: background .15s var(--ease), color .15s var(--ease); }
 .turn-act > .i { font-size: 16px; }
 .turn-act:hover, .turn-act:focus-visible { background: var(--surface-2); color: var(--text); }

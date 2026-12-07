@@ -14,6 +14,7 @@ import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
+import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath } from './phone.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
@@ -5842,7 +5843,7 @@ function runsHtml(detail) {
   const from = tasks[0]?.forkOf;
   const source = from && (detail.chats || []).find(chat => chat.id === from.chatId);
   const fromHtml = from ? `<button type="button" class="turn-from" ${source ? `data-action="chat-open" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(source.id)}"` : 'disabled'}>${icon('fork')}<span>${source ? `Продолжение чата «${escapeHtml(source.title)}»` : 'Продолжение другого чата'}</span></button>` : '';
-  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" aria-label="Изменить — текст встанет в поле, поправишь и отправишь снова">${icon('pen')}</button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" aria-label="Изменить — текст встанет в поле, поправишь и отправишь снова">${icon('pen')}</button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), mini: miniFor(task, detail), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -6098,7 +6099,7 @@ function patchRun(task, detail) {
   const anchor = chatView.stick ? null : chatAnchor();
   const blocks = runBlocks(task, openedFor(task.id), answerRights(task, detail));
   card.className = `run ${task.status}`;
-  card.querySelector('.run-head')?.replaceWith?.(htmlElement(runHeadHtml(task, { canCancel: detail.role === 'owner' || isMine(task.handle) })));
+  card.querySelector('.run-head')?.replaceWith?.(htmlElement(runHeadHtml(task, { canCancel: detail.role === 'owner' || isMine(task.handle), mini: miniFor(task, detail) })));
   const existing = new Map([...steps.children].map(element => [element.dataset?.key, element]));
   let previous = null;
   for (const block of blocks) {
@@ -6472,7 +6473,7 @@ function agentStepOf(events = []) {
   const steps = summarizeTask(events).steps;
   for (let index = steps.length - 1; index >= 0; index -= 1) {
     const step = steps[index];
-    if (step.kind === 'tool' && step.tool !== 'plan') return { tool: step.tool, path: step.path || '' };
+    if (step.kind === 'tool' && step.tool !== 'plan') return { tool: step.tool, path: step.path || '', text: step.tool === 'bash' ? String(step.text || step.command || '') : '' };
     if (step.kind === 'text' || step.kind === 'thinking') return { tool: 'think', path: '' };
   }
   return null;
@@ -6488,12 +6489,13 @@ function noteAgentRun(workspaceId, task, events = []) {
   const was = entry.status;
   // A question to the person waits until an answer comes: the lock screen says so.
   const asked = events.filter(event => event.kind === 'ask' || event.kind === 'answer').at(-1);
-  Object.assign(entry, { status: task.status, workspaceId, prompt: task.prompt || entry.prompt || '', name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {}, asked ? { asking: asked.kind === 'ask' } : {});
+  Object.assign(entry, { status: task.status, workspaceId, createdAt: task.createdAt || entry.createdAt || entry.startedAt, prompt: task.prompt || entry.prompt || '', name: ai.workspaces.find(item => item.id === workspaceId)?.name || entry.name || '' }, step ? { step } : {}, asked ? { asking: asked.kind === 'ask' } : {});
   if (!isActive(task.status)) entry.asking = false;
   if (!isActive(task.status) && !entry.finishedAt) entry.finishedAt = Date.now();
   // Stopped by the person: nothing to tell, the orb just goes.
   if (task.status === 'cancelled') entry.seen = true;
   agentRuns.set(task.id, entry);
+  miniUpdate(task.id, miniRunOf(entry));
   const ended = was && isActive(was) ? task.status === 'done' ? 'done' : ['error', 'interrupted'].includes(task.status) ? 'error' : '' : '';
   updateAgentOrb(ended);
   lockTasksChanged();
@@ -6560,6 +6562,20 @@ function agentStepLabel(run) {
   if (run.step?.tool === 'search') return 'Ищет в проекте';
   if (run.step?.tool === 'web') return 'Ищет в интернете';
   return 'Думает';
+}
+
+/* The mini window (src/mini.js): a task that runs on this phone, as a small live picture over other apps, so
+   the page — and the phone's Linux with the AI in it — keeps running while the person is elsewhere. */
+function miniFor(task, detail) {
+  if (!isActive(task.status) || !detail?.device || !isThisPhone(detail.device.id) || !(detail.role === 'owner' || isMine(task.handle)) || !miniSupported()) return '';
+  miniPrepare();
+  return miniShown() === task.id ? 'on' : 'off';
+}
+
+function miniRunOf(run) {
+  if (!run) return null;
+  const command = isActive(run.status) && !run.asking && run.step?.tool === 'bash' && run.step.text ? `$ ${run.step.text}` : '';
+  return { name: run.name, prompt: run.prompt, status: run.status, asking: run.asking === true, line: command || translateText(agentStepLabel(run).replace(/ — открыть$/, '')), createdAt: run.createdAt, finishedAt: run.finishedAt };
 }
 
 let agentOrbLabelTimer = 0;
@@ -9618,6 +9634,13 @@ document.addEventListener('click', async event => {
       toast(undo ? 'Изменения задачи вернулись' : 'Папка откачена');
       render();
     } catch (error) { toast(error.message); target.disabled = false; }
+  } else if (action === 'mini-window') {
+    // No await before the window opens: Safari opens it only inside the tap.
+    const opened = result => { if (result === 'opened') toast('Мини-окно открыто: можно уйти из Safari — задача не остановится. Окошко можно спрятать к краю экрана'); };
+    const failed = error => toast(`Мини-окно не открылось: ${error?.message || error}`);
+    const task = agentRuns.has(id) ? null : [...ai.details.values()].flatMap(detail => detail.tasks || []).find(item => item.id === id);
+    const run = agentRuns.get(id) || (task && { status: task.status, prompt: task.prompt, createdAt: task.createdAt, name: ai.workspaces.find(item => item.id === task.workspaceId)?.name || '' });
+    try { Promise.resolve(miniToggle(id, miniRunOf(run))).then(opened, failed); } catch (error) { failed(error); }
   } else if (action === 'cancel-task') {
     target.disabled = true;
     try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message); target.disabled = false; }
@@ -15529,6 +15552,7 @@ async function boot() {
   }
   render();
   initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });
+  onMiniChange(shown => { for (const button of document.querySelectorAll?.('.run-mini') || []) button.setAttribute('aria-pressed', String(button.dataset.id === shown)); });
   if (online) { connectEvents(); countVisit(); }
   registerWorker().then(() => checkPush());
   if (online && remote?.account?.onboarding) openOnboarding();
