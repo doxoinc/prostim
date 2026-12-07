@@ -151,7 +151,9 @@ async function runCodex(vm, root, command, workspace, mode, emitter, entry, fs, 
   const prompt = `${command.prompt.startsWith('-') ? ` ${command.prompt}` : command.prompt}\n\n— Заметка dotop: ${note(workspace, mode)}`;
   const base = ['exec', '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"',
     ...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(CODEX_EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
-  const args = SESSION_ID.test(command.sessionId || '') ? [...base, 'resume', command.sessionId, prompt] : [...base, prompt];
+  // Pictures attached to the task with -i (it takes several values, so the prompt comes after --).
+  const pictures = (command.images || []).flatMap(image => ['-i', `${root}/${image.file}`]);
+  const args = SESSION_ID.test(command.sessionId || '') ? [...base, 'resume', ...pictures, '--', command.sessionId, prompt] : [...base, ...pictures, '--', prompt];
   const sub = await vm.spawn('bash', ['-lc', `${HEAVY}exec codex "$@"`, 'codex', ...args], { pty: false, cwd: root, env: { LANG: 'C.UTF-8' }, timeout: 120000 });
   if (entry) entry.cancel = () => { emitter.cancelled = true; try { sub.kill('SIGINT'); setTimeout(() => { try { sub.kill('SIGKILL'); } catch {} }, 4000); } catch {} };
   sub.stdin.close().catch(() => {});

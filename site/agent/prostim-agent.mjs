@@ -11,7 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '0.24.0';
+const VERSION = '0.25.0';
 const MODES = ['read', 'edit', 'full'];
 // Levels of reasoning the site knows, weakest first, and the shape of a model name it may pass on (it goes
 // into a command line argument and into Codex's TOML, so no quotes, spaces or brackets).
@@ -1166,9 +1166,32 @@ async function deliverEvents(body) {
 // Files attached on the site go to .prostim/inbox inside the project; git ignores that folder.
 const attachmentKinds = { image: 'изображение', video: 'видео', audio: 'аудио', file: 'файл' };
 
+// Pictures go to the AI as pictures (Claude Code and Codex get them with the task, models by key in the request):
+// PNG, JPEG, WebP and GIF up to 3.75 MB — 5 MB in base64, what Claude takes. On a Mac an iPhone's HEIC or a big
+// photo gets a smaller JPEG copy next to it (sips); elsewhere such a picture stays a file with its path.
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const IMAGE_LIMIT = 3.75 * 1024 * 1024;
+const IMAGES_MAX = 4;
+
+async function viewableImage(file) {
+  const type = IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
+  const size = (await fs.stat(file).catch(() => null))?.size || 0;
+  if (type && size <= IMAGE_LIMIT) return { file, mime: type };
+  if (process.platform !== 'darwin') return null;
+  const copy = `${file.replace(/\.[^./]+$/, '')}.view.jpg`;
+  const made = await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85', '-Z', '1568', file, '--out', copy], { timeout: 60000 });
+  const small = made.ok ? await fs.stat(copy).catch(() => null) : null;
+  return small && small.size <= IMAGE_LIMIT ? { file: copy, mime: 'image/jpeg', copy: true } : null;
+}
+
+const attachmentNotes = {
+  video: 'видео: смотреть его ты не можешь — если нужно, вытащи кадры через ffmpeg, если он есть, или спроси человека, что там',
+  audio: 'аудио: слушать его ты не можешь — если нужно, спроси человека, что там'
+};
+
 async function fetchAttachments(command, workspace, emitter) {
   const list = Array.isArray(command.attachments) ? command.attachments.slice(0, 8) : [];
-  if (!list.length) return command.prompt;
+  if (!list.length) return { prompt: command.prompt, images: [] };
   const inbox = path.join(workspace.dir, '.prostim', 'inbox');
   await fs.mkdir(inbox, { recursive: true });
   await fs.writeFile(path.join(workspace.dir, '.prostim', '.gitignore'), '*\n').catch(() => {});
@@ -1180,14 +1203,28 @@ async function fetchAttachments(command, workspace, emitter) {
       const safe = path.basename(String(item.filename || item.id)).replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 100) || item.id;
       const file = path.join(inbox, `${Date.now().toString(36)}-${safe}`);
       await fs.writeFile(file, Buffer.from(await response.arrayBuffer()));
-      saved.push({ rel: path.relative(workspace.dir, file).split(path.sep).join('/'), kind: item.kind });
+      const entry = { rel: path.relative(workspace.dir, file).split(path.sep).join('/'), kind: item.kind };
+      if (item.kind === 'image') entry.view = await viewableImage(file);
+      saved.push(entry);
     } catch (error) {
       emitter.push({ kind: 'error', text: `Не удалось скачать вложение ${item.filename || ''}: ${error.message}` });
     }
   }
-  if (!saved.length) return command.prompt;
+  if (!saved.length) return { prompt: command.prompt, images: [] };
   emitter.push({ kind: 'notice', text: `Вложения сохранены в проект: ${saved.map(entry => entry.rel).join(', ')}` });
-  return `${command.prompt}\n\nК задаче приложены файлы, они лежат в папке проекта:\n${saved.map(entry => `- ${entry.rel} (${attachmentKinds[entry.kind] || 'файл'})`).join('\n')}`;
+  const images = saved.filter(entry => entry.view).slice(0, IMAGES_MAX).map(entry => entry.view);
+  const skipped = saved.filter(entry => entry.kind === 'image' && !images.includes(entry.view));
+  if (skipped.length) emitter.push({ kind: 'notice', text: `ИИ получит только путь к картинке, не её саму: ${skipped.map(entry => entry.rel).join(', ')} — ${skipped.some(entry => entry.view) ? `за раз — до ${IMAGES_MAX} картинок` : 'формат или размер не подходят'}` });
+  const line = entry => {
+    const copy = entry.view?.copy ? `; копия для просмотра: ${path.relative(workspace.dir, entry.view.file).split(path.sep).join('/')}` : '';
+    return `- ${entry.rel} (${attachmentNotes[entry.kind] || attachmentKinds[entry.kind] || 'файл'}${copy})`;
+  };
+  return { prompt: `${command.prompt}\n\nК задаче приложены файлы, они лежат в папке проекта:\n${saved.map(line).join('\n')}`, images };
+}
+
+// A picture as base64, for a request or for Claude Code's input.
+async function imageData(image) {
+  return (await fs.readFile(image.file)).toString('base64');
 }
 
 /* Pictures for the person: like a screenshot in a chat. The program saves an image in .prostim/outbox of the
@@ -2193,6 +2230,13 @@ async function runApi(command, workspace, mode, engine, emitter) {
   // allows commands at all), and the model may ask them a question.
   const tools = apiTools(mode, { ask: true, dotop });
   emitter.push({ kind: 'start', engine: engine.id, model: model || (provider ? CHAT_PROVIDER_NAMES[provider] : ''), sessionId, version: VERSION, mode });
+  // Pictures of the task go with its message in every request; the chat keeps only their paths. DeepSeek does
+  // not see pictures, and a model that refuses them gets the task without them.
+  const asked = messages[messages.length - 1];
+  const deepseek = provider === 'deepseek' || /deepseek/i.test(`${model} ${engine.base || ''}`);
+  if (deepseek && command.images?.length) emitter.push({ kind: 'notice', text: 'DeepSeek не видит картинки: он получил только пути к файлам' });
+  let pictures = deepseek ? [] : await Promise.all((command.images || []).map(async image => ({ type: 'image_url', image_url: { url: `data:${image.mime};base64,${await imageData(image)}` } }))).catch(() => []);
+  const withPictures = list => pictures.length ? list.map(item => item === asked ? { ...item, content: [{ type: 'text', text: String(item.content || '') }, ...pictures] } : item) : list;
   let last = '';
   let turns = 0;
   let status = 'done';
@@ -2206,8 +2250,17 @@ async function runApi(command, workspace, mode, engine, emitter) {
       if (emitter.cancelled) break;
       while (context.heard.length) messages.push({ role: 'user', content: `Сообщение человека, пока ты работаешь: ${context.heard.shift()}` });
       await compactHistory(messages, context, emitter);
-      const body = { messages: trimHistory(messages), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
-      const { message, reasoning, usage } = await apiTurn(target, body, abort.signal, (text, thinking) => draft.set(text, thinking));
+      const body = { messages: withPictures(trimHistory(messages)), tools, tool_choice: 'auto', stream: true, ...(model ? { model } : {}) };
+      let turn;
+      try {
+        turn = await apiTurn(target, body, abort.signal, (text, thinking) => draft.set(text, thinking));
+      } catch (error) {
+        if (!pictures.length || emitter.cancelled || ![400, 413, 415, 422].includes(error.status)) throw error;
+        pictures = [];
+        emitter.push({ kind: 'notice', text: 'Модель не приняла картинки — продолжаю без них: она видит только пути к файлам' });
+        turn = await apiTurn(target, { ...body, messages: trimHistory(messages) }, abort.signal, (text, thinking) => draft.set(text, thinking));
+      }
+      const { message, reasoning, usage } = turn;
       context.tokens += (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0);
       if (reasoning.trim()) emitter.push({ kind: 'thinking', text: clip(reasoning, 12000) });
       if (message.content?.trim()) { last = message.content; emitter.push({ kind: 'text', text: clip(message.content, 12000) }); }
@@ -2260,7 +2313,8 @@ async function runTask(command, workspace, emitter) {
   console.log(`▶ [${workspace.name}] ${engine.label} · ${mode}: ${command.prompt.slice(0, 100)}`);
   emitter.status('running');
   const started = Date.now();
-  command = { ...command, prompt: await fetchAttachments(command, workspace, emitter) };
+  const attached = await fetchAttachments(command, workspace, emitter);
+  command = { ...command, prompt: attached.prompt, images: attached.images };
   const before = await folderSnapshot(workspace.dir);
   // A task that may change files starts from a checkpoint: the site offers to go back to it.
   if (mode !== 'read') {
@@ -2473,7 +2527,7 @@ async function claudePermission(command, emitter, request, always) {
 const loginHint = /not logged in|please run \/login|invalid api key|authentication|401|unauthori/i;
 // Codex set up with another provider (~/.codex/config.toml) whose key is not allowed the model.
 const modelHint = /403|forbidden|无权|not have access|does not have access|model_not_found|does not exist/i;
-const codexHint = text => loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом ChatGPT: «Облачный ПК» → «Свои аккаунты»' : 'Выполни «codex login» на компьютере.') : /quota|billing/i.test(text) ? 'На ключе, с которым работает Codex на этом компьютере, закончились деньги или квота.' : modelHint.test(text) ? 'Codex на этом компьютере ходит к провайдеру из ~/.codex/config.toml, и его ключ не даёт эту модель: поменяй модель там или войди заново («codex login»). Или выбери «Облако dotop · GPT».' : '';
+const codexHint = text => loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом ChatGPT: «Облачный ПК» → «Свои аккаунты»' : 'Выполни «codex login» на компьютере.') : /quota|billing/i.test(text) ? 'На ключе, с которым работает Codex на этом компьютере, закончились деньги или квота.' : /\bimage|vision|multimodal/i.test(text) ? 'Модель, с которой работает Codex, не принимает картинки: выбери другую модель или отправь задачу без фото.' : modelHint.test(text) ? 'Codex на этом компьютере ходит к провайдеру из ~/.codex/config.toml, и его ключ не даёт эту модель: поменяй модель там или войди заново («codex login»). Или выбери «Облако dotop · GPT».' : '';
 
 function claudeTool(block, root) {
   const input = block.input || {};
@@ -2538,6 +2592,9 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
   // Tool names by call: a picture in the answer of a browser or screen tool is a screenshot for the person;
   // a picture Read returns is a file of the project they already have.
   const toolNames = new Map();
+  // Pictures attached to the task: in the first message itself. A Claude Code without that input opens them
+  // from their paths in the task (Read shows it pictures).
+  const pictures = live ? await Promise.all((command.images || []).map(async image => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: await imageData(image) } }))).catch(() => []) : [];
   const result = await spawnEngine(command.taskId, engine.bin, args, workspace.dir, emitter, async event => {
     // Steps of a subagent (the Task tool) carry the call they belong to: the site shows them inside it.
     const parent = typeof event.parent_tool_use_id === 'string' && event.parent_tool_use_id ? { parent: event.parent_tool_use_id } : {};
@@ -2581,7 +2638,12 @@ async function runClaude(command, workspace, mode, engine, emitter, env = null) 
       finished = ok ? 'done' : 'error';
       emitter.push({ kind: ok ? 'done' : 'error', ok, text: clip(text, 12000), costUsd: event.total_cost_usd ?? null, durationMs: event.duration_ms ?? null, turns: event.num_turns ?? null, sessionId: event.session_id || '', denied: (event.permission_denials || []).map(item => item.tool_name).slice(0, 20), hint: loginHint.test(text) ? (IS_BOX ? 'Войди своим аккаунтом Claude: «Облачный ПК» → «Свои аккаунты»' : 'На компьютере с агентом выполни «claude auth login» и повтори задачу.') : '' });
     }
-  }, env, live ? child => { input = child.stdin; say(prompt); written = 1; } : null);
+  }, env, live ? child => {
+    input = child.stdin;
+    if (pictures.length) send({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }, ...pictures] }, parent_tool_use_id: null });
+    else say(prompt);
+    written = 1;
+  } : null);
   close();
   mcp?.close();
   if (entry) delete entry.say;
@@ -2627,9 +2689,11 @@ async function runCodexExec(command, workspace, mode, engine, emitter, cloud = n
   // which levels it has, the site offers only those); without a choice, what config.toml says.
   const own = [...(MODEL_ID.test(command.model || '') ? ['-c', `model="${command.model}"`] : []), ...(CODEX_EFFORTS.includes(command.effort) ? ['-c', `model_reasoning_effort="${command.effort}"`] : [])];
   const provider = [...(cloud ? [...codexCloudArgs(cloud), ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : [])] : own), ...(mcp ? codexMcpArgs(mcp, engine.version) : [])];
+  // Pictures with -i (it takes several values, so the prompt comes after --).
+  const pictures = (command.images || []).flatMap(image => ['-i', image.file]);
   const args = command.sessionId
-    ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', command.sessionId, prompt]
-    : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), prompt];
+    ? ['exec', '--json', '--skip-git-repo-check', ...provider, '-c', `sandbox_mode="${sandbox}"`, 'resume', ...pictures, '--', command.sessionId, prompt]
+    : ['exec', '--json', '--skip-git-repo-check', ...provider, ...(mode === 'full' ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', sandbox]), ...pictures, '--', prompt];
   bindCancel(command.taskId, emitter);
   const started = Date.now();
   let finished = null;
@@ -2905,7 +2969,7 @@ async function runCodexServer(command, workspace, mode, engine, emitter, cloud =
     }
     threadId = opened.result?.thread?.id || '';
     emitter.push({ kind: 'start', engine: cloud ? 'cloud-gpt' : 'codex', model: cloud ? '' : opened.result?.model || model || engine.model || '', sessionId: threadId, version: engine.version, mode });
-    const turn = await request('turn/start', { threadId, input: [{ type: 'text', text: command.prompt, text_elements: [] }], ...(effort ? { effort } : {}) });
+    const turn = await request('turn/start', { threadId, input: [{ type: 'text', text: command.prompt, text_elements: [] }, ...(command.images || []).map(image => ({ type: 'localImage', path: image.file }))], ...(effort ? { effort } : {}) });
     if (turn.error) { finished = 'error'; emitter.push({ kind: 'error', text: clip(turn.error.message || 'Codex не начал задачу', 3000), hint: cloud ? '' : codexHint(turn.error.message || '') }); return end(); }
     turnId = turn.result?.turn?.id || turnId;
     if (emitter.cancelled) request('turn/interrupt', { threadId, turnId });

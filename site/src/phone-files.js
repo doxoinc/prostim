@@ -10,7 +10,7 @@
 
 export const TEXT_LIMIT = 2 * 1024 * 1024;
 // Folders the programs make for themselves: kept in the project, not shown in Files, not put in the ZIP.
-export const HIDDEN = ['node_modules', '.git', '.venv', 'venv', '__pycache__', '.cache', '.claude', '.codex', '.next'];
+export const HIDDEN = ['node_modules', '.git', '.venv', 'venv', '__pycache__', '.cache', '.claude', '.codex', '.next', '.prostim'];
 export const hiddenPath = path => String(path).split('/').some(part => HIDDEN.includes(part));
 export const isFileRecord = record => Boolean(record) && !record.dir && record.link === undefined;
 

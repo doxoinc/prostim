@@ -135,7 +135,8 @@ test.after(async () => {
 function client() {
   let cookie = '';
   return async (method, url, body, headers = {}) => {
-    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+    const raw = Buffer.isBuffer(body);
+    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' || raw ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: method === 'GET' ? undefined : raw ? body : JSON.stringify(body ?? {}) });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
     return { status: response.status, body: await response.json().catch(() => ({})) };
@@ -1504,6 +1505,20 @@ test('the agent on a cloud computer: own Claude and ChatGPT sign-in from the sit
     assert.equal(tooHigh.body.task.effort, '', 'GPT Terra has no «max»');
     await taskDone(odd.body.task.id);
     await taskDone(tooHigh.body.task.id);
+
+    // A picture with the task: Codex gets it with -i (the prompt after --), Claude Code finds its path in the task.
+    const picture = await owner('POST', '/api/files', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'), { 'Content-Type': 'image/png', 'X-File-Name': encodeURIComponent('макет.png') });
+    assert.equal(picture.body.kind, 'image', JSON.stringify(picture.body));
+    const shown = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай как на макете', mode: 'edit', engine: 'codex', attachments: [picture.body.id] });
+    assert.equal((await taskDone(shown.body.task.id)).status, 'done');
+    const withPicture = JSON.parse(await readFile(path.join(fakes, 'codex-args.json'), 'utf8'));
+    const at = withPicture.indexOf('-i');
+    assert.ok(at > 0 && /\.prostim\/inbox\/\w+-макет\.png$/.test(withPicture[at + 1]), withPicture.join(' '));
+    assert.equal(withPicture.at(-2), '--', 'the prompt is not taken for one more picture');
+    assert.match(withPicture.at(-1), /^Сделай как на макете\n\nК задаче приложены файлы, они лежат в папке проекта:\n- \.prostim\/inbox\/\w+-макет\.png \(изображение\)/);
+    const claudeShown = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Посмотри макет', mode: 'edit', engine: 'claude', attachments: [picture.body.id] });
+    assert.equal((await taskDone(claudeShown.body.task.id)).status, 'done');
+    assert.match(JSON.parse(await readFile(path.join(fakes, 'claude-args.json'), 'utf8'))[1], /- \.prostim\/inbox\/\w+-макет\.png \(изображение\)/);
 
     // Out again: the program forgets the account, the site shows the sign-in once more.
     assert.equal((await owner('POST', `/api/devices/${deviceId}/sign-out`, { engine: 'claude' })).status, 200);

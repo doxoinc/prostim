@@ -28,6 +28,12 @@ function fakeProvider(answer) {
       return;
     }
     const events = answer(body, calls);
+    // { status, message }: the service refuses the call.
+    if (!Array.isArray(events)) {
+      response.writeHead(events.status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: events.message } }));
+      return;
+    }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     for (const event of events) response.write(`data: ${JSON.stringify(event)}\n\n`);
     response.end('data: [DONE]\n\n');
@@ -104,8 +110,9 @@ const base = `http://127.0.0.1:${port}`;
 
 function client() {
   let cookie = '';
-  const call = async (method, url, body) => {
-    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+  const call = async (method, url, body, headers = {}) => {
+    const raw = Buffer.isBuffer(body);
+    const response = await fetch(`${base}${url}`, { method, headers: { ...(method === 'GET' || raw ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: method === 'GET' ? undefined : raw ? body : JSON.stringify(body ?? {}) });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
     return { status: response.status, body: await response.json().catch(() => ({})) };
@@ -154,6 +161,9 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
   // The model's script: write a file (its arguments come in two pieces), write the update, then answer.
   const update = JSON.stringify({ kind: 'patch', title: 'Исправлен прыжок', version: '0.2.1', capsule: 'cover.png', blocks: [{ type: 'heading', text: 'Что исправили' }, { type: 'list', items: ['Прыжок', 'Камера'] }] });
   const provider = fakeProvider(body => {
+    // A task with a picture: this model refuses pictures, and answers once it gets the task without them.
+    if (body.messages.some(message => Array.isArray(message.content))) return { status: 400, message: 'This model does not support image input' };
+    if (body.messages.some(message => String(message.content).startsWith('Посмотри макет'))) return [{ choices: [{ index: 0, delta: { content: 'Вижу путь к макету.' }, finish_reason: 'stop' }] }];
     const tools = body.messages.filter(message => message.role === 'tool').length;
     if (tools === 0) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'write_file', arguments: '{"path":"src/jump.js",' } }] } }] }, { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"content":"export const jump = 2;\\n"}' } }] }, finish_reason: 'tool_calls' }] }];
     if (tools === 1) return [{ choices: [{ index: 0, delta: { content: 'Пишу обновление.', tool_calls: [{ index: 0, id: 'c2', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: '.prostim/update.json', content: update }) } }] }, finish_reason: 'tool_calls' }] }];
@@ -242,6 +252,21 @@ test('the agent runs a model of its own: tools edit the folder, an update goes t
     const marks = (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace.tasks.find(item => item.id === task.body.task.id).events.filter(event => event.kind === 'revert');
     assert.deepEqual(marks.map(event => event.undo), [false, true], 'both show in the chat');
     assert.equal((await author('POST', `/api/workspaces/${workspace.id}/terminal`, { command: 'ls' })).status, 403, 'no terminal on a computer that closes commands');
+
+    // A picture with the task goes to the model as a picture; a model that refuses it gets the task without it.
+    const picture = await author('POST', '/api/files', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'), { 'Content-Type': 'image/png', 'X-File-Name': encodeURIComponent('макет.png') });
+    assert.equal(picture.body.kind, 'image', JSON.stringify(picture.body));
+    const looked = await author('POST', `/api/workspaces/${workspace.id}/tasks`, { prompt: 'Посмотри макет', mode: 'read', engine: 'api', model: 'mock-coder', attachments: [picture.body.id] });
+    const lookedDone = await until(async () => {
+      const found = (await author('GET', `/api/workspaces/${workspace.id}`)).body.workspace?.tasks?.find(item => item.id === looked.body.task.id);
+      return ['done', 'error'].includes(found?.status) ? found : null;
+    }, 'picture task finished');
+    assert.equal(lookedDone.status, 'done', JSON.stringify(lookedDone.events?.slice(-4)));
+    const tries = provider.calls.filter(item => item.url === '/v1/chat/completions' && JSON.stringify(item.body.messages).includes('Посмотри макет'));
+    assert.equal(tries.length, 2, 'once with the picture, once without');
+    assert.match(tries[0].body.messages.at(-1).content[1].image_url.url, /^data:image\/png;base64,iVBORw0KGgo/);
+    assert.match(tries[1].body.messages.at(-1).content, /^Посмотри макет\n\nК задаче приложены файлы, они лежат в папке проекта:\n- \.prostim\/inbox\/\w+-макет\.png \(изображение\)$/);
+    assert.ok(lookedDone.events.some(event => event.kind === 'notice' && /не приняла картинки/.test(event.text)), 'the person is told');
   } finally {
     agent?.kill('SIGTERM');
     server.kill();

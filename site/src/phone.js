@@ -424,6 +424,70 @@ function phoneEnqueue(command) {
   phone.queues.set(lane, next);
 }
 
+/* Files attached to a task on the site: saved into the project's .prostim/inbox (hidden in Files, like
+   node_modules), where the phone's AI and Claude Code or Codex in Linux find them by path. Pictures also go to
+   the model itself (phoneRun) and to Codex (-i): no bigger than 1568 px, as JPEG unless they are small PNG, JPEG,
+   WebP or GIF already — an iPhone's HEIC gets a JPEG copy next to it. */
+const PHONE_IMAGES_MAX = 4;
+const PHONE_IMAGE_SIDE = 1568;
+const PHONE_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const phoneKinds = { image: 'изображение', video: 'видео: смотреть его ты не можешь — спроси человека, что там, если нужно', audio: 'аудио: слушать его ты не можешь — спроси человека, что там, если нужно', file: 'файл' };
+
+export async function phoneViewable(key, file, blob) {
+  const type = PHONE_IMAGE_TYPES[file.split('.').pop().toLowerCase()];
+  let bitmap = null;
+  try { bitmap = typeof createImageBitmap === 'function' ? await createImageBitmap(blob) : null; } catch {}
+  const side = bitmap ? Math.max(bitmap.width, bitmap.height) : 0;
+  if (type && (bitmap ? side <= PHONE_IMAGE_SIDE && blob.size <= 1536 * 1024 : blob.size <= 3840 * 1024)) { bitmap?.close?.(); return { file, blob, mime: type }; }
+  if (!bitmap) return null;
+  const scale = Math.min(1, PHONE_IMAGE_SIDE / side);
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), { width, height });
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+  bitmap.close?.();
+  const jpeg = canvas.convertToBlob ? await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 }) : await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  if (!jpeg) return null;
+  const copy = `${file.replace(/\.[^./]+$/, '')}.view.jpg`;
+  await phonePut(key, copy, jpeg);
+  return { file: copy, blob: jpeg, mime: 'image/jpeg', copy: true };
+}
+
+export async function phoneDataUrl(blob, mime) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 32768) binary += String.fromCharCode(...bytes.subarray(at, at + 32768));
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+export async function phoneAttachments(command, workspace, emitter) {
+  const list = Array.isArray(command.attachments) ? command.attachments.slice(0, 8) : [];
+  if (!list.length) return { prompt: command.prompt, images: [] };
+  const saved = [];
+  for (const item of list) {
+    try {
+      const response = await fetch(`/api/agent/files/${encodeURIComponent(item.id)}`, { headers: phoneAuth() });
+      if (!response.ok) throw new Error(`код ${response.status}`);
+      const blob = await response.blob();
+      const safe = String(item.filename || item.id).split(/[\\/]/).pop().replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 100) || String(item.id);
+      const name = `${Date.now().toString(36)}-${safe}`;
+      await phoneAddFiles(workspace.key, [new File([blob], name, { type: blob.type })], '.prostim/inbox');
+      const entry = { file: `.prostim/inbox/${name}`, kind: item.kind };
+      if (item.kind === 'image') entry.view = await phoneViewable(workspace.key, entry.file, blob).catch(() => null);
+      saved.push(entry);
+    } catch (error) {
+      emitter.push({ kind: 'error', text: `Не удалось скачать вложение ${item.filename || ''}: ${error.message}` });
+    }
+  }
+  if (!saved.length) return { prompt: command.prompt, images: [] };
+  emitter.push({ kind: 'notice', text: `Вложения сохранены в проект: ${saved.map(entry => entry.file).join(', ')}` });
+  const images = saved.filter(entry => entry.view).slice(0, PHONE_IMAGES_MAX).map(entry => entry.view);
+  const skipped = saved.filter(entry => entry.kind === 'image' && !images.includes(entry.view));
+  if (skipped.length) emitter.push({ kind: 'notice', text: `ИИ получит только путь к картинке, не её саму: ${skipped.map(entry => entry.file).join(', ')}` });
+  const line = entry => `- ${entry.file} (${phoneKinds[entry.kind] || 'файл'}${entry.view?.copy ? `; копия для просмотра: ${entry.view.file}` : ''})`;
+  return { prompt: `${command.prompt}\n\nК задаче приложены файлы, они лежат в папке проекта:\n${saved.map(line).join('\n')}`, images };
+}
+
 /* The AI's tools on the phone. */
 function phoneTools(mode) {
   const tool = (name, description, properties, required = []) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } });
@@ -677,6 +741,12 @@ async function phoneChatTurn(target, messages, tools, signal, onText) {
   return { message, reasoning, tokens: (Number(usage?.prompt_tokens) || 0) + (Number(usage?.completion_tokens) || 0) };
 }
 
+// A part of a message with a picture, from the OpenAI shape (data: URL) to Anthropic's (base64 source).
+function phoneAnthropicPart(part) {
+  const picture = part?.type === 'image_url' ? /^data:([\w/+.-]+);base64,(.*)$/s.exec(String(part.image_url?.url || '')) : null;
+  return picture ? { type: 'image', source: { type: 'base64', media_type: picture[1], data: picture[2] } } : { type: 'text', text: String(part?.text || ' ') };
+}
+
 // The conversation in Anthropic's shape: tool calls as tool_use blocks, their answers as tool_result blocks
 // of the next user message; messages of one side in a row become one.
 export function phoneToAnthropic(messages) {
@@ -688,7 +758,7 @@ export function phoneToAnthropic(messages) {
     else out.push({ role, content: [...blocks] });
   };
   for (const item of messages) {
-    if (item.role === 'user') add('user', [{ type: 'text', text: String(item.content || ' ') }]);
+    if (item.role === 'user') add('user', Array.isArray(item.content) ? item.content.map(phoneAnthropicPart) : [{ type: 'text', text: String(item.content || ' ') }]);
     else if (item.role === 'tool') add('user', [{ type: 'tool_result', tool_use_id: item.tool_call_id, content: String(item.content || '') }]);
     else if (item.role === 'assistant') {
       const blocks = [];
@@ -741,6 +811,8 @@ function phoneTrim(messages) {
 async function phoneRun(command, workspace, emitter) {
   const mode = ['read', 'edit', 'full'].includes(command.mode) ? command.mode : 'edit';
   const engine = String(command.engine || '');
+  const attached = await phoneAttachments(command, workspace, emitter);
+  command = { ...command, prompt: attached.prompt, images: attached.images };
   // Claude Code or Codex: the task goes to the Linux of this browser (linux-tasks.js, loaded on the first one).
   if (engine === 'claude' || engine === 'codex') {
     const { runLinuxTask } = await import('./linux-tasks.js');
@@ -773,6 +845,13 @@ async function phoneRun(command, workspace, emitter) {
   const fresh = messages.length - 1;
   const tools = phoneTools(mode);
   emitter.push({ kind: 'start', engine, model: target.model || (claude ? 'Claude' : PHONE_CHAT_NAMES[provider]), sessionId, version: phone.version || PHONE_VERSION_FALLBACK, mode });
+  // Pictures go with the task's message in every request; the chat keeps only their paths. DeepSeek does not
+  // see pictures, and a model that refuses them gets the task without them.
+  const asked = messages[fresh];
+  const deepseek = provider === 'deepseek' || /deepseek/i.test(target.model || '');
+  if (deepseek && command.images?.length) emitter.push({ kind: 'notice', text: 'DeepSeek не видит картинки: он получил только пути к файлам' });
+  let pictures = deepseek ? [] : await Promise.all((command.images || []).map(async image => ({ type: 'image_url', image_url: { url: await phoneDataUrl(image.blob, image.mime) } }))).catch(() => []);
+  const withPictures = list => pictures.length ? list.map(item => item === asked ? { ...item, content: [{ type: 'text', text: String(item.content || '') }, ...pictures] } : item) : list;
   let last = '';
   let tokens = 0;
   let steps = 0;
@@ -789,7 +868,15 @@ async function phoneRun(command, workspace, emitter) {
       if (emitter.cancelled) break;
       while (heard.length) messages.push({ role: 'user', content: `Сообщение человека, пока ты работаешь: ${heard.shift()}` });
       const history = [messages[0], ...phoneTrim(messages.slice(1))];
-      const turn = await (claude ? phoneClaudeTurn : phoneChatTurn)(target, history, tools, abort.signal, draft);
+      let turn;
+      try {
+        turn = await (claude ? phoneClaudeTurn : phoneChatTurn)(target, withPictures(history), tools, abort.signal, draft);
+      } catch (error) {
+        if (!pictures.length || emitter.cancelled || ![400, 413, 415, 422].includes(error.status)) throw error;
+        pictures = [];
+        emitter.push({ kind: 'notice', text: 'Модель не приняла картинки — продолжаю без них: она видит только пути к файлам' });
+        turn = await (claude ? phoneClaudeTurn : phoneChatTurn)(target, history, tools, abort.signal, draft);
+      }
       tokens += turn.tokens;
       if (turn.reasoning.trim()) emitter.push({ kind: 'thinking', text: phoneClip(turn.reasoning, 12000) });
       if (turn.message.content?.trim()) { last = turn.message.content; emitter.push({ kind: 'text', text: phoneClip(turn.message.content, 12000) }); }

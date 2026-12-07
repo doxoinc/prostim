@@ -88,8 +88,9 @@ function fakeProvider(answer) {
 
 function client() {
   let cookie = '';
-  const call = async (method, url, body) => {
-    const response = await realFetch(`${base}${url}`, { method, headers: { ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}) });
+  const call = async (method, url, body, headers = {}) => {
+    const raw = Buffer.isBuffer(body);
+    const response = await realFetch(`${base}${url}`, { method, headers: { ...(method === 'GET' || raw ? {} : { 'Content-Type': 'application/json' }), ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: method === 'GET' ? undefined : raw ? body : JSON.stringify(body ?? {}) });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
     return { status: response.status, body: await response.json().catch(() => ({})) };
@@ -122,12 +123,15 @@ test('paths stay inside the project; the conversation takes Claude\'s shape', ()
   assert.deepEqual(shaped.messages.map(item => item.role), ['user', 'assistant', 'user', 'assistant'], 'one side in a row is one message');
   assert.deepEqual(shaped.messages[1].content[1], { type: 'tool_use', id: 'c1', name: 'read_file', input: { path: 'a.js' } });
   assert.deepEqual(shaped.messages[2].content.map(block => block.type), ['tool_result', 'tool_result', 'text'], 'the results and the message heard meanwhile go together');
+  const pictured = phone.phoneToAnthropic([{ role: 'user', content: [{ type: 'text', text: 'как на макете' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBOR' } }] }]);
+  assert.deepEqual(pictured.messages[0].content, [{ type: 'text', text: 'как на макете' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR' } }], 'a picture takes Claude\'s shape');
 });
 
 test('the phone is a computer: linked from the page, a project in the browser, the AI\'s task, files, preview, ZIP', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-phone-'));
   const page = `<!doctype html><title>Ровер</title><link rel="stylesheet" href="style.css"><h1>Ровер</h1>`;
   const provider = fakeProvider(body => {
+    if (body.messages.some(message => Array.isArray(message.content))) return [{ choices: [{ index: 0, delta: { content: 'Вижу макет.' }, finish_reason: 'stop' }] }];
     const tools = body.messages.filter(message => message.role === 'tool').length;
     if (tools === 0) return [{ choices: [{ index: 0, delta: { content: 'Пишу страницу.', tool_calls: [{ index: 0, id: 'w1', type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: 'index.html', content: page }) } }, { index: 1, id: 'w2', type: 'function', function: { name: 'write_file', arguments: '{"path":"style.css","content":"h1{color:red}"}' } }] }, finish_reason: 'tool_calls' }] }];
     if (tools === 2) return [{ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'e1', type: 'function', function: { name: 'edit_file', arguments: JSON.stringify({ path: 'style.css', old_string: 'red', new_string: 'orange' }) } }, { index: 1, id: 'l1', type: 'function', function: { name: 'list_files', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] }];
@@ -192,6 +196,23 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     assert.match(chat[2].body.messages.find(message => message.tool_call_id === 'l1').content, /index\.html \(\d+ Б\)/, 'the list shows the file just written');
     const css = (await owner('GET', `/api/workspaces/${workspaceId}/file?path=style.css`)).body;
     assert.equal(css.content, 'h1{color:orange}');
+
+    // A picture with the task: saved in the project's .prostim/inbox (hidden in Files), sent to the model itself.
+    const picture = await owner('POST', '/api/files', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'), { 'Content-Type': 'image/png', 'X-File-Name': encodeURIComponent('макет.png') });
+    assert.equal(picture.body.kind, 'image', JSON.stringify(picture.body));
+    const looked = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Сделай как на макете', mode: 'edit', engine: 'cloud-custom', model: 'mock-coder', attachments: [picture.body.id] });
+    const seen = await until(async () => {
+      const found = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace?.tasks?.find(item => item.id === looked.body.task.id);
+      return ['done', 'error', 'interrupted'].includes(found?.status) ? found : null;
+    }, 'picture task finished');
+    assert.equal(seen.status, 'done', JSON.stringify(seen.events?.slice(-3)));
+    const asked = provider.calls.find(item => item.body?.messages?.some(message => Array.isArray(message.content)))?.body.messages.find(message => Array.isArray(message.content));
+    assert.match(asked.content[0].text, /^Сделай как на макете\n\nК задаче приложены файлы, они лежат в папке проекта:\n- \.prostim\/inbox\/\w+-макет\.png \(изображение\)$/);
+    assert.equal(asked.content[1].type, 'image_url');
+    assert.match(asked.content[1].image_url.url, /^data:image\/png;base64,iVBORw0KGgo/);
+    const inbox = /\.prostim\/inbox\/\w+-макет\.png/.exec(asked.content[0].text)[0];
+    assert.equal((await owner('GET', `/api/workspaces/${workspaceId}/file?path=${encodeURIComponent(inbox)}`)).body.binary, true, 'the picture is in the project');
+    assert.ok(!(await owner('GET', `/api/workspaces/${workspaceId}/tree`)).body.entries.some(entry => entry.path.startsWith('.prostim')), 'not shown in Files');
 
     // The person edits a file from the site: the hash guards against a newer one on the phone.
     assert.equal((await owner('PUT', `/api/workspaces/${workspaceId}/file`, { path: 'style.css', content: 'h1{color:blue}', baseHash: css.hash })).status, 200);
