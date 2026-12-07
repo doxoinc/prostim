@@ -2,10 +2,10 @@
 // the app shell and pictures in a cache, so the site opens fast and survives a bad connection.
 // Pages and code always come from the network first, so a deploy is picked up on the next visit.
 
-const SHELL_CACHE = 'prostim-shell-v9';
+const SHELL_CACHE = 'prostim-shell-v10';
 const MEDIA_CACHE = 'prostim-media';
 const MEDIA_LIMIT = 240;
-const SHELL = ['/', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+const SHELL = ['/', '/isolate.js', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -19,14 +19,17 @@ self.addEventListener('activate', event => {
   })());
 });
 
+// A page is kept as / or /app: the same page, but /app comes with the headers of a cross-origin isolated page
+// (src/isolate.js), and a page offline keeps the ones it was opened with.
 async function networkFirst(request) {
   const cache = await caches.open(SHELL_CACHE);
+  const page = request.mode === 'navigate' ? (new URL(request.url).pathname === '/app' ? '/app' : '/') : null;
   try {
     const response = await fetch(request);
-    if (response.ok && response.type === 'basic') cache.put(request.mode === 'navigate' ? '/' : request, response.clone()).catch(() => {});
+    if (response.ok && response.type === 'basic') cache.put(page || request, response.clone()).catch(() => {});
     return response;
   } catch (error) {
-    const cached = await cache.match(request.mode === 'navigate' ? '/' : request, { ignoreSearch: request.mode === 'navigate' });
+    const cached = page ? (await cache.match(page, { ignoreSearch: true })) || (await cache.match('/', { ignoreSearch: true })) : await cache.match(request);
     if (cached) return cached;
     throw error;
   }
@@ -52,7 +55,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   // A preview of a person's project (/preview/…) is never cached: it is their computer answering, live. The Linux
   // of a phone's page (/vendor/unkernel/…, src/linux.js) is large and versioned: the browser's own cache keeps it.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname.startsWith('/vendor/unkernel/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs' || url.pathname === '/runner.html') return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/preview/') || url.pathname.startsWith('/vendor/unkernel/') || url.pathname === '/sw.js' || url.pathname === '/agent.mjs' || url.pathname === '/runner.html' || url.pathname === '/runner-isolated.html') return;
   if (url.pathname.startsWith('/uploads/')) {
     if (/\.(jpe?g|png|webp|gif)$/i.test(url.pathname)) event.respondWith(cacheFirst(request));
     return;

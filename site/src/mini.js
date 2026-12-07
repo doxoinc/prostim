@@ -7,8 +7,16 @@
    video is made ready while a task of this phone runs (miniPrepare) and the tap opens it (miniToggle). Coming
    back to dotop closes the window, as an app's own player comes back into the app.
    Leaving Safari while a task of this phone works opens the window by itself (miniAuto) where Safari lets a page
-   do that: only within a few seconds of the person's last touch (WebKit's transient activation, 5 s), as Safari
-   opens a window only for something the person did; otherwise the button in the task does it. */
+   do that. Safari opens a window only for something the person did: inside a touch's own handler, or within 5 s
+   of the last tap (WebKit's transient activation). And it pauses a silent video the moment the page is hidden,
+   before the page hears of it, so «hidden» is the last chance, not the first. The window is asked for at the
+   earliest moments of leaving, each in turn (miniLeave):
+   - the system takes a touch that began at the bottom edge (touchcancel): the swipe home or to the app switcher
+     has begun, Safari is still in front and the video still plays;
+   - the page loses focus (window blur): WebKit says so before it hides the page and pauses the video;
+   - the page is hidden (visibilitychange).
+   Each try goes into the journal (clock.js) with what Safari had then. Where none of them may, the button in the
+   task opens the window. */
 import { translateText } from './i18n.js';
 import { clockEvery, clockLater, clockCancel, clockNote } from './clock.js';
 
@@ -16,7 +24,9 @@ const MINI_WIDTH = 640;
 const MINI_HEIGHT = 400;
 // Two pictures a second: the time and the turning mark move, and a phone whose Linux works has its CPU for that.
 const MINI_FRAME_MS = 500;
-const miniState = { canvas: null, video: null, shown: '', run: null, timer: 0, listeners: new Set(), auto: null, opened: '', how: '' };
+const miniState = { canvas: null, video: null, shown: '', run: null, timer: 0, listeners: new Set(), auto: null, opened: '', how: '', edge: new Map(), opens: 0 };
+// A touch that begins this close to the bottom of the page may be the system's swipe home.
+const MINI_EDGE = 72;
 const miniT = text => translateText(text);
 
 export function miniSupported() {
@@ -57,6 +67,7 @@ export function miniPrepare() {
       if (!miniInPip()) miniStop();
       const shown = miniShown();
       if (shown !== miniState.opened) clockNote(shown ? `mini window open (${miniState.how})` : 'mini window closed');
+      if (shown && !miniState.opened) miniState.opens += 1;
       miniState.opened = shown;
       miniTell();
     });
@@ -193,22 +204,59 @@ export function miniAuto(pick) {
   miniState.auto = pick;
 }
 
-function miniLeave() {
+function miniLeave(trigger) {
   if (!miniState.auto || miniInPip() || !miniState.video) return;
   let chosen = null;
   try { chosen = miniState.auto(); } catch {}
   if (!chosen?.id) return;
+  const video = miniState.video;
+  // What Safari had at that moment: whether the last tap is recent enough, and whether it already paused the video.
+  const before = `${trigger}; recent touch ${globalThis.navigator?.userActivation ? String(navigator.userActivation.isActive) : '?'}; video ${video.paused ? 'paused' : 'playing'}`;
+  const opens = miniState.opens;
+  clockNote(`mini window asked (${before})`);
+  // A second ask while Safari still opens the window from the first is ignored by Safari, so each moment may ask.
   try {
-    Promise.resolve(miniToggle(chosen.id, chosen.run, 'by itself')).catch(() => { miniStop(); clockNote('mini window did not open by itself'); });
-    // Safari says nothing when it does not open it: the window is open in a moment, or it was not allowed.
-    clockLater(() => { if (!miniInPip()) { miniStop(); clockNote('mini window did not open by itself (no recent touch)'); } }, 1500);
-  } catch (error) { clockNote(`mini window did not open by itself: ${error?.message || error}`); }
+    Promise.resolve(miniToggle(chosen.id, chosen.run, trigger)).catch(error => { miniStop(); clockNote(`mini window did not open by itself (${before}): ${error?.message || error}`); });
+  } catch (error) { clockNote(`mini window did not open by itself (${before}): ${error?.message || error}`); return; }
+  // Safari says nothing when it does not open it: the window is open in a moment, or it was not allowed.
+  clockLater(() => {
+    if (!miniInPip()) {
+      if (miniState.shown === chosen.id) miniStop();
+      if (miniState.opens === opens) clockNote(`mini window did not open by itself (${before})`);
+      return;
+    }
+    // Open, but the person stayed (a long press at the bottom, the address bar and back): it goes again.
+    if (trigger !== 'hidden' && miniState.how === trigger && document.visibilityState === 'visible' && document.hasFocus?.()) miniClose();
+  }, 2500);
+}
+
+// The touches that began at the bottom edge, while they last.
+function miniTouchStart(event) {
+  const bottom = (globalThis.innerHeight || 0) - Math.max(MINI_EDGE, (globalThis.innerHeight || 0) * 0.12);
+  for (const touch of event.changedTouches || []) if (touch.clientY >= bottom) miniState.edge.set(touch.identifier, Date.now());
+}
+function miniTouchEnd(event) {
+  let edge = false;
+  for (const touch of event.changedTouches || []) { edge ||= miniState.edge.has(touch.identifier); miniState.edge.delete(touch.identifier); }
+  if (edge && event.type === 'touchcancel') miniLeave('swipe');
 }
 
 // Leaving: the window of a working task, where Safari allows it. Back in dotop: it is not needed on screen.
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('touchstart', miniTouchStart, { capture: true, passive: true });
+  document.addEventListener('touchend', miniTouchEnd, { capture: true, passive: true });
+  document.addEventListener('touchcancel', miniTouchEnd, { capture: true, passive: true });
+  globalThis.addEventListener?.('blur', () => {
+    // Focus gone into a frame of the page (a preview) is not leaving.
+    if (document.activeElement?.tagName === 'IFRAME') return;
+    miniLeave('blur');
+  });
+  // Focus back without leaving (a share sheet, a system alert, the app switcher and back): the window it opened goes.
+  globalThis.addEventListener?.('focus', () => {
+    if (document.visibilityState === 'visible' && ['blur', 'swipe'].includes(miniState.how)) miniClose();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') miniClose();
-    else miniLeave();
+    else miniLeave('hidden');
   });
 }

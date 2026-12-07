@@ -199,6 +199,17 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     assert.equal(await style.text(), 'h1{color:blue}');
     assert.match(style.headers.get('content-type'), /text\/css/);
     assert.equal((await realFetch(`${base}${url}.prostim/x`)).status, 404, 'hidden files stay closed');
+    assert.equal(style.headers.get('cross-origin-embedder-policy'), null, 'a preview for the page at / is as it was');
+    // A frame of the cross-origin isolated page (/app): its answers say they keep its rules and may be loaded from
+    // the frame's own origin.
+    const framed = (await owner('POST', `/api/workspaces/${workspaceId}/preview`, { isolated: true })).body.url;
+    assert.notEqual(framed, url, 'a token of its own');
+    for (const file of ['', 'style.css', 'missing.png']) {
+      const answer = await realFetch(`${base}${framed}${file}`);
+      assert.equal(answer.headers.get('cross-origin-embedder-policy'), 'require-corp', file);
+      assert.equal(answer.headers.get('cross-origin-resource-policy'), 'cross-origin', file);
+      await answer.arrayBuffer();
+    }
     assert.equal((await owner('POST', `/api/workspaces/${workspaceId}/preview`, { port: 3000 })).status, 409, 'a phone has no servers');
 
     // Files from the phone and the project as a ZIP.

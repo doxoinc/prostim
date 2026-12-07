@@ -23,20 +23,30 @@ class FakeVideo {
   play() { this.played += 1; return Promise.resolve(); }
   webkitSupportsPresentationMode(mode) { return mode === 'picture-in-picture'; }
   webkitSetPresentationMode(mode) {
+    // A Safari that does not allow it now (no touch recent enough) says nothing and leaves the video as it was.
+    if (this.deny) return;
     this.webkitPresentationMode = mode;
     for (const listener of this.events.webkitpresentationmodechanged || []) listener();
   }
 }
 globalThis.HTMLCanvasElement = FakeCanvas;
 globalThis.HTMLVideoElement = FakeVideo;
+const windowListeners = {};
+globalThis.addEventListener = (name, listener) => { (windowListeners[name] ||= []).push(listener); };
+globalThis.innerHeight = 800;
 globalThis.document = {
   visibilityState: 'visible',
+  activeElement: null,
   body: { appendChild: element => videos.push(element) },
   createElement: name => (name === 'canvas' ? new FakeCanvas() : new FakeVideo()),
   addEventListener: (name, listener) => { (listeners[name] ||= []).push(listener); },
 };
 const { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } = await import('../src/mini.js');
+const { clockJournal } = await import('../src/clock.js');
 const visibility = state => { document.visibilityState = state; for (const listener of listeners.visibilitychange || []) listener(); };
+const touch = (type, y, identifier = 1) => { for (const listener of listeners[type] || []) listener({ type, changedTouches: [{ identifier, clientY: y }] }); };
+const windowEvent = name => { for (const listener of windowListeners[name] || []) listener(); };
+const working = { id: 't3', run: { name: 'Игра', prompt: 'Нарисуй жесты', status: 'running', line: 'Рисует', createdAt: Date.now() } };
 
 test('the mini window opens straight from the tap on a video that already plays, draws the task, and closes when dotop is back', () => {
   assert.equal(miniSupported(), true);
@@ -95,6 +105,66 @@ test('leaving Safari opens the window by itself for a task that works on this ph
   assert.ok(drawn.includes('Изменяет gestures.js'));
   visibility('visible');
   assert.equal(miniShown(), '', 'and closes when dotop is back');
+  miniAuto(null);
+});
+
+test('a swipe that begins at the bottom edge opens the window while Safari still shows the page', () => {
+  const [video] = videos;
+  miniAuto(() => working);
+  touch('touchstart', 300);
+  touch('touchcancel', 300);
+  assert.equal(miniShown(), '', 'a touch in the middle of the page that the page lost: not a swipe home');
+  touch('touchstart', 790);
+  touch('touchend', 790);
+  assert.equal(miniShown(), '', 'a tap at the bottom that ended as a tap');
+  touch('touchstart', 790, 7);
+  touch('touchcancel', 790, 7);
+  assert.equal(video.webkitPresentationMode, 'picture-in-picture', 'the system took the touch: the window opens in the touch');
+  assert.equal(miniShown(), 't3');
+  assert.match(clockJournal(), /mini window asked \(swipe; recent touch [^;]+; video playing\)/);
+  assert.match(clockJournal(), /mini window open \(swipe\)/);
+  visibility('hidden');
+  assert.equal(miniShown(), 't3', 'hidden afterwards: the window stays');
+  visibility('visible');
+  assert.equal(miniShown(), '');
+  miniAuto(null);
+});
+
+test('losing focus opens the window before Safari hides the page, and focus back without leaving closes it', () => {
+  const [video] = videos;
+  miniAuto(() => working);
+  document.activeElement = { tagName: 'IFRAME' };
+  windowEvent('blur');
+  assert.equal(miniShown(), '', 'focus gone into a preview of the page is not leaving');
+  document.activeElement = null;
+  windowEvent('blur');
+  assert.equal(miniShown(), 't3');
+  windowEvent('focus');
+  assert.equal(video.webkitPresentationMode, 'inline', 'a share sheet or the app switcher and back: the window goes');
+  miniAuto(null);
+  miniToggle('t3', working.run);
+  windowEvent('focus');
+  assert.equal(miniShown(), 't3', 'a window the person opened with the button stays');
+  miniToggle('t3', working.run);
+});
+
+test('a window Safari would not open is said in the journal, and one the person stayed with goes again', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const [video] = videos;
+  miniAuto(() => working);
+  video.deny = true;
+  windowEvent('blur');
+  assert.equal(miniShown(), '');
+  t.mock.timers.tick(2600);
+  assert.match(clockJournal(), /mini window did not open by itself \(blur; recent touch [^;]+; video playing\)/);
+  video.deny = false;
+  document.hasFocus = () => true;
+  touch('touchstart', 795, 9);
+  touch('touchcancel', 795, 9);
+  assert.equal(miniShown(), 't3');
+  t.mock.timers.tick(2600);
+  assert.equal(miniShown(), '', 'a long press at the bottom and the page still in front: the window goes');
+  delete document.hasFocus;
   miniAuto(null);
 });
 

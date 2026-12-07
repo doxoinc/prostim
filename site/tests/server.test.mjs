@@ -1261,6 +1261,30 @@ test('site files go compressed with an ETag, and a returning browser gets 304', 
   assert.equal(typeof health.commit, 'string');
 });
 
+test('the page at /app is the page at /, cross-origin isolated, and its frames keep its rules', async () => {
+  const plain = await fetch(`${base}/`);
+  const isolated = await fetch(`${base}/app`);
+  assert.equal(isolated.status, 200);
+  const html = await isolated.text();
+  assert.equal(html, await plain.text(), 'the same page');
+  assert.ok(html.indexOf('<script src="/isolate.js"></script>') > 0 && html.indexOf('<script src="/isolate.js"></script>') < html.indexOf('/app.js'), 'the move to /app comes before the app');
+  assert.equal(isolated.headers.get('cross-origin-opener-policy'), 'same-origin');
+  assert.equal(isolated.headers.get('cross-origin-embedder-policy'), 'require-corp');
+  assert.equal(plain.headers.get('cross-origin-embedder-policy'), null, 'the page at / is as it was');
+  assert.equal(plain.headers.get('cross-origin-opener-policy'), null);
+  assert.notEqual(isolated.headers.get('etag'), plain.headers.get('etag'), 'the headers are part of the tag: a cache keeps the two apart');
+  const runner = await fetch(`${base}/runner-isolated.html`);
+  assert.equal(runner.status, 200);
+  assert.match(runner.headers.get('content-security-policy'), /^sandbox allow-scripts;/, 'the same sandbox');
+  assert.equal(runner.headers.get('cross-origin-embedder-policy'), 'require-corp');
+  assert.equal(runner.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  assert.equal(runner.headers.get('x-frame-options'), null);
+  assert.equal(await runner.text(), await (await fetch(`${base}/runner.html`)).text());
+  assert.equal((await fetch(`${base}/runner.html`)).headers.get('cross-origin-embedder-policy'), null);
+  const script = await fetch(`${base}/isolate.js`);
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /javascript/);
+});
 
 test('Plus reminds before it ends and says when it has ended, once each', async () => {
   const owner = client();

@@ -5148,14 +5148,18 @@ const previewBodies = new Map();
 const PREVIEW_TTL = 3 * 60 * 60 * 1000;
 const PREVIEW_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock allow-downloads allow-orientation-lock allow-presentation; frame-ancestors 'self'";
 
-function openPreview(workspace, device, userId, port) {
+// `isolated`: the preview is a frame of a cross-origin isolated page (/app, src/isolate.js), which shows a frame
+// only when the frame's page says it keeps the same rules (COEP), and loads its files from another origin (the
+// frame's own, set by the sandbox) only when they say they may be (CORP).
+function openPreview(workspace, device, userId, port, isolated = false) {
   for (const [token, item] of previews) if (item.until < Date.now()) previews.delete(token);
-  const same = [...previews.entries()].find(([, item]) => item.workspaceId === workspace.id && item.port === port && item.userId === userId);
+  const same = [...previews.entries()].find(([, item]) => item.workspaceId === workspace.id && item.port === port && item.userId === userId && item.isolated === isolated);
   if (same) { same[1].until = Date.now() + PREVIEW_TTL; return same[0]; }
   const token = randomBytes(18).toString('base64url');
-  previews.set(token, { workspaceId: workspace.id, deviceId: device.id, userId, port, until: Date.now() + PREVIEW_TTL });
+  previews.set(token, { workspaceId: workspace.id, deviceId: device.id, userId, port, isolated, until: Date.now() + PREVIEW_TTL });
   return token;
 }
+const ISOLATED_FRAME = { 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'cross-origin' };
 
 on('POST', '/api/workspaces/:id/preview', async ({ user, params, body }) => {
   needUser(user);
@@ -5166,7 +5170,7 @@ on('POST', '/api/workspaces/:id/preview', async ({ user, params, body }) => {
   if (!device || !agentStreams.has(device.id)) fail(409, offlineText(device));
   if (port && device.platform === 'phone') fail(409, 'На телефоне нет серверов — открой файлы папки как сайт');
   const page = cleanText(body.path, 300).replace(/^\/+/, '');
-  return { url: `/preview/${openPreview(workspace, device, user.id, port)}/${page.split('/').map(encodeURIComponent).join('/')}` };
+  return { url: `/preview/${openPreview(workspace, device, user.id, port, body.isolated === true)}/${page.split('/').map(encodeURIComponent).join('/')}` };
 });
 
 // The body of a preview answer comes up by itself, before the agent replies with its status and headers.
@@ -5201,9 +5205,10 @@ const previewCss = (css, prefix) => css.replace(/url\(\s*(["']?)\/(?!\/)/g, `url
 async function handlePreview(request, response, url) {
   const match = /^\/preview\/([\w-]{20,64})(\/.*)?$/.exec(url.pathname);
   const preview = match && previews.get(match[1]);
+  const isolation = preview?.isolated ? ISOLATED_FRAME : {};
   const plain = (status, text) => {
     response.removeHeader('Content-Security-Policy');
-    response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP });
+    response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP, ...isolation });
     response.end(text);
   };
   if (!preview || preview.until < Date.now()) return plain(404, 'Превью закрыто или устарело — открой его снова в dotop');
@@ -5213,7 +5218,7 @@ async function handlePreview(request, response, url) {
   // The page has an origin of its own: its module scripts and fetches here are cross-origin requests.
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Type, ETag, Last-Modified' };
   if (request.method === 'OPTIONS') {
-    response.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, HEAD', 'Access-Control-Allow-Headers': String(request.headers['access-control-request-headers'] || 'Content-Type').slice(0, 400), 'Access-Control-Max-Age': '600' });
+    response.writeHead(204, { ...cors, ...isolation, 'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, HEAD', 'Access-Control-Allow-Headers': String(request.headers['access-control-request-headers'] || 'Content-Type').slice(0, 400), 'Access-Control-Max-Age': '600' });
     return response.end();
   }
   const prefix = `/preview/${match[1]}`;
@@ -5239,7 +5244,7 @@ async function handlePreview(request, response, url) {
   const type = String(headers['content-type'] || 'application/octet-stream');
   if (/text\/html/i.test(type)) bytes = Buffer.from(previewHtml(bytes.toString('utf8'), prefix));
   else if (/text\/css/i.test(type)) bytes = Buffer.from(previewCss(bytes.toString('utf8'), prefix));
-  const out = { ...cors, 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Length': bytes.length };
+  const out = { ...cors, ...isolation, 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Length': bytes.length };
   if (typeof headers.location === 'string') {
     const location = headers.location.replace(/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i, '');
     out.Location = location.startsWith('/') && !location.startsWith('//') ? `${prefix}${location}` : location;
@@ -5666,7 +5671,8 @@ async function serveFile(request, response, file, cache = 'no-cache') {
     // The page's Content-Security-Policy is part of the tag: CloudFront keeps the headers it stored with a page
     // when the server answers «304, nothing changed», so a new policy for an unchanged index.html would never
     // reach anyone.
-    const policy = createHash('sha256').update(String(response.getHeader('Content-Security-Policy') || '')).digest('base64url').slice(0, 8);
+    // So are the headers of a cross-origin isolated page (/app).
+    const policy = createHash('sha256').update(['Content-Security-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Embedder-Policy', 'Cross-Origin-Resource-Policy'].map(name => response.getHeader(name)).filter(Boolean).join('|')).digest('base64url').slice(0, 8);
     const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}-${policy}"`;
     const headers = { 'Content-Type': type, 'Cache-Control': cache, ETag: etag, Vary: 'Accept-Encoding' };
     if (request.headers['if-none-match'] === etag) { response.writeHead(304, headers); return response.end(); }
@@ -5799,11 +5805,19 @@ const server = http.createServer(async (request, response) => {
   }
   // The runner of a phone's code (src/runner.html): a sandbox with an origin of its own, so the code the AI
   // writes cannot reach the person's account; Python comes from the Pyodide CDN.
-  if (pathname === '/runner.html') {
+  // /runner-isolated.html is the same, for the page at /app: a frame of a cross-origin isolated page.
+  if (pathname === '/runner.html' || pathname === '/runner-isolated.html') {
     response.removeHeader('X-Frame-Options');
     response.setHeader('Content-Security-Policy', RUNNER_CSP);
+    if (pathname === '/runner-isolated.html') for (const [name, value] of Object.entries(ISOLATED_FRAME)) response.setHeader(name, value);
   }
-  const file = inside(staticRoot, pathname === '/' ? '/index.html' : pathname);
+  // The page at /app is the page at /, cross-origin isolated: there a phone's Linux (src/linux.js) runs on several
+  // CPUs, which share memory between threads. src/isolate.js sends a browser that runs that Linux there.
+  if (pathname === '/app') {
+    response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  }
+  const file = inside(staticRoot, pathname === '/' || pathname === '/app' ? '/index.html' : pathname === '/runner-isolated.html' ? '/runner.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });
   return serveFile(request, response, file);
 });

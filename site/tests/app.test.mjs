@@ -87,6 +87,28 @@ test('sharing a bundled file uses a valid file URL', async () => {
   assert.equal(app.context.shared, 'file:///tmp/index.html#/project/forest-light');
 });
 
+test('sharing from /app, the page cross-origin isolated for a phone\'s Linux, gives the address people have', async () => {
+  const app = createApp();
+  app.context.location.href = 'https://dotop.app/app?ref=x#/ai';
+  runInContext('navigator.clipboard = { writeText: async value => { globalThis.shared = value; } }', app.context);
+  await runInContext('shareProject("forest-light")', app.context);
+  assert.equal(app.context.shared, 'https://dotop.app/?ref=x#/project/forest-light');
+  assert.equal(runInContext('projectLink("forest-light")', app.context), 'https://dotop.app/#/project/forest-light');
+});
+
+test('a demo from another site opens in a tab of its own on the page cross-origin isolated for a phone\'s Linux', () => {
+  const app = createApp();
+  const id = runInContext(`demoProjects[0].demo = 'https://example.itch.io/game'; demoProjects[0].id`, app.context);
+  runInContext(`openPlayer(${JSON.stringify(id)})`, app.context);
+  assert.match(app.elements.get('#modal').innerHTML, /<iframe src="https:\/\/example\.itch\.io\/game"/, 'the page at /: inside the post');
+  app.context.crossOriginIsolated = true;
+  runInContext(`openPlayer(${JSON.stringify(id)})`, app.context);
+  const blocked = app.elements.get('#modal').innerHTML;
+  assert.doesNotMatch(blocked, /<iframe/);
+  assert.match(blocked, /Демо откроется в отдельной вкладке/);
+  assert.match(blocked, /href="https:\/\/example\.itch\.io\/game" target="_blank"/);
+});
+
 test('bottom-bar pages render: search, inbox, chat, profile, author', () => {
   const app = createApp();
   assert.match(app.elements.get('#dock').innerHTML, /Входящие/);

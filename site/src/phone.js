@@ -564,7 +564,8 @@ let phoneRunner = null;
 function phoneRunnerReady() {
   if (phoneRunner) return phoneRunner.ready;
   const frame = document.createElement('iframe');
-  frame.src = '/runner.html';
+  // A frame of a cross-origin isolated page (/app) must keep its rules too: the same runner, with its headers.
+  frame.src = globalThis.crossOriginIsolated ? '/runner-isolated.html' : '/runner.html';
   frame.title = 'dotop runner';
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;width:1px;height:1px;left:-9px;top:-9px;border:0;opacity:0;pointer-events:none';

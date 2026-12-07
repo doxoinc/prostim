@@ -25,6 +25,26 @@ const gitOnPhone = await import('../src/linux-git.js');
 const run = promisify(execFile);
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
 
+test('cores: the choice, the move to /app it asks for, and one core after a start on several failed', () => {
+  for (const key of ['dotop-linux-cpus', 'dotop-linux-cpus-failed', 'dotop-isolate']) memory.delete(key);
+  assert.deepEqual(linux.cpuChoices(), [1, 2, 4], 'a computer');
+  const threads = Number(navigator.hardwareConcurrency) || 2;
+  assert.equal(linux.linuxCpus(), Math.max(1, Math.min(4, Math.floor(threads / 2))), 'half its threads, four at most');
+  linux.setLinuxCpus(2);
+  assert.equal(linux.linuxCpus(), 2);
+  assert.equal(memory.get('dotop-isolate'), '1', 'the page goes to /app next time (src/isolate.js)');
+  linux.setLinuxCpus(3);
+  assert.equal(linux.linuxCpus(), 2, 'not a choice');
+  memory.set('dotop-linux-cpus-failed', String(Date.now()));
+  assert.equal(linux.linuxCpus(), 1, 'a start on several that failed: one');
+  linux.setLinuxCpus(2);
+  assert.equal(linux.linuxCpus(), 2, 'until the person chooses again');
+  assert.equal(memory.get('dotop-linux-cpus-failed'), undefined);
+  linux.setLinuxCpus(1);
+  assert.equal(memory.get('dotop-isolate'), undefined, 'one core: the page stays at /');
+  for (const key of ['dotop-linux-cpus', 'dotop-isolate']) memory.delete(key);
+});
+
 const until = async (check, label, tries = 100) => {
   for (let attempt = 0; attempt < tries; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
   throw new Error(`timed out: ${label}`);

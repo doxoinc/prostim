@@ -19,6 +19,12 @@ import { attachLinux, flushProjects } from './phone-files.js';
 import { clockEvery, clockCancel, clockNote, clockJournal, clockSpan } from './clock.js';
 
 const MEMORY_KEY = 'dotop-linux-memory';
+const CPUS_KEY = 'dotop-linux-cpus';
+// Set when a Linux on several CPUs failed: the next start takes one, until the person chooses again.
+const CPUS_FAILED_KEY = 'dotop-linux-cpus-failed';
+// Read by src/isolate.js: this browser's page goes to /app, where several CPUs can run.
+export const ISOLATE_KEY = 'dotop-isolate';
+const CPU_NAMES = { 1: '1 ядро', 2: '2 ядра', 4: '4 ядра' };
 export const LINUX_ENGINES_KEY = 'dotop-linux-engines';
 // Kept while Linux runs in a page of this browser (markAlive): a page that Safari closes leaves it behind.
 export const LINUX_ALIVE_KEY = 'dotop-linux-alive';
@@ -54,7 +60,7 @@ const TOOLS = {
 };
 const AGENTS = ['claude', 'codex'];
 
-const state = { status: 'off', step: '', error: '', memory: 0, crashed: false };
+const state = { status: 'off', step: '', error: '', memory: 0, crashed: false, cpus: 1 };
 const listeners = new Set();
 // The disk's queue and the pausing of heavy work (paceDisk).
 const pace = { timer: null, paused: false, since: 0, busy: false, queued: 0, peak: 0, marked: 0 };
@@ -110,7 +116,8 @@ function setState(change) {
   for (const listener of listeners) { try { listener(linuxState()); } catch {} }
 }
 function statusText() {
-  if (state.status === 'running') return t(`Работает · ${state.memory} МБ памяти`);
+  // The CPUs too, when there are several: the fast mode of the page (/app) is on.
+  if (state.status === 'running') return `${t(`Работает · ${state.memory} МБ памяти`)}${state.cpus > 1 && CPU_NAMES[state.cpus] ? ` · ${t(CPU_NAMES[state.cpus])}` : ''}`;
   if (state.status === 'loading') return state.step;
   if (state.status === 'error') return t(state.crashed ? 'Остановился' : 'Не запустился');
   return t('Выключен');
@@ -142,6 +149,40 @@ export function linuxMemory() {
   return isPhone() ? 1024 : 2048;
 }
 export function setLinuxMemory(mib) { if (memoryChoices().includes(mib)) localStorage.setItem(MEMORY_KEY, String(mib)); }
+
+/* The CPUs the Linux runs on (an SMP kernel, unkernel: each CPU a thread of its own on one shared memory): two on
+   a phone, up to four on a computer, half its threads. Threads share memory only in a cross-origin isolated page
+   (/app, src/isolate.js): elsewhere the Linux runs on one, and the browser goes to /app the next time. Each CPU
+   takes 9 MB of the Linux's memory and a little boot time. A Linux on several CPUs that failed (did not start, or
+   stopped by itself) makes the next start take one, until the person chooses again. */
+export function cpuChoices() { return isPhone() ? [1, 2] : [1, 2, 4]; }
+export function linuxCpus() {
+  if (globalThis.localStorage?.getItem(CPUS_FAILED_KEY)) return 1;
+  const choices = cpuChoices();
+  const saved = Number(globalThis.localStorage?.getItem(CPUS_KEY));
+  if (choices.includes(saved)) return saved;
+  if (isPhone()) return 2;
+  const threads = Number(navigator.hardwareConcurrency) || 2;
+  return Math.max(1, Math.min(choices.at(-1), Math.floor(threads / 2)));
+}
+export function setLinuxCpus(count) {
+  if (!cpuChoices().includes(count)) return;
+  localStorage.setItem(CPUS_KEY, String(count));
+  localStorage.removeItem(CPUS_FAILED_KEY);
+  isolateNext(count);
+}
+function isolateNext(count) {
+  try {
+    if (count > 1) localStorage.setItem(ISOLATE_KEY, '1');
+    else localStorage.removeItem(ISOLATE_KEY);
+  } catch {}
+}
+function cpusFailed(why) {
+  try { localStorage.setItem(CPUS_FAILED_KEY, String(Date.now())); } catch {}
+  isolateNext(1);
+  clockNote(`Linux on ${state.cpus} CPUs failed (${why}): the next start takes 1`);
+  write(t('Следующий запуск Linux — на одном ядре.'), '33');
+}
 
 // The mark of a running Linux: who, how much memory, whether the page was in front, and what each «Подключить»
 // was doing. A page closed by its person (pagehide) takes it away; a page that Safari closes (out of memory, or
@@ -402,7 +443,7 @@ function buildLayer() {
   layer.setAttribute('aria-label', 'Linux');
   const keys = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~']];
   layer.innerHTML = `<header class="linux-head"><button class="linux-icon" data-linux="hide" aria-label="Свернуть">${icon('chevronDown')}</button><div class="linux-title"><b>Linux</b><span class="linux-status"><i></i><small></small></span></div><button class="linux-switch" data-linux="view">${icon('terminal')}<span>Терминал</span></button><button class="linux-icon" data-linux="menu" aria-label="Ещё" aria-expanded="false">${icon('more')}</button>`
-    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${memoryChoices().map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">${isSmallPhone() ? 'На телефоне — не больше 1024 МБ: с большим Safari закрывает вкладку. Действует после перезапуска.' : 'Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.'}</p><p class="linux-menu-hint linux-usage" hidden></p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="journal">${icon('clock')} Скопировать журнал фона</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
+    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${memoryChoices().map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">${isSmallPhone() ? 'На телефоне — не больше 1024 МБ: с большим Safari закрывает вкладку. Действует после перезапуска.' : 'Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.'}</p><p class="linux-menu-title">Ядра Linux</p><div class="linux-memory linux-cpus">${cpuChoices().map(count => `<button data-linux="cpus" data-cpus="${count}">${CPU_NAMES[count]}</button>`).join('')}</div><p class="linux-menu-hint linux-cpu-hint"></p><button data-linux="cpu-move" hidden>${icon('refresh')} Включить сейчас</button><p class="linux-menu-hint linux-usage" hidden></p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="journal">${icon('clock')} Скопировать журнал фона</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
     + `<div class="linux-home"><div class="linux-hero"><h2>Claude Code и Codex на этом телефоне</h2><p>Настоящие агенты для кода работают в Linux прямо в этом браузере. Подключи свой аккаунт — и задачи из ИИ-мира пойдут через них.</p></div><p class="linux-alert" hidden>${icon('flag')}<span></span><button class="linux-chip" data-linux="retry">Ещё раз</button></p><div class="linux-notice" hidden><p></p><div class="linux-notice-actions"><button class="linux-chip" data-linux="notice-start">Запустить Linux</button><button class="linux-chip" data-linux="notice-ok">Понятно</button></div></div>${AGENTS.map(engineCard).join('')}<p class="linux-home-foot">${icon('lock')} Вход и файлы остаются в этом браузере — dotop их не видит.</p>${isIos() && !isStandalone() ? `<p class="linux-tip">${icon('home')}<span>Добавь dotop на экран «Домой» (Поделиться → «На экран «Домой»»): тогда Safari не сотрёт диск Linux и входы, даже если долго не заходить.</span></p>` : ''}</div>`
     + `<div class="linux-console"><nav class="linux-tabs" role="tablist">${Object.entries(TOOLS).map(([id, tool]) => `<button class="linux-tab" role="tab" data-tab="${id}" aria-selected="false"><span class="linux-tab-mark ${id}">${icon(tool.icon)}</span><span>${tool.title}</span><i class="linux-live" aria-hidden="true"></i></button>`).join('')}</nav>`
     + `<div class="linux-panes">${Object.keys(TOOLS).map(id => `<section class="linux-pane" data-pane="${id}" hidden><div class="linux-term" translate="no"></div>${id === 'shell' ? '' : launchCard(id)}</section>`).join('')}</div>`
@@ -746,15 +787,18 @@ async function onClick(event) {
   const action = button.dataset.linux;
   const engine = button.dataset.engine;
   const menu = layer.querySelector('.linux-menu');
-  if (action !== 'menu' && action !== 'memory') closeMenu();
+  if (action !== 'menu' && action !== 'memory' && action !== 'cpus') closeMenu();
   if (action === 'hide') hideLinux();
   else if (action === 'view') setView(view === 'home' ? 'terminal' : 'home');
   else if (action === 'menu') {
     menu.hidden = !menu.hidden;
     layer.querySelector('[data-linux="menu"]').setAttribute('aria-expanded', String(!menu.hidden));
     markMemory();
+    markCpus();
     if (!menu.hidden) drawUsage();
   } else if (action === 'memory') { setLinuxMemory(Number(button.dataset.mib)); markMemory(); }
+  else if (action === 'cpus') { setLinuxCpus(Number(button.dataset.cpus)); markCpus(); }
+  else if (action === 'cpu-move') await moveToIsolated();
   else if (action === 'connect') { hideNotice(); connect(engine); }
   else if (action === 'cancel') cancelFlow(engine);
   else if (action === 'logout') logout(engine);
@@ -824,6 +868,33 @@ function markMemory() {
   const current = linuxMemory();
   for (const button of layer.querySelectorAll('[data-linux="memory"]')) button.classList.toggle('on', Number(button.dataset.mib) === current);
 }
+// The CPUs chosen, and what they need: a page that cannot run several says so, and moves to /app on a tap.
+function markCpus() {
+  const current = linuxCpus();
+  for (const button of layer.querySelectorAll('[data-linux="cpus"]')) button.classList.toggle('on', Number(button.dataset.cpus) === current);
+  const hint = layer.querySelector('.linux-cpu-hint');
+  const move = layer.querySelector('[data-linux="cpu-move"]');
+  if (!hint || !move) return;
+  const isolated = globalThis.crossOriginIsolated === true;
+  move.hidden = true;
+  if (globalThis.localStorage?.getItem(CPUS_FAILED_KEY)) hint.textContent = t('Linux на нескольких ядрах остановился с ошибкой — пока он работает на одном. Выбери «2 ядра», чтобы попробовать снова.');
+  else if (current > 1 && !isolated && location.pathname === '/app') hint.textContent = t('Этот браузер не дал странице быстрый режим — Linux работает на одном ядре.');
+  else if (current > 1 && !isolated) {
+    hint.textContent = t('Несколько ядер работают в быстром режиме страницы: он включится при следующем открытии dotop. Можно и сейчас — Linux перезапустится.');
+    move.hidden = false;
+  } else hint.textContent = t('Больше ядер — быстрее установка и сборка, но больше расход батареи. Действует после перезапуска.');
+}
+// The page again, at /app (src/isolate.js); the disk saved first, as when the Linux is turned off. The page there
+// opens the Linux again, and so starts it (LINUX_REOPEN_KEY, read by app.js).
+export const LINUX_REOPEN_KEY = 'dotop-linux-reopen';
+async function moveToIsolated() {
+  if (vm && !confirm(t('Linux перезапустится, а задачи на этом телефоне прервутся. Продолжить?'))) return;
+  isolateNext(linuxCpus());
+  if (vm) await stopLinux({ again: true });
+  try { localStorage.setItem(LINUX_REOPEN_KEY, String(Date.now())); } catch {}
+  location.replace(`/app${location.search}${location.hash}`);
+}
+
 // How much this site keeps in the browser: the Linux's disk is most of it.
 function drawUsage() {
   const line = layer?.querySelector('.linux-usage');
@@ -901,7 +972,7 @@ function linuxStats() {
   try { stats = vm?.stats?.(); } catch {}
   if (!stats) return 'Linux: off';
   const jit = stats.jit || {};
-  const limit = stats.cpuLimit ? ` (asked ${stats.cpuLimit.requested}: ${stats.cpuLimit.reason})` : '';
+  const limit = stats.cpuLimit ? ` (asked ${stats.cpuLimit.requested}: ${stats.cpuLimit.reason})` : state.asked > (stats.cpus || 1) ? ` (asked ${state.asked}: page not isolated)` : '';
   return `Linux: ${state.memory} MB, ${stats.cpus || 1} CPU${limit}, up ${clockSpan(stats.uptimeMs || 0)}; JIT ${jit.enabled ? 'on' : 'off'}, ${jit.compiled || 0} blocks, ${jit.refused || 0} refused, ${jit.failed || 0} failed; disk queue ${Math.round(pace.queued / 1048576)} MB, peak ${Math.round(pace.peak / 1048576)} MB`;
 }
 function journalText() {
@@ -1089,9 +1160,16 @@ async function boot() {
     // From here on a page that the browser closes leaves the mark behind; an older mark is read already.
     leftBehind = null;
     state.memory = memory;
+    // Several CPUs only where threads may share memory; the page at / runs one and goes to /app next time.
+    const asked = linuxCpus();
+    const cpus = asked > 1 && globalThis.crossOriginIsolated === true ? asked : 1;
+    state.asked = asked;
+    state.cpus = cpus;
+    isolateNext(asked);
     markAlive(true);
     vm = await sdk.createKernel({
       worker: true,
+      ...(cpus > 1 ? { cpus } : {}),
       distro: new URL(info.image, location.href).href,
       memoryMiB: memory,
       memoryFallbackMiB: LINUX_MEMORY.filter(mib => mib < memory).reverse(),
@@ -1125,10 +1203,12 @@ async function boot() {
       for (const session of sessions.values()) { if (session.pty) session.ended = true; session.pty = null; }
       const why = `${result.kind}${result.reason ? `: ${result.reason}` : ''}`;
       clockNote(`Linux stopped (${why})`);
+      if (state.cpus > 1) cpusFailed(why);
       write(`${t('Linux выключился')} (${why})`, '33');
       // Not asked to stop: the screen says so, with a button to start again.
       setState({ status: 'error', crashed: true, error: `${t('Linux остановился сам')} (${why}). ${t('Нажми «Ещё раз», чтобы запустить его снова.')}` });
     });
+    try { state.cpus = machine.stats?.().cpus || cpus; } catch {}
     setState({ step: t('Загружается…'), memory: machine.memoryMiB || memory });
     await machine.exec('sh', ['-c', 'mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"'], { input: CODEX_SHIM, timeout: SHELL_TIMEOUT });
     setState({ status: 'running', step: '' });
@@ -1148,6 +1228,7 @@ async function boot() {
     const broken = vm;
     vm = null;
     clearAlive();
+    if (state.cpus > 1 && !/другой вкладке/.test(message)) cpusFailed(message);
     try { broken?.stop(); } catch {}
     if (/другой вкладке/.test(message)) releaseLock = null;
     setState({ status: 'error', crashed: false, error: message });

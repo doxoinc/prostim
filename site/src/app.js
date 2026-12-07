@@ -1197,6 +1197,8 @@ function ensureFonts(keys) {
     loadedFonts.add(key);
     const link = document.createElement('link');
     link.rel = 'stylesheet';
+    // Asked the CORS way: a cross-origin isolated page (/app, src/isolate.js) takes a style from elsewhere only so.
+    link.crossOrigin = 'anonymous';
     link.href = `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
     document.head.appendChild(link);
   }
@@ -5036,6 +5038,17 @@ globalThis.addEventListener?.('dotop-linux-engines', () => renderKeepingInput())
 // The browser closed the page while its Linux was connecting Claude Code or Codex (linux.js leaves a mark while
 // it runs, and only a page closed by its person takes it away): the page that comes back opens Linux again, on a
 // note of what happened, without starting it.
+// The Linux moved this page to /app for its CPUs a moment ago (linux.js, moveToIsolated): it opens again there.
+function linuxMoved() {
+  try {
+    const at = Number(localStorage.getItem('dotop-linux-reopen'));
+    localStorage.removeItem('dotop-linux-reopen');
+    return Date.now() - at < 60000;
+  } catch {
+    return false;
+  }
+}
+
 function linuxWasCut() {
   try {
     const mark = JSON.parse(localStorage.getItem('dotop-linux-alive') || 'null');
@@ -5945,7 +5958,8 @@ async function openPreview(workspaceId, port, page = '') {
 // from the server: the frame has no origin of the site's, whatever the files do.
 async function openPhonePreview(workspaceId, page = '') {
   try {
-    const { url } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/preview`, { path: page });
+    // In a cross-origin isolated page (/app) the frame must say it keeps the same rules: the server adds them.
+    const { url } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/preview`, { path: page, ...(globalThis.crossOriginIsolated ? { isolated: true } : {}) });
     document.querySelector('.phone-preview')?.remove();
     const layer = document.createElement('div');
     layer.className = 'phone-preview';
@@ -8821,7 +8835,7 @@ async function shareProject(id) {
     toast('Проект пока только в твоём браузере');
     return;
   }
-  const address = new URL(location.href);
+  const address = shareAddress();
   address.hash = `/project/${encodeURIComponent(id)}`;
   const url = address.href;
   try {
@@ -14578,8 +14592,16 @@ async function toggleBlock(handle) {
 
 /* Sharing: into a chat as a card, to your followers as a repost, or out of the site */
 
-function projectLink(id) {
+// The address of this page to give others: the one people have (/), not /app, the same page cross-origin isolated
+// for a phone's Linux (src/isolate.js); a saved copy of the site (file://) keeps its own.
+function shareAddress() {
   const address = new URL(location.href);
+  if (address.pathname === '/app') address.pathname = '/';
+  return address;
+}
+
+function projectLink(id) {
+  const address = shareAddress();
   address.search = '';
   address.hash = `/project/${encodeURIComponent(id)}`;
   return address.href;
@@ -14744,8 +14766,11 @@ function openPlayer(id) {
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
   const host = new URL(url).hostname.replace(/^www\./, '');
   const steam = (project.links || []).map(linkKind).find(link => link?.kind === 'steam');
-  const frame = project.demoBlocked
-    ? `<div class="player-blocked">${icon('gamepad')}<b>Сайт демо не разрешает встраивать себя</b><p>Открой его в отдельной вкладке — там всё работает.</p><a class="btn btn-grad" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${icon('external')} Открыть демо</a></div>`
+  // A cross-origin isolated page (/app, for a phone's Linux on two CPUs: src/isolate.js) shows another site in a
+  // frame only when that site says it may, which almost none do: the demo opens in a tab of its own.
+  const isolated = globalThis.crossOriginIsolated === true && new URL(url).origin !== location.origin;
+  const frame = project.demoBlocked || isolated
+    ? `<div class="player-blocked">${icon('gamepad')}<b>${isolated && !project.demoBlocked ? 'Демо откроется в отдельной вкладке' : 'Сайт демо не разрешает встраивать себя'}</b><p>${isolated && !project.demoBlocked ? 'Страница сейчас в быстром режиме для Linux на двух ядрах — чужие сайты внутрь неё не встраиваются.' : 'Открой его в отдельной вкладке — там всё работает.'}</p><a class="btn btn-grad" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${icon('external')} Открыть демо</a></div>`
     : `<iframe src="${escapeHtml(url)}" title="Демо: ${escapeHtml(project.title)}" allow="autoplay; fullscreen; gamepad; pointer-lock; accelerometer; gyroscope" allowfullscreen sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-orientation-lock" referrerpolicy="no-referrer"></iframe>`;
   const extra = [
     online && !isMine(project.handle) ? `<button class="btn btn-grad btn-sm" data-action="review-demo" data-id="${escapeHtml(id)}">${icon('star')} ${myReview(project) ? 'Изменить отзыв' : 'Оценить'}</button>` : '',
@@ -15586,7 +15611,7 @@ async function boot() {
     if (!me && remote?.config?.referrals) toast(`Тебя пригласил @${invitedBy} — зарегистрируйся, и тебя ждёт подарок`);
   }
   if (online && me) openPlusFromLink();
-  if (online && me && !remote?.account?.onboarding && linuxWasCut()) loadLinux().then(module => module.openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id })).catch(() => {});
+  if (online && me && (linuxMoved() || (!remote?.account?.onboarding && linuxWasCut()))) loadLinux().then(module => module.openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id })).catch(() => {});
   if (params?.has('auth_error') || params?.has('payment') || params?.has('ref') || github) history.replaceState?.(null, '', `${location.pathname}${location.hash}`);
 }
 
@@ -15629,4 +15654,5 @@ function countVisit() {
   document.addEventListener('visibilitychange', seen);
 }
 
-boot();
+// src/isolate.js is moving the page to /app: the app starts there.
+if (!globalThis.dotopMoving) boot();
