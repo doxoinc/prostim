@@ -829,27 +829,19 @@ test('home shows my devices as links, «Подключить» lists them to unl
   assert.doesNotMatch(actions, /data-action="publish"/);
 });
 
-test('the cloud card: pay by balance or Plus when nothing is left, and the balance with a top-up otherwise', () => {
+test('«Подключить» has no balance (it is in «Расходы»), only a line when the cloud is closed to the region', () => {
   const app = createApp();
-  const card = cloud => {
-    runInContext(`online = true; me = { handle: 'b1', name: 'Баланс' }; remote = { config: { payments: 'test' }, cloud: ${JSON.stringify(cloud)} };`, app.context);
-    return runInContext('cloudCardHtml()', app.context);
+  const note = cloud => {
+    runInContext(`online = true; me = { handle: 'b1', name: 'Баланс' }; remote = { config: { payments: 'test' }, cloud: ${JSON.stringify(cloud)} }; ai.pair = { code: 'ABCD-EFGH', expiresAt: Date.now() + 600000 };`, app.context);
+    app.navigate('#/ai/connect/pc');
+    runInContext('render()', app.context);
+    return app.elements.get('main').innerHTML;
   };
-  const base = { available: true, claude: true, gpt: false, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, includedUsd: 6, paidUsd: 0, prices: [{ name: 'Claude Opus 5.5', input: 4.8, output: 24 }], own: { claude: null, gpt: null } };
-  const empty = card({ ...base, needsPay: true, balanceUsd: 0 });
-  assert.match(empty, /По балансу или в Плюсе/);
-  assert.match(empty, /data-action="cloud-topup"/);
-  assert.match(empty, /data-action="plus"/, 'no Plus yet: its button is right there');
-  assert.match(empty, /href="#\/help\/ai-engines"/, 'how it works is in «Справка»');
-  const funded = card({ ...base, needsPay: false, balanceUsd: 0.6 });
-  assert.match(funded, /<b>\$0\.60<\/b>/, 'a small balance keeps its cents');
-  assert.doesNotMatch(funded, /cloud-meter/, 'no Plus, no free amount: nothing to meter');
-  const trial = card({ ...base, plus: true, plusPaid: false, trialUsd: 0.6, limitUsd: 0.5, usedUsd: 0.1, needsPay: false, balanceUsd: 0 });
-  assert.match(trial, /Плюс · 20% за месяц/);
-  assert.doesNotMatch(trial, /data-action="plus"/);
-  const plus = card({ ...base, plus: true, plusPaid: true, limitUsd: 5, usedUsd: 5, needsPay: false, balanceUsd: 812.4, paidUsd: 3.2 });
-  assert.match(plus, /Плюс · 100% за месяц · дальше с баланса/);
-  assert.match(plus, /<b>\$812<\/b>/, "no cents from $100 up");
+  const base = { available: true, claude: true, gpt: false, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, includedUsd: 6, paidUsd: 0, prices: [], own: {}, needsPay: false, balanceUsd: 0.6 };
+  const open = note(base);
+  assert.doesNotMatch(open, /cloud-topup|\$0\.60/, 'no balance or top-up on the connect page');
+  assert.match(open, /Свой ключ API/);
+  assert.match(note({ ...base, region: 'blocked' }), /Модели через dotop недоступны в твоём регионе[^]*href="#\/help\/ai-engines"/);
 });
 
 
@@ -1654,4 +1646,38 @@ test('reading a task chat back folds the bars; at the top of the page they are t
   assert.equal(scrollTo(2000, 2100), true);
   assert.equal(scrollTo(60, 140), false, 'the top of the page: tabs and header again');
   assert.equal(scrollTo(5180, 5000), false, 'the end of the chat');
+});
+
+test('a post on a wide screen: its page, updates and comments sit in the grid of its media, beside its head', () => {
+  const app = createApp();
+  app.navigate('#/project/forest-light');
+  const post = app.elements.get('#modal').innerHTML;
+  const top = post.indexOf('<div class="store-top">');
+  assert.ok(top >= 0);
+  // Where the grid closes: its own </div>, counting the divs opened inside it.
+  let depth = 0;
+  let end = -1;
+  for (const match of post.slice(top).matchAll(/<div\b|<\/div>/g)) {
+    depth += match[0] === '</div>' ? -1 : 1;
+    if (!depth) { end = top + match.index; break; }
+  }
+  for (const part of ['<div class="store-head">', '<div class="store-page">', '<div class="store-foot">']) {
+    const at = post.indexOf(part);
+    assert.ok(at > top && at < end, `${part} inside the grid`);
+  }
+});
+
+test('ИИ-мир: home stays chosen in the bottom bar on a project; no folder picker where the browser has none; the header’s «Новый проект» is for phones', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'dev3', name: 'Дев' }; remote = { projects: [] };
+    ai.workspaces = [{ id: 'w1', name: 'game', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, platform: 'darwin arm64', engines: [] }, taskCount: 0 }];`, app.context);
+  app.navigate('#/ai/w/w1');
+  assert.match(app.elements.get('#dock').innerHTML, /<a class="dock-item active" href="#\/ai"/);
+  app.navigate('#/ai');
+  assert.match(app.elements.get('main').innerHTML, /<span class="section-actions phone-only"><button class="btn btn-grad btn-sm" data-action="guide">/);
+  runInContext(`ai.workspaces = []; me = null;`, app.context);
+  runInContext('render()', app.context);
+  const hero = app.elements.get('main').innerHTML;
+  assert.match(hero, /class="ai-hero"/);
+  assert.doesNotMatch(hero, /href="#\/ai\/editor"/, 'Safari and phones cannot pick a folder');
 });

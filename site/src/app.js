@@ -839,6 +839,7 @@ function renderChrome(view, current) {
   dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
     ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}<span class="label">${item.label}</span></button>`
     : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
+  slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
 }
 
 // The bottom bar (the left rail on a computer) belongs to the service on screen: the feed keeps its own (home,
@@ -852,7 +853,7 @@ function dockItems(view, current, isService) {
   const profileLabel = online && !me ? 'Войти' : 'Профиль';
   if (service === 'ai') {
     return [
-      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && !page, home: true },
+      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && (!page || page === 'w' || page === 'editor'), home: true },
       { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
       { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
       { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс', icon: 'chart' },
@@ -878,6 +879,60 @@ function dockItems(view, current, isService) {
 }
 
 let servicesBarX = null;
+
+/* A bar whose chosen item is the wide one (on a phone: the project's sections, the bottom bar — its label shows,
+   the others are icons). Each render draws the bar anew, so a CSS transition would never be seen, and a page that
+   draws itself again a moment later (a list that came) would cut it. So the move is played on the new bar: from
+   the item chosen before to the new one, and a bar drawn again while it moves goes on from where it was. */
+const tabsSeen = new Map();
+const TAB_MOVE = 450;
+function slideTabs(bar, name, chosen = 'on') {
+  const items = [...(bar?.querySelectorAll?.(':scope > a, :scope > button') || [])];
+  const now = items.findIndex(item => item.classList?.contains?.(chosen));
+  const seen = tabsSeen.get(name);
+  const changed = Boolean(seen) && seen.index !== now;
+  const moving = Boolean(seen) && !changed && Date.now() - seen.at < TAB_MOVE;
+  const from = changed ? seen.index : moving ? seen.from : -1;
+  const at = changed ? Date.now() : moving ? seen.at : 0;
+  tabsSeen.set(name, { index: now, from, at });
+  if (from < 0 || now < 0 || from === now || !items[from] || typeof items[now].animate !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  const elapsed = Date.now() - at;
+  const play = (element, frames, options = {}) => {
+    const animation = element?.animate?.(frames, { duration: TAB_MOVE, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
+    if (animation) animation.currentTime = elapsed;
+  };
+  const style = (element, pseudo) => getComputedStyle(element, pseudo);
+  const [next, last] = [style(items[now]), style(items[from])];
+  // Its width: the chosen one grows, the one before gives the room back.
+  if (next.flexGrow !== last.flexGrow) {
+    play(items[now], [{ flexGrow: last.flexGrow }, { flexGrow: next.flexGrow }]);
+    play(items[from], [{ flexGrow: next.flexGrow }, { flexGrow: last.flexGrow }]);
+  }
+  // Its label opens, the other one closes.
+  const label = item => item.querySelector(':scope > span, :scope > .label');
+  const [shown, hidden] = [label(items[now]), label(items[from])];
+  if (shown && hidden) {
+    const pick = css => ({ maxWidth: css.maxWidth, opacity: css.opacity, marginLeft: css.marginLeft });
+    const [open, shut] = [pick(style(shown)), pick(style(hidden))];
+    if (open.maxWidth !== shut.maxWidth || open.opacity !== shut.opacity) {
+      play(shown, [shut, open]);
+      play(hidden, [open, shut]);
+    }
+  }
+  // Its pill: the bar's own background, or the one drawn behind the item.
+  const fill = css => ({ backgroundColor: css.backgroundColor, boxShadow: css.boxShadow });
+  if (next.backgroundColor !== last.backgroundColor || next.boxShadow !== last.boxShadow) {
+    play(items[now], [fill(last), fill(next)], { composite: 'replace' });
+    play(items[from], [fill(next), fill(last)]);
+  }
+  const [glow, dim] = [style(items[now], '::before'), style(items[from], '::before')];
+  if (glow.content !== 'none' && glow.opacity !== dim.opacity) {
+    play(items[now], [{ opacity: dim.opacity, transform: dim.transform }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
+    play(items[from], [{ opacity: glow.opacity, transform: glow.transform }, { opacity: dim.opacity, transform: dim.transform }], { pseudoElement: '::before' });
+  }
+  // And its icon jumps a little.
+  play(items[now].querySelector(':scope > .i, :scope > .lvl, :scope > .dock-avatar'), [{ transform: 'scale(.8)' }, { transform: 'scale(1.14)', offset: 0.55 }, { transform: 'none' }], { duration: 500 });
+}
 
 function placeServicesBar() {
   const nav = topbar.querySelector?.('.services');
@@ -939,6 +994,7 @@ function countUp(root = main) {
 
 function afterRender(view, changedPage, current) {
   endView();
+  slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
   feedObserver?.disconnect();
   feedObserver = null;
   adObserver?.disconnect();
@@ -4720,7 +4776,7 @@ function aiHowHtml() {
 }
 
 function renderAiHub() {
-  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Компьютер, Android или облачный ПК — задачи ставишь с телефона.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a><a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a></div></section>`;
+  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Компьютер, Android или облачный ПК — задачи ставишь с телефона.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${typeof window.showDirectoryPicker === 'function' ? `<a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a>` : ''}</div></section>`;
   if (!online) return `<div class="page">${aiNav('')}${hero}<div class="note">${icon('lock')}<p>Это локальная копия сайта. Подключение компьютера работает на сервере dotop — запусти <code>npm start</code> или открой опубликованный сайт.</p></div>${aiHowHtml()}</div>`;
   if (!me) return `<div class="page">${aiNav('')}${hero}${aiHowHtml()}<div class="narrow-block">${loginCard('Войди, чтобы подключить свой компьютер и проекты')}</div></div>`;
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
@@ -4736,7 +4792,7 @@ function renderAiHub() {
   const bootMark = boxNow?.status === 'running' ? `<i class="boot-ok">${icon('check')}</i>` : icon('cloud');
   const devices = myDevices().length;
   const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : devices ? `<div class="ws-empty"><div class="ws-steps"><span class="done"><b>${icon('check')}</b>Устройство подключено</span><span><b>${icon('folder')}</b>Создай проект</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost" href="#/ai/connect">${icon('plus')} Подключить ещё</a></div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a></div>`;
-  return `<div class="page">${aiNav('')}${mine.length || boxWaiting || devices ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length || devices ? '' : aiHowHtml()}</div>`;
+  return `<div class="page">${aiNav('')}${mine.length || boxWaiting || devices ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions phone-only"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length || devices ? '' : aiHowHtml()}</div>`;
 }
 
 // My computers, from the projects they carry. Home shows them and leads to «Подключить», where each can be unlinked.
@@ -5016,7 +5072,7 @@ function renderConnect(method = '') {
     body = active === 'phone' ? phoneSetupHtml(expired, minutes, status) : computerSetupHtml(expired, minutes, status);
   }
   // Own keys work from any device and from the cloud PC: DeepSeek, Gemini and a model of one's own need no program.
-  const models = active === 'pc' || active === 'phone' || (active === 'here' && online && me) ? `${cloudCardHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
+  const models = active === 'pc' || active === 'phone' || (active === 'here' && online && me) ? `${cloudBlockedHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
   const devices = online && me ? myDevicesHtml(true) : '';
   return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${devices}${devices ? '<h2 class="row-title">Подключить ещё</h2>' : ''}${picker}${body}${models}</div>`;
 }
@@ -6784,17 +6840,11 @@ function ownKeysHtml() {
   return `<details class="own-keys" ${ai.ownKeyOpen ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b>Свой ключ API</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
 }
 
-function cloudCardHtml() {
+// The balance and Plus live in «Расходы»; «Подключить» only says when the dotop cloud is closed to this region.
+function cloudBlockedHtml() {
   const cloud = online ? remote?.cloud : null;
-  if (!cloud?.available) return '';
-  if (cloud.region === 'blocked') {
-    return `<section class="models-card off"><span class="cloud-mark">${icon('lock')}</span><div class="models-main"><b>Модели через dotop недоступны в твоём регионе</b><small>Можно свой Claude Code или Codex — на свой риск</small></div>${helpLink('ai-engines')}</section>`;
-  }
-  const engines = cloud.claude && cloud.gpt ? 'Claude · GPT' : cloud.gpt ? 'GPT' : 'Claude';
-  const share = cloud.limitUsd > 0 ? Math.min(100, Math.round((cloud.usedUsd / cloud.limitUsd) * 100)) : 0;
-  const meter = cloud.limitUsd > 0 && !cloud.needsPay ? `<div class="cloud-meter" role="meter" aria-valuenow="${share}" aria-valuemin="0" aria-valuemax="100" aria-label="Использовано включённого облака"><i style="width:${share}%"></i></div>` : '';
-  const line = cloud.needsPay ? 'По балансу или в Плюсе' : cloud.limitUsd > 0 ? `${cloud.plus ? 'Плюс' : 'Бесплатно'} · ${share}% за месяц${share >= 100 ? ' · дальше с баланса' : ''}` : 'Без своего аккаунта';
-  return `<section class="models-card"><span class="cloud-mark">${icon('sparkle')}</span><div class="models-main"><b>Модели ${engines} через dotop</b><small>${line}</small>${meter}</div><span class="models-balance"><b>${dollars(cloud.balanceUsd)}</b><button class="icon-btn" data-action="cloud-topup" aria-label="Пополнить баланс" title="Пополнить">${icon('plus')}</button>${cloud.plus ? '' : `<button class="icon-btn" data-action="plus" aria-label="Плюс" title="Плюс">${icon('crown')}</button>`}</span>${helpLink('ai-engines')}</section>`;
+  if (!cloud?.available || cloud.region !== 'blocked') return '';
+  return `<div class="note">${icon('lock')}<p>Модели через dotop недоступны в твоём регионе. Можно свой Claude Code или Codex — на свой риск. ${helpLink('ai-engines')}</p></div>`;
 }
 
 // The cloud's money: cents always shown below $100, so a balance of $0.60 does not read as nothing.
@@ -7166,10 +7216,19 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div></div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
+  fitStoreHead();
+  setTimeout(fitStoreHead, 400);
   freshProject(project.id);
+}
+
+// On a wide screen the post's head stays beside its page and comments as they scroll, when it fits the window; a
+// taller one scrolls with them, or its end could not be reached.
+function fitStoreHead() {
+  const head = modal.querySelector?.('.store-top > .store-head');
+  if (head?.classList) head.classList.toggle('tall', head.offsetHeight > (modal.clientHeight || 0) - 48);
 }
 
 /* Promotion and Plus: buying reach, and what it shows */
@@ -14105,7 +14164,7 @@ function cardUpdateHtml(project) {
 function postActionsHtml(project) {
   const id = escapeHtml(project.id);
   const ring = iconName => `<i class="pact-ico">${icon(iconName)}</i>`;
-  const act = (attrs, iconName, label, extra = '') => `<button class="pact ${extra}" ${attrs}>${ring(iconName)}<span>${label}</span></button>`;
+  const act = (attrs, iconName, label, extra = '') => `<button class="pact ${extra}" ${attrs} title="${label}">${ring(iconName)}<span>${label}</span></button>`;
   let items;
   if (isMine(project.handle)) {
     items = [
@@ -14117,7 +14176,7 @@ function postActionsHtml(project) {
   } else {
     const voted = state.votes.includes(project.id);
     items = [
-      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать «Нравится»' : 'Нравится'}">${ring('up')}<span>Нравится</span></button>`,
+      `<button class="pact vote ${voted ? 'on' : ''}" data-action="vote" data-id="${id}" aria-pressed="${voted}" aria-label="${voted ? 'Убрать «Нравится»' : 'Нравится'}" title="Нравится">${ring('up')}<span>Нравится</span></button>`,
       act(`data-action="save" data-id="${id}" aria-pressed="${state.saved.includes(project.id)}"`, 'bookmark', state.saved.includes(project.id) ? 'Сохранено' : 'Сохранить', `save ${state.saved.includes(project.id) ? 'on' : ''}`),
       act(`data-action="share" data-id="${id}"`, 'share', 'Поделиться'),
       act(`data-action="post-menu" data-id="${id}"`, 'more', 'Ещё')
