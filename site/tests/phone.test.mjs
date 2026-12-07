@@ -25,6 +25,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (url, options) => realFetch(typeof url === 'string' && url.startsWith('/') ? `${base}${url}` : url, options);
 
 const phone = await import('../src/phone.js');
+const { clockJournal } = await import('../src/clock.js');
 
 // A stand-in for an OpenAI-compatible service, answering chat calls from a script.
 function fakeProvider(answer) {
@@ -119,6 +120,14 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     await until(() => phone.phoneState().online, 'phone online');
     assert.equal(phone.isThisPhone(deviceId), true);
     assert.equal(JSON.parse(localStorage.getItem(phone.PHONE_KEY))[boot.account.id].deviceId, deviceId, 'the link is kept for this account');
+
+    // A channel that said nothing for too long (the phone slept, the request stayed open) is opened again.
+    phone.phoneCheckChannel(60000);
+    assert.doesNotMatch(clockJournal(), /opening it again/, 'a channel that just spoke stays');
+    phone.phoneCheckChannel(-1);
+    assert.match(clockJournal(), /channel silent for \d+s; opening it again/);
+    await until(() => /channel to the site lost[^\n]*\n[^]*channel to the site open/.test(clockJournal().slice(clockJournal().lastIndexOf('opening it again'))), 'channel open again');
+    await until(() => phone.phoneState().online, 'phone online again');
 
     // «Новый проект» on the phone: the folder is made in the browser, with its README.
     const made = await owner('POST', `/api/devices/${deviceId}/projects`, { name: 'Ровер', idea: 'Марсоход собирает образцы', category: 'games' });

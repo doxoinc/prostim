@@ -771,20 +771,50 @@ test('own API keys on the connect page: an add button, then only the end of a sa
 });
 
 
-test('a project of mine shows its computer with a way to unlink it; my profile has no «+ Проект» next to editing', () => {
+test('a device and no project yet: home says the device is there and offers a project first', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'dev2', name: 'Дев' }; remote = { projects: [] };
+    ai.workspaces = [{ id: 'w1', name: 'old', role: 'owner', present: false, device: { id: 'd1', name: 'Mac', online: false, lastSeen: Date.now() - 3600000, platform: 'darwin arm64', engines: [] }, taskCount: 0 }];`, app.context);
+  app.navigate('#/ai');
+  const hub = app.elements.get('main').innerHTML;
+  assert.doesNotMatch(hub, /class="ai-hero"/, 'no pitch to connect what is connected');
+  assert.match(hub, /<span class="done"><b>[^]*?<\/b>Устройство подключено<\/span>/);
+  assert.ok(hub.indexOf('data-action="guide"') < hub.indexOf('Подключить ещё'), '«Новый проект» before «Подключить ещё»');
+  assert.match(hub, /<a class="device-row " href="#\/ai\/connect\/pc">/, 'an offline device is still listed, its mark grey');
+});
+
+test('home shows my devices as links, «Подключить» lists them to unlink, «Доступ» keeps the project’s own actions; my profile has no «+ Проект» next to editing', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'dev1', name: 'Дев' }; remote = { projects: [] };
     ai.workspaces = [
-      { id: 'w1', name: 'game', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, engines: [] }, taskCount: 0 },
-      { id: 'w2', name: 'site', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, engines: [] }, taskCount: 0 },
+      { id: 'w1', name: 'game', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, platform: 'darwin arm64', engines: [] }, taskCount: 0 },
+      { id: 'w2', name: 'site', role: 'owner', present: true, device: { id: 'd1', name: 'Mac', online: true, platform: 'darwin arm64', engines: [] }, taskCount: 0 },
       { id: 'w3', name: 'shared', role: 'run', present: true, ownerHandle: 'x', device: { id: 'd9', name: 'PC', online: false, engines: [] }, taskCount: 0 }
     ];`, app.context);
   app.navigate('#/ai');
   const hub = app.elements.get('main').innerHTML;
-  assert.match(hub, /Мои компьютеры/);
-  assert.equal((hub.match(/data-action="revoke-device" data-id="d1"/g) || []).length, 1, 'one row per computer, however many projects');
+  assert.match(hub, /Мои устройства/);
+  assert.equal((hub.match(/<a class="device-row online" href="#\/ai\/connect\/pc">/g) || []).length, 1, 'one row per computer, however many projects');
   assert.match(hub, /game, site/);
-  assert.doesNotMatch(hub, /data-id="d9"/, 'someone else’s computer is not mine to unlink');
+  assert.doesNotMatch(hub, /revoke-device/, 'home only shows the devices: they are unlinked on «Подключить»');
+  assert.doesNotMatch(hub, /class="section-actions">[^]*?href="#\/ai\/connect"[^]*?<\/span>/, 'the dock already has «Подключить»');
+  assert.doesNotMatch(hub, /class="ai-hero"/);
+
+  runInContext(`ai.pair = { code: 'ABCD-EFGH', expiresAt: Date.now() + 600000 }`, app.context);
+  app.navigate('#/ai/connect/pc');
+  const connect = app.elements.get('main').innerHTML;
+  assert.ok(connect.indexOf('Мои устройства') < connect.indexOf('way-grid'), 'my devices come first, the ways to add one after');
+  assert.match(connect, /Подключить ещё/);
+  assert.equal((connect.match(/data-action="revoke-device" data-id="d1"/g) || []).length, 1);
+  assert.match(connect, /href="#\/ai\/w\/w1"[^>]*>[^]*?game<\/a><a class="link-pill" href="#\/ai\/w\/w2"/, 'each device leads to its projects');
+  assert.doesNotMatch(connect, /data-id="d9"/, 'someone else’s computer is not mine to unlink');
+
+  const access = runInContext(`accessHtml({ id: 'w1', name: 'game', role: 'owner', shares: [], device: { id: 'd1', name: 'Mac', platform: 'darwin arm64', allow: 'edit', online: true } })`, app.context);
+  assert.match(access, /Mac · arm64/, 'the platform as people say it');
+  assert.match(access, /data-action="remove-workspace" data-id="w1"/);
+  assert.doesNotMatch(access, /phone-zip/, 'a ZIP only for a project on this phone');
+  assert.equal(runInContext(`platformName({ platform: 'dotop-cloud' })`, app.context), 'облачный ПК');
+  assert.equal(runInContext(`platformName({ platform: 'win32 x64' })`, app.context), 'Windows · x64');
   assert.match(hub, /class="ws-card" href="#\/ai\/w\/w1" data-device-menu="w1"/, 'right click or a long press on my project opens the computer menu');
   assert.doesNotMatch(hub, /href="#\/ai\/w\/w3" data-device-menu/);
 
@@ -1615,4 +1645,13 @@ test('the post\'s main button says what the web version is and has a compact cop
   assert.match(actions, /class="post-actions has-cta" data-post-actions="game" style="--n:4"><button class="btn btn-grad pact-cta" data-action="play-demo" data-id="game">/, 'the compact copy comes first');
   assert.doesNotMatch(runInContext(`postActionsHtml(projectById('plain'))`, app.context), /pact-cta|has-cta/);
   assert.match(runInContext(`cardCtaHtml(projectById('site'))`, app.context), /<span>Открыть<\/span>/);
+});
+
+test('reading a task chat back folds the bars; at the top of the page they are there again', () => {
+  const app = createApp();
+  const scrollTo = (y, from) => JSON.parse(runInContext(`document.documentElement = { scrollHeight: 6000 }; window.innerHeight = 800; chatView.lastY = ${from}; window.scrollY = ${y}; onChatScroll(); JSON.stringify(chatView.reading)`, app.context));
+  assert.equal(scrollTo(3000, 3100), true, 'reading back, far from the end');
+  assert.equal(scrollTo(2000, 2100), true);
+  assert.equal(scrollTo(60, 140), false, 'the top of the page: tabs and header again');
+  assert.equal(scrollTo(5180, 5000), false, 'the end of the chat');
 });

@@ -23,7 +23,7 @@ const PHONE_HISTORY = 320000;
 const PHONE_TYPES = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', wasm: 'application/wasm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf' };
 const PHONE_CHAT_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', custom: 'Своя модель' };
 
-const phone = { linked: false, running: false, online: false, owner: '', deviceId: '', token: '', error: '', version: '', cloud: null, workspaces: [], abort: null, wake: null, listeners: new Set(), tasks: new Map(), queues: new Map(), name: '', gen: 0 };
+const phone = { linked: false, running: false, online: false, owner: '', deviceId: '', token: '', error: '', version: '', cloud: null, workspaces: [], abort: null, wake: null, heardAt: 0, listeners: new Set(), tasks: new Map(), queues: new Map(), name: '', gen: 0 };
 
 const phoneStore = () => globalThis.localStorage;
 // The links of this browser, one per account: a phone shared by two accounts keeps their projects apart.
@@ -285,9 +285,22 @@ function phoneLost() {
   phoneStop();
 }
 
+const PHONE_SILENT = 50000;
+
+// A channel that has said nothing for `silent` ms is closed so the loop opens it again; a closed one is tried now.
+export function phoneCheckChannel(silent = PHONE_SILENT) {
+  if (!phone.running) return;
+  if (!phone.online) { phone.wake?.(); return; }
+  if (Date.now() - (phone.heardAt || 0) > silent) {
+    clockNote(`channel silent for ${clockSpan(Date.now() - (phone.heardAt || 0))}; opening it again`);
+    phone.abort?.abort();
+  }
+}
+
 async function phoneListen(gen) {
   let delay = 1000;
   let beat = null;
+  let watch = null;
   let since = 0;
   const live = () => phone.running && phone.gen === gen;
   while (live()) {
@@ -306,12 +319,18 @@ async function phoneListen(gen) {
       delay = 1000;
       clockCancel(beat);
       beat = clockEvery(() => phoneHello().catch(() => {}), 25000);
+      // The site says something at least every 20 s. A channel silent for longer is one the phone lost while it
+      // slept (the browser keeps the request open, nothing comes through): it is opened again.
+      phone.heardAt = Date.now();
+      clockCancel(watch);
+      watch = clockEvery(() => phoneCheckChannel(PHONE_SILENT), 15000);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        phone.heardAt = Date.now();
         buffer += decoder.decode(value, { stream: true });
         let index;
         while ((index = buffer.indexOf('\n\n')) >= 0) {
@@ -328,6 +347,7 @@ async function phoneListen(gen) {
       }
     } catch (error) { why = error?.message || String(error); }
     clockCancel(beat);
+    clockCancel(watch);
     if (live()) clockNote(`channel to the site lost (${why})${since ? ` after ${clockSpan(Date.now() - since)}` : ''}; again in ${clockSpan(delay)}`);
     if (phone.online) { phone.online = false; phoneChanged(); }
     if (!live()) break;
@@ -982,8 +1002,12 @@ async function phoneBegin() {
     phoneSeen = true;
     // Claude Code or Codex connected or signed out in the Linux: the site learns what the phone runs now.
     globalThis.addEventListener?.('dotop-linux-engines', () => { if (phone.running && phone.token) phoneHello().catch(() => {}); });
-    // Back from sleep: the channel is tried again at once instead of after the pause.
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && phone.running && !phone.online) phone.wake?.(); });
+    // Back from sleep, from the page cache or on the network again: a closed channel is tried at once instead of
+    // after the pause, and one that went quiet while the phone slept (no ping in 25 s) is opened again.
+    const back = () => phoneCheckChannel(25000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') back(); });
+    globalThis.addEventListener?.('pageshow', event => { if (event.persisted) back(); });
+    globalThis.addEventListener?.('online', back);
     globalThis.navigator?.storage?.persist?.()?.catch?.(() => {});
   }
 }

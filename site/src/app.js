@@ -4734,17 +4734,18 @@ function renderAiHub() {
   const boxEmpty = boxWaiting && boxNow.status === 'running' && boxNow.online && Boolean(boxNow.device?.id) && !ai.workspacesLoading && (ai.workspacesListedAt || 0) > (ai.boxOnlineAt || Infinity);
   // A running computer wears the green tick of the cloud PC page: it is up, not still on its way.
   const bootMark = boxNow?.status === 'running' ? `<i class="boot-ok">${icon('check')}</i>` : icon('cloud');
-  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${myDevices().length ? `<button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект с нуля</button>` : ''}</div>`;
-  return `<div class="page">${aiNav('')}${mine.length || boxWaiting ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length ? '' : aiHowHtml()}</div>`;
+  const devices = myDevices().length;
+  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : devices ? `<div class="ws-empty"><div class="ws-steps"><span class="done"><b>${icon('check')}</b>Устройство подключено</span><span><b>${icon('folder')}</b>Создай проект</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost" href="#/ai/connect">${icon('plus')} Подключить ещё</a></div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a></div>`;
+  return `<div class="page">${aiNav('')}${mine.length || boxWaiting || devices ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length || devices ? '' : aiHowHtml()}</div>`;
 }
 
-// My computers, from the projects they carry: each can be unlinked right here.
+// My computers, from the projects they carry. Home shows them and leads to «Подключить», where each can be unlinked.
 function myDevices() {
   const devices = new Map();
   for (const workspace of ai.workspaces) {
     if (workspace.role !== 'owner' || !workspace.device?.id) continue;
     const entry = devices.get(workspace.device.id) || { device: workspace.device, projects: [] };
-    if (workspace.present) entry.projects.push(workspace.name);
+    if (workspace.present) entry.projects.push({ id: workspace.id, name: workspace.name });
     devices.set(workspace.device.id, entry);
   }
   // A running cloud PC is one of my computers even before it has a project: «Новый проект» can make the first.
@@ -4756,10 +4757,40 @@ function myDevices() {
   return [...devices.values()];
 }
 
-function myDevicesHtml() {
+// Where a device of mine is looked after: the cloud PC and this phone have their own page, the others the list.
+function deviceHref(device) {
+  if (device.box || device.platform === 'dotop-cloud') return '#/ai/connect/box';
+  if (device.platform === 'phone' && isThisPhone(device.id)) return '#/ai/connect/here';
+  return device.platform === 'phone' ? '#/ai/connect' : '#/ai/connect/pc';
+}
+
+// What a device is, said the way people say it: the agent sends Node's «darwin arm64».
+function platformName(device) {
+  const platform = String(device?.platform || '');
+  if (device?.box || platform === 'dotop-cloud') return 'облачный ПК';
+  if (platform === 'phone') return 'в браузере';
+  const [system, arch] = platform.split(' ');
+  const name = { darwin: 'Mac', win32: 'Windows', linux: 'Linux', android: 'Android' }[system] || system;
+  return [name, arch].filter(Boolean).join(' · ');
+}
+
+const deviceIcon = device => device.box || device.platform === 'dotop-cloud' ? 'cloud' : device.platform === 'phone' ? 'phone' : 'code';
+
+function deviceNoteHtml(device) {
+  const kind = device.platform === 'phone' ? isThisPhone(device.id) ? ' · это устройство' : ' · телефон' : device.version ? ` · агент ${escapeHtml(device.version)}` : '';
+  return `${escapeHtml(lastSeenText(device))}${kind}`;
+}
+
+/* My devices. Home shows each one's state and leads to where it is looked after (manage = false); «Подключить»
+   lists them over the ways to connect another, each with its projects, the agent update and «Отвязать». */
+function myDevicesHtml(manage = false) {
   const list = myDevices();
   if (!list.length) return '';
-  return `<h2 class="row-title">Мои компьютеры</h2><div class="device-list">${list.map(({ device, projects }) => `<div class="device-row">${icon(device.platform === 'phone' ? 'phone' : 'code')}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${escapeHtml(lastSeenText(device))}${device.platform === 'phone' ? isThisPhone(device.id) ? ' · это устройство' : ' · телефон' : device.version ? ` · агент ${escapeHtml(device.version)}` : ''}${projects.length ? ` · ${escapeHtml(projects.join(', '))}` : ''}</small>${device.platform !== 'phone' && agentOutdated(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`).join('')}</div>`;
+  const old = device => device.platform !== 'phone' && agentOutdated(device);
+  const rows = list.map(({ device, projects }) => manage
+    ? `<div class="device-row ${device.online ? 'online' : ''}">${icon(deviceIcon(device))}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${deviceNoteHtml(device)}</small>${projects.length ? `<span class="device-projects">${projects.map(project => `<a class="link-pill" href="#/ai/w/${encodeURIComponent(project.id)}">${icon('folder')}${escapeHtml(project.name)}</a>`).join('')}</span>` : ''}${old(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`
+    : `<a class="device-row ${device.online ? 'online' : ''}" href="${deviceHref(device)}">${icon(deviceIcon(device))}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${deviceNoteHtml(device)}${projects.length ? ` · ${escapeHtml(projects.map(project => project.name).join(', '))}` : ''}</small>${old(device) ? `<em class="agent-old">${icon('refresh')} есть агент ${escapeHtml(latestAgent())}</em>` : ''}</span>${icon('chevronRight')}</a>`).join('');
+  return `<h2 class="row-title">Мои устройства</h2><div class="device-list ${manage ? 'manage' : ''}">${rows}</div>`;
 }
 
 /* «Подключить»: where the agent runs — a computer, an Android phone (Termux) or the cloud PC. Each page keeps
@@ -4986,7 +5017,8 @@ function renderConnect(method = '') {
   }
   // Own keys work from any device and from the cloud PC: DeepSeek, Gemini and a model of one's own need no program.
   const models = active === 'pc' || active === 'phone' || (active === 'here' && online && me) ? `${cloudCardHtml()}${ownKeysHtml()}` : active === 'box' ? ownKeysHtml() : '';
-  return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${picker}${body}${models}</div>`;
+  const devices = online && me ? myDevicesHtml(true) : '';
+  return `<div class="page connect">${aiNav('connect')}<div class="connect-head"><h1 class="page-title">Подключить</h1><a class="help-q big" href="#/help/ai-how" aria-label="Справка">${icon('question')}</a></div>${devices}${devices ? '<h2 class="row-title">Подключить ещё</h2>' : ''}${picker}${body}${models}</div>`;
 }
 
 /* «Этот телефон»: the page itself is the computer (src/phone.js). Projects' files stay in this browser, the AI's
@@ -5108,7 +5140,7 @@ async function refreshWorkspaces() {
   const askedAt = Date.now();
   try {
     const { workspaces } = await apiCall('GET', '/api/workspaces');
-    ai.workspaces = workspaces;
+    ai.workspaces = Array.isArray(workspaces) ? workspaces : [];
     ai.workspacesAt = askedAt;
     ai.workspacesListedAt = askedAt;
     seedAgentRuns(askedAt);
@@ -5462,12 +5494,18 @@ function changesHtml(id) {
   return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="icon-btn git-refresh" data-action="refresh-git" data-id="${escapeHtml(id)}" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${gitSyncHtml(id, git)}${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
 }
 
+// The project itself, under its access: take its files away (a phone keeps them only in its browser) or remove it.
+function projectActionsHtml(detail) {
+  const zip = detail.device?.platform === 'phone' && isThisPhone(detail.device.id) ? `<button class="btn btn-ghost btn-sm" data-action="phone-zip" data-id="${escapeHtml(detail.id)}">${icon('download')} Скачать ZIP</button>` : '';
+  return `<h3 class="sheet-sub">Проект</h3><div class="project-actions">${zip}<button class="btn btn-ghost btn-sm danger" data-action="remove-workspace" data-id="${escapeHtml(detail.id)}">${icon('trash')} Удалить проект</button></div>`;
+}
+
 function accessHtml(detail) {
   if (detail.role !== 'owner') return emptyState('users', 'Доступ настраивает владелец', '', `Проект открыл @${escapeHtml(detail.ownerHandle)}`);
   const shares = detail.shares?.length
     ? detail.shares.map(share => `<div class="person-row">${avatar(share)}<span class="person-text"><b>${escapeHtml(share.name)}</b><small>@${escapeHtml(share.handle)} · ${share.role === 'run' ? 'ставит задачи' : 'смотрит'}</small></span><button class="icon-btn" data-action="remove-share" data-id="${escapeHtml(detail.id)}" data-handle="${escapeHtml(share.handle)}" aria-label="Закрыть доступ">${icon('close')}</button></div>`).join('')
     : '<p class="muted-line">Пока доступ только у тебя</p>';
-  return `<div class="access"><form id="share-form" class="share-form" data-id="${escapeHtml(detail.id)}"><label class="handle-field"><span>@</span><input name="handle" placeholder="ник" maxlength="21" autocomplete="off" autocapitalize="none" aria-label="Ник пользователя" required></label><select name="role" aria-label="Права"><option value="view">Смотреть</option><option value="run">Ставить задачи</option></select><button class="btn btn-primary btn-sm" type="submit">Открыть</button></form><div class="share-list">${shares}</div><p class="fine">Задачи от приглашённых выполняются на твоём компьютере и расходуют твой лимит Claude или Codex. Полный доступ — только для тебя. Для открытого публичного доступа подключай движок через API-ключ по условиям провайдера.</p><h3 class="sheet-sub">Компьютер</h3><div class="device-row">${icon('code')}<span><b>${escapeHtml(detail.device?.name || 'Компьютер')}</b><small>${escapeHtml(detail.device?.platform || '')} · предел: ${escapeHtml(modeNames[detail.device?.allow] || '')} · ${lastSeenText(detail.device)}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(detail.device?.id || '')}">Отвязать</button></div></div>`;
+  return `<div class="access"><form id="share-form" class="share-form" data-id="${escapeHtml(detail.id)}"><label class="handle-field"><span>@</span><input name="handle" placeholder="ник" maxlength="21" autocomplete="off" autocapitalize="none" aria-label="Ник пользователя" required></label><select name="role" aria-label="Права"><option value="view">Смотреть</option><option value="run">Ставить задачи</option></select><button class="btn btn-primary btn-sm" type="submit">Открыть</button></form><div class="share-list">${shares}</div><p class="fine">Задачи от приглашённых выполняются на твоём компьютере и расходуют твой лимит Claude или Codex. Полный доступ — только для тебя. Для открытого публичного доступа подключай движок через API-ключ по условиям провайдера.</p><h3 class="sheet-sub">${detail.device?.platform === 'phone' ? 'Устройство' : 'Компьютер'}</h3><div class="device-row">${icon(deviceIcon(detail.device || {}))}<span><b>${escapeHtml(detail.device?.name || 'Компьютер')}</b><small>${[platformName(detail.device), modeNames[detail.device?.allow] ? `предел: ${modeNames[detail.device.allow]}` : '', lastSeenText(detail.device)].filter(Boolean).map(escapeHtml).join(' · ')}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(detail.device?.id || '')}">Отвязать</button></div>${projectActionsHtml(detail)}</div>`;
 }
 
 /* The engine of a task: where it runs and, in the cloud, which model and how hard it thinks */
@@ -6084,7 +6122,7 @@ function onChatScroll() {
   if (distance < 40) chatView.stick = true;
   else if (delta < -2) chatView.stick = false;
   const busy = ai.tuneOpen || page.querySelector?.('.task-composer')?.contains?.(document.activeElement);
-  if (distance < 60 || busy) setChatReading(false);
+  if (distance < 60 || busy || y < 80) setChatReading(false);
   else if (delta < -4 && distance > 160) setChatReading(true);
   document.body?.classList?.toggle('ws-away', distance > 160);
   if (distance < 40) document.body?.classList?.remove('ws-news');
@@ -9791,7 +9829,8 @@ document.addEventListener('click', async event => {
       ai.pairError = '';
       ai.signIn = null;
       await Promise.all([refreshWorkspaces(), loadBox(true)]);
-      go('#/ai');
+      if (route().page === 'connect') render();
+      else go('#/ai');
       toast(result.stopping ? 'Облачный ПК сохраняет файлы и выключается' : 'Компьютер отвязан');
     } catch (error) { toast(error.message); }
   }
