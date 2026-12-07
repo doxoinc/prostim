@@ -35,7 +35,8 @@ globalThis.document = {
   createElement: name => (name === 'canvas' ? new FakeCanvas() : new FakeVideo()),
   addEventListener: (name, listener) => { (listeners[name] ||= []).push(listener); },
 };
-const { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange } = await import('../src/mini.js');
+const { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } = await import('../src/mini.js');
+const visibility = state => { document.visibilityState = state; for (const listener of listeners.visibilitychange || []) listener(); };
 
 test('the mini window opens straight from the tap on a video that already plays, draws the task, and closes when dotop is back', () => {
   assert.equal(miniSupported(), true);
@@ -76,6 +77,25 @@ test('the mini window opens straight from the tap on a video that already plays,
   assert.equal(miniToggle('t1', run), 'opened');
   assert.equal(miniToggle('t1', run), 'closed', 'a second tap on the same task closes it');
   assert.equal(video.webkitPresentationMode, 'inline');
+});
+
+test('leaving Safari opens the window by itself for a task that works on this phone, and only then', () => {
+  const [video] = videos;
+  let working = null;
+  miniAuto(() => working);
+  visibility('hidden');
+  assert.equal(video.webkitPresentationMode, 'inline', 'a Linux and an agent that only wait: no window');
+  visibility('visible');
+
+  working = { id: 't2', run: { name: 'Игра', prompt: 'Нарисуй жесты', status: 'running', line: 'Изменяет gestures.js', createdAt: Date.now() - 5000 } };
+  drawn.length = 0;
+  visibility('hidden');
+  assert.equal(video.webkitPresentationMode, 'picture-in-picture', 'the window opens as the person leaves');
+  assert.equal(miniShown(), 't2');
+  assert.ok(drawn.includes('Изменяет gestures.js'));
+  visibility('visible');
+  assert.equal(miniShown(), '', 'and closes when dotop is back');
+  miniAuto(null);
 });
 
 test('the run head has the mini window button only while a task of this phone works', () => {

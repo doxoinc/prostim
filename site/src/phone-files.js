@@ -7,6 +7,9 @@
 //
 // A record per file, keyed «<project key>/<path>»: { path, text | blob, size, mtime, mode? }. A folder the Linux
 // made is { path, dir: true }, a link { path, link }; other folders are what the paths say.
+// Saves wait on timers of a worker (clock.js): Safari slows the page's own while it is hidden.
+
+import { clockLater, clockCancel } from './clock.js';
 
 export const TEXT_LIMIT = 2 * 1024 * 1024;
 // Folders the programs make for themselves: kept in the project, not shown in Files, not put in the ZIP.
@@ -261,7 +264,7 @@ export function idbStore(key) {
   const full = file => `${key}/${file}`;
   const weight = record => record ? (record.text?.length || 0) * 2 + (record.blob?.size || 0) : 0;
   async function commit() {
-    clearTimeout(timer);
+    clockCancel(timer);
     timer = null;
     while (committing) await committing;
     if (!pending.size) { if (error) throw error; return; }
@@ -275,7 +278,7 @@ export function idbStore(key) {
     await committing;
     if (error) throw error;
   }
-  const later = () => { if (!timer) timer = setTimeout(() => commit().catch(() => {}), 40); };
+  const later = () => { if (!timer) timer = clockLater(() => commit().catch(() => {}), 40); };
   return {
     async *scan() {
       // Pieces of a big file left by a page that closed while writing it.
@@ -314,7 +317,7 @@ export function idbStore(key) {
     // A write from the page: it wins over one of the Linux that has not gone yet.
     forget(file) { if (pending.has(file)) { bytes -= weight(pending.get(file)); pending.delete(file); } },
     flush: () => commit(),
-    drop() { clearTimeout(timer); timer = null; pending.clear(); bytes = 0; }
+    drop() { clockCancel(timer); timer = null; pending.clear(); bytes = 0; }
   };
 }
 
@@ -486,7 +489,7 @@ class Body {
 
   // The file into its record.
   async save(store) {
-    clearTimeout(this.timer);
+    clockCancel(this.timer);
     this.timer = null;
     const node = this.node;
     if (node.gone) { this.dirty = false; return; }
@@ -696,7 +699,7 @@ export class ProjectFs {
     await this.flush().catch(() => {});
     for (const node of this.nodes?.values() || []) {
       node.opens = 0;
-      if (node.body && !node.body.dirty) { clearTimeout(node.body.timer); if (node.body.ready) node.size = node.body.size; node.body = null; }
+      if (node.body && !node.body.dirty) { clockCancel(node.body.timer); if (node.body.ready) node.size = node.body.size; node.body = null; }
     }
   }
 
@@ -704,7 +707,7 @@ export class ProjectFs {
   dispose() {
     this.closed = true;
     this.store.drop();
-    for (const node of this.nodes?.values() || []) { node.gone = true; if (node.body) clearTimeout(node.body.timer); }
+    for (const node of this.nodes?.values() || []) { node.gone = true; if (node.body) clockCancel(node.body.timer); }
   }
 
   attr(node) {
@@ -754,7 +757,7 @@ export class ProjectFs {
     const fs = this;
     let open = true;
     const body = () => node.body || (node.body = new Body(node));
-    const idle = current => { clearTimeout(current.timer); current.timer = setTimeout(() => { current.run(() => current.dirty ? current.save(fs.store) : null).catch(() => {}); }, IDLE_FLUSH); };
+    const idle = current => { clockCancel(current.timer); current.timer = clockLater(() => { current.run(() => current.dirty ? current.save(fs.store) : null).catch(() => {}); }, IDLE_FLUSH); };
     return {
       async read(offset, length) {
         const current = body();
@@ -798,7 +801,7 @@ export class ProjectFs {
           if (current.dirty) await current.run(() => current.dirty ? current.save(fs.store) : null);
         } finally {
           // Opened and closed unread, the body never loaded: the list keeps the size it has.
-          if (!node.opens && node.body === current && !current.dirty) { clearTimeout(current.timer); if (current.ready) node.size = current.size; node.body = null; }
+          if (!node.opens && node.body === current && !current.dirty) { clockCancel(current.timer); if (current.ready) node.size = current.size; node.body = null; }
         }
       }
     };

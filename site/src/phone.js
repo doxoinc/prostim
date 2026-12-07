@@ -6,9 +6,12 @@
 // files, questions, previews of the folder as a site.
 //
 // It works while the page is open and the screen is on: Safari puts a hidden page to sleep. The lock screen
-// (lock.js) keeps the screen on and the page safe from a pocket. Files stay as long as the browser keeps the
-// site's storage: on an iPhone that is for good when dotop is on the Home Screen.
+// (lock.js) keeps the screen on and the page safe from a pocket; the mini window (mini.js) keeps the page running
+// when the person leaves Safari, and what a task waits on counts its time on a worker (clock.js), as Safari slows
+// a hidden page's own timers. Files stay as long as the browser keeps the site's storage: on an iPhone that is for
+// good when dotop is on the Home Screen.
 
+import { clockLater, clockEvery, clockCancel, clockSleep, clockNote, clockSpan } from './clock.js';
 import { metaGet, metaSet, cleanPath, scanProject, getRecord, putRecord, deleteRecord, isFileRecord, hiddenPath, projectRange, idb, forgetProject, projectsChanged, projectFolder, mountedRoot, startCheckpoint, finishCheckpoint, revertCheckpoint, forgetCheckpoints } from './phone-files.js';
 
 export const PHONE_KEY = 'dotop-phone';
@@ -32,7 +35,7 @@ function phoneSaveLink(owner, link) {
   if (link) links[owner] = link; else delete links[owner];
   try { phoneStore()?.setItem(PHONE_KEY, JSON.stringify(links)); } catch {}
 }
-const phoneSleep = ms => new Promise(resolve => { phone.wake = resolve; setTimeout(resolve, ms); });
+const phoneSleep = ms => new Promise(resolve => { phone.wake = resolve; clockLater(resolve, ms); });
 const phoneClip = (text, limit) => { const value = String(text ?? ''); return value.length > limit ? `${value.slice(0, limit)}…` : value; };
 const phoneAuth = () => ({ Authorization: `Bearer ${phone.token}` });
 
@@ -57,6 +60,8 @@ export function phoneProjectPath(key) {
 }
 
 export const isThisPhone = deviceId => Boolean(deviceId && phone.linked && deviceId === phone.deviceId);
+// The tasks this page runs (or holds in a queue) now.
+export const phoneTaskIds = () => [...phone.tasks.keys()];
 export const phoneSupported = () => typeof globalThis.indexedDB?.open === 'function' && typeof globalThis.ReadableStream === 'function';
 
 /* Files: IndexedDB, one record per file, keyed «<project key>/<path>» (phone-files.js, which also gives each project
@@ -283,8 +288,10 @@ function phoneLost() {
 async function phoneListen(gen) {
   let delay = 1000;
   let beat = null;
+  let since = 0;
   const live = () => phone.running && phone.gen === gen;
   while (live()) {
+    let why = 'closed';
     try {
       await phoneHello(true);
       phone.abort = new AbortController();
@@ -294,9 +301,11 @@ async function phoneListen(gen) {
       phone.online = true;
       phone.error = '';
       phoneChanged();
+      if (delay > 1000 || !since) clockNote('channel to the site open');
+      since = Date.now();
       delay = 1000;
-      clearInterval(beat);
-      beat = setInterval(() => phoneHello().catch(() => {}), 25000);
+      clockCancel(beat);
+      beat = clockEvery(() => phoneHello().catch(() => {}), 25000);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
@@ -317,8 +326,9 @@ async function phoneListen(gen) {
           if (event === 'cmd' && data) { try { phoneCommand(JSON.parse(data)); } catch {} }
         }
       }
-    } catch {}
-    clearInterval(beat);
+    } catch (error) { why = error?.message || String(error); }
+    clockCancel(beat);
+    if (live()) clockNote(`channel to the site lost (${why})${since ? ` after ${clockSpan(Date.now() - since)}` : ''}; again in ${clockSpan(delay)}`);
     if (phone.online) { phone.online = false; phoneChanged(); }
     if (!live()) break;
     await phoneSleep(delay);
@@ -406,8 +416,9 @@ function phoneEmitter(taskId) {
         const response = await fetch('/api/agent/events', { method: 'POST', headers: { ...phoneAuth(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (response.ok || (response.status < 500 && response.status !== 429)) return;
       } catch {}
+      clockNote(`steps of a task not delivered, again in ${clockSpan(wait)}`);
       if (Date.now() > until) return;
-      await new Promise(resolve => setTimeout(resolve, wait));
+      await clockSleep(wait);
     }
   };
   const emitter = {
@@ -415,10 +426,10 @@ function phoneEmitter(taskId) {
     push(event) {
       if (event.kind === 'draft') buffer = buffer.filter(item => item.kind !== 'draft');
       buffer.push({ ...event, t: Date.now() });
-      if (!timer) timer = setTimeout(() => emitter.flush(), event.kind === 'draft' ? 250 : 350);
+      if (!timer) timer = clockLater(() => emitter.flush(), event.kind === 'draft' ? 250 : 350);
     },
     flush(status) {
-      clearTimeout(timer);
+      clockCancel(timer);
       timer = null;
       const events = buffer;
       buffer = [];
@@ -438,12 +449,14 @@ function phoneEnqueue(command) {
   const emitter = phoneEmitter(command.taskId);
   phone.tasks.set(command.taskId, { cancel: () => { emitter.cancelled = true; } });
   phoneChanged();
+  const began = Date.now();
+  clockNote(`task ${String(command.taskId).slice(-6)} came (${command.engine || command.mode || 'task'})`);
   const lane = workspace.key;
   if (phone.queues.has(lane)) emitter.flush('queued');
   const next = (phone.queues.get(lane) || Promise.resolve())
     .then(() => emitter.cancelled ? emitter.finish('cancelled', [{ kind: 'error', text: 'Задача остановлена до запуска' }]) : phoneRun(command, workspace, emitter))
     .catch(error => emitter.finish('error', [{ kind: 'error', text: error.message }]))
-    .finally(() => { phone.tasks.delete(command.taskId); if (phone.queues.get(lane) === next) phone.queues.delete(lane); phoneChanged(); });
+    .finally(() => { clockNote(`task ${String(command.taskId).slice(-6)} ended after ${clockSpan(Date.now() - began)}`); phone.tasks.delete(command.taskId); if (phone.queues.get(lane) === next) phone.queues.delete(lane); phoneChanged(); });
   phone.queues.set(lane, next);
 }
 
@@ -611,7 +624,7 @@ async function phoneAsk(taskId, emitter, questions) {
       const data = await response.json().catch(() => ({}));
       if (data.answer) return data.answer;
       if (!response.ok || data.closed) return { failed: true };
-    } catch { await new Promise(resolve => setTimeout(resolve, 2000)); }
+    } catch { await clockSleep(2000); }
   }
   return { cancelled: true };
 }

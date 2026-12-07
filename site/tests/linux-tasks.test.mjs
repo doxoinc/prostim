@@ -198,6 +198,39 @@ test('pace: heavy work and its children pause and go on; a stale registration is
   }
 });
 
+// A pause the page does not end (Safari slows a hidden page's timers) is ended inside the Linux: the pacer notes
+// when it began, and the keeper's loop (PACE_GUARD) sends «go on» once it is older than the limit.
+test('pace: a pause the page forgets ends by itself in the Linux', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'heavy-'));
+  const { spawn } = await import('node:child_process');
+  const guard = max => run('sh', ['-c', `dir=$1 pace=$2 max=$3\n${linux.PACE_GUARD}`, 'guard', dir, linux.PACE_SCRIPT, String(max)]);
+  const states = async () => (await run('ps', ['-o', 'stat=', '-g', String(child.pid)]).catch(() => ({ stdout: '' }))).stdout.trim().split(/\s+/).filter(Boolean);
+  const child = spawn('sh', ['-c', `${linux.HEAVY.replaceAll('/tmp/dotop-heavy', dir)}sh -c 'i=0; while [ $i -lt 10 ]; do i=$((i+1)); echo $i; sleep 0.1; done'`], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  child.stdout.on('data', chunk => { out += chunk; });
+  try {
+    for (let i = 0; i < 50 && !out; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+    await run('sh', ['-c', linux.PACE_SCRIPT, 'pace', 'STOP', dir]);
+    assert.match(await readFile(path.join(dir, '.stopped'), 'utf8'), /^\d+\n$/, 'when the pause began');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok((await states()).every(state => state.startsWith('T')), 'paused');
+    await guard(30);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.ok((await states()).every(state => state.startsWith('T')), 'a young pause goes on');
+    await guard(0);
+    const [code] = await once(child, 'exit');
+    assert.equal(code, 0, 'an old one ends, and the work finishes');
+    assert.equal(out.trim().split('\n').at(-1), '10');
+    await assert.rejects(readFile(path.join(dir, '.stopped')), 'and the mark is gone');
+    await writeFile(path.join(dir, '.stopped'), 'nonsense');
+    await guard(30);
+    await assert.rejects(readFile(path.join(dir, '.stopped')), 'a mark that is not a time counts as long ago');
+  } finally {
+    try { process.kill(-child.pid, 'SIGCONT'); process.kill(-child.pid, 'SIGKILL'); } catch {}
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 // «Дописать» while Claude Code works: the message goes on its input and is taken after the step it is on; the
 // answer to it is the task's answer. Pictures go in the first message.
 test('Claude Code in the Linux takes a message added while it works after the step it is on', async () => {

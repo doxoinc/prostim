@@ -14,8 +14,8 @@ import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
-import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange } from './mini.js';
-import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath } from './phone.js';
+import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
+import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
 
 const main = document.querySelector('main');
@@ -5048,6 +5048,8 @@ function linuxWasCut() {
 // The page learns of the phone's agent: the connect page and the projects are drawn again when what they show moved.
 let phoneSeenState = '';
 onPhoneChange(state => {
+  // A task works on this phone: the mini window's video gets ready now, so that leaving Safari can open it.
+  if (state.busy && miniSupported()) miniPrepare();
   const signature = `${state.linked}|${state.online}|${state.workspaces.length}|${state.busy}|${state.error}`;
   if (signature === phoneSeenState) return;
   const cameOnline = state.online && !phoneSeenState.split('|')[1]?.includes('true');
@@ -6570,6 +6572,21 @@ function miniFor(task, detail) {
   if (!isActive(task.status) || !detail?.device || !isThisPhone(detail.device.id) || !(detail.role === 'owner' || isMine(task.handle)) || !miniSupported()) return '';
   miniPrepare();
   return miniShown() === task.id ? 'on' : 'off';
+}
+
+// What the mini window shows of a task: what the orb knows of it, or else what the open project says.
+function miniRunFor(id) {
+  const task = agentRuns.has(id) ? null : [...ai.details.values()].flatMap(detail => detail.tasks || []).find(item => item.id === id);
+  return miniRunOf(agentRuns.get(id) || (task && { status: task.status, prompt: task.prompt, createdAt: task.createdAt, name: ai.workspaces.find(item => item.id === task.workspaceId)?.name || '' }));
+}
+
+// Leaving Safari: the task that works on this phone now, the newest first, for the mini window to open by itself.
+function miniAutoTask() {
+  const ids = new Set(phoneTaskIds());
+  if (!ids.size) return null;
+  const runs = [...agentRuns.values()].filter(run => ids.has(run.id) && isActive(run.status)).sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0));
+  const id = runs[0]?.id || [...ids].at(-1);
+  return { id, run: miniRunFor(id) || { status: 'running' } };
 }
 
 function miniRunOf(run) {
@@ -9638,9 +9655,7 @@ document.addEventListener('click', async event => {
     // No await before the window opens: Safari opens it only inside the tap.
     const opened = result => { if (result === 'opened') toast('Мини-окно открыто: можно уйти из Safari — задача не остановится. Окошко можно спрятать к краю экрана'); };
     const failed = error => toast(`Мини-окно не открылось: ${error?.message || error}`);
-    const task = agentRuns.has(id) ? null : [...ai.details.values()].flatMap(detail => detail.tasks || []).find(item => item.id === id);
-    const run = agentRuns.get(id) || (task && { status: task.status, prompt: task.prompt, createdAt: task.createdAt, name: ai.workspaces.find(item => item.id === task.workspaceId)?.name || '' });
-    try { Promise.resolve(miniToggle(id, miniRunOf(run))).then(opened, failed); } catch (error) { failed(error); }
+    try { Promise.resolve(miniToggle(id, miniRunFor(id))).then(opened, failed); } catch (error) { failed(error); }
   } else if (action === 'cancel-task') {
     target.disabled = true;
     try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message); target.disabled = false; }
@@ -15553,6 +15568,7 @@ async function boot() {
   render();
   initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });
   onMiniChange(shown => { for (const button of document.querySelectorAll?.('.run-mini') || []) button.setAttribute('aria-pressed', String(button.dataset.id === shown)); });
+  miniAuto(miniAutoTask);
   if (online) { connectEvents(); countVisit(); }
   registerWorker().then(() => checkPush());
   if (online && remote?.account?.onboarding) openOnboarding();

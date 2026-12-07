@@ -16,6 +16,7 @@
 import { icon } from './icons.js';
 import { translateText } from './i18n.js';
 import { attachLinux, flushProjects } from './phone-files.js';
+import { clockEvery, clockCancel, clockNote, clockJournal, clockSpan } from './clock.js';
 
 const MEMORY_KEY = 'dotop-linux-memory';
 export const LINUX_ENGINES_KEY = 'dotop-linux-engines';
@@ -239,9 +240,20 @@ const SIGNED_IN_SCRIPT = {
 // by 690 MB without it, by 130 MB with it. Runs as root (dropping the cache needs it); $1 is the limit in KiB
 // of cache that no program has mapped. Data waiting to be written is kept small too (16 MB, instead of a fifth of
 // the memory): what a program writes goes on to the disk at once, and the pages it took are free again.
-const CACHE_KEEPER = `limit=$1
+// The same loop ends a pause of heavy work (paceDisk, below) older than $3 seconds, $2 being the pacer: the page
+// that ends a pause on time may be hidden, and Safari slows a hidden page's timers down (PACE_GUARD).
+// PACE_GUARD: a pause older than $max seconds ends ($pace, the pacer, with CONT). $dir holds when it began
+// (PACE_SCRIPT); a start that is not a number counts as long ago.
+export const PACE_GUARD = `if [ -e "$dir/.stopped" ]; then
+  at=; read -r at < "$dir/.stopped" 2>/dev/null; case $at in ''|*[!0-9]*) at=0 ;; esac
+  if [ $(( $(date +%s) - at )) -ge "$max" ]; then sh -c "$pace" pace CONT "$dir"; fi
+fi`;
+const CACHE_KEEPER = `limit=$1 pace=$2 max=\${3:-30} dir=/tmp/dotop-heavy
 echo 16777216 > /proc/sys/vm/dirty_bytes; echo 4194304 > /proc/sys/vm/dirty_background_bytes
 while :; do
+  if [ -n "$pace" ]; then
+${PACE_GUARD}
+  fi
   c=0 s=0 m=0
   while read -r k v _; do case $k in Cached:) c=$v ;; Shmem:) s=$v ;; Mapped:) m=$v ;; esac; done < /proc/meminfo
   if [ $((c - s - m)) -gt "$limit" ]; then sync; echo 1 > /proc/sys/vm/drop_caches; fi
@@ -259,6 +271,8 @@ const KEEPER_LIMIT_KIB = 96 * 1024;
 // waited during the Codex install.
 export const HEAVY = 'mkdir -p /tmp/dotop-heavy 2>/dev/null; : > /tmp/dotop-heavy/$$ 2>/dev/null; ';
 export const PACE_SCRIPT = `roots= dir=\${2:-/tmp/dotop-heavy}
+# When the pause began, for the Linux to end it by itself (PACE_GUARD); gone once the work goes on.
+if [ "$1" = STOP ]; then date +%s > "$dir/.stopped" 2>/dev/null; else rm -f "$dir/.stopped"; fi
 for f in "$dir"/*; do
   [ -e "$f" ] || continue
   r=\${f##*/}
@@ -388,7 +402,7 @@ function buildLayer() {
   layer.setAttribute('aria-label', 'Linux');
   const keys = [['esc', 'Esc'], ['tab', 'Tab'], ['ctrl', 'Ctrl'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['|', '|'], ['/', '/'], ['-', '-'], ['~', '~']];
   layer.innerHTML = `<header class="linux-head"><button class="linux-icon" data-linux="hide" aria-label="Свернуть">${icon('chevronDown')}</button><div class="linux-title"><b>Linux</b><span class="linux-status"><i></i><small></small></span></div><button class="linux-switch" data-linux="view">${icon('terminal')}<span>Терминал</span></button><button class="linux-icon" data-linux="menu" aria-label="Ещё" aria-expanded="false">${icon('more')}</button>`
-    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${memoryChoices().map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">${isSmallPhone() ? 'На телефоне — не больше 1024 МБ: с большим Safari закрывает вкладку. Действует после перезапуска.' : 'Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.'}</p><p class="linux-menu-hint linux-usage" hidden></p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
+    + `<div class="linux-menu" hidden><p class="linux-menu-title">Память Linux</p><div class="linux-memory">${memoryChoices().map(mib => `<button data-linux="memory" data-mib="${mib}">${mib} МБ</button>`).join('')}</div><p class="linux-menu-hint">${isSmallPhone() ? 'На телефоне — не больше 1024 МБ: с большим Safari закрывает вкладку. Действует после перезапуска.' : 'Больше памяти — быстрее большие программы, но телефон может закрыть вкладку. Действует после перезапуска.'}</p><p class="linux-menu-hint linux-usage" hidden></p><button data-linux="copy">${icon('file')} Скопировать экран</button><button data-linux="journal">${icon('clock')} Скопировать журнал фона</button><button data-linux="restart">${icon('refresh')} Перезапустить</button><button data-linux="stop">${icon('pause')} Выключить</button><button class="danger" data-linux="wipe">${icon('trash')} Стереть диск Linux</button></div></header>`
     + `<div class="linux-home"><div class="linux-hero"><h2>Claude Code и Codex на этом телефоне</h2><p>Настоящие агенты для кода работают в Linux прямо в этом браузере. Подключи свой аккаунт — и задачи из ИИ-мира пойдут через них.</p></div><p class="linux-alert" hidden>${icon('flag')}<span></span><button class="linux-chip" data-linux="retry">Ещё раз</button></p><div class="linux-notice" hidden><p></p><div class="linux-notice-actions"><button class="linux-chip" data-linux="notice-start">Запустить Linux</button><button class="linux-chip" data-linux="notice-ok">Понятно</button></div></div>${AGENTS.map(engineCard).join('')}<p class="linux-home-foot">${icon('lock')} Вход и файлы остаются в этом браузере — dotop их не видит.</p>${isIos() && !isStandalone() ? `<p class="linux-tip">${icon('home')}<span>Добавь dotop на экран «Домой» (Поделиться → «На экран «Домой»»): тогда Safari не сотрёт диск Linux и входы, даже если долго не заходить.</span></p>` : ''}</div>`
     + `<div class="linux-console"><nav class="linux-tabs" role="tablist">${Object.entries(TOOLS).map(([id, tool]) => `<button class="linux-tab" role="tab" data-tab="${id}" aria-selected="false"><span class="linux-tab-mark ${id}">${icon(tool.icon)}</span><span>${tool.title}</span><i class="linux-live" aria-hidden="true"></i></button>`).join('')}</nav>`
     + `<div class="linux-panes">${Object.keys(TOOLS).map(id => `<section class="linux-pane" data-pane="${id}" hidden><div class="linux-term" translate="no"></div>${id === 'shell' ? '' : launchCard(id)}</section>`).join('')}</div>`
@@ -769,6 +783,7 @@ async function onClick(event) {
     sessions.get(active)?.term?.focus();
   } else if (action === 'paste-cancel') { layer.querySelector('.linux-paste').hidden = true; sessions.get(active)?.term?.focus(); }
   else if (action === 'copy') copyText(screenText(), 'Экран скопирован');
+  else if (action === 'journal') copyText(journalText(), 'Журнал скопирован');
   else if (action === 'open-link') { const link = sessions.get(active)?.link; if (link) window.open(link, '_blank', 'noopener'); }
   else if (action === 'copy-link') copyText(sessions.get(active)?.link, 'Ссылка скопирована');
   else if (action === 'copy-code') copyText(sessions.get(active)?.code, 'Код скопирован');
@@ -878,6 +893,20 @@ function screenText() {
   const lines = [];
   for (let row = Math.max(0, buffer.length - 400); row < buffer.length; row += 1) lines.push(buffer.getLine(row)?.translateToString(true) ?? '');
   return lines.join('\n').replace(/\n+$/, '');
+}
+// The Linux as it runs (CPUs, JIT, disk) and the journal of the page (clock.js): what a slow run in the background
+// went through, to send to whoever looks into it.
+function linuxStats() {
+  let stats = null;
+  try { stats = vm?.stats?.(); } catch {}
+  if (!stats) return 'Linux: off';
+  const jit = stats.jit || {};
+  const limit = stats.cpuLimit ? ` (asked ${stats.cpuLimit.requested}: ${stats.cpuLimit.reason})` : '';
+  return `Linux: ${state.memory} MB, ${stats.cpus || 1} CPU${limit}, up ${clockSpan(stats.uptimeMs || 0)}; JIT ${jit.enabled ? 'on' : 'off'}, ${jit.compiled || 0} blocks, ${jit.refused || 0} refused, ${jit.failed || 0} failed; disk queue ${Math.round(pace.queued / 1048576)} MB, peak ${Math.round(pace.peak / 1048576)} MB`;
+}
+function journalText() {
+  const where = `${navigator.userAgent || ''}${isStandalone() ? ' · Home Screen' : ''} · isolated ${globalThis.crossOriginIsolated === true}`;
+  return `dotop ${new Date().toISOString()}\n${where}\n${linuxStats()}\n\n${clockJournal() || '(empty)'}`;
 }
 function copyText(text, done) {
   if (!text) return;
@@ -1095,6 +1124,7 @@ async function boot() {
       clearAlive();
       for (const session of sessions.values()) { if (session.pty) session.ended = true; session.pty = null; }
       const why = `${result.kind}${result.reason ? `: ${result.reason}` : ''}`;
+      clockNote(`Linux stopped (${why})`);
       write(`${t('Linux выключился')} (${why})`, '33');
       // Not asked to stop: the screen says so, with a button to start again.
       setState({ status: 'error', crashed: true, error: `${t('Linux остановился сам')} (${why}). ${t('Нажми «Ещё раз», чтобы запустить его снова.')}` });
@@ -1102,6 +1132,7 @@ async function boot() {
     setState({ step: t('Загружается…'), memory: machine.memoryMiB || memory });
     await machine.exec('sh', ['-c', 'mkdir -p "$HOME/.local/bin" && cat > "$HOME/.local/bin/codex" && chmod +x "$HOME/.local/bin/codex"'], { input: CODEX_SHIM, timeout: SHELL_TIMEOUT });
     setState({ status: 'running', step: '' });
+    clockNote(linuxStats());
     markAlive();
     keepCacheSmall(machine);
     checkEngines();
@@ -1127,17 +1158,18 @@ async function boot() {
 // writers wait for the disk (paceDisk).
 function keepCacheSmall(machine) {
   if (!isPhone()) return;
-  machine.exec('sh', ['-c', CACHE_KEEPER, 'keeper', String(KEEPER_LIMIT_KIB)], { user: 'root', timeout: SHELL_TIMEOUT }).catch(() => {});
+  machine.exec('sh', ['-c', CACHE_KEEPER, 'keeper', String(KEEPER_LIMIT_KIB), PACE_SCRIPT, String(PAUSE_MAX / 1000)], { user: 'root', timeout: SHELL_TIMEOUT }).catch(() => {});
   paceDisk(machine);
 }
 
-// What waits to be saved: read four times a second (the worker reports the disks every 500 ms). `peak` and the
-// last value go into the mark of a running Linux, so the page after a closed one can tell what it was doing.
+// What waits to be saved: read four times a second (the worker reports the disks every 500 ms), on a worker's
+// timer (clock.js): a hidden page's own would end a pause late. `peak` and the last value go into the mark of a
+// running Linux, so the page after a closed one can tell what it was doing. Each pause goes into the journal.
 function paceDisk(machine) {
-  clearInterval(pace.timer);
+  clockCancel(pace.timer);
   Object.assign(pace, { paused: false, since: 0, busy: false, queued: 0, peak: 0, marked: 0 });
-  pace.timer = setInterval(() => {
-    if (vm !== machine) { clearInterval(pace.timer); pace.timer = null; return; }
+  pace.timer = clockEvery(() => {
+    if (vm !== machine) { clockCancel(pace.timer); pace.timer = null; return; }
     pace.queued = machine.disks?.[0]?.memBytes || 0;
     pace.peak = Math.max(pace.peak, pace.queued);
     if (AGENTS.some(id => flows[id].running) && Date.now() - pace.marked > 2000) { pace.marked = Date.now(); markAlive(); }
@@ -1147,7 +1179,8 @@ function paceDisk(machine) {
     if (!stop && !go) return;
     pace.busy = true;
     pace.paused = stop;
-    if (stop) pace.since = Date.now();
+    if (stop) { pace.since = Date.now(); clockNote(`AI paused: ${Math.round(pace.queued / 1048576)} MB wait to be saved`); }
+    else clockNote(`AI goes on after ${clockSpan(Date.now() - pace.since)} (${pace.queued < QUEUE_LOW ? 'disk saved' : 'pause too long'})`);
     machine.exec('sh', ['-c', PACE_SCRIPT, 'pace', stop ? 'STOP' : 'CONT'], { user: 'root', timeout: 20000 })
       // A «go on» that did not get through is sent again: a paused program must not stay paused.
       .catch(() => { if (!stop) pace.paused = true; })

@@ -5,13 +5,18 @@
    The picture is a canvas the page draws — the project, the task, what the AI does now, the time — streamed
    into a muted video. Safari opens the window only from the person's tap, on a video that already plays, so the
    video is made ready while a task of this phone runs (miniPrepare) and the tap opens it (miniToggle). Coming
-   back to dotop closes the window, as an app's own player comes back into the app. */
+   back to dotop closes the window, as an app's own player comes back into the app.
+   Leaving Safari while a task of this phone works opens the window by itself (miniAuto) where Safari lets a page
+   do that: only within a few seconds of the person's last touch (WebKit's transient activation, 5 s), as Safari
+   opens a window only for something the person did; otherwise the button in the task does it. */
 import { translateText } from './i18n.js';
+import { clockEvery, clockLater, clockCancel, clockNote } from './clock.js';
 
 const MINI_WIDTH = 640;
 const MINI_HEIGHT = 400;
-const MINI_FRAME_MS = 250;
-const miniState = { canvas: null, video: null, shown: '', run: null, timer: 0, listeners: new Set() };
+// Two pictures a second: the time and the turning mark move, and a phone whose Linux works has its CPU for that.
+const MINI_FRAME_MS = 500;
+const miniState = { canvas: null, video: null, shown: '', run: null, timer: 0, listeners: new Set(), auto: null, opened: '', how: '' };
 const miniT = text => translateText(text);
 
 export function miniSupported() {
@@ -44,12 +49,15 @@ export function miniPrepare() {
   miniState.canvas = canvas;
   miniState.video = video;
   miniDraw();
-  video.srcObject = canvas.captureStream(1000 / MINI_FRAME_MS);
+  video.srcObject = canvas.captureStream(4);
   document.body.appendChild(video);
   video.play().catch(() => {});
   for (const name of ['webkitpresentationmodechanged', 'enterpictureinpicture', 'leavepictureinpicture']) {
     video.addEventListener(name, () => {
       if (!miniInPip()) miniStop();
+      const shown = miniShown();
+      if (shown !== miniState.opened) clockNote(shown ? `mini window open (${miniState.how})` : 'mini window closed');
+      miniState.opened = shown;
       miniTell();
     });
   }
@@ -63,7 +71,7 @@ export function miniUpdate(id, run) {
 }
 
 function miniStop() {
-  clearInterval(miniState.timer);
+  clockCancel(miniState.timer);
   miniState.timer = 0;
 }
 
@@ -77,7 +85,7 @@ export function miniClose() {
 
 /* Opens the window for a task, or closes it when it shows that task. Called straight from the tap: no await
    before the window opens. Returns 'opened' or 'closed', or a promise of it where only the standard API exists. */
-export function miniToggle(id, run) {
+export function miniToggle(id, run, how = 'button') {
   if (miniInPip() && miniState.shown === id) {
     miniClose();
     return 'closed';
@@ -87,9 +95,10 @@ export function miniToggle(id, run) {
   if (!video) throw new Error(miniT('Этот браузер не умеет мини-окно'));
   miniState.shown = id;
   miniState.run = run || null;
+  miniState.how = how;
   miniDraw();
-  clearInterval(miniState.timer);
-  miniState.timer = setInterval(miniDraw, MINI_FRAME_MS);
+  clockCancel(miniState.timer);
+  miniState.timer = clockEvery(miniDraw, MINI_FRAME_MS);
   video.play().catch(() => {});
   if (typeof video.webkitSupportsPresentationMode === 'function' && video.webkitSupportsPresentationMode('picture-in-picture')) {
     video.webkitSetPresentationMode('picture-in-picture');
@@ -178,9 +187,28 @@ function miniDraw() {
   said.forEach((text, at) => g.fillText(text, 32, MINI_HEIGHT - 46 - (said.length - 1 - at) * 46));
 }
 
-// Back in dotop: the window is not needed while the page itself is on screen.
+/* The task the window opens for by itself when the person leaves Safari: `pick` gives { id, run } of a task that
+   works on this phone now, or null (a Linux and an agent that only wait open nothing). */
+export function miniAuto(pick) {
+  miniState.auto = pick;
+}
+
+function miniLeave() {
+  if (!miniState.auto || miniInPip() || !miniState.video) return;
+  let chosen = null;
+  try { chosen = miniState.auto(); } catch {}
+  if (!chosen?.id) return;
+  try {
+    Promise.resolve(miniToggle(chosen.id, chosen.run, 'by itself')).catch(() => { miniStop(); clockNote('mini window did not open by itself'); });
+    // Safari says nothing when it does not open it: the window is open in a moment, or it was not allowed.
+    clockLater(() => { if (!miniInPip()) { miniStop(); clockNote('mini window did not open by itself (no recent touch)'); } }, 1500);
+  } catch (error) { clockNote(`mini window did not open by itself: ${error?.message || error}`); }
+}
+
+// Leaving: the window of a working task, where Safari allows it. Back in dotop: it is not needed on screen.
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') miniClose();
+    else miniLeave();
   });
 }
