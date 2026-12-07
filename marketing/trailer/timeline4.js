@@ -88,10 +88,10 @@ export const SCAN = 1.6;            // how long the first wave takes down the pa
 export const VOICE = [
   { id: 'v01', at: 7.9, max: 3.3, tone: 'excited' },        // the feed
   { id: 'v02', at: 11.4, max: 3.6, tone: 'enthusiastic' },  // the grid and the quick run
-  { id: 'v03', at: 15.1, max: 3.0, tone: 'playful' },       // the post, the comment typed
-  { id: 'v04', at: 20.4, max: 3.3, tone: 'excited' },       // the comment in focus, bugs to the AI agent
-  { id: 'v05', at: 25.5, max: 2.8, tone: 'amazed' },        // ИИ-мир, «Разобрать»
-  { id: 'v06', at: 28.6, max: 2.5, tone: 'confident' },     // the sort
+  { id: 'v03', at: 15.1, max: 3.0, tone: 'curious' },       // the post, the comment typed
+  { id: 'v04', at: 20.4, max: 4.6, tone: 'excited' },       // the comment in focus, bugs to the AI agent, the turn
+  { id: 'v05', at: 25.15, max: 3.35, tone: 'amazed' },      // ИИ-мир, «Разобрать»
+  { id: 'v06', at: 28.6, max: 2.65, tone: 'confident' },    // the sort
   { id: 'v07', at: 31.3, max: 4.6, tone: 'amazed' },        // Linux in Safari, Claude Code
   { id: 'v08', at: 36.0, max: 3.3, tone: 'excited' },       // the fix panels
   { id: 'v09', at: 39.6, max: 2.5, tone: 'playful' },       // the home screen, the mini window
@@ -112,13 +112,13 @@ export const TEXT = {
   ru: {
     lang: 'ru',
     voice: {
-      v01: 'Лента подстраивается под тебя — как в ТикТоке!',
-      v02: 'Игры, сайты, инструменты — всё, что тебе нравится!',
-      v03: 'Нашёл баг? Пиши прямо под постом!',
-      v04: 'А автор сразу перебрасывает его ИИ-агенту!',
-      v05: 'ИИ разбирает отзывы за секунды!',
-      v06: 'Шум — долой, баги — в работу!',
-      v07: 'Claude Code и Codex — целиком на телефоне: в Safari, на ядре Linux!',
+      v01: 'Это лента сайтов, игр и инструментов!',
+      v02: 'Она подстраивается под тебя — как ТикТок!',
+      v03: 'Оставил отзыв под постом?',
+      v04: 'Автор может взять его в разработку — и отправить ИИ-агенту!',
+      v05: 'Одно касание — и ИИ разбирает все отзывы!',
+      v06: 'Шум — в сторону, баги — в работу!',
+      v07: 'Настоящий Claude Code в Linux — прямо в Safari!',
       v08: 'Компьютер в кармане — и он сам чинит баги!',
       v09: 'Сверни в окошко — и занимайся своим!',
       v10: 'Следи за работой из окна — или внутри!',
@@ -130,8 +130,8 @@ export const TEXT = {
       v16: 'Твой телефон заиграл новыми красками!'
     },
     say: {
-      v01: 'Лента подстраивается под тебя — как в Тик-Токе!',
-      v07: 'Клод Код и Кодекс — целиком на телефоне: в Сафари, на ядре Линукс!'
+      v02: 'Она подстраивается под тебя — как Тик-Ток!',
+      v07: 'Настоящий Клод Код в Линуксе — прямо в Сафари!'
     },
     calls: [['выложи', 'проект'], ['услышь', 'отзывы'], ['почини', 'баги']],
     finalWord: ['с телефона', '.'],
@@ -201,13 +201,13 @@ export const TEXT = {
   en: {
     lang: 'en',
     voice: {
-      v01: 'This feed learns what you love — just like TikTok!',
-      v02: 'Games, sites, tools — all picked for you!',
-      v03: 'Found a bug? Drop it right under the post!',
-      v04: 'And the author sends it straight to an AI agent!',
-      v05: 'AI sorts the reviews in seconds!',
-      v06: 'Noise out — bugs to work!',
-      v07: 'Full Claude Code and Codex — right in Safari, on a Linux kernel!',
+      v01: 'This is a feed of sites, games and tools!',
+      v02: 'And it learns what you love — just like TikTok!',
+      v03: 'Left a review under a post?',
+      v04: 'The author can put it to work — and send it to an AI agent!',
+      v05: 'One tap — and AI sorts every review!',
+      v06: 'Noise aside — bugs to work!',
+      v07: 'Real Claude Code in Linux — right inside Safari!',
       v08: 'A computer in your pocket — fixing bugs on its own!',
       v09: 'Shrink it to a window, do your thing!',
       v10: 'Watch it work — from the window or inside!',
