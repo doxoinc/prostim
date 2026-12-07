@@ -886,20 +886,34 @@ let servicesBarX = null;
    the item chosen before to the new one, and a bar drawn again while it moves goes on from where it was. */
 const tabsSeen = new Map();
 const TAB_MOVE = 450;
+// Bars whose mark moves over to the item picked next: underlines (sections, profile) and pills (switches, sorting).
+const SLIDE_BARS = ':is(.subnav, .ptabs, .seg, .comment-sort, .st-periods, .hub-tabs, .ws-tabs)';
+let barsView = '';
+
 function slideTabs(bar, name, chosen = 'on') {
   const items = [...(bar?.querySelectorAll?.(':scope > a, :scope > button') || [])];
   const now = items.findIndex(item => item.classList?.contains?.(chosen));
+  // Where the chosen item stands in the bar, its scroll included, before anything starts moving.
+  const outer = bar?.getBoundingClientRect?.();
+  const place = item => {
+    const inner = item?.getBoundingClientRect?.();
+    return inner && outer ? { left: inner.left - outer.left - (bar.clientLeft || 0) + (bar.scrollLeft || 0), top: inner.top - outer.top - (bar.clientTop || 0) + (bar.scrollTop || 0), width: inner.width, height: inner.height } : null;
+  };
+  const box = now < 0 ? null : place(items[now]);
   const seen = tabsSeen.get(name);
   const changed = Boolean(seen) && seen.index !== now;
   const moving = Boolean(seen) && !changed && Date.now() - seen.at < TAB_MOVE;
   const from = changed ? seen.index : moving ? seen.from : -1;
+  const fromBox = changed ? seen.box : moving ? seen.fromBox : null;
   const at = changed ? Date.now() : moving ? seen.at : 0;
-  tabsSeen.set(name, { index: now, from, at });
+  tabsSeen.set(name, { index: now, from, at, box, fromBox });
   if (from < 0 || now < 0 || from === now || !items[from] || typeof items[now].animate !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
   const elapsed = Date.now() - at;
+  const easing = 'cubic-bezier(.2, .8, .2, 1)';
   const play = (element, frames, options = {}) => {
-    const animation = element?.animate?.(frames, { duration: TAB_MOVE, easing: 'cubic-bezier(.2, .8, .2, 1)', ...options });
+    const animation = element?.animate?.(frames, { duration: TAB_MOVE, easing, ...options });
     if (animation) animation.currentTime = elapsed;
+    return animation;
   };
   const style = (element, pseudo) => getComputedStyle(element, pseudo);
   const [next, last] = [style(items[now]), style(items[from])];
@@ -919,16 +933,43 @@ function slideTabs(bar, name, chosen = 'on') {
       play(hidden, [open, shut]);
     }
   }
-  // Its pill: the bar's own background, or the one drawn behind the item.
-  const fill = css => ({ backgroundColor: css.backgroundColor, boxShadow: css.boxShadow });
-  if (next.backgroundColor !== last.backgroundColor || next.boxShadow !== last.boxShadow) {
-    play(items[now], [fill(last), fill(next)], { composite: 'replace' });
-    play(items[from], [fill(next), fill(last)]);
+  // Its pill, drawn by the chosen item itself: a copy of it slides over from the one chosen before, then the real one
+  // takes its place. Without the old place the colours just cross over.
+  const fill = css => ({ backgroundColor: css.backgroundColor, backgroundImage: css.backgroundImage, boxShadow: css.boxShadow });
+  const [on, off] = [fill(next), fill(last)];
+  if (on.backgroundColor !== off.backgroundColor || on.backgroundImage !== off.backgroundImage || on.boxShadow !== off.boxShadow) {
+    if (fromBox && box) {
+      const spot = where => ({ left: `${where.left}px`, top: `${where.top}px`, width: `${where.width}px`, height: `${where.height}px` });
+      bar.querySelector(':scope > .tab-ghost')?.remove();
+      const ghost = document.createElement('i');
+      ghost.className = 'tab-ghost';
+      ghost.setAttribute('aria-hidden', 'true');
+      Object.assign(ghost.style, on, spot(box), { borderRadius: next.borderRadius });
+      if (style(bar).position === 'static') bar.style.position = 'relative';
+      bar.style.isolation = 'isolate';
+      bar.prepend(ghost);
+      // It stays a moment under the real pill once there, so the swap never blinks.
+      const slide = play(ghost, [{ ...spot(fromBox), easing }, { ...spot(box), offset: TAB_MOVE / (TAB_MOVE + 250) }, spot(box)], { duration: TAB_MOVE + 250, easing: 'linear' });
+      const drop = () => ghost.remove();
+      if (slide) { slide.onfinish = drop; slide.oncancel = drop; } else drop();
+      const bare = { backgroundColor: 'transparent', backgroundImage: 'none', boxShadow: 'none' };
+      play(items[now], [{ ...bare, color: last.color }, { ...bare, color: next.color }]);
+      play(items[from], [{ color: next.color }, { color: last.color }]);
+    } else {
+      play(items[now], [off, on], { composite: 'replace' });
+      play(items[from], [on, off]);
+    }
+  }
+  // Its underline, drawn under the chosen item only: it slides over and takes the new width.
+  const [line, lineBefore] = [style(items[now], '::after'), style(items[from], '::after')];
+  if (line.content !== 'none' && lineBefore.content === 'none' && fromBox && box?.width) {
+    const shift = Math.round(fromBox.left + fromBox.width / 2 - (box.left + box.width / 2));
+    play(items[now], [{ transform: `translateX(${shift}px) scaleX(${(fromBox.width / box.width).toFixed(3)})` }, { transform: 'none' }], { pseudoElement: '::after' });
   }
   // A pill drawn behind the item (the bottom bar) slides over from the one chosen before; the items stay put.
   const [glow, dim] = [style(items[now], '::before'), style(items[from], '::before')];
   if (glow.content !== 'none' && glow.opacity !== dim.opacity) {
-    const centre = item => { const box = item.getBoundingClientRect(); return box.left + box.width / 2; };
+    const centre = item => { const rect = item.getBoundingClientRect(); return rect.left + rect.width / 2; };
     const shift = Math.round(centre(items[from]) - centre(items[now]));
     play(items[now], [{ opacity: glow.opacity, transform: `translateX(${shift}px)` }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
   }
@@ -941,6 +982,18 @@ function slideTabs(bar, name, chosen = 'on') {
     play(grown, [{ transform: 'scale(.85)' }, { transform: `scale(${(scale * 1.12).toFixed(3)})`, offset: 0.55 }, { transform: size }], { duration: 500 });
     if (plain && scale !== 1) play(plain, [{ transform: size }, { transform: style(plain).transform }]);
   }
+}
+
+// Every switch in the page or in the open sheet: the mark moves over when the pick changes between two draws.
+function slideBars(root) {
+  if (typeof root?.querySelectorAll !== 'function') return;
+  const scope = root === modal ? `modal:${modal.dataset?.kind || ''}` : `main:${barsView}`;
+  [...root.querySelectorAll(SLIDE_BARS)].forEach((bar, index) => slideTabs(bar, `${scope}:${bar.classList?.[0] || ''}:${index}`, bar.matches?.('.subnav, .ptabs') ? 'active' : 'on'));
+}
+
+// A new page or a sheet opened afresh starts from what it shows, not from what an earlier one had chosen.
+function forgetBars(scope) {
+  for (const key of [...tabsSeen.keys()]) if (key.startsWith(`${scope}:`)) tabsSeen.delete(key);
 }
 
 function placeServicesBar() {
@@ -1004,6 +1057,8 @@ function countUp(root = main) {
 function afterRender(view, changedPage, current) {
   endView();
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
+  if (barsView !== view) { forgetBars('main'); barsView = view; }
+  slideBars(main);
   feedObserver?.disconnect();
   feedObserver = null;
   adObserver?.disconnect();
@@ -7092,6 +7147,8 @@ function showDialog(content, context = null) {
   }
   modal.dataset.detent = sheetDetent;
   modal.classList.toggle('scrolled', modal.scrollTop > 8);
+  if (!wasOpen) forgetBars('modal');
+  slideBars(modal);
 }
 
 function isPhone() {
@@ -11481,7 +11538,7 @@ function rerenderHub(id) {
   const project = projectById(id);
   if (route().section === 'ai' && route().more === 'reviews') { renderKeepingInput(); return; }
   const hub = modal.querySelector?.(`.hub[data-hub="${id}"]`);
-  if (project && hub) hub.outerHTML = projectHubHtml(project);
+  if (project && hub) { hub.outerHTML = projectHubHtml(project); slideBars(modal); }
 }
 
 async function hubCall(id, path, body, done = '') {
@@ -13843,9 +13900,11 @@ function drawStats(kind, id = '') {
   if (statCharts.size > 400) statCharts.clear();
   if (stats) {
     host.innerHTML = kind === 'post' ? postStatsBody(projectById(id), stats) : accountStatsBody(stats);
+    slideBars(kind === 'post' ? modal : main);
     return;
   }
   host.innerHTML = statWaitHtml(kind, id);
+  slideBars(kind === 'post' ? modal : main);
   loadStats(path).then(() => drawStats(kind, id)).catch(error => {
     if (host.isConnected) host.innerHTML = `${statPeriodsHtml(kind, id)}${emptyState('chart', 'Статистика не загрузилась', `<button class="btn btn-ghost" data-action="stat-retry" data-kind="${kind}" data-id="${escapeHtml(id)}">${icon('refresh')} Ещё раз</button>`, error.message)}`;
   });
@@ -14470,20 +14529,32 @@ function openPostMenu(id) {
   const pid = escapeHtml(id);
   const handle = escapeHtml(project.handle);
   const topics = [[`cat:${project.category}`, categoryNames[project.category]], ...visibleTags(project).slice(0, 3).map(tag => [`tag:${tag.toLocaleLowerCase('ru')}`, `#${tag}`])].filter(([, label]) => label);
-  const rows = [
+  const watching = watchingList().includes(id);
+  const reposted = repostedList().includes(id);
+  // The everyday actions as tiles on top, then the feed, a note and the complaints, each in its own group.
+  const quick = online && !mine ? [
+    `<button data-action="copy-link" data-id="${pid}">${icon('link')}<span>Ссылка</span></button>`,
+    `<button class="${reposted ? 'on' : ''}" data-action="repost" data-id="${pid}" aria-pressed="${reposted}">${icon('repost')}<span>${reposted ? 'Убрать репост' : 'Репост'}</span></button>`,
+    `<a href="#/inbox/${encodeURIComponent(project.handle)}" data-action="close-modal">${icon('inbox')}<span>Написать</span></a>`,
+    `<button class="${watching ? 'on' : ''}" data-action="watch" data-id="${pid}" aria-pressed="${watching}">${icon('bell')}<span>${watching ? 'Не следить' : 'Следить'}</span></button>`
+  ] : [];
+  const feedRows = [
     mine ? '' : menuItem('not-interested', 'eyeOff', 'Не интересно', `data-id="${pid}"`),
     ...(mine ? [] : topics.map(([key, label]) => menuItem('pref-set', 'minus', `Меньше про ${escapeHtml(label)}`, `data-key="${escapeHtml(key)}" data-kind="less" data-id="${pid}"`))),
     mine ? '' : menuItem('pref-set', 'eyeOff', `Не показывать посты @${handle}`, `data-key="author:${handle}" data-kind="hidden" data-id="${pid}"`),
-    online && !mine ? menuItem('watch', 'bell', watchingList().includes(id) ? 'Не следить за обновлениями' : 'Следить за обновлениями', `data-id="${pid}"`) : '',
-    online && !mine ? `<a class="menu-item" role="menuitem" href="#/inbox/${encodeURIComponent(project.handle)}" data-action="close-modal">${icon('inbox')}<span>Написать автору</span></a>` : '',
-    online && !mine ? menuItem('repost', 'repost', repostedList().includes(id) ? 'Убрать репост' : 'Репост к себе', `data-id="${pid}"`) : '',
-    menuItem('copy-link', 'link', 'Скопировать ссылку', `data-id="${pid}"`),
-    menuItem('feed-prefs', 'gear', 'Настроить ленту'),
-    online && !mine && !(project.notes || []).some(note => note.mine) ? menuItem('note-add', 'pen', 'Добавить пометку', `data-id="${pid}"`) : '',
-    online && !mine ? menuItem('report', 'flag', 'Пожаловаться', `data-kind="project" data-id="${pid}"`, true) : '',
-    online && !mine ? menuItem('block', 'ban', blockedList().includes(project.handle) ? `Разблокировать @${handle}` : `Заблокировать @${handle}`, `data-handle="${handle}"`, true) : ''
+    menuItem('feed-prefs', 'gear', 'Настроить ленту')
   ].join('');
-  showDialog(`<div class="sheet-body menu-sheet"><div class="menu-head"><span class="menu-art">${scene(project, 0, 'still')}</span><span><b id="modal-title">${escapeHtml(project.title)}</b><small>@${handle}</small></span></div><div class="menu-list">${rows}</div></div>`, { kind: 'post-menu', id });
+  const groups = [
+    quick.length ? '' : menuItem('copy-link', 'link', 'Скопировать ссылку', `data-id="${pid}"`),
+    feedRows,
+    online && !mine && !(project.notes || []).some(note => note.mine) ? menuItem('note-add', 'pen', 'Добавить пометку', `data-id="${pid}"`) : '',
+    online && !mine ? menuItem('report', 'flag', 'Пожаловаться', `data-kind="project" data-id="${pid}"`, true) + menuItem('block', 'ban', blockedList().includes(project.handle) ? `Разблокировать @${handle}` : `Заблокировать @${handle}`, `data-handle="${handle}"`, true) : ''
+  ];
+  showDialog(`<div class="sheet-body menu-sheet"><div class="menu-head"><span class="menu-art">${scene(project, 0, 'still')}</span><span><b id="modal-title">${escapeHtml(project.title)}</b><small>@${handle}</small></span></div>${quick.length ? `<div class="menu-quick" style="--n:${quick.length}">${quick.join('')}</div>` : ''}<div class="menu-list">${menuGroups(groups)}</div></div>`, { kind: 'post-menu', id });
+}
+
+function menuGroups(groups) {
+  return groups.filter(Boolean).map(rows => `<div class="menu-group">${rows}</div>`).join('');
 }
 
 function openUserMenu(handle) {
@@ -14491,11 +14562,10 @@ function openUserMenu(handle) {
   if (!person) return;
   const safe = escapeHtml(handle);
   const blocked = blockedList().includes(handle);
-  const rows = [
+  const rows = menuGroups([
     menuItem('pref-set', 'eyeOff', feedPrefs().hidden.includes(`author:${handle}`) ? 'Снова показывать в ленте' : 'Не показывать в ленте', `data-key="author:${safe}" data-kind="${feedPrefs().hidden.includes(`author:${handle}`) ? '' : 'hidden'}"`),
-    menuItem('report', 'flag', 'Пожаловаться', `data-kind="user" data-handle="${safe}"`, true),
-    menuItem('block', 'ban', blocked ? 'Разблокировать' : 'Заблокировать', `data-handle="${safe}"`, true)
-  ].join('');
+    menuItem('report', 'flag', 'Пожаловаться', `data-kind="user" data-handle="${safe}"`, true) + menuItem('block', 'ban', blocked ? 'Разблокировать' : 'Заблокировать', `data-handle="${safe}"`, true)
+  ]);
   showDialog(`<div class="sheet-body menu-sheet"><div class="menu-head">${avatar(person, 'lg')}<span><b id="modal-title">${escapeHtml(person.name)}</b><small>@${safe}</small></span></div><div class="menu-list">${rows}</div></div>`, { kind: 'user-menu', id: handle });
 }
 
@@ -15529,6 +15599,7 @@ function rerenderComments(id) {
     zone.innerHTML = commentsInner(project);
     const count = zone.previousElementSibling?.matches?.('.sheet-sub') ? zone.previousElementSibling.querySelector('span') : null;
     if (count) count.textContent = commentCount(project);
+    slideBars(modal);
   } else if (dialogContext?.kind === 'project' && dialogContext.id === id) openProject(id);
   else if (dialogContext?.kind === 'comments' && dialogContext.id === id) openComments(id);
 }

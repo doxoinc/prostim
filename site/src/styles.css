@@ -6370,3 +6370,40 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .card-note .i { font-size: 14px; }
 .note-reason span { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding-top: 9px; padding-bottom: 9px; }
 .note-reason small { color: var(--muted); font-size: 12.5px; font-weight: 500; line-height: 1.35; }
+
+/* Sheets and switches, second pass: one place for ✕, grouped menus, marks that slide to the new pick */
+.tab-ghost { position: absolute; z-index: -1; display: block; pointer-events: none; }
+/* ✕ stands on the title's line, as far from the edge as the text is. */
+.modal-close:has(+ .sheet-body) { margin: 18px 24px -58px auto; }
+.sheet-body h2 { padding-right: 52px; }
+dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margin-top: 30px; margin-bottom: -70px; }
+@media (max-width: 760px) {
+  .modal-close:has(+ .sheet-body) { margin: 16px 18px -56px auto; }
+}
+/* Share targets: equal columns across the sheet, so both edges keep the same margin. */
+.share-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.share-action { width: auto; min-width: 0; }
+.share-action span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Post and author menus: everyday actions as tiles, the rest in groups like the comment menu. */
+.menu-head { padding-bottom: 4px; border-bottom: 0; }
+.menu-list { gap: 10px; padding-top: 14px; }
+.menu-quick { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.menu-quick > * { display: grid; justify-items: center; align-content: center; gap: 6px; min-width: 0; min-height: 72px; padding: 10px 4px; border-radius: 16px; background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 700; text-align: center; text-decoration: none; transition: background-color .15s; }
+.menu-quick > * span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.menu-quick .i { color: var(--muted); font-size: 22px; }
+.menu-quick > .on .i { color: var(--accent); }
+.menu-quick > :hover { background: var(--surface-3); }
+.menu-group { display: grid; padding: 4px; border-radius: 16px; background: var(--surface-2); }
+.menu-group .menu-item { min-height: 46px; padding: 0 12px; }
+.menu-group .menu-item:hover { background: var(--surface-3); }
+/* Spending: each section's rows in one card, like the last tasks. */
+.spend-rows, .usage-tasks { gap: 0; padding: 4px; border-radius: 16px; background: var(--surface-2); }
+.spend-row, .usage-task { padding: 10px 12px; border-radius: 12px; background: transparent; }
+:is(a.spend-row, .usage-task):hover { background: var(--surface-3); }
+/* Press: what can be tapped gives a little under the finger. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.icon-btn, button.chip, a.chip, .seg button, .comment-sort button, .st-periods button, .share-action, .share-person, .menu-item, .menu-quick > *, a.spend-row, .usage-task, .stat-btn, .ptabs a, .subnav a, .comment-more, .comment-actions button, .modal-close):active:not(:disabled) { scale: .96; }
+}
+/* Every card in the spending sheet starts its text on the same line: 16px in, the balance's border counted. */
+.spend-balance { padding: 15px; }
+.spend-kpi { padding: 12px 16px; }

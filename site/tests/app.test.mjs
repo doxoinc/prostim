@@ -1681,3 +1681,60 @@ test('ИИ-мир: home stays chosen in the bottom bar on a project; no folder p
   assert.match(hero, /class="ai-hero"/);
   assert.doesNotMatch(hero, /href="#\/ai\/editor"/, 'Safari and phones cannot pick a folder');
 });
+
+test('the post menu: everyday actions as tiles, then the feed, a note and complaints in their own groups', () => {
+  const app = createApp();
+  runInContext(`remote = { projects: [projectById('forest-light')], userMap: new Map() }; online = true; me = { handle: 'nika', name: 'Ника' };`, app.context);
+  runInContext(`openPostMenu('forest-light')`, app.context);
+  const menu = app.elements.get('#modal').innerHTML;
+  assert.match(menu, /class="menu-quick" style="--n:4">.*data-action="copy-link".*data-action="repost".*href="#\/inbox\/markv".*data-action="watch".*<\/div><div class="menu-list">/, 'four tiles above the list');
+  const groups = menu.split('class="menu-group"').slice(1);
+  assert.ok(groups.length >= 3, 'feed, note and complaints apart');
+  assert.match(groups[0], /data-action="not-interested".*data-action="feed-prefs"/, 'the feed group ends with its settings');
+  assert.match(groups.at(-1), /data-action="report".*data-action="block"/, 'complaints together, last');
+  runInContext(`online = false; me = null; remote = null;`, app.context);
+  runInContext(`openPostMenu('forest-light')`, app.context);
+  const offline = app.elements.get('#modal').innerHTML;
+  assert.doesNotMatch(offline, /menu-quick/, 'no tiles for one action');
+  assert.match(offline, /class="menu-group"><button class="menu-item " data-action="copy-link"/, 'the link opens the list');
+});
+
+test('a switch moves its mark to the new pick: the pill slides as a copy, the underline from the old place', () => {
+  const app = createApp();
+  const played = [];
+  const item = (left, on) => ({
+    classList: { contains: name => on && name === 'on' },
+    getBoundingClientRect: () => ({ left, top: 0, width: 60, height: 30 }),
+    animate(frames, options) { played.push({ who: left, frames, options }); return {}; },
+    querySelector: () => null
+  });
+  let items = [item(0, true), item(70, false)];
+  const bar = { querySelectorAll: () => items, getBoundingClientRect: () => ({ left: 0, top: 0 }), style: {}, querySelector: () => null, prepend() {} };
+  let underline = false;
+  app.context.getComputedStyle = (element, pseudo) => {
+    const on = element.classList?.contains('on');
+    if (pseudo) return { content: pseudo === '::after' && underline && on ? '""' : 'none' };
+    if (element === bar) return { position: 'static' };
+    return { flexGrow: '1', backgroundColor: on ? 'white' : 'gray', backgroundImage: 'none', boxShadow: 'none', borderRadius: '99px', color: on ? 'black' : 'white' };
+  };
+  app.context.document.createElement = () => ({ style: {}, setAttribute() {}, remove() {}, animate(frames, options) { played.push({ who: 'ghost', frames, options }); return {}; } });
+  app.context.slideBar = bar;
+  runInContext(`slideTabs(slideBar, 'test:seg:0')`, app.context);
+  assert.equal(played.length, 0, 'the first draw only remembers the pick');
+  items = [item(0, false), item(70, true)];
+  runInContext(`slideTabs(slideBar, 'test:seg:0')`, app.context);
+  const ghost = played.find(entry => entry.who === 'ghost');
+  assert.deepEqual([ghost.frames[0].left, ghost.frames.at(-1).left], ['0px', '70px'], 'the copy goes from the old pick to the new one');
+  assert.equal(bar.style.position, 'relative');
+  assert.ok(played.some(entry => entry.who === 70 && entry.frames[0].backgroundColor === 'transparent'), 'the real pill waits under the copy');
+
+  played.length = 0;
+  underline = true;
+  items = [item(0, true), item(70, false)];
+  runInContext(`slideTabs(slideBar, 'test:seg:0')`, app.context);
+  const line = played.find(entry => entry.options?.pseudoElement === '::after');
+  assert.equal(line.frames[0].transform, 'translateX(70px) scaleX(1.000)', 'the underline comes over from the right');
+
+  runInContext(`forgetBars('test')`, app.context);
+  assert.equal(runInContext(`tabsSeen.has('test:seg:0')`, app.context), false, 'a new sheet starts from what it shows');
+});
