@@ -224,7 +224,7 @@
 
 - `out/dotop-trailer-v4-ru.mp4` — для соцсетей;
 - `out/dotop-trailer-v4-ru-light.mp4` — для мессенджеров;
-- `out/dotop-trailer-v4-ru-phone.mp4` — меньше 30 МБ, чтобы отправить на телефон.
+- `out/dotop-trailer-v4-ru-phone.mp4` — около 28 МБ, чтобы отправить на телефон.
 
 | Время | Голос | Сцена | Заголовок |
 | --- | --- | --- | --- |

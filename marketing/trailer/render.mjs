@@ -73,9 +73,10 @@ console.log('video:', output);
 if (!from && to === DURATION) {
   execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-light.mp4`), '6'], { stdio: 'inherit' });
   console.log('light copy:', herePath(`out/${name}-light.mp4`));
-  // And one small enough to send to a phone (under 30 MB): 4.5 Mbit/s.
+  // And one small enough to send to a phone: about 28 MB whatever the length (3.1 Mbit/s for 67 s), at most 4.5.
   if (cut.phone) {
-    execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-phone.mp4`), '4.5'], { stdio: 'inherit' });
+    const rate = Math.min(4.5, 28 * 8 / DURATION - 0.2).toFixed(2);
+    execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-phone.mp4`), rate], { stdio: 'inherit' });
     console.log('phone copy:', herePath(`out/${name}-phone.mp4`));
   }
 }
