@@ -932,8 +932,15 @@ function slideTabs(bar, name, chosen = 'on') {
     const shift = Math.round(centre(items[from]) - centre(items[now]));
     play(items[now], [{ opacity: glow.opacity, transform: `translateX(${shift}px)` }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
   }
-  // And its icon jumps a little.
-  play(items[now].querySelector(':scope > .i, :scope > .lvl, :scope > .dock-avatar'), [{ transform: 'scale(.8)' }, { transform: 'scale(1.14)', offset: 0.55 }, { transform: 'none' }], { duration: 500 });
+  // Its icon jumps a little up to its size (the bottom bar's chosen one is bigger); the one before goes back down.
+  const mark = item => item.querySelector(':scope > .i, :scope > .lvl, :scope > .dock-avatar');
+  const [grown, plain] = [mark(items[now]), mark(items[from])];
+  if (grown) {
+    const size = style(grown).transform;
+    const scale = size === 'none' ? 1 : Number(new DOMMatrix(size).a) || 1;
+    play(grown, [{ transform: 'scale(.85)' }, { transform: `scale(${(scale * 1.12).toFixed(3)})`, offset: 0.55 }, { transform: size }], { duration: 500 });
+    if (plain && scale !== 1) play(plain, [{ transform: size }, { transform: style(plain).transform }]);
+  }
 }
 
 function placeServicesBar() {
