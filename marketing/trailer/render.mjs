@@ -9,10 +9,16 @@ import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, here, herePath } from './chrome.mjs';
-// CUT=2 renders the second cut: trailer2.html on timeline2.js → out/dotop-trailer-v2.mp4 with out/music-v2.wav.
-const CUT2 = process.env.CUT === '2';
-const { FPS, DURATION } = await import(CUT2 ? './timeline2.js' : './timeline.js');
-const name = CUT2 ? 'dotop-trailer-v2' : 'dotop-trailer';
+// CUT=2 renders the second cut: trailer2.html on timeline2.js → out/dotop-trailer-v2.mp4 with out/music-v2.wav;
+// CUT=3 the third: trailer3.html on timeline3.js → out/dotop-trailer-v3.mp4 with out/music-v3.wav.
+const CUTS = {
+  1: { timeline: './timeline.js', page: 'trailer.html', name: 'dotop-trailer', audio: 'out/music.wav', still: '' },
+  2: { timeline: './timeline2.js', page: 'trailer2.html', name: 'dotop-trailer-v2', audio: 'out/music-v2.wav', still: 'v2-' },
+  3: { timeline: './timeline3.js', page: 'trailer3.html', name: 'dotop-trailer-v3', audio: 'out/music-v3.wav', still: 'v3-' }
+};
+const cut = CUTS[process.env.CUT || '1'] || CUTS[1];
+const { FPS, DURATION } = await import(cut.timeline);
+const name = cut.name;
 
 const args = process.argv.slice(2);
 const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? args[at + 1] : null; };
@@ -26,14 +32,14 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
 page.on('pageerror', error => console.error('page error:', error.message));
 page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
-await page.goto(`${here(CUT2 ? 'trailer2.html' : 'trailer.html').href}?t=0`);
+await page.goto(`${here(cut.page).href}?t=0`);
 await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 const stage = await page.$('#stage');
 
 if (stills) {
   for (const t of stills) {
     await page.evaluate(time => window.renderAt(time), t);
-    await stage.screenshot({ path: herePath(`out/${CUT2 ? 'v2-' : ''}still-${t}.jpg`), type: 'jpeg', quality: 90 });
+    await stage.screenshot({ path: herePath(`out/${cut.still}still-${t}.jpg`), type: 'jpeg', quality: 90 });
     console.log('still', t);
   }
   await browser.close();
@@ -55,7 +61,7 @@ console.log('frames:', (await readdir(framesDir)).length, 'in', framesDir);
 // Encode: compile the Swift encoder once, then run it.
 const binary = join(tmpdir(), 'dotop-trailer-encode');
 if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(herePath('encode.swift')).mtimeMs) execFileSync('swiftc', ['-O', herePath('encode.swift'), '-o', binary], { stdio: 'inherit' });
-const audio = herePath(CUT2 ? 'out/music-v2.wav' : 'out/music.wav');
+const audio = herePath(cut.audio);
 const output = herePath(from || to !== DURATION ? `out/${name}-part.mp4` : `out/${name}.mp4`);
 execFileSync(binary, [framesDir, String(FPS), existsSync(audio) && !from ? audio : '-', output], { stdio: 'inherit' });
 console.log('video:', output);

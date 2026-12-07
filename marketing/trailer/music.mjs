@@ -3,13 +3,14 @@
 // Am–F–Dm–E (E major, for the pull back to A), a punchy kick over an 808 sub, a detuned «reese» bass, chord stabs,
 // a low pluck. Cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
 // CUT=2 sounds the second cut (timeline2.js) into out/music-v2.wav: no music at all, only the interface — keys,
-// taps, swipes, pops, whooshes and chimes on its cues.
+// taps, swipes, pops, whooshes and chimes on its cues. CUT=3 does the same for the third cut (timeline3.js) into
+// out/music-v3.wav, with the agent's own two-note chime of the site (agentChime in site/src/app.js).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { herePath } from './chrome.mjs';
-const CUT2 = process.env.CUT === '2';
-const timeline = await import(CUT2 ? './timeline2.js' : './timeline.js');
+const CUT = process.env.CUT || '1';
+const timeline = await import({ 2: './timeline2.js', 3: './timeline3.js' }[CUT] || './timeline.js');
 const { T, cues, DURATION, BPM } = timeline;
-const uiOnly = CUT2;
+const uiOnly = CUT === '2' || CUT === '3';
 
 const SR = 48000;
 const N = Math.round(SR * DURATION);
@@ -228,6 +229,8 @@ for (const cue of cues) {
   else if (cue.kind === 'pop') tone(cue.t, 0.18, 950, 420, { gain: 0.16, decay: 0.07, pan: 0.1, send: 0.2 });
   else if (cue.kind === 'flip') { sweepNoise(cue.t, 0.45, { from: 400, peak: 3800, gain: 0.2, pan: [-0.5, 0.5] }); tone(cue.t, 0.45, 260, 900, { gain: 0.05, decay: 0.3, send: 0.4, shape: 'tri' }); }
   else if (cue.kind === 'notice') [0, 0.11, 0.22].forEach((offset, index) => tone(cue.t + offset, 0.6, midi([84, 88, 91][index]), midi([84, 88, 91][index]), { gain: 0.06, decay: 0.22, send: 0.45, pan: 0.2 }));
+  // The agent's chime when a task is done: two soft sine notes, A5 and E6, as the site plays it.
+  else if (cue.kind === 'chime') [[880, 0], [1318.5, 0.11]].forEach(([frequency, offset]) => tone(cue.t + offset, 0.55, frequency, frequency, { gain: 0.11, decay: 0.16, send: 0.35, shape: 'sine' }));
   else if (cue.kind === 'ding') { tone(cue.t, 0.9, midi(88), midi(88), { gain: 0.07, decay: 0.35, send: 0.5 }); tone(cue.t + 0.06, 0.9, midi(93), midi(93), { gain: 0.06, decay: 0.35, send: 0.5 }); }
 }
 
@@ -333,6 +336,6 @@ for (let index = 0; index < N; index += 1) {
   data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, R[index] * gain)) * 32767), 46 + index * 4);
 }
 await mkdir(herePath('out/'), { recursive: true });
-const musicFile = CUT2 ? 'out/music-v2.wav' : 'out/music.wav';
+const musicFile = { 2: 'out/music-v2.wav', 3: 'out/music-v3.wav' }[CUT] || 'out/music.wav';
 await writeFile(herePath(musicFile), data);
 console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2));
