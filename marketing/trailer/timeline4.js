@@ -82,26 +82,26 @@ export const DURATION = T.end;
 export const TYPING = 1.3;
 export const SCAN = 1.6;            // how long the first wave takes down the part of the list on screen
 
-// The narrator's lines, in the style of a short ad: when each starts and how long it may last (voice4.mjs fits the
-// voice into that). Only over what the phone shows — from the feed to the loop; the intro and the logo at the end have
-// no voice. No subtitles: the narrator is only heard.
+// The narrator's lines, played up like a short ad (reels): when each starts and how long it may last (voice4.mjs fits
+// the voice into that). Only over what the phone shows — from the feed to the loop; the intro and the logo at the end
+// have no voice. `tone` is how he says it: an audio tag for ElevenLabs v3, never spoken and never in the subtitles.
 export const VOICE = [
-  { id: 'v01', at: 8.1, max: 3.3 },      // the feed
-  { id: 'v02', at: 11.7, max: 3.3 },     // the grid and the quick run
-  { id: 'v03', at: 15.1, max: 3.3 },     // the post, the comment typed
-  { id: 'v04', at: 20.6, max: 3.1 },     // the comment in focus, bugs to the AI agent
-  { id: 'v05', at: 25.6, max: 3.0 },     // ИИ-мир, «Разобрать»
-  { id: 'v06', at: 28.8, max: 2.4 },     // the sort
-  { id: 'v07', at: 31.5, max: 3.6 },     // Linux in Safari, Claude Code
-  { id: 'v08', at: 36.0, max: 3.3 },     // the fix panels
-  { id: 'v09', at: 39.7, max: 2.0 },     // the home screen
-  { id: 'v10', at: 41.9, max: 2.8 },     // «Фото», the mini window
-  { id: 'v11', at: 45.05, max: 0.9 },    // the chime
-  { id: 'v12', at: 47.7, max: 2.5 },     // publish
-  { id: 'v13', at: 50.4, max: 2.4 },     // the player's notification
-  { id: 'v14', at: 53.0, max: 3.7 },     // the loop
-  { id: 'v15', at: 57.2, max: 2.4 },
-  { id: 'v16', at: 59.6, max: 2.2 }      // ends before the logo at 62
+  { id: 'v01', at: 7.9, max: 3.3, tone: 'excited' },        // the feed
+  { id: 'v02', at: 11.4, max: 3.6, tone: 'enthusiastic' },  // the grid and the quick run
+  { id: 'v03', at: 15.1, max: 3.0, tone: 'playful' },       // the post, the comment typed
+  { id: 'v04', at: 20.4, max: 3.3, tone: 'excited' },       // the comment in focus, bugs to the AI agent
+  { id: 'v05', at: 25.5, max: 2.8, tone: 'amazed' },        // ИИ-мир, «Разобрать»
+  { id: 'v06', at: 28.6, max: 2.5, tone: 'confident' },     // the sort
+  { id: 'v07', at: 31.3, max: 4.6, tone: 'amazed' },        // Linux in Safari, Claude Code
+  { id: 'v08', at: 36.0, max: 3.3, tone: 'excited' },       // the fix panels
+  { id: 'v09', at: 39.6, max: 2.5, tone: 'playful' },       // the home screen, the mini window
+  { id: 'v10', at: 42.2, max: 2.7, tone: 'confident' },     // «Фото», the window over it
+  { id: 'v11', at: 45.0, max: 0.9, tone: 'excited' },       // the chime
+  { id: 'v12', at: 47.7, max: 2.4, tone: 'confident' },     // publish
+  { id: 'v13', at: 50.3, max: 2.6, tone: 'excited' },       // the player's reward
+  { id: 'v14', at: 53.0, max: 4.0, tone: 'energetic' },     // the loop
+  { id: 'v15', at: 57.2, max: 2.4, tone: 'inspired' },
+  { id: 'v16', at: 59.4, max: 2.4, tone: 'excited' }        // ends before the logo at 62
 ];
 
 const COMMENT = { ru: 'Нашла баг: экспорт обрезает тень, если она снизу', en: 'Found a bug: export cuts off the shadow at the bottom' };
@@ -112,26 +112,26 @@ export const TEXT = {
   ru: {
     lang: 'ru',
     voice: {
-      v01: 'А вы знали, что проект можно вести с телефона?',
-      v02: 'Это dotop — лента игр, сайтов и инструментов.',
-      v03: 'Нашёл баг? Просто напиши под постом.',
-      v04: 'И отзыв сразу летит к ИИ-агенту автора.',
-      v05: 'Одно касание — и ИИ разбирает все отзывы.',
-      v06: 'Шум — в сторону, баги — в работу.',
-      v07: 'Настоящий Claude Code в Linux — прямо в Safari.',
-      v08: 'И он чинит баги в коде — один за другим.',
-      v09: 'А ты пока занят своим.',
-      v10: 'Мини-окно покажет, как идёт работа.',
+      v01: 'Лента подстраивается под тебя — как в ТикТоке!',
+      v02: 'Игры, сайты, инструменты — всё, что тебе нравится!',
+      v03: 'Нашёл баг? Пиши прямо под постом!',
+      v04: 'А автор сразу перебрасывает его ИИ-агенту!',
+      v05: 'ИИ разбирает отзывы за секунды!',
+      v06: 'Шум — долой, баги — в работу!',
+      v07: 'Claude Code и Codex — целиком на телефоне: в Safari, на ядре Linux!',
+      v08: 'Компьютер в кармане — и он сам чинит баги!',
+      v09: 'Сверни в окошко — и занимайся своим!',
+      v10: 'Следи за работой из окна — или внутри!',
       v11: 'Готово!',
-      v12: 'Одно касание — и обновление в ленте.',
-      v13: 'А игрок получает искры за отзыв!',
-      v14: 'Лента, отзыв, ИИ, обновление — и снова по кругу.',
-      v15: 'Каждый круг — проект лучше.',
-      v16: 'И всё это — с одного телефона.'
+      v12: 'Публикуешь обновление в один тап —',
+      v13: 'а кто помог — получает награду!',
+      v14: 'Лента, отзыв, ИИ, обновление — и снова по кругу!',
+      v15: 'Каждый круг — проект лучше!',
+      v16: 'Твой телефон заиграл новыми красками!'
     },
     say: {
-      v02: 'Это дотóп — лента игр, сайтов и инструментов.',
-      v07: 'Настоящий Клод Код в Линуксе — прямо в Сафари.'
+      v01: 'Лента подстраивается под тебя — как в Тик-Токе!',
+      v07: 'Клод Код и Кодекс — целиком на телефоне: в Сафари, на ядре Линукс!'
     },
     calls: [['выложи', 'проект'], ['услышь', 'отзывы'], ['почини', 'баги']],
     finalWord: ['с телефона', '.'],
@@ -201,26 +201,24 @@ export const TEXT = {
   en: {
     lang: 'en',
     voice: {
-      v01: 'Did you know your phone can run a whole project?',
-      v02: 'This is dotop — a feed of games, sites and tools.',
-      v03: 'Found a bug? Just write it under the post.',
-      v04: 'And it flies straight to the author’s AI agent.',
-      v05: 'One tap, and AI sorts every review.',
-      v06: 'Noise out — bugs to work.',
-      v07: 'Real Claude Code, in Linux, right inside Safari.',
-      v08: 'It fixes the bugs in your code, one by one.',
-      v09: 'Meanwhile, you do your thing.',
-      v10: 'The mini window shows how it’s going.',
+      v01: 'This feed learns what you love — just like TikTok!',
+      v02: 'Games, sites, tools — all picked for you!',
+      v03: 'Found a bug? Drop it right under the post!',
+      v04: 'And the author sends it straight to an AI agent!',
+      v05: 'AI sorts the reviews in seconds!',
+      v06: 'Noise out — bugs to work!',
+      v07: 'Full Claude Code and Codex — right in Safari, on a Linux kernel!',
+      v08: 'A computer in your pocket — fixing bugs on its own!',
+      v09: 'Shrink it to a window, do your thing!',
+      v10: 'Watch it work — from the window or inside!',
       v11: 'Done!',
-      v12: 'One tap, and the update is in the feed.',
-      v13: 'And the player earns sparks!',
-      v14: 'Feed, feedback, AI, update — and around again.',
-      v15: 'Every loop, a better project.',
-      v16: 'All from one phone.'
+      v12: 'Ship the update in one tap —',
+      v13: 'and everyone who helped gets rewarded!',
+      v14: 'Feed, feedback, AI, update — and around again!',
+      v15: 'Every loop, a better project!',
+      v16: 'Your phone just leveled up!'
     },
-    say: {
-      v02: 'This is do-top — a feed of games, sites and tools.'
-    },
+    say: {},
     calls: [['post', 'project'], ['hear', 'feedback'], ['fix', 'bugs']],
     finalWord: ['from your phone', '.'],
     reading: ['do', 'top', 'app'],
