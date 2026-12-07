@@ -1,9 +1,8 @@
 <!doctype html>
-<!-- The fourth dotop trailer, 1080×1920, 67.6 s, in Russian or English (?lang=ru|en), with a male narrator and
-     subtitles under the captions; besides his voice only the sounds of the interface. Everything is a function of
+<!-- The fourth dotop trailer, 1080×1920, 67.6 s, in Russian or English (?lang=ru|en), with a male narrator
+     (music.mjs mixes him in, no subtitles); besides his voice only the sounds of the interface. Everything is a function of
      time: renderAt(t) puts every layer where it is at second t, so render.mjs (CUT=4, LANG4) steps through it frame by
-     frame. Footage comes from shots4/<lang>/ (seed4.mjs, capture4.mjs), the clock and the words from timeline4.js, the
-     length of each spoken line from out/vo-<lang>.json (voice4.mjs) when it is there.
+     frame. Footage comes from shots4/<lang>/ (seed4.mjs, capture4.mjs), the clock and the words from timeline4.js.
      The whole loop, stage by stage, numbered on screen: the feed — cards, a pinch into the grid and a quick run down
      it to «Кадр»; a player writes the bug she found, the view goes down to her field and back up to her comment, which
      comes close and stays in focus while the phone blurs: bugs go straight to the author's AI agent; the phone turns
@@ -82,7 +81,7 @@
   #mtile { position: absolute; left: 0; top: 0; display: grid; place-items: center; background: var(--ink); box-shadow: 0 40px 120px rgba(0,0,0,.6); visibility: hidden; }
   #mtile svg { width: 148px; height: 148px; color: #0b0b0c; }
 
-  /* Captions above the phone, the narrator's words under them */
+  /* Captions above the phone */
   .cap { position: absolute; left: 70px; right: 70px; top: 96px; text-align: center; }
   .kicker { display: flex; align-items: center; justify-content: center; gap: 16px; height: 44px; font-size: 30px; font-weight: 800; letter-spacing: .2em; }
   .kicker .line { width: 0; height: 4px; border-radius: 2px; background: currentColor; }
@@ -91,8 +90,6 @@
   .title .w { display: inline-block; white-space: nowrap; margin: 0 .11em; }
   .title .swoosh { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
   #capScrim { position: absolute; left: 0; right: 0; top: 0; height: 500px; background: linear-gradient(180deg, rgba(6, 4, 13, .96) 0%, rgba(6, 4, 13, .96) 82%, rgba(6, 4, 13, 0) 100%); opacity: 0; }
-  #subs { position: absolute; left: 50px; right: 50px; top: 342px; height: 0; }
-  #subs .line { position: absolute; left: 50%; top: 0; width: max-content; max-width: 940px; padding: 10px 26px 12px; box-sizing: border-box; border-radius: 20px; background: rgba(6, 5, 10, .6); box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 37px; font-weight: 650; line-height: 1.26; letter-spacing: -.01em; text-align: center; color: #fff; opacity: 0; visibility: hidden; }
 
   /* The phone */
   #phone { position: absolute; left: 202px; top: 472px; width: 676px; height: 1421px; border-radius: 112px; background: linear-gradient(145deg, #2b2d31, #111214 40%, #1b1c1f); box-shadow: 0 50px 140px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.08); transform-origin: 50% 50%; opacity: 0; }
@@ -323,7 +320,6 @@
   <div class="layer" id="wipe"></div>
   <div id="grain"></div>
   <div class="layer" id="vignette"></div>
-  <div id="subs"></div>
   <div class="layer" id="flash"></div>
 </div>
 
@@ -334,7 +330,7 @@
 </svg>
 
 <script type="module">
-import { T, DURATION, FPS, TYPING, SCAN, VOICE, TEXT } from './timeline4.js';
+import { T, DURATION, FPS, TYPING, SCAN, TEXT } from './timeline4.js';
 import { icon, logoMark } from '../../site/src/icons.js';
 
 const params = new URLSearchParams(location.search);
@@ -343,9 +339,6 @@ const X = TEXT[LANG];
 const DIR = `./shots4/${LANG}/`;
 document.documentElement.lang = LANG;
 const R = (await (await fetch(`${DIR}capture.json`)).json()).rects;
-// How long the narrator takes for each line (voice4.mjs); until it has spoken, the longest each line may last.
-let spoken = {};
-try { spoken = (await (await fetch(`./out/vo-${LANG}.json`)).json()).lines || {}; } catch {}
 
 const K = 640 / 390;                 // app points → screen pixels
 const CARD = R.feed.feed.h * K;      // one feed card, the tab bar below it
@@ -545,15 +538,6 @@ for (const caption of captions) {
   caption.node = node;
   $('#caps').append(node);
 }
-// The intro's typed calls and the end's logo say these lines themselves; every other line is a subtitle.
-const silent = new Set(['v01', 'v02', 'v03', 'v04']);
-const subtitles = VOICE.filter(line => !silent.has(line.id)).map(line => {
-  const node = el('div', 'line');
-  node.textContent = X.voice[line.id];
-  $('#subs').append(node);
-  const length = Math.min(line.max, Number(spoken[line.id]) || line.max);
-  return { node, at: line.at - 0.05, until: line.at + length + 0.3 };
-});
 
 /* Phone content */
 const screen = $('#screen');
@@ -776,7 +760,6 @@ await new Promise(resolve => { const probe = new Image(); probe.onload = probe.o
 await document.fonts.load('900 80px Inter');
 await document.fonts.load('900 196px Inter');
 await document.fonts.load('700 40px Inter');
-await document.fonts.load('650 37px Inter');
 await document.fonts.load('400 26px Inter');
 await document.fonts.load('800 100px "JetBrains Mono"');
 await document.fonts.load('500 30px "JetBrains Mono"');
@@ -857,7 +840,6 @@ for (const caption of captions) {
   title.append(svg);
   caption.swoosh = svg.querySelector('path');
 }
-subtitles.forEach(sub => { sub.w = sub.node.offsetWidth; });
 
 // The lockup at one moment: where the mark is and how big, how much of the tile, the arch and the dot, which letters are up.
 function lockupAt(node, state) {
@@ -1613,15 +1595,6 @@ function renderAt(t) {
       dash(caption.swoosh, ease.in3(seg(t, caption.until - 0.05, caption.until + 0.2)), ease.inOut3(seg(t, drawAt, drawAt + 0.45)));
     }
   }
-  // Subtitles: the narrator's line while he says it
-  subtitles.forEach(sub => {
-    const on = t >= sub.at && t < sub.until;
-    sub.node.style.visibility = on ? 'visible' : 'hidden';
-    if (!on) return;
-    const p = ease.out3(seg(t, sub.at, sub.at + 0.18));
-    const q = seg(t, sub.until - 0.2, sub.until);
-    set(sub.node, { opacity: (p * (1 - q)).toFixed(3), transform: `translate(-50%, ${((1 - p) * 10).toFixed(1)}px)` });
-  });
 
   /* The end: the screens gather into the tile, the arch draws itself on it, the dot, «dotop», the three parts, the call */
   {

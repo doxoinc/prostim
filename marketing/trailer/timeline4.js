@@ -82,25 +82,26 @@ export const DURATION = T.end;
 export const TYPING = 1.3;
 export const SCAN = 1.6;            // how long the first wave takes down the part of the list on screen
 
-// The narrator's lines: when each starts and how long it may last (voice4.mjs fits the voice into that).
-// Subtitles show the same words.
+// The narrator's lines, in the style of a short ad: when each starts and how long it may last (voice4.mjs fits the
+// voice into that). Only over what the phone shows — from the feed to the loop; the intro and the logo at the end have
+// no voice. No subtitles: the narrator is only heard.
 export const VOICE = [
-  { id: 'v01', at: T.words[0], max: 0.9 },
-  { id: 'v02', at: T.words[1], max: 0.9 },
-  { id: 'v03', at: T.words[2], max: 0.9 },
-  { id: 'v04', at: T.words[3], max: 1.3 },
-  { id: 'v05', at: 8.2, max: 3.0 },
-  { id: 'v06', at: 11.45, max: 2.95 },
-  { id: 'v07', at: 15.15, max: 3.4 },
-  { id: 'v08', at: 20.7, max: 3.0 },
-  { id: 'v09', at: 25.9, max: 3.9 },
-  { id: 'v10', at: 31.35, max: 4.3 },
-  { id: 'v11', at: 35.95, max: 3.1 },
-  { id: 'v12', at: 39.6, max: 4.7 },
-  { id: 'v13', at: 45.0, max: 0.8 },
-  { id: 'v14', at: 47.35, max: 4.6 },
-  { id: 'v15', at: 52.7, max: 5.3 },
-  { id: 'v16', at: 63.0, max: 2.5 }
+  { id: 'v01', at: 8.1, max: 3.3 },      // the feed
+  { id: 'v02', at: 11.7, max: 3.3 },     // the grid and the quick run
+  { id: 'v03', at: 15.1, max: 3.3 },     // the post, the comment typed
+  { id: 'v04', at: 20.6, max: 3.1 },     // the comment in focus, bugs to the AI agent
+  { id: 'v05', at: 25.6, max: 3.0 },     // ИИ-мир, «Разобрать»
+  { id: 'v06', at: 28.8, max: 2.4 },     // the sort
+  { id: 'v07', at: 31.5, max: 3.6 },     // Linux in Safari, Claude Code
+  { id: 'v08', at: 36.0, max: 3.3 },     // the fix panels
+  { id: 'v09', at: 39.7, max: 2.0 },     // the home screen
+  { id: 'v10', at: 41.9, max: 2.8 },     // «Фото», the mini window
+  { id: 'v11', at: 45.05, max: 0.9 },    // the chime
+  { id: 'v12', at: 47.7, max: 2.5 },     // publish
+  { id: 'v13', at: 50.4, max: 2.4 },     // the player's notification
+  { id: 'v14', at: 53.0, max: 3.7 },     // the loop
+  { id: 'v15', at: 57.2, max: 2.4 },
+  { id: 'v16', at: 59.6, max: 2.2 }      // ends before the logo at 62
 ];
 
 const COMMENT = { ru: 'Нашла баг: экспорт обрезает тень, если она снизу', en: 'Found a bug: export cuts off the shadow at the bottom' };
@@ -111,24 +112,26 @@ export const TEXT = {
   ru: {
     lang: 'ru',
     voice: {
-      v01: 'Выложи проект.', v02: 'Услышь отзывы.', v03: 'Почини баги', v04: '— прямо с телефона.',
-      v05: 'dotop — лента игр, сайтов и инструментов.',
-      v06: 'Сведи пальцы — и вся лента на ладони.',
-      v07: 'Игрок нашёл баг — и пишет прямо под постом.',
-      v08: 'Отзыв сразу уходит ИИ-агенту автора.',
-      v09: 'ИИ разбирает отзывы: шум — в сторону, баги — в работу.',
-      v10: 'Работает настоящий Claude Code или Codex — в Linux, прямо в Safari.',
-      v11: 'Агент чинит баги в коде — один за другим.',
-      v12: 'А ты занят своим — мини-окно покажет, как идёт работа.',
-      v13: 'Готово.',
-      v14: 'Одно касание — обновление в ленте. А игрок получает искры за отзыв.',
-      v15: 'Лента, отзыв, ИИ, обновление — и снова по кругу. Каждый круг — проект лучше.',
-      v16: 'dotop. Твой телефон — твой компьютер.'
+      v01: 'А вы знали, что проект можно вести с телефона?',
+      v02: 'Это dotop — лента игр, сайтов и инструментов.',
+      v03: 'Нашёл баг? Просто напиши под постом.',
+      v04: 'И отзыв сразу летит к ИИ-агенту автора.',
+      v05: 'Одно касание — и ИИ разбирает все отзывы.',
+      v06: 'Шум — в сторону, баги — в работу.',
+      v07: 'Настоящий Claude Code в Linux — прямо в Safari.',
+      v08: 'И он чинит баги в коде — один за другим.',
+      v09: 'А ты пока занят своим.',
+      v10: 'Мини-окно покажет, как идёт работа.',
+      v11: 'Готово!',
+      v12: 'Одно касание — и обновление в ленте.',
+      v13: 'А игрок получает искры за отзыв!',
+      v14: 'Лента, отзыв, ИИ, обновление — и снова по кругу.',
+      v15: 'Каждый круг — проект лучше.',
+      v16: 'И всё это — с одного телефона.'
     },
     say: {
-      v05: 'Дотóп — лента игр, сайтов и инструментов.',
-      v10: 'Работает настоящий Клод Код или Кодекс — в Линуксе, прямо в Сафари.',
-      v16: 'Дотóп. Твой телефон — твой компьютер.'
+      v02: 'Это дотóп — лента игр, сайтов и инструментов.',
+      v07: 'Настоящий Клод Код в Линуксе — прямо в Сафари.'
     },
     calls: [['выложи', 'проект'], ['услышь', 'отзывы'], ['почини', 'баги']],
     finalWord: ['с телефона', '.'],
@@ -198,23 +201,25 @@ export const TEXT = {
   en: {
     lang: 'en',
     voice: {
-      v01: 'Post your project.', v02: 'Hear the feedback.', v03: 'Fix the bugs', v04: '— right from your phone.',
-      v05: 'dotop is a feed of games, sites and tools.',
-      v06: 'Pinch, and the whole feed fits in your hand.',
-      v07: 'A player finds a bug and writes it right under the post.',
-      v08: 'Bug reports go straight to the author’s AI agent.',
-      v09: 'AI sorts the feedback: noise out, bugs to work.',
-      v10: 'Real Claude Code or Codex runs in Linux, right inside Safari.',
-      v11: 'The agent fixes the bugs in your code, one by one.',
-      v12: 'Meanwhile, do your own thing — the mini window shows the progress.',
-      v13: 'Done.',
-      v14: 'One tap, and the update is in the feed. The player earns sparks for the report.',
-      v15: 'Feed, feedback, AI, update — and around again. Every loop, a better project.',
-      v16: 'dotop. Your phone is your computer.'
+      v01: 'Did you know your phone can run a whole project?',
+      v02: 'This is dotop — a feed of games, sites and tools.',
+      v03: 'Found a bug? Just write it under the post.',
+      v04: 'And it flies straight to the author’s AI agent.',
+      v05: 'One tap, and AI sorts every review.',
+      v06: 'Noise out — bugs to work.',
+      v07: 'Real Claude Code, in Linux, right inside Safari.',
+      v08: 'It fixes the bugs in your code, one by one.',
+      v09: 'Meanwhile, you do your thing.',
+      v10: 'The mini window shows how it’s going.',
+      v11: 'Done!',
+      v12: 'One tap, and the update is in the feed.',
+      v13: 'And the player earns sparks!',
+      v14: 'Feed, feedback, AI, update — and around again.',
+      v15: 'Every loop, a better project.',
+      v16: 'All from one phone.'
     },
     say: {
-      v05: 'dot-top is a feed of games, sites and tools.',
-      v16: 'dot-top. Your phone is your computer.'
+      v02: 'This is do-top — a feed of games, sites and tools.'
     },
     calls: [['post', 'project'], ['hear', 'feedback'], ['fix', 'bugs']],
     finalWord: ['from your phone', '.'],

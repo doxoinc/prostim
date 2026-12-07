@@ -5,8 +5,9 @@
 // CUT=2 sounds the second cut (timeline2.js) into out/music-v2.wav: no music at all, only the interface — keys,
 // taps, swipes, pops, whooshes and chimes on its cues. CUT=3 does the same for the third cut (timeline3.js) into
 // out/music-v3.wav, with the agent's own two-note chime of the site (agentChime in site/src/app.js). CUT=4 sounds the
-// fourth cut (timeline4.js) in the language LANG4 into out/music-v4-ru.wav: the same interface, and over it the
-// narrator from voice4.mjs (out/vo-<lang>.json, out/vo/<lang>/*.wav), the interface ducking under his voice.
+// fourth cut (timeline4.js) in the language LANG4 into out/music-v4-ru.wav: the same interface alone, and the
+// narrator from voice4.mjs (out/vo-<lang>.json, out/vo/<lang>/*.wav) on his own track, out/voice-v4-ru.wav, to be
+// laid over the video in an editor. NARRATOR=1 mixes him into music-v4 instead, the interface ducking under him.
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { herePath } from './chrome.mjs';
@@ -315,7 +316,8 @@ for (let index = 0; index < N; index += 1) {
 // The narrator (CUT=4): every line where it starts in the picture; the interface goes down to 40 % under him, with
 // a quick attack and a slower release, so the clicks between his lines come back.
 const voice = new Float32Array(N), under = new Float32Array(N).fill(1);
-let voicePeak = 0;
+let voicePeak = 0, voiceSquares = 0, voiceCount = 0;
+const NARRATOR = process.env.NARRATOR === '1';
 if (CUT === '4' && existsSync(herePath(`out/vo-${LANG4}.json`))) {
   const { lines } = JSON.parse(await readFile(herePath(`out/vo-${LANG4}.json`), 'utf8'));
   for (const line of timeline.VOICE) {
@@ -331,6 +333,7 @@ if (CUT === '4' && existsSync(herePath(`out/vo-${LANG4}.json`))) {
     level = on > level ? on + (level - on) * attack : on + (level - on) * release;
     under[index] = 1 - 0.6 * Math.min(1, level * 1.6);
     voicePeak = Math.max(voicePeak, Math.abs(voice[index]));
+    if (Math.abs(voice[index]) > 0.01) { voiceSquares += voice[index] * voice[index]; voiceCount += 1; }
   }
 }
 let peak = 0;
@@ -349,13 +352,15 @@ for (let index = 0; index < N; index += 1) {
   peak = Math.max(peak, Math.abs(L[index]), Math.abs(R[index]));
 }
 const gain = (uiOnly ? 0.71 : 0.89) / peak; // about −3 dBFS for the interface alone, −1 dBFS for the score
-// With the narrator: his voice at −2 dBFS in the middle, the interface at −9 dBFS, ducked under him.
-if (voicePeak > 0) {
-  const voiceGain = 0.8 / voicePeak, uiGain = 0.36 / peak;
+// With the narrator: his voice in the middle, loud as in a short ad (about −16 dBFS while he speaks), his rare peaks
+// rounded off by a soft limiter; the interface at −9 dBFS, ducked under him.
+const limit = value => { const size = Math.abs(value); return size < 0.6 ? value : Math.sign(value) * (0.6 + 0.35 * Math.tanh((size - 0.6) / 0.35)); };
+if (NARRATOR && voicePeak > 0) {
+  const voiceGain = 0.16 / Math.sqrt(voiceSquares / voiceCount), uiGain = 0.36 / peak;
   for (let index = 0; index < N; index += 1) {
     const t = index / SR;
     const fade = t > T.fade + 0.2 ? Math.pow(Math.max(0, 1 - (t - T.fade - 0.2) / (DURATION - T.fade - 0.2)), 1.6) : 1;
-    const spoken = voice[index] * voiceGain * fade;
+    const spoken = limit(voice[index] * voiceGain) * fade;
     L[index] = (L[index] * uiGain * under[index] + spoken) / gain;
     R[index] = (R[index] * uiGain * under[index] + spoken) / gain;
   }
@@ -374,4 +379,16 @@ for (let index = 0; index < N; index += 1) {
 await mkdir(herePath('out/'), { recursive: true });
 const musicFile = { 2: 'out/music-v2.wav', 3: 'out/music-v3.wav', 4: `out/music-v4-${LANG4}.wav` }[CUT] || 'out/music.wav';
 await writeFile(herePath(musicFile), data);
-console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2), voicePeak ? 'with the narrator' : '');
+// The narrator alone, on the same clock as the video, ready to lay over it in an editor: out/voice-v4-ru.wav (mono,
+// about −16 dBFS while he speaks, the same level and limiter as the NARRATOR=1 mix).
+if (voicePeak > 0) {
+  const alone = Buffer.alloc(44 + N * 2);
+  alone.write('RIFF', 0); alone.writeUInt32LE(36 + N * 2, 4); alone.write('WAVE', 8);
+  alone.write('fmt ', 12); alone.writeUInt32LE(16, 16); alone.writeUInt16LE(1, 20); alone.writeUInt16LE(1, 22);
+  alone.writeUInt32LE(SR, 24); alone.writeUInt32LE(SR * 2, 28); alone.writeUInt16LE(2, 32); alone.writeUInt16LE(16, 34);
+  alone.write('data', 36); alone.writeUInt32LE(N * 2, 40);
+  for (let index = 0; index < N; index += 1) alone.writeInt16LE(Math.round(Math.max(-1, Math.min(1, limit(voice[index] * 0.16 / Math.sqrt(voiceSquares / voiceCount)))) * 32767), 44 + index * 2);
+  await writeFile(herePath(`out/voice-v4-${LANG4}.wav`), alone);
+  console.log('voice alone:', `out/voice-v4-${LANG4}.wav`);
+}
+console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2), NARRATOR && voicePeak ? 'with the narrator' : '');

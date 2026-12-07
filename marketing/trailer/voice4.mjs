@@ -4,9 +4,11 @@
 // The API key is read from the macOS Keychain, never from a file or the command line:
 //   security add-generic-password -a "$USER" -s dotop-elevenlabs -w        (asks for the key)
 // Writes out/vo/<lang>/<id>.wav (48 kHz mono, silence trimmed) and out/vo-<lang>.json { lang, voice, lines: { id: s } },
-// which music.mjs mixes over the interface's sounds and trailer4.html uses to time the subtitles. Lines already made
-// with the same words, voice and speed are kept (out/vo/<lang>/<id>.json), so a rerun costs nothing.
-// VOICE_ID picks another voice (default: Brian, a deep, calm narrator from the ElevenLabs library).
+// which music.mjs lays on its own track (out/voice-v4-<lang>.wav), and out/dotop-trailer-v4-<lang>.srt, the same
+// words as subtitles on the same seconds, for an editor. Lines already made with the same words and voice are kept
+// (out/vo/<lang>/<id>.json), so a rerun costs nothing.
+// VOICE_ID picks another voice (default: Brian, a deep, calm narrator from the ElevenLabs library). FORCE=1 records
+// every line again (after moving to a paid plan, say: ElevenLabs gives commercial rights only to audio made on one).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -79,7 +81,7 @@ for (const lang of langs) {
     const metaFile = `${dir}${line.id}.json`, wavFile = `${dir}${line.id}.wav`;
     const meta = existsSync(metaFile) ? JSON.parse(await readFile(metaFile, 'utf8')) : null;
     const hash = createHash('sha1').update(JSON.stringify([text, VOICE_ID, MODEL, line.max])).digest('hex').slice(0, 12);
-    if (meta && meta.hash === hash && existsSync(wavFile)) { lines[line.id] = meta.seconds; console.log(lang, line.id, 'kept', meta.seconds.toFixed(2), 's'); continue; }
+    if (!process.env.FORCE && meta && meta.hash === hash && existsSync(wavFile)) { lines[line.id] = meta.seconds; console.log(lang, line.id, 'kept', meta.seconds.toFixed(2), 's'); continue; }
     // First at a natural pace; if it runs past its time, again a little faster (ElevenLabs allows up to 1.2×).
     let speed = 1, samples = await decode(await speak(text, speed, context), `${dir}${line.id}.tmp`);
     for (let attempt = 0; attempt < 2 && samples.length / SR > line.max; attempt += 1) {
@@ -95,5 +97,12 @@ for (const lang of langs) {
     console.log(lang, line.id, `${seconds.toFixed(2)} s at ${speed.toFixed(2)}×`, text);
   }
   await writeFile(herePath(`out/vo-${lang}.json`), JSON.stringify({ lang, voice: VOICE_ID, model: MODEL, lines }, null, 2));
+  // Subtitles for the editor: each line while it is said, a quarter of a second longer, never into the next one.
+  const stamp = seconds => { const ms = Math.round(seconds * 1000); return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
+  const srt = VOICE.map((line, index) => {
+    const until = Math.min(line.at + lines[line.id] + 0.25, VOICE[index + 1] ? VOICE[index + 1].at - 0.05 : Infinity);
+    return `${index + 1}\n${stamp(line.at)} --> ${stamp(until)}\n${X.voice[line.id]}\n`;
+  }).join('\n');
+  await writeFile(herePath(`out/dotop-trailer-v4-${lang}.srt`), srt);
   console.log('voice:', `out/vo-${lang}.json`);
 }
