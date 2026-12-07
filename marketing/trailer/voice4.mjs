@@ -1,17 +1,19 @@
 // The fourth cut's narrator: a male voice from ElevenLabs reads every line of timeline4.js (VOICE, TEXT[lang].say or
 // .voice), in Russian and in English, played up like a reels ad, and each line is fitted into the time the picture
-// gives it. The model is Eleven v3, which takes an audio tag per line (VOICE[].tone, e.g. [excited]) and the most
-// expressive setting (stability 0, «Creative»); MODEL=eleven_multilingual_v2 uses the calmer older model instead,
-// STABILITY=0.5 a steadier v3.
+// gives it. All the lines of a language are said in one take, one request, so the voice stays the same person from
+// the first line to the last (each line on its own came back a different voice: higher, lower, brighter). The take
+// comes with the time of every letter, which is where it is cut into lines. The model is Eleven v3, which takes an
+// audio tag per line (VOICE[].tone, e.g. [excited]), at its «Natural» stability, 0.5; STABILITY=0 is the wilder
+// «Creative», MODEL=eleven_multilingual_v2 the calmer older model. SEED picks another take of the same words.
 //   node voice4.mjs            both languages        LANG4=en node voice4.mjs   one of them
 // The API key is read from the macOS Keychain, never from a file or the command line:
 //   security add-generic-password -a "$USER" -s dotop-elevenlabs -w        (asks for the key)
-// Writes out/vo/<lang>/<id>.wav (48 kHz mono, silence trimmed) and out/vo-<lang>.json { lang, voice, lines: { id: s } },
-// which music.mjs lays on its own track (out/voice-v4-<lang>.wav), and out/dotop-trailer-v4-<lang>.srt, the same
-// words as subtitles on the same seconds, for an editor. Lines already made with the same words and voice are kept
-// (out/vo/<lang>/<id>.json), so a rerun costs nothing.
-// VOICE_ID picks another voice (default: Brian, a deep narrator from the ElevenLabs library). FORCE=1 records
-// every line again (after moving to a paid plan, say: ElevenLabs gives commercial rights only to audio made on one).
+// Writes out/vo/<lang>/take.mp3 and take.json (the take and its letter times), out/vo/<lang>/<id>.wav (48 kHz mono,
+// silence trimmed) and out/vo-<lang>.json { lang, voice, lines: { id: s } }, which music.mjs lays on its own track
+// (out/voice-v4-<lang>.wav), and out/dotop-trailer-v4-<lang>.srt, the same words as subtitles on the same seconds,
+// for an editor. A take made from the same words, voice and settings is kept, so a rerun costs nothing.
+// VOICE_ID picks another voice (default: Brian, a deep narrator from the ElevenLabs library). FORCE=1 records the
+// take again (after moving to a paid plan, say: ElevenLabs gives commercial rights only to audio made on one).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -22,7 +24,8 @@ import { VOICE, TEXT } from './timeline4.js';
 const VOICE_ID = process.env.VOICE_ID || 'nPczCjzI2devNBz1zQrb';
 const MODEL = process.env.MODEL || 'eleven_v3';
 const V3 = MODEL === 'eleven_v3';
-const STABILITY = Number(process.env.STABILITY ?? (V3 ? 0 : 0.35));
+const STABILITY = Number(process.env.STABILITY ?? 0.5);
+const SEED = Number(process.env.SEED ?? 7);
 const SR = 48000;
 const langs = process.env.LANG4 ? [process.env.LANG4 === 'en' ? 'en' : 'ru'] : ['ru', 'en'];
 
@@ -30,19 +33,21 @@ let key;
 try { key = execFileSync('security', ['find-generic-password', '-s', 'dotop-elevenlabs', '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
 catch { console.error('No ElevenLabs key in the Keychain. Add it with:\n  security add-generic-password -a "$USER" -s dotop-elevenlabs -w'); process.exit(1); }
 
-async function speak(text, tone, context) {
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_128`, {
+// The whole script in one take, with the start and end second of every character.
+async function speak(text) {
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}/with-timestamps?output_format=mp3_44100_128`, {
     method: 'POST',
-    headers: { 'xi-api-key': key, 'content-type': 'application/json', accept: 'audio/mpeg' },
+    headers: { 'xi-api-key': key, 'content-type': 'application/json' },
     body: JSON.stringify({
-      // v3 reads the tag as how to say the line and does not take the lines around it; v2 does, and has a style knob.
-      ...(V3
-        ? { text: tone ? `[${tone}] ${text}` : text, model_id: MODEL, voice_settings: { stability: STABILITY, similarity_boost: 0.8, speed: 1.08 } }
-        : { text, model_id: MODEL, previous_text: context.previous, next_text: context.next, voice_settings: { stability: STABILITY, similarity_boost: 0.8, style: 0.6, use_speaker_boost: true, speed: 1.08 } })
+      text, model_id: MODEL, seed: SEED,
+      voice_settings: V3
+        ? { stability: STABILITY, similarity_boost: 0.8, speed: 1.08 }
+        : { stability: STABILITY, similarity_boost: 0.8, style: 0.6, use_speaker_boost: true, speed: 1.08 }
     })
   });
   if (!response.ok) throw new Error(`ElevenLabs ${response.status}: ${(await response.text()).slice(0, 300)}`);
-  return Buffer.from(await response.arrayBuffer());
+  const { audio_base64: audio, alignment, normalized_alignment: normalized } = await response.json();
+  return { mp3: Buffer.from(audio, 'base64'), alignment: alignment || normalized };
 }
 
 // The samples of a 16-bit mono WAV.
@@ -56,17 +61,21 @@ function samplesOf(wav) {
   return new Int16Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length - (data.length % 2)));
 }
 
-// MP3 → 16-bit mono WAV at 48 kHz with afconvert (macOS), then the samples, the silence at both ends cut off.
+// MP3 → the samples of 16-bit mono at 48 kHz, with afconvert (macOS).
 async function decode(mp3, scratch) {
   await writeFile(`${scratch}.mp3`, mp3);
   execFileSync('afconvert', ['-f', 'WAVE', '-d', `LEI16@${SR}`, '-c', '1', `${scratch}.mp3`, `${scratch}.wav`]);
   const samples = samplesOf(await readFile(`${scratch}.wav`));
   await rm(`${scratch}.mp3`); await rm(`${scratch}.wav`);
+  return samples;
+}
+
+// The silence at both ends cut off, keeping a breath of 20 ms before and 90 ms after, so the words are not clipped.
+function trim(samples) {
   const loud = 32767 * Math.pow(10, -38 / 20);
   let first = 0, last = samples.length - 1;
   while (first < samples.length && Math.abs(samples[first]) < loud) first += 1;
   while (last > first && Math.abs(samples[last]) < loud) last -= 1;
-  // Keep a breath of 20 ms before and 90 ms after, so the words are not clipped.
   return samples.slice(Math.max(0, first - SR * 0.02), Math.min(samples.length, last + SR * 0.09));
 }
 
@@ -89,40 +98,74 @@ function wavOf(samples) {
   return data;
 }
 
+// Where each line lies in the take, in seconds: its letters are looked up among the take's characters, ignoring
+// case, spaces, punctuation and the tags, which the model may echo or drop.
+function spans(alignment, texts) {
+  const letter = /[\p{L}\p{N}]/u;
+  const chars = alignment.characters, starts = alignment.character_start_times_seconds, ends = alignment.character_end_times_seconds;
+  const where = [], letters = [];
+  chars.forEach((char, index) => { if (letter.test(char)) { letters.push(char.toLowerCase()); where.push(index); } });
+  const said = letters.join('');
+  let cursor = 0;
+  return texts.map(text => {
+    const wanted = [...text].filter(char => letter.test(char)).join('').toLowerCase();
+    const found = said.indexOf(wanted, cursor);
+    if (found < 0) throw new Error(`the take does not have the line «${text}»`);
+    cursor = found + wanted.length;
+    return { start: starts[where[found]], end: ends[where[found + wanted.length - 1]] };
+  });
+}
+
+// The quietest 20 ms between two seconds of the take: where it is cut.
+function quietest(samples, from, to) {
+  const size = Math.round(SR * 0.02), step = Math.round(SR * 0.005);
+  let a = Math.max(0, Math.round(from * SR)), b = Math.min(samples.length - size, Math.round(to * SR));
+  if (b <= a) return Math.round((from + to) / 2 * SR);
+  let best = a, least = Infinity;
+  for (let at = a; at <= b; at += step) {
+    let sum = 0; for (let i = at; i < at + size; i += 4) sum += Math.abs(samples[i]);
+    if (sum < least) { least = sum; best = at; }
+  }
+  return best + Math.round(size / 2);
+}
+
 for (const lang of langs) {
   const X = TEXT[lang];
   const dir = herePath(`out/vo/${lang}/`);
   await mkdir(dir, { recursive: true });
-  const lines = {};
   const textOf = id => (X.say && X.say[id]) || X.voice[id];
+  const texts = VOICE.map(line => textOf(line.id));
+  // One paragraph per line, so the take breathes between them; v3 reads the tag as how to say the line.
+  const script = VOICE.map((line, index) => (V3 && line.tone ? `[${line.tone}] ${texts[index]}` : texts[index])).join('\n\n');
+  const hash = createHash('sha1').update(JSON.stringify([script, VOICE_ID, MODEL, STABILITY, SEED])).digest('hex').slice(0, 12);
+  const takeFile = `${dir}take.json`, takeAudio = `${dir}take.mp3`;
+  const kept = existsSync(takeFile) && existsSync(takeAudio) ? JSON.parse(await readFile(takeFile, 'utf8')) : null;
+  let take;
+  if (!process.env.FORCE && kept && kept.hash === hash) { take = { mp3: await readFile(takeAudio), alignment: kept.alignment }; console.log(lang, 'take kept'); }
+  else {
+    take = await speak(script);
+    await writeFile(takeAudio, take.mp3);
+    await writeFile(takeFile, JSON.stringify({ hash, script, voice: VOICE_ID, model: MODEL, stability: STABILITY, seed: SEED, alignment: take.alignment }));
+    console.log(lang, 'take recorded', `${script.length} characters`);
+  }
+  const whole = await decode(take.mp3, `${dir}take.tmp`);
+  const at = spans(take.alignment, texts);
+  // Cut in the quietest moment between one line's last letter and the next one's first.
+  const cuts = at.slice(0, -1).map((span, index) => quietest(whole, span.end, at[index + 1].start));
+  const lines = {};
   for (const [index, line] of VOICE.entries()) {
-    const text = textOf(line.id);
-    const context = { previous: index ? textOf(VOICE[index - 1].id) : undefined, next: VOICE[index + 1] ? textOf(VOICE[index + 1].id) : undefined };
-    const metaFile = `${dir}${line.id}.json`, wavFile = `${dir}${line.id}.wav`;
-    const meta = existsSync(metaFile) ? JSON.parse(await readFile(metaFile, 'utf8')) : null;
-    const hash = createHash('sha1').update(JSON.stringify([text, VOICE_ID, MODEL, STABILITY, line.tone, line.max])).digest('hex').slice(0, 12);
-    if (!process.env.FORCE && meta && meta.hash === hash && existsSync(wavFile)) { lines[line.id] = meta.seconds; console.log(lang, line.id, 'kept', meta.seconds.toFixed(2), 's'); continue; }
-    // One take; if it runs far past its time, a second, and the shorter one is kept. What still runs over is sped up
-    // to fit, by at most a third.
-    const scratch = `${dir}${line.id}.tmp`;
-    // The expressive v3 now and then gives back next to nothing: such a take is made again.
-    const blank = take => take.length / SR < text.length / 30;
-    let samples = await decode(await speak(text, line.tone, context), scratch);
-    for (let attempt = 0; attempt < 2 && blank(samples); attempt += 1) samples = await decode(await speak(text, line.tone, context), scratch);
-    if (samples.length / SR > line.max * 1.3) {
-      const again = await decode(await speak(text, line.tone, context), scratch);
-      if (again.length < samples.length && !blank(again)) samples = again;
-    }
+    let samples = trim(whole.slice(index ? cuts[index - 1] : 0, cuts[index] ?? whole.length));
+    // What runs past its time is sped up to fit, by at most a third.
     const speed = Math.min(1.35, samples.length / SR / line.max * 1.02);
-    if (speed > 1) samples = await hurry(samples, speed, scratch);
+    if (speed > 1) samples = await hurry(samples, speed, `${dir}${line.id}.tmp`);
     const seconds = samples.length / SR;
     if (seconds > line.max + 0.05) console.warn(`  ${lang} ${line.id} is ${seconds.toFixed(2)} s, over its ${line.max} s`);
-    await writeFile(wavFile, wavOf(samples));
-    await writeFile(metaFile, JSON.stringify({ hash, text, tone: line.tone, model: MODEL, speed: Math.max(1, speed), seconds }, null, 2));
+    await writeFile(`${dir}${line.id}.wav`, wavOf(samples));
+    await writeFile(`${dir}${line.id}.json`, JSON.stringify({ take: hash, text: texts[index], tone: line.tone, model: MODEL, speed: Math.max(1, speed), seconds }, null, 2));
     lines[line.id] = seconds;
-    console.log(lang, line.id, `${seconds.toFixed(2)} s${speed > 1 ? ` sped up ${speed.toFixed(2)}×` : ''}`, `[${line.tone}]`, text);
+    console.log(lang, line.id, `${seconds.toFixed(2)} s${speed > 1 ? ` sped up ${speed.toFixed(2)}×` : ''}`, `[${line.tone}]`, texts[index]);
   }
-  await writeFile(herePath(`out/vo-${lang}.json`), JSON.stringify({ lang, voice: VOICE_ID, model: MODEL, lines }, null, 2));
+  await writeFile(herePath(`out/vo-${lang}.json`), JSON.stringify({ lang, voice: VOICE_ID, model: MODEL, take: hash, lines }, null, 2));
   // Subtitles for the editor: each line while it is said, a quarter of a second longer, never into the next one.
   const stamp = seconds => { const ms = Math.round(seconds * 1000); return `${String(Math.floor(ms / 3600000)).padStart(2, '0')}:${String(Math.floor(ms / 60000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`; };
   const srt = VOICE.map((line, index) => {
