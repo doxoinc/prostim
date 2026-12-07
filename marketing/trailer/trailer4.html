@@ -1,0 +1,1664 @@
+<!doctype html>
+<!-- The fourth dotop trailer, 1080×1920, 67.6 s, in Russian or English (?lang=ru|en), with a male narrator and
+     subtitles under the captions; besides his voice only the sounds of the interface. Everything is a function of
+     time: renderAt(t) puts every layer where it is at second t, so render.mjs (CUT=4, LANG4) steps through it frame by
+     frame. Footage comes from shots4/<lang>/ (seed4.mjs, capture4.mjs), the clock and the words from timeline4.js, the
+     length of each spoken line from out/vo-<lang>.json (voice4.mjs) when it is there.
+     The whole loop, stage by stage, numbered on screen: the feed — cards, a pinch into the grid and a quick run down
+     it to «Кадр»; a player writes the bug she found, the view goes down to her field and back up to her comment, which
+     comes close and stays in focus while the phone blurs: bugs go straight to the author's AI agent; the phone turns
+     over into ИИ-мир, the AI sorts the reviews; real Claude Code or Codex in a Linux inside Safari, signed in with
+     one's own account; the fixes, one code panel after another; meanwhile the home screen, another app, the mini window
+     and its tongue; done, every bug ticked off; one tap publishes the update and the player earns sparks; the loop
+     round an oval through all six steps, faster each round; the logo.
+     ?t=17 shows one moment, ?play plays it. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --hot: #ff2e63; --orange: #ff5f3d; --amber: #ffb03b; --ink: #f2f1ee; --grad: linear-gradient(100deg, #ff2e63 0%, #ff5f3d 50%, #ffb03b 100%); --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+  html, body { margin: 0; background: #000; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; perspective: 2600px; perspective-origin: 50% 55%; background: #050506; font-family: Inter, system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  .layer { position: absolute; inset: 0; }
+  .i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
+
+  /* Backgrounds */
+  #bgWarm { background: radial-gradient(120% 80% at 50% 0%, #1a0b10 0%, #0a0607 60%, #050304 100%); }
+  #bgViolet { background: radial-gradient(120% 80% at 50% 10%, #1c1037 0%, #0c0819 60%, #06040d 100%); opacity: 0; }
+  .ribbons { position: absolute; left: -240px; top: -240px; width: 1560px; height: 2400px; }
+  #sparkles .s { position: absolute; width: 60px; height: 60px; color: #c9b6ff; }
+  #grain { position: absolute; inset: -80px; opacity: .06; mix-blend-mode: overlay; pointer-events: none; }
+  #vignette { background: radial-gradient(ellipse 75% 60% at 50% 48%, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); pointer-events: none; }
+  #flash { background: #fff; opacity: 0; pointer-events: none; }
+  #leak { background: radial-gradient(60% 40% at 80% 20%, rgba(255,120,60,.55), rgba(255,46,99,0) 70%); opacity: 0; mix-blend-mode: screen; pointer-events: none; }
+
+  /* The code store behind the intro and the AI: columns of real lines drifting up */
+  #rain { overflow: hidden; }
+  #rain .col { position: absolute; top: 0; width: 262px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent); mask-image: linear-gradient(90deg, #000 70%, transparent); font-family: var(--mono); font-size: 23px; font-weight: 500; line-height: 40px; white-space: pre; color: rgba(255, 255, 255, .5); }
+  .tk-k { color: #c792ff; } .tk-s { color: #ffcf7a; } .tk-n { color: #7fe3ff; } .tk-f { color: #ff7a93; } .tk-c { color: rgba(255,255,255,.38); }
+
+  /* Outlined words running behind the phone, and icons that draw themselves at its sides */
+  #marquee { overflow: hidden; }
+  .mq { position: absolute; left: 0; top: 1050px; white-space: nowrap; font-size: 250px; font-weight: 900; letter-spacing: -.02em; line-height: 1; color: transparent; -webkit-text-stroke: 3px rgba(255, 255, 255, .16); visibility: hidden; }
+  .mq span { display: inline-block; margin-right: 110px; }
+  .mq.violet { -webkit-text-stroke-color: rgba(201, 182, 255, .3); }
+  .glyph { position: absolute; left: 0; top: 0; width: 320px; height: 320px; visibility: hidden; }
+  .glyph svg { width: 100%; height: 100%; stroke-width: 1.15; }
+
+  /* Intro: code lines typed on the beats, then «с телефона.» */
+  #code { position: absolute; inset: 0; }
+  .cl { position: absolute; left: 0; top: 0; height: 150px; display: flex; align-items: center; gap: 28px; font-family: var(--mono); font-size: 88px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; transform-origin: 0 50%; }
+  .cl .ln { width: 58px; text-align: right; font-size: 34px; font-weight: 700; color: rgba(255,255,255,.28); letter-spacing: 0; }
+  .cl .txt { position: relative; display: inline-block; overflow: hidden; }
+  .cl .fn { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .cl .pa { color: rgba(255,255,255,.55); }
+  .cl .ar { color: #7fe3ff; }
+  .cl .caret { position: absolute; top: 4px; width: 12px; height: 96px; border-radius: 3px; background: #ffb03b; }
+  .word { position: absolute; left: 0; right: 0; top: 50%; text-align: center; font-weight: 900; letter-spacing: -.04em; line-height: 1; white-space: nowrap; }
+  .word .rgb { position: absolute; inset: 0; mix-blend-mode: screen; }
+  .word .r { color: #ff2e63; }
+  .word .c { color: #34e7ff; }
+  .word .main { position: relative; color: var(--ink); }
+  .word .main b { color: var(--orange); }
+
+  /* The logo: the mark's arch drawn as one stroke, its dot, the tile; «dotop» in one solid colour */
+  .lockup { position: absolute; inset: 0; }
+  .halo { position: absolute; left: 0; top: 0; width: 900px; height: 900px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 95, 61, .32) 0%, rgba(255, 46, 99, .12) 38%, rgba(255, 46, 99, 0) 68%); opacity: 0; }
+  .lmark { position: absolute; left: 0; top: 0; width: 210px; height: 210px; transform-origin: 50% 50%; }
+  .lmark .tile { position: absolute; inset: 0; border-radius: 60px; background: var(--ink); box-shadow: 0 30px 90px rgba(255, 90, 70, .28); transform-origin: 50% 50%; }
+  .lmark svg { position: absolute; left: 31px; top: 31px; width: 148px; height: 148px; overflow: visible; }
+  .lword { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 900; line-height: 1; color: var(--ink); clip-path: inset(-140px -90px -48px -90px); }
+  .lword .lt { display: inline-block; font-size: 196px; letter-spacing: -.06em; }
+  .lword .lapp { display: inline-block; margin-left: 6px; font-size: 104px; font-weight: 800; letter-spacing: -.03em; color: rgba(242, 241, 238, .42); }
+  .lockup .under { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; }
+  .reading { gap: 26px; font-size: 40px; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.62); }
+  .reading i { font-style: normal; color: rgba(255,255,255,.3); }
+  .trio { gap: 22px; align-items: center; font-size: 40px; font-weight: 700; color: rgba(255,255,255,.82); }
+  .trio i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.35); }
+  .cta { display: inline-flex; align-items: center; gap: 18px; height: 116px; padding: 0 56px; border-radius: 99px; background: var(--grad); color: #fff; font-size: 48px; font-weight: 800; letter-spacing: -.01em; box-shadow: 0 20px 60px rgba(255, 70, 80, .45); white-space: nowrap; }
+  .cta .i { font-size: 46px; stroke-width: 2.6; }
+  #mtile { position: absolute; left: 0; top: 0; display: grid; place-items: center; background: var(--ink); box-shadow: 0 40px 120px rgba(0,0,0,.6); visibility: hidden; }
+  #mtile svg { width: 148px; height: 148px; color: #0b0b0c; }
+
+  /* Captions above the phone, the narrator's words under them */
+  .cap { position: absolute; left: 70px; right: 70px; top: 96px; text-align: center; }
+  .kicker { display: flex; align-items: center; justify-content: center; gap: 16px; height: 44px; font-size: 30px; font-weight: 800; letter-spacing: .2em; }
+  .kicker .line { width: 0; height: 4px; border-radius: 2px; background: currentColor; }
+  .kicker .i { font-size: 34px; stroke-width: 2.4; }
+  .title { position: relative; margin-top: 14px; font-size: 78px; font-weight: 900; line-height: 1.0; letter-spacing: -.045em; }
+  .title .w { display: inline-block; white-space: nowrap; margin: 0 .11em; }
+  .title .swoosh { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #capScrim { position: absolute; left: 0; right: 0; top: 0; height: 500px; background: linear-gradient(180deg, rgba(6, 4, 13, .96) 0%, rgba(6, 4, 13, .96) 82%, rgba(6, 4, 13, 0) 100%); opacity: 0; }
+  #subs { position: absolute; left: 50px; right: 50px; top: 342px; height: 0; }
+  #subs .line { position: absolute; left: 50%; top: 0; width: max-content; max-width: 940px; padding: 10px 26px 12px; box-sizing: border-box; border-radius: 20px; background: rgba(6, 5, 10, .6); box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 37px; font-weight: 650; line-height: 1.26; letter-spacing: -.01em; text-align: center; color: #fff; opacity: 0; visibility: hidden; }
+
+  /* The phone */
+  #phone { position: absolute; left: 202px; top: 472px; width: 676px; height: 1421px; border-radius: 112px; background: linear-gradient(145deg, #2b2d31, #111214 40%, #1b1c1f); box-shadow: 0 50px 140px rgba(0,0,0,.7), inset 0 0 0 2px rgba(255,255,255,.08); transform-origin: 50% 50%; opacity: 0; }
+  #phone::before { content: ""; position: absolute; inset: 7px; border-radius: 106px; background: #050505; }
+  #screen { position: absolute; left: 18px; top: 18px; width: 640px; height: 1385px; border-radius: 96px; overflow: hidden; background: #0b0c0c; isolation: isolate; }
+  #status { position: absolute; left: 0; right: 0; top: 0; height: 77px; display: flex; align-items: center; justify-content: space-between; padding: 6px 58px 0 70px; box-sizing: border-box; font-size: 27px; font-weight: 700; z-index: 20; }
+  #status .r { display: flex; gap: 10px; align-items: center; }
+  #island { position: absolute; left: 50%; top: 16px; width: 196px; height: 56px; margin-left: -98px; border-radius: 28px; background: #000; z-index: 21; }
+  #app { position: absolute; left: 0; top: 77px; width: 640px; height: 1308px; overflow: hidden; background: #0b0c0c; transform-origin: 0 0; z-index: 2; }
+  .shot { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; display: block; }
+  .wrap { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; overflow: hidden; }
+  #strip { position: absolute; left: 0; top: 0; width: 640px; }
+  .card { position: relative; width: 640px; height: 1212.8px; overflow: hidden; }
+  .card img { position: absolute; left: 0; top: 0; width: 640px; height: 1308px; }
+  #morph, #hero { position: absolute; overflow: hidden; background-repeat: no-repeat; }
+  #dim, #shade { position: absolute; inset: 0; background: #000; opacity: 0; }
+  #fast { position: absolute; left: 0; top: 0; width: 640px; }
+  #postView { position: absolute; left: 0; overflow: hidden; background: #151917; }
+  #postView img { position: absolute; left: 0; top: 0; width: 640px; }
+  .cut { position: absolute; background-repeat: no-repeat; background-size: 640px 1308px; }
+  .finger { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; background: rgba(255,255,255,.32); box-shadow: 0 0 0 4px rgba(255,255,255,.85), 0 8px 26px rgba(0,0,0,.35); opacity: 0; z-index: 30; }
+  /* Focus brackets: four corners that close in on what the finger is about to touch */
+  .br { position: absolute; left: 0; top: 0; opacity: 0; z-index: 27; pointer-events: none; }
+  .br::before { content: ""; position: absolute; inset: 0; border-radius: 18px; background: rgba(255, 211, 110, .08); }
+  .br i { position: absolute; width: 34px; height: 34px; border: 0 solid #ffd36e; filter: drop-shadow(0 0 10px rgba(255, 196, 80, .75)); }
+  .br i:nth-child(1) { left: 0; top: 0; border-width: 6px 0 0 6px; border-top-left-radius: 16px; }
+  .br i:nth-child(2) { right: 0; top: 0; border-width: 6px 6px 0 0; border-top-right-radius: 16px; }
+  .br i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 6px 6px; border-bottom-left-radius: 16px; }
+  .br i:nth-child(4) { right: 0; bottom: 0; border-width: 0 6px 6px 0; border-bottom-right-radius: 16px; }
+  .br.violet::before { background: rgba(185, 163, 255, .1); }
+  .br.violet i { border-color: #c9b6ff; filter: drop-shadow(0 0 10px rgba(167, 139, 250, .85)); }
+  .br.green::before { background: rgba(62, 207, 142, .08); }
+  .br.green i { border-color: #3ecf8e; filter: drop-shadow(0 0 10px rgba(62, 207, 142, .8)); }
+
+  /* Мира's comment: the letters she types, the list making room for it, the comment that lands */
+  #typing { position: absolute; overflow: hidden; background: rgb(28, 33, 30); }
+  #typing span { position: absolute; left: 0; top: 0; white-space: nowrap; color: rgb(241, 244, 236); font-weight: 400; }
+  #typing i { position: absolute; top: 50%; width: 3px; border-radius: 2px; background: rgb(241, 244, 236); }
+  #slide { position: absolute; left: 0; overflow: hidden; background: rgb(21, 25, 23); }
+  #slide img { position: absolute; left: 0; width: 640px; height: 1308px; }
+  .glow { position: absolute; border-radius: 28px; background: rgba(255, 176, 59, .18); box-shadow: 0 0 0 3px rgba(255, 176, 59, .6), 0 0 40px rgba(255, 176, 59, .35); opacity: 0; }
+  #flyer { position: absolute; left: 0; top: 0; border-radius: 26px; background-color: rgb(21, 25, 23); background-repeat: no-repeat; transform-origin: 50% 50%; visibility: hidden; }
+  #flyer::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 176, 59, .08); box-shadow: inset 0 0 0 4px rgba(255, 176, 59, .9), 0 0 60px rgba(255, 176, 59, .35); }
+
+  /* The bug on its way to the author's AI agent: lines, pills and the agent, drawn */
+  #vec { visibility: hidden; }
+  #vec > svg { position: absolute; inset: 0; overflow: visible; }
+  .agent { position: absolute; left: 0; top: 0; width: 220px; height: 220px; margin: -110px 0 0 -110px; }
+  .agent .core { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #c9b6ff 0%, #7c5cff 45%, #3a1f9e 100%); box-shadow: 0 0 0 6px rgba(201, 182, 255, .25), 0 0 90px rgba(124, 92, 255, .7); }
+  .agent .core .i { font-size: 104px; color: #fff; stroke-width: 1.8; }
+  .agent .ring { position: absolute; inset: -26px; border-radius: 50%; border: 4px solid rgba(201, 182, 255, .55); }
+  .agent .count { position: absolute; right: -6px; top: -6px; min-width: 68px; height: 68px; padding: 0 14px; box-sizing: border-box; border-radius: 34px; display: grid; place-items: center; background: #ff4d6d; color: #fff; font-size: 38px; font-weight: 900; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .agent .name { position: absolute; left: 50%; top: 246px; transform: translateX(-50%); white-space: nowrap; text-align: center; font-size: 44px; font-weight: 900; letter-spacing: -.02em; }
+  .agent .name small { display: block; margin-top: 6px; font-size: 28px; font-weight: 650; letter-spacing: 0; color: rgba(255, 255, 255, .62); }
+  .vpill { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 12px; height: 70px; padding: 0 26px 0 10px; border-radius: 35px; white-space: nowrap; background: rgba(40, 14, 24, .95); box-shadow: 0 0 0 2px rgba(255, 107, 125, .7), 0 16px 40px rgba(0,0,0,.5), 0 0 30px rgba(255, 77, 109, .35); font-size: 30px; font-weight: 800; color: #ffd6dc; opacity: 0; }
+  .vpill b { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 26px; background: #ff4d6d; }
+  .vpill b .i { font-size: 30px; color: #fff; stroke-width: 2.3; }
+
+  /* ИИ-мир, the author's «Отзывы»: the list drawn in the site's own look over ws-reviews.png, so the AI can sort it in
+     place. Page points, scaled to the screen like the shots. */
+  #wsView { position: absolute; inset: 0; overflow: hidden; }
+  #rlist, #deck { position: absolute; left: 0; top: 0; width: 390px; transform-origin: 0 0; color: #f1f4ec; }
+  .rl-bg, .rl-filters { position: absolute; left: 0; width: 390px; background: #0c0e0d radial-gradient(rgba(185, 163, 255, .07) 1px, transparent 1.5px) 0 0 / 22px 22px; }
+  .rl-filters { display: flex; align-items: center; gap: 6px; padding: 0 16px; box-sizing: border-box; overflow: hidden; }
+  .rl-filters span { flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 12px; box-sizing: border-box; border-radius: 99px; background: #151917; color: rgba(241, 244, 236, .66); font-size: 13px; font-weight: 700; white-space: nowrap; transform-origin: 50% 50%; }
+  .rl-filters span b { margin-left: 5px; color: rgba(241, 244, 236, .42); font-variant-numeric: tabular-nums; }
+  .rl-filters span.on { background: #b9a3ff; color: #17112b; }
+  .rl-filters span.on b { color: inherit; opacity: .7; }
+  .rl-filters span.noise { background: transparent; border: 1px dashed rgba(241, 244, 236, .22); }
+  .rl-filters .dot { width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tag); }
+  .rl-row { position: absolute; left: 0; top: 0; width: 358px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-sizing: border-box; border-radius: 14px; background: #151917; transform-origin: 50% 50%; }
+  .rl-row .bar { position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tag); transform: scaleY(0); }
+  .rl-main { flex: 1; display: grid; gap: 3px; min-width: 0; }
+  .rl-top { display: flex; align-items: center; gap: 6px; }
+  .rl-top b { font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+  .rl-top small { margin-left: auto; color: rgba(241, 244, 236, .42); font-size: 11.5px; white-space: nowrap; }
+  .rl-main p { margin: 0; font-size: 14px; line-height: 1.4; }
+  .rl-row > .i { flex: none; font-size: 18px; color: rgba(241, 244, 236, .42); }
+  .ai-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 5px; border-radius: 7px; background: color-mix(in srgb, var(--tag) 16%, transparent); color: color-mix(in srgb, var(--tag) 75%, #f1f4ec); font-size: 11.5px; font-weight: 750; white-space: nowrap; }
+  .ai-tag .i { width: 13px; height: 13px; color: var(--tag); stroke-width: 2.4; }
+  .ai-prio { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 7px; background: rgba(255, 107, 125, .18); color: #ff8a96; font-size: 11px; font-weight: 800; letter-spacing: .02em; white-space: nowrap; }
+  .rl-row .flash, .rl-row .gold { position: absolute; inset: 0; border-radius: 14px; opacity: 0; pointer-events: none; }
+  .rl-row .flash { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tag) 30%, transparent) 45%, transparent); }
+  .rl-row .gold { background: rgba(255, 176, 59, .1); box-shadow: inset 0 0 0 1.5px rgba(255, 176, 59, .85), 0 0 18px rgba(255, 176, 59, .3); }
+  .rl-head, .rl-batch, .rl-scan { z-index: 3; }
+  .rl-head { position: absolute; left: 20px; top: 0; display: flex; align-items: center; gap: 7px; height: 26px; color: var(--tag); font-size: 12.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+  .rl-head .i { font-size: 15px; stroke-width: 2.3; }
+  .rl-head em { font-style: normal; color: rgba(241, 244, 236, .6); letter-spacing: 0; }
+  .rl-head small { margin-left: 4px; color: rgba(241, 244, 236, .42); font-size: 11px; font-weight: 650; letter-spacing: .02em; text-transform: none; }
+  .rl-batch { position: absolute; left: 16px; top: 0; width: 358px; height: 46px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; background: #b9a3ff; color: #17112b; font-size: 14.5px; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 26px rgba(167, 139, 250, .35); }
+  .rl-batch .i { font-size: 17px; stroke-width: 2.3; }
+  .rl-scan { position: absolute; left: 0; top: 0; width: 390px; height: 70px; background: linear-gradient(180deg, rgba(185, 163, 255, 0), rgba(185, 163, 255, .14)); pointer-events: none; }
+  .rl-scan::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 1px; background: linear-gradient(90deg, rgba(185, 163, 255, 0), #c9b6ff 20%, #67e8f9 80%, rgba(103, 232, 249, 0)); box-shadow: 0 0 12px rgba(185, 163, 255, .9); }
+  .rl-scan span { position: absolute; right: 20px; bottom: 7px; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; background: #b9a3ff; color: #17112b; font-size: 11.5px; font-weight: 800; }
+  .rl-scan span .i { font-size: 12px; stroke-width: 2.4; }
+  #wsDock { position: absolute; left: 0; top: 0; background-repeat: no-repeat; background-size: 640px 1308px; }
+  #deck .rl-row { box-shadow: 0 14px 34px rgba(0, 0, 0, .55); }
+
+  /* Linux in Safari: the kernel's log in a terminal, Safari's bar at the bottom */
+  #term { position: absolute; inset: 0; background: #07090a; font-family: var(--mono); color: #d7dde0; }
+  #term .th { display: flex; align-items: center; gap: 12px; height: 92px; padding: 0 30px; border-bottom: 1px solid rgba(255,255,255,.08); font-family: Inter, sans-serif; font-size: 27px; font-weight: 700; color: rgba(255,255,255,.8); }
+  #term .th i { width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.2); }
+  #term .th i:nth-child(1) { background: #ff5f57; } #term .th i:nth-child(2) { background: #febc2e; } #term .th i:nth-child(3) { background: #28c840; }
+  #term .tb { position: absolute; left: 24px; right: 14px; top: 118px; font-size: 21.5px; line-height: 36px; white-space: pre; overflow: hidden; }
+  #term .tl { opacity: 0; }
+  #term .ts { color: #7fd1a8; } #term .tp { color: #7fe3ff; } #term .tc { color: #ff9a6b; font-weight: 700; } #term .td { color: rgba(215, 221, 224, .55); }
+  #term .cur { display: inline-block; width: 11px; height: 22px; margin-left: 2px; vertical-align: -3px; background: #d7dde0; }
+  #safari { position: absolute; left: 28px; right: 28px; top: 1196px; height: 92px; border-radius: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; box-sizing: border-box; background: rgba(46, 46, 52, .9); box-shadow: 0 12px 40px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.1); font-size: 30px; font-weight: 600; color: #fff; z-index: 12; visibility: hidden; }
+  #safari .url { display: inline-flex; align-items: center; gap: 10px; }
+  #safari .url .i { font-size: 24px; color: rgba(255,255,255,.7); }
+  #safari .aa { font-size: 30px; font-weight: 700; letter-spacing: -.02em; color: rgba(255,255,255,.85); }
+  #safari .more .i { font-size: 34px; color: rgba(255,255,255,.85); }
+
+  /* ИИ-мир: a stack of code panels, one per fixed file */
+  .panel { position: absolute; left: 80px; top: 0; width: 920px; box-sizing: border-box; border-radius: 34px; background: rgba(13, 11, 22, .97); border: 2px solid rgba(201, 182, 255, .5); box-shadow: 0 40px 100px rgba(0,0,0,.65), 0 0 60px rgba(167, 139, 250, .25); overflow: hidden; opacity: 0; transform-origin: 50% 0; z-index: 42; }
+  .panel .ph { display: flex; align-items: center; gap: 16px; height: 78px; padding: 0 28px; border-bottom: 2px solid rgba(201, 182, 255, .14); font-family: var(--mono); font-size: 28px; font-weight: 700; }
+  .panel .dots { display: flex; gap: 10px; } .panel .dots i { width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.18); }
+  .panel .fname { color: #efe9ff; } .panel .fname .i { color: #c9b6ff; margin-right: 10px; }
+  .panel .stat { margin-left: auto; display: flex; gap: 12px; font-weight: 800; } .panel .stat .a { color: #3ddc84; } .panel .stat .r { color: #ff6b7d; }
+  .panel .body { padding: 16px 0 96px; }
+  .panel .row { display: flex; height: 56px; align-items: center; font-family: var(--mono); font-size: 30px; font-weight: 500; white-space: pre; }
+  .panel .row .g { width: 64px; padding-right: 18px; text-align: right; color: rgba(255,255,255,.25); font-size: 24px; }
+  .panel .row .s { width: 36px; font-weight: 800; }
+  .panel .row.add { background: rgba(61, 220, 132, .14); } .panel .row.add .s { color: #3ddc84; }
+  .panel .row.del { background: rgba(255, 92, 110, .14); } .panel .row.del .s { color: #ff6b7d; } .panel .row.del .c { text-decoration: line-through; text-decoration-color: rgba(255, 107, 125, .6); }
+  .panel .row.hunk .c { color: #7fe3ff; }
+  .panel .tag { position: absolute; right: 26px; bottom: 22px; display: inline-flex; align-items: center; gap: 10px; height: 54px; padding: 0 22px; border-radius: 27px; background: rgba(61, 220, 132, .16); color: #3ddc84; font-size: 26px; font-weight: 800; }
+
+  /* Done: every bug ticked off */
+  #checks { position: absolute; left: 130px; top: 0; width: 820px; box-sizing: border-box; padding: 34px 40px 30px; border-radius: 44px; background: rgba(14, 22, 18, .96); border: 2px solid rgba(62, 207, 142, .45); box-shadow: 0 40px 100px rgba(0,0,0,.65), 0 0 60px rgba(62, 207, 142, .2); opacity: 0; z-index: 43; }
+  #checks .ch { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; font-size: 44px; font-weight: 900; letter-spacing: -.02em; }
+  #checks .ch b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: #3ecf8e; }
+  #checks .ch b .i { font-size: 38px; color: #07140d; stroke-width: 3; }
+  #checks .cr { display: flex; align-items: center; gap: 20px; height: 76px; font-size: 36px; font-weight: 700; color: rgba(255,255,255,.9); }
+  #checks .cr i { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 3px solid rgba(255,255,255,.22); box-sizing: border-box; }
+  #checks .cr i .i { font-size: 28px; color: #07140d; stroke-width: 3.4; opacity: 0; }
+  #checks .ct { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding-top: 20px; border-top: 2px solid rgba(255,255,255,.08); font-family: var(--mono); font-size: 30px; font-weight: 700; color: #3ecf8e; opacity: 0; }
+
+  /* The phone's home screen, drawn: generic apps on two pages and a dock with dotop; one app opened */
+  #home { position: absolute; inset: 0; z-index: 1; visibility: hidden; overflow: hidden; background: radial-gradient(120% 70% at 15% 0%, #4a2c8c 0%, #23134b 45%, #0d0820 100%); }
+  #home .wall { position: absolute; inset: 0; background: radial-gradient(60% 40% at 95% 88%, rgba(255, 95, 61, .5), rgba(255, 46, 99, 0) 70%), radial-gradient(55% 35% at 0% 62%, rgba(103, 232, 249, .2), rgba(0, 0, 0, 0) 70%); }
+  #home .apps { position: absolute; inset: 0; transform-origin: 50% 45%; }
+  #home .pages { position: absolute; left: 0; top: 0; width: 1280px; height: 1100px; }
+  .hicon { position: absolute; width: 118px; text-align: center; }
+  .hicon b { display: grid; place-items: center; width: 118px; height: 118px; border-radius: 30px; color: #fff; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); }
+  .hicon b .i { font-size: 56px; stroke-width: 2; }
+  .hicon span { display: block; margin-top: 10px; font-size: 21px; font-weight: 600; color: rgba(255, 255, 255, .92); white-space: nowrap; text-shadow: 0 1px 6px rgba(0, 0, 0, .35); }
+  .hicon.dotop b { background: #f2f1ee; color: #0b0b0c; }
+  .hicon.dotop b svg { width: 80px; height: 80px; }
+  #home .dockbar { position: absolute; left: 22px; right: 22px; top: 1150px; height: 172px; border-radius: 62px; background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+  #home .dots { position: absolute; left: 0; right: 0; top: 1108px; display: flex; justify-content: center; gap: 14px; }
+  #home .dots i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
+  #gallery { position: absolute; left: 0; top: 0; width: 640px; height: 1385px; overflow: hidden; z-index: 4; visibility: hidden; background: #000; transform-origin: 0 0; }
+  #gallery .gh { position: absolute; left: 34px; top: 112px; font-size: 62px; font-weight: 900; letter-spacing: -.03em; }
+  #gallery .gs { position: absolute; left: 36px; top: 192px; font-size: 26px; font-weight: 600; color: rgba(255,255,255,.55); }
+  #gallery .gg { position: absolute; left: 0; top: 250px; width: 640px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  #gallery .gg i { display: block; height: 212px; }
+  #indicator { position: absolute; left: 205px; top: 1358px; width: 230px; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, .85); z-index: 25; opacity: 0; }
+  /* The mini window: the site's picture (src/mini.js, 640×400), at the size of a picture in picture */
+  #pip { position: absolute; left: 0; top: 0; width: 640px; height: 400px; transform-origin: 0 0; z-index: 14; border-radius: 30px; overflow: hidden; background: #0d1117; box-shadow: 0 30px 70px rgba(0, 0, 0, .55), 0 0 0 2px rgba(255, 255, 255, .08); visibility: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  #pip svg { position: absolute; left: 0; top: 0; }
+  #pip .pt { position: absolute; left: 106px; top: 62px; transform: translateY(-50%); font-size: 34px; font-weight: 700; color: #e6edf3; white-space: nowrap; }
+  #pip .tm { position: absolute; right: 32px; top: 62px; transform: translateY(-50%); font-size: 34px; font-weight: 700; color: #e6edf3; font-variant-numeric: tabular-nums; }
+  #pip .pp { position: absolute; left: 32px; top: 126px; width: 576px; margin: 0; font-size: 34px; font-weight: 500; line-height: 44px; color: #c9d1d9; }
+  #pip .pp span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #pip .pl { position: absolute; left: 32px; top: 322px; margin: 0; font-size: 36px; font-weight: 600; color: #b4a9ff; white-space: nowrap; }
+  #tongue { position: absolute; left: 602px; top: 0; width: 38px; height: 150px; border-radius: 19px 0 0 19px; background: rgba(58, 58, 66, .92); display: grid; place-items: center; color: #fff; z-index: 14; opacity: 0; box-shadow: -8px 0 24px rgba(0, 0, 0, .35); }
+  #tongue .i { font-size: 28px; stroke-width: 2.6; }
+
+  /* The player's notification */
+  #notice { position: absolute; left: 120px; top: 640px; width: 840px; display: flex; gap: 22px; padding: 26px 30px; box-sizing: border-box; border-radius: 40px; background: rgba(38, 38, 42, .94); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 90px rgba(0,0,0,.6); opacity: 0; z-index: 46; }
+  #notice .nmark { flex: none; width: 84px; height: 84px; border-radius: 22px; background: var(--ink); color: #0b0b0c; display: grid; place-items: center; }
+  #notice .nmark svg { width: 60px; height: 60px; }
+  #notice .ntop { display: flex; justify-content: space-between; font-size: 28px; font-weight: 800; }
+  #notice .ntop small { color: rgba(255,255,255,.5); font-size: 26px; font-weight: 600; }
+  #notice p { margin: 6px 0 0; font-size: 31px; font-weight: 600; line-height: 1.3; color: rgba(255,255,255,.9); }
+  #notice .who { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 6px 14px 6px 6px; border-radius: 99px; background: rgba(255,255,255,.08); font-size: 24px; font-weight: 700; color: rgba(255,255,255,.75); }
+  #notice .who i { width: 36px; height: 36px; border-radius: 50%; background: #e2d4ff; color: #2b1a57; display: grid; place-items: center; font-style: normal; font-size: 16px; font-weight: 900; }
+
+  /* The loop round one phone: an oval ribbon through six capsules */
+  #wave { visibility: hidden; }
+  #wave > svg { position: absolute; inset: 0; overflow: visible; }
+  .lcap { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 12px; height: 86px; padding: 0 28px 0 12px; border-radius: 43px; white-space: nowrap; background: rgba(24, 20, 26, .92); box-shadow: 0 20px 50px rgba(0,0,0,.55), inset 0 0 0 2px rgba(255,255,255,.14); font-size: 34px; font-weight: 850; letter-spacing: -.01em; color: rgba(255,255,255,.78); opacity: 0; }
+  .lcap b { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 22px; background: rgba(255,255,255,.1); }
+  .lcap b .i { font-size: 36px; stroke-width: 2.3; color: #fff; }
+  .lcap em.n { font-style: normal; font-family: var(--mono); font-size: 24px; font-weight: 800; color: rgba(255,255,255,.45); }
+  .lcap.lit { background: linear-gradient(100deg, #ff2e63, #ff8a3d 55%, #ffb03b); color: #fff; box-shadow: 0 20px 60px rgba(255, 90, 60, .45), inset 0 0 0 2px rgba(255,255,255,.55); }
+  .lcap.lit b { background: rgba(255,255,255,.22); }
+  .lcap.lit em.n { color: rgba(255,255,255,.8); }
+  .lcap .start { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); padding: 6px 16px; border-radius: 99px; background: #fff; color: #120d0a; font-size: 22px; font-weight: 900; letter-spacing: .12em; font-style: normal; }
+  #ver { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 12px; height: 70px; padding: 0 26px 0 12px; border-radius: 35px; background: #f2f1ee; color: #120d0a; font-size: 32px; font-weight: 850; white-space: nowrap; box-shadow: 0 18px 50px rgba(0,0,0,.5); opacity: 0; }
+  #ver b { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: linear-gradient(135deg, #ff2e63, #ffb03b); }
+  #ver b .i { font-size: 28px; color: #fff; stroke-width: 2.6; }
+  #ver em { font-style: normal; font-family: var(--mono); font-weight: 800; }
+
+  /* Ribbon wipes between worlds and the ribbons that cross the logo */
+  #wipe > svg, #sweep > svg { position: absolute; inset: 0; overflow: visible; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="bgWarm"><svg class="ribbons" id="ribWarm" viewBox="0 0 1560 2400"></svg></div>
+  <div class="layer" id="bgViolet"><svg class="ribbons" id="ribViolet" viewBox="0 0 1560 2400"></svg><div class="layer" id="sparkles"></div></div>
+  <div class="layer" id="rain"></div>
+  <div class="layer" id="leak"></div>
+  <div class="layer" id="marquee"></div>
+  <div class="layer" id="glyphs"></div>
+  <div class="layer" id="sweep"></div>
+
+  <div class="layer" id="code"></div>
+  <div class="layer" id="words"></div>
+  <div class="layer" id="logo"></div>
+  <div class="layer" id="wave"></div>
+
+  <div id="phone">
+    <div id="screen">
+      <div id="status"><span>9:41</span><span class="r" id="statusIcons"></span></div>
+      <div id="island"></div>
+      <div id="home"></div>
+      <div id="app"></div>
+    </div>
+  </div>
+  <div class="layer" id="capScrim"></div>
+  <div class="layer" id="vec"></div>
+  <div class="layer" id="fx"></div>
+  <div class="layer" id="caps"></div>
+  <div class="layer" id="outro"></div>
+  <div class="layer" id="wipe"></div>
+  <div id="grain"></div>
+  <div class="layer" id="vignette"></div>
+  <div id="subs"></div>
+  <div class="layer" id="flash"></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <filter id="blurY" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur id="blurYs" stdDeviation="0 0"/></filter>
+  </defs>
+</svg>
+
+<script type="module">
+import { T, DURATION, FPS, TYPING, SCAN, VOICE, TEXT } from './timeline4.js';
+import { icon, logoMark } from '../../site/src/icons.js';
+
+const params = new URLSearchParams(location.search);
+const LANG = params.get('lang') === 'en' ? 'en' : 'ru';
+const X = TEXT[LANG];
+const DIR = `./shots4/${LANG}/`;
+document.documentElement.lang = LANG;
+const R = (await (await fetch(`${DIR}capture.json`)).json()).rects;
+// How long the narrator takes for each line (voice4.mjs); until it has spoken, the longest each line may last.
+let spoken = {};
+try { spoken = (await (await fetch(`./out/vo-${LANG}.json`)).json()).lines || {}; } catch {}
+
+const K = 640 / 390;                 // app points → screen pixels
+const CARD = R.feed.feed.h * K;      // one feed card, the tab bar below it
+const APP_TOP = 77;                  // where the app starts on the screen, under the status bar
+const $ = selector => document.querySelector(selector);
+const el = (tag, className = '', html = '') => { const node = document.createElement(tag); if (className) node.className = className; if (html) node.innerHTML = html; return node; };
+const SVG = 'http://www.w3.org/2000/svg';
+
+/* Time helpers */
+const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = {
+  out3: p => 1 - Math.pow(1 - p, 3),
+  out5: p => 1 - Math.pow(1 - p, 5),
+  in3: p => p * p * p,
+  inOut3: p => (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  outExpo: p => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)),
+  // A light overshoot for small things only (pills, capsules, the mini window); the phone and the logo never bounce.
+  outBack: p => { const c = 0.9; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); }
+};
+const set = (node, style) => { for (const [key, value] of Object.entries(style)) node.style[key] = value; };
+const show = (node, on, extra = {}) => set(node, { visibility: on ? 'visible' : 'hidden', ...extra });
+const phoneScreen = { left: 202 + 18, top: 472 + 18 + APP_TOP };       // where app point (0,0) is on the stage
+const PH = { x: 540, y: 1182.5 };                                       // the phone's middle, what it scales round
+const appToStage = (x, y) => ({ x: phoneScreen.left + x * K, y: phoneScreen.top + y * K });
+// App points → the screen of the phone (status bar included), where the fingers and the brackets are.
+const onScreen = (x, y) => ({ x: x * K, y: APP_TOP + y * K });
+const middle = rect => onScreen(rect.x + rect.w / 2, rect.y + rect.h / 2);
+// App points → pixels inside the app (for transform origins of the shots).
+const inApp = rect => ({ x: (rect.x + rect.w / 2) * K, y: (rect.y + rect.h / 2) * K });
+const blurOf = value => (value > 0.3 ? `blur(${value.toFixed(1)}px)` : 'none');
+const mixColor = (a, b, p) => `rgb(${a.map((value, index) => Math.round(lerp(value, b[index], p))).join(',')})`;
+const INK = [242, 241, 238], DARK = [11, 11, 12];
+// A stroke drawn between two fractions of its length (the path carries pathLength="100").
+function dash(path, tail, head) {
+  const length = (head - tail) * 100;
+  if (length <= 0.05) { path.style.strokeDasharray = '0 1000'; path.style.strokeDashoffset = '-200'; return; }
+  path.style.strokeDasharray = `${length.toFixed(2)} 1000`;
+  path.style.strokeDashoffset = (-tail * 100).toFixed(2);
+}
+// Knots of time → value, eased a little between them, for the head of the loop's ribbon.
+function knot(t, times, values) {
+  if (t <= times[0]) return values[0];
+  for (let index = 1; index < times.length; index += 1) if (t < times[index]) { const p = seg(t, times[index - 1], times[index]); return lerp(values[index - 1], values[index], lerp(p, ease.inOut3(p), 0.6)); }
+  return values[values.length - 1];
+}
+function float(t) {
+  // The phone holds still from the post down to the sort, so what flies and what the camera aims at land true.
+  const calm = seg(t, T.down - 0.4, T.down) * (1 - seg(t, T.fly + 0.9, T.fly + 1.5));
+  const live = seg(t, T.phoneIn + 0.9, T.phoneIn + 1.7) * (1 - 0.6 * seg(t, T.loop, T.loop + 0.8)) * (1 - seg(t, T.outro - 0.1, T.outro + 0.4)) * (1 - calm);
+  return { live, x: Math.sin(t * 0.52) * 18 * live, y: Math.sin(t * 0.71 + 1) * 14 * live, ry: Math.sin(t * 0.6) * 7 * live, rx: Math.cos(t * 0.47) * 3.5 * live };
+}
+
+/* Tiny TypeScript colouring for the code store and the panels */
+const escape = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function colour(line) {
+  const pattern = /(\/\/.*$)|('[^']*'|"[^"]*"|`[^`]*`)|\b(import|from|export|function|const|let|return|class|new|await|async|for|of|if|else|this|true|false)\b|\b(\d+(?:\.\d+)?)\b|([A-Za-z_$][\w$]*)(?=\()/g;
+  let html = '', last = 0, match;
+  while ((match = pattern.exec(line))) {
+    html += escape(line.slice(last, match.index));
+    const kind = match[1] ? 'c' : match[2] ? 's' : match[3] ? 'k' : match[4] ? 'n' : 'f';
+    html += `<span class="tk-${kind}">${escape(match[0])}</span>`;
+    last = match.index + match[0].length;
+  }
+  return html + escape(line.slice(last));
+}
+
+/* Background art */
+function ribbonsSvg(colors) {
+  const paths = [
+    'M -100 520 C 320 260, 640 900, 980 560 S 1500 300, 1700 520',
+    'M -120 1480 C 300 1180, 760 1880, 1100 1500 S 1520 1260, 1720 1420',
+    'M -100 2050 C 360 1820, 760 2300, 1120 2060 S 1500 1900, 1700 2000'
+  ];
+  return `<defs>${colors.map(pair => `<linearGradient id="${pair.id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${pair.a}" stop-opacity="0"/><stop offset=".3" stop-color="${pair.a}"/><stop offset=".7" stop-color="${pair.b}"/><stop offset="1" stop-color="${pair.b}" stop-opacity="0"/></linearGradient>`).join('')}<filter id="rb-${colors[0].id}" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="44"/></filter></defs>${paths.map((d, index) => `<g class="rib" data-i="${index}"><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="${[300, 240, 260][index]}" fill="none" filter="url(#rb-${colors[0].id})" opacity=".55"/><path d="${d}" stroke="url(#${colors[index % colors.length].id})" stroke-width="10" fill="none" opacity=".55" stroke-linecap="round"/></g>`).join('')}`;
+}
+$('#ribWarm').innerHTML = ribbonsSvg([{ id: 'w1', a: '#ff2e63', b: '#ffb03b' }, { id: 'w2', a: '#ff5f3d', b: '#ff2e63' }, { id: 'w3', a: '#ffb03b', b: '#ff2e63' }]);
+$('#ribViolet').innerHTML = ribbonsSvg([{ id: 'v1', a: '#7c5cff', b: '#c084fc' }, { id: 'v2', a: '#4f46e5', b: '#a78bfa' }, { id: 'v3', a: '#c084fc', b: '#67e8f9' }]);
+for (const [x, y, s] of [[120, 260, 1], [930, 340, .7], [860, 1560, .9], [150, 1720, .6], [980, 980, .5]]) { const node = el('div', 's', icon('sparkle')); node.querySelector('svg').style.cssText = 'width:100%;height:100%;fill:currentColor;stroke:none'; set(node, { left: `${x}px`, top: `${y}px` }); node.dataset.s = s; $('#sparkles').append(node); }
+$('#statusIcons').innerHTML = `<svg width="34" height="22" viewBox="0 0 34 22"><rect x="0" y="14" width="6" height="8" rx="1.5" fill="#fff"/><rect x="9" y="10" width="6" height="12" rx="1.5" fill="#fff"/><rect x="18" y="5" width="6" height="17" rx="1.5" fill="#fff"/><rect x="27" y="0" width="6" height="22" rx="1.5" fill="#fff"/></svg><svg width="30" height="22" viewBox="0 0 30 22"><path d="M15 20.5 19.5 15a6.5 6.5 0 0 0-9 0z M15 3a19 19 0 0 1 13.5 5.6l-3 3.2A14.6 14.6 0 0 0 15 7.4 14.6 14.6 0 0 0 4.5 11.8l-3-3.2A19 19 0 0 1 15 3z M15 10a11.6 11.6 0 0 1 8.3 3.4l-3 3.1A7.4 7.4 0 0 0 15 14.3a7.4 7.4 0 0 0-5.3 2.2l-3-3.1A11.6 11.6 0 0 1 15 10z" fill="#fff"/></svg><svg width="50" height="24" viewBox="0 0 50 24"><rect x="1" y="1" width="42" height="22" rx="7" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="2"/><rect x="4" y="4" width="33" height="16" rx="4.5" fill="#fff"/><rect x="45" y="8" width="3.5" height="8" rx="1.5" fill="rgba(255,255,255,.45)"/></svg>`;
+{
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(256, 256);
+  let seed = 11;
+  for (let index = 0; index < image.data.length; index += 4) { seed = (seed * 16807) % 2147483647; const value = seed % 256; image.data[index] = image.data[index + 1] = image.data[index + 2] = value; image.data[index + 3] = 255; }
+  context.putImageData(image, 0, 0);
+  set($('#grain'), { background: `url(${canvas.toDataURL()})`, imageRendering: 'pixelated' });
+}
+
+/* The code store: the fix and what the phone runs, in drifting columns */
+const storeLines = [
+  "import { render } from './canvas'", '', 'export function exportPng(shot) {', '  const { blur, y } = shot.shadow', '  const pad = shot.padding + blur * 2', '  return render(box.grow(pad, pad + y))', '}', '',
+  `~/dotop/${LANG === 'en' ? 'framely' : 'kadr'} $ claude`, '$ npm test', X.checks.tests, '',
+  "phone.run(task, { engine: 'claude' })", "linux.boot({ cpus: 2, memory: '1024M' })", "reviews.sort(ai)", "mini.show('$ npm test')", '',
+  "await feed.post(update, { version: '2.0.1' })", '// feed → review → AI → update', ''
+];
+const rainCols = [];
+for (let col = 0; col < 4; col += 1) {
+  const lines = [];
+  for (let index = 0; index < 64; index += 1) lines.push(colour(storeLines[(index * 7 + col * 11) % storeLines.length]));
+  const node = el('div', 'col', lines.join('\n'));
+  set(node, { left: `${-20 + col * 280}px` });
+  node.dataset.speed = [40, 56, 34, 48][col];
+  node.dataset.offset = col * 330;
+  $('#rain').append(node);
+  rainCols.push(node);
+}
+
+/* Outlined words behind the phone */
+const M = X.marquee;
+const marqueeSegs = [
+  [M.feed, T.feed, T.hero], [M.review, T.hero, T.focus], [M.agent, T.focus, T.turn, 'violet'], [M.sort, T.turn, T.linux, 'violet'], [M.linux, T.linux, T.fix, 'violet'],
+  [M.fix, T.fix, T.home, 'violet'], [M.away, T.home, T.back, 'violet'], [M.update, T.publish, T.loop]
+];
+const marquees = marqueeSegs.map(([word, a, b, tone], index) => {
+  const node = el('div', `mq ${tone || ''}`, Array.from({ length: 4 }, () => `<span>${word}</span>`).join(''));
+  $('#marquee').append(node);
+  return { node, a, b, dir: index % 2 ? 1 : -1 };
+});
+
+/* Icons that draw themselves at the phone's sides */
+const glyphSegs = [
+  ['code', T.feed, T.swipes[0], 'R', '#ffb03b'], ['gamepad', T.swipes[0], T.swipes[1], 'L', '#66c0f4'], ['image', T.swipes[1], T.hero, 'R', '#ffb03b'],
+  ['comment', T.hero, T.focus, 'L', '#ff7a8a'], ['bug', T.turn + 0.2, T.linux, 'R', '#ff6b7d'], ['terminal', T.linux, T.fix, 'L', '#67e8f9'],
+  ['code', T.fix, T.home, 'R', '#c9b6ff'], ['pip', T.home, T.finish, 'L', '#c9b6ff'], ['check', T.finish, T.publish, 'R', '#3ecf8e'], ['rocket', T.publish, T.loop, 'L', '#ffd23f']
+];
+const glyphs = glyphSegs.map(([name, a, b, side, color], index) => {
+  const node = el('div', 'glyph', icon(name));
+  node.style.color = color;
+  const shapes = [...node.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse')];
+  shapes.forEach(shape => { shape.setAttribute('pathLength', '100'); shape.setAttribute('fill', 'none'); });
+  $('#glyphs').append(node);
+  return { node, shapes, a, b, x: side === 'R' ? 1010 : 70, y: side === 'R' ? 720 : 1580, rot: (index % 2 ? 1 : -1) * 10 };
+});
+
+/* The ribbons that cross behind the mark, at the start and at the end */
+const sweep = $('#sweep');
+sweep.innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs>
+  <linearGradient id="swA" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff2e63"/><stop offset=".55" stop-color="#ff5f3d"/><stop offset="1" stop-color="#ffb03b"/></linearGradient>
+  <linearGradient id="swB" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb03b"/><stop offset="1" stop-color="#ff2e63"/></linearGradient>
+  <filter id="swBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="34"/></filter></defs>
+  ${[['A', 'M -300 1340 C 160 1220, 620 760, 1380 470', 92], ['B', 'M 1380 1380 C 900 1230, 420 800, -300 590', 58]].map(([id, d, width]) => `<path class="sw${id}" d="${d}" pathLength="100" stroke="url(#sw${id})" stroke-width="${width * 2.8}" fill="none" stroke-linecap="round" filter="url(#swBlur)" opacity=".5"/><path class="sw${id}" d="${d}" pathLength="100" stroke="url(#sw${id})" stroke-width="${width}" fill="none" stroke-linecap="round"/>`).join('')}</svg>`;
+const sweepPaths = { A: [...sweep.querySelectorAll('.swA')], B: [...sweep.querySelectorAll('.swB')] };
+
+/* A ribbon wipe back to the player's feed for the update */
+const WIPE = { a: [-300, 2250], b: [1400, -300] };
+const wipeDir = (() => { const dx = WIPE.b[0] - WIPE.a[0], dy = WIPE.b[1] - WIPE.a[1], length = Math.hypot(dx, dy); return { nx: -dy / length, ny: dx / length }; })();
+const wipeKinds = { update: { at: T.feedBack, lead: '#ffa27a', a: '#ff2e63', b: '#ffb03b' } };
+const line = offset => `M ${(WIPE.a[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.a[1] + wipeDir.ny * offset).toFixed(1)} L ${(WIPE.b[0] + wipeDir.nx * offset).toFixed(1)} ${(WIPE.b[1] + wipeDir.ny * offset).toFixed(1)}`;
+$('#wipe').innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs>${Object.entries(wipeKinds).map(([id, kind]) => `<linearGradient id="wg-${id}" gradientUnits="userSpaceOnUse" x1="${WIPE.a[0]}" y1="${WIPE.a[1]}" x2="${WIPE.b[0]}" y2="${WIPE.b[1]}"><stop offset=".15" stop-color="${kind.a}"/><stop offset=".85" stop-color="${kind.b}"/></linearGradient>`).join('')}</defs>
+  ${Object.keys(wipeKinds).map(id => `<g class="wg" data-k="${id}" visibility="hidden"><path class="lead" d="${line(0)}" pathLength="100" stroke="${wipeKinds[id].lead}" stroke-width="2160" fill="none"/><path class="main" d="${line(0)}" pathLength="100" stroke="url(#wg-${id})" stroke-width="2160" fill="none"/>${[-640, -250, 330, 720].map(offset => `<path class="stripe" d="${line(offset)}" pathLength="100" stroke="rgba(255,255,255,.22)" stroke-width="${offset % 2 ? 10 : 18}" fill="none"/>`).join('')}</g>`).join('')}</svg>`;
+const wipes = [...document.querySelectorAll('#wipe .wg')].map(group => ({ group, at: wipeKinds[group.dataset.k].at, lead: group.querySelector('.lead'), main: group.querySelector('.main'), stripes: [...group.querySelectorAll('.stripe')] }));
+
+/* Intro: three calls typed on the beats, stacking up like lines of code, then «с телефона.» */
+const codeLines = X.calls.map(([fn, arg], index) => {
+  const text = `${fn}(${arg});`;
+  const node = el('div', 'cl', `<span class="ln">${String(index + 1).padStart(2, '0')}</span><span class="txt"><span class="fn">${fn}</span><span class="pa">(</span><span class="ar">${arg}</span><span class="pa">);</span></span>`);
+  $('#code').append(node);
+  return { node, at: T.words[index], chars: text.length };
+});
+const caret = el('div', 'cl', '<span class="ln"></span><span class="caret" style="position:relative;display:inline-block"></span>');
+const [lastWord, lastDot] = X.finalWord;
+const finalWord = el('div', 'word', `<span class="rgb r">${lastWord}${lastDot}</span><span class="rgb c">${lastWord}${lastDot}</span><span class="main">${lastWord}<b>${lastDot}</b></span>`);
+set(finalWord, { fontSize: '160px', marginTop: '-80px' });
+$('#words').append(finalWord);
+
+/* The logo, twice: the arch is one stroke, its dot drops in, the tile; «dotop» rises letter by letter */
+const archSvg = '<svg viewBox="0 0 64 64"><path class="ap" d="M19 47V29a13 13 0 0 1 26 0v18" pathLength="100" fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round"/><circle class="ad" cx="32" cy="43" r="5" fill="currentColor"/></svg>';
+function lockupHtml(withCta) {
+  const letters = [...'dotop'].map(letter => `<span class="lt">${letter}</span>`).join('');
+  const under = withCta
+    ? `<div class="under trio">${X.trio.map(part => `<span>${part}</span>`).join('<i></i>')}</div><div class="under cta-row"><div class="cta">${icon('phone')}<span>${X.cta}</span></div></div>`
+    : `<div class="under reading">${X.reading.map(part => `<span>${part}</span>`).join('<i>·</i>')}</div>`;
+  return `<div class="lockup"><div class="halo"></div><div class="lmark"><div class="tile"></div>${archSvg}</div><div class="lword">${letters}<span class="lapp">.app</span></div>${under}</div>`;
+}
+const logo1 = el('div', 'layer', lockupHtml(false));
+const logo2 = el('div', 'layer', lockupHtml(true));
+const mtile = el('div', '', logoMark); mtile.id = 'mtile';
+$('#logo').append(logo1, mtile);
+$('#outro').append(logo2);
+
+/* Captions: the stage's number and name, then what it is; the narrator's words under them */
+const accents = {
+  violet: 'linear-gradient(100deg, #b9a3ff, #67e8f9)', cyan: 'linear-gradient(100deg, #67e8f9, #b9a3ff)',
+  green: 'linear-gradient(100deg, #3ecf8e, #67e8f9)', gold: 'linear-gradient(100deg, #ffd23f, #ff8a5b)'
+};
+const captions = X.captions.map(spec => ({ ...spec, accent: spec.accent || accents[['violet', 'cyan', 'green', 'gold'].find(key => spec[key])] || 'var(--grad)' }));
+for (const caption of captions) {
+  const node = el('div', 'cap');
+  // The accent words stay together on one line (joined by a no-break space), so their underline is one stroke.
+  const words = caption.title.replace(/\[([^\]]+)\]/g, (_, inner) => `§${inner.replace(/ /g, ' ')}`).split(' ');
+  node.innerHTML = `<div class="kicker" style="color:${caption.color}"><span class="line"></span>${icon(caption.icon)}<span class="kt">${caption.k}</span><span class="line"></span></div><div class="title">${words.map(word => word.startsWith('§') ? `<span class="w acc">${word.slice(1)}</span>` : `<span class="w">${word}</span>`).join('')}</div>`;
+  node.querySelectorAll('.acc').forEach(span => { set(span, { background: caption.accent, webkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }); });
+  caption.node = node;
+  $('#caps').append(node);
+}
+// The intro's typed calls and the end's logo say these lines themselves; every other line is a subtitle.
+const silent = new Set(['v01', 'v02', 'v03', 'v04']);
+const subtitles = VOICE.filter(line => !silent.has(line.id)).map(line => {
+  const node = el('div', 'line');
+  node.textContent = X.voice[line.id];
+  $('#subs').append(node);
+  const length = Math.min(line.max, Number(spoken[line.id]) || line.max);
+  return { node, at: line.at - 0.05, until: line.at + length + 0.3 };
+});
+
+/* Phone content */
+const screen = $('#screen');
+const app = $('#app');
+const img = (name, className = 'shot', ext = 'png') => { const node = el('img', className); node.src = `${DIR}${name}.${ext}`; return node; };
+const cutOf = (name, rect, className = 'cut') => { const node = el('div', className); set(node, { left: `${rect.x * K}px`, top: `${rect.y * K}px`, width: `${rect.w * K}px`, height: `${rect.h * K}px`, backgroundImage: `url(${DIR}${name}.png)`, backgroundPosition: `${-rect.x * K}px ${-rect.y * K}px` }); return node; };
+const strip = el('div'); strip.id = 'strip';
+['whale', 'termy', 'pulse'].forEach(name => { const card = el('div', 'card'); card.append(img(`card-${name}`, '')); strip.append(card); });
+const chrome = img('chrome-feed');
+const grid2 = img('grid2'), grid3 = img('grid3');
+const morph = el('div'); morph.id = 'morph'; morph.style.backgroundImage = `url(${DIR}card-pulse.png)`;
+const GR = R.gridRun;
+const fast = img('grid-tall', ''); fast.id = 'fast'; set(fast, { height: `${GR.height * K}px` });
+const chromeGrid = img('chrome-grid');
+const dim = el('div'); dim.id = 'dim';
+const hero = el('div'); hero.id = 'hero'; set(hero, { backgroundImage: `url(${DIR}cover-kadr.jpg)`, backgroundSize: 'cover', backgroundPosition: 'center' });
+// The post, from its top down to its comments: the tall picture slides inside the sheet, whose ✕ and field stay put.
+const postWrap = el('div', 'wrap');
+const postBase = img('post-top');
+const postView = el('div'); postView.id = 'postView';
+set(postView, { top: `${8 * K}px`, width: '640px', height: `${(797 - 8) * K}px`, borderRadius: `${26 * K}px ${26 * K}px 0 0` });
+const postTall = img('post-tall', ''); set(postTall, { height: `${(797 + R.postScroll) * K}px` });
+postView.append(postTall);
+const stickyBar = cutOf('comment-list', { x: 0, y: R.comment.composer.y, w: 390, h: 797 - R.comment.composer.y });
+const stickyX = cutOf('comment-list', { x: 338.3, y: 21, w: 40, h: 40 }); stickyX.style.borderRadius = '50%';
+postWrap.append(postBase, postView, stickyBar, stickyX);
+const commentList = img('comment-list'), commentTyped = img('comment-typed'), commentSent = img('comment-sent');
+const typing = el('div', '', '<span></span><i></i>'); typing.id = 'typing';
+const slide = el('div', '', `<img src="${DIR}comment-list.png">`); slide.id = 'slide';
+const postedNew = img('comment-sent'), postedGlow = el('div', 'glow');
+// The author's «Отзывы»: the shot, the list drawn over it, the tab bar kept on top while the page scrolls
+const wsView = el('div'), wsShot = img('ws-reviews'), rlist = el('div'), wsDock = el('div');
+wsView.id = 'wsView'; rlist.id = 'rlist'; wsDock.id = 'wsDock';
+set(wsDock, { top: `${R.wsReviews.dock.y * K}px`, width: '640px', height: `${(797 - R.wsReviews.dock.y) * K}px`, backgroundImage: `url(${DIR}ws-reviews.png)`, backgroundPosition: `0 ${-R.wsReviews.dock.y * K}px` });
+wsView.append(wsShot, rlist, wsDock);
+const deck = el('div'); deck.id = 'deck'; set(deck, { transform: `scale(${K})` });
+// Linux in Safari: its cards, the kernel's log, the sign-in, «Подключён»
+const linuxHome = img('linux-home'), linuxSignin = img('linux-signin'), linuxDone = img('linux-done');
+const bootLines = [
+  ['td', '[    0.000000] Linux · unkernel · WebAssembly'],
+  ['td', '[    0.000000] Machine: iPhone · Safari'],
+  ['', '[    0.003120] Memory: 1024 MB available'],
+  ['', '[    0.018442] smp: Brought up 2 CPUs'],
+  ['', '[    0.051207] NET: Registered PF_INET'],
+  ['', '[    0.090315] EXT4-fs (vda): mounted'],
+  ['', '[    0.112980] Run /sbin/init'],
+  ['ts', 'Debian GNU/Linux · tty1'],
+  ['ts', `${X.terminal.prompt.split(':')[0]} ✓`]
+];
+const term = el('div', '', `<div class="th"><i></i><i></i><i></i><span>${X.terminal.title}</span></div><div class="tb">${bootLines.map(([kind, text]) => `<div class="tl ${kind}">${escape(text)}</div>`).join('')}<div class="tl tq"><span class="tp">${escape(X.terminal.prompt)}</span> <span class="tc"></span><span class="cur"></span></div><div class="tl ts">✻ Claude Code 2.1.4</div><div class="tl td">→ ${escape(X.terminal.signedIn)}…</div></div>`); term.id = 'term';
+const termLines = [...term.querySelectorAll('.tl')];
+const termCommand = term.querySelector('.tc'), termCursor = term.querySelector('.cur');
+const taskRun = img('task-run'), taskDone = img('task-done');
+// The update form and its bottom: while it scrolls, the top of the sheet and its ✕ stay where they are; the last
+// line of small print under the button is cut, as the phone's edge cuts it.
+const FORM = { top: 88, delta: R.formScroll, close: { x: 332, y: 77, w: 40, h: 40 } };
+const updateForm = img('update-form');
+const formBottom = el('div', 'wrap'); formBottom.append(img('update-form-bottom'));
+const formMask = el('div'); set(formMask, { position: 'absolute', left: 0, top: `${784 * K}px`, width: '640px', height: `${13 * K}px`, background: 'linear-gradient(180deg, rgba(21,25,23,0), #151917 45%)' });
+formBottom.append(formMask);
+const formHeadA = cutOf('update-form', { x: 0, y: 0, w: 390, h: FORM.top }), formHeadB = cutOf('update-form-bottom', { x: 0, y: 0, w: 390, h: FORM.top }), formX = cutOf('update-form-bottom', FORM.close);
+formX.style.borderRadius = '50%';
+const updated = img('card-kadr-updated'), chrome2 = img('chrome-feed');
+const loopNames = ['card-kadr', 'comment-sent', 'ws-sorted', 'linux-done', 'task-run', 'card-kadr-updated'];
+const loopShots = loopNames.map(name => img(name));
+const loopChrome = img('chrome-feed');
+const shade = el('div'); shade.id = 'shade';
+app.append(grid3, grid2, strip, chrome, morph, fast, chromeGrid, dim, hero, postWrap, commentList, commentTyped, typing, commentSent, slide, postedNew, postedGlow, wsView, deck, linuxHome, linuxSignin, linuxDone, term, taskRun, taskDone, shade, updateForm, formBottom, formHeadA, formHeadB, formX, updated, chrome2, ...loopShots, loopChrome);
+// Fingers and brackets live on the screen: they touch the app and the home screen alike.
+const finger1 = el('div', 'finger'), finger2 = el('div', 'finger');
+const bracket = el('div', 'br', '<i></i><i></i><i></i><i></i>');
+const indicator = el('div'); indicator.id = 'indicator';
+const safari = el('div', '', `<span class="aa">aA</span><span class="url">${icon('lock')}${X.safari}</span><span class="more">${icon('more')}</span>`); safari.id = 'safari';
+
+/* ИИ-мир, the author's «Отзывы»: the comments drawn in the site's own look over ws-reviews.png, so the AI can sort them
+   in place — newest first, Мира's on top once it has come down; the AI's tags and the filters that count them, the
+   heads of the kinds, «В работу ИИ», and the band of the wave that reads the list. */
+const fx = $('#fx');
+const WS = R.wsReviews;
+const RV = X.reviews;
+const LT = WS.rows[0].y;                                  // where the list starts on the page
+const ZOOM = { scale: 1.4, y: -87.9 };                    // close up: app point 125 comes to stage y 520, under the captions
+const TAGS = { bug: [...RV.tags.bug, 'bug', '#ff6b7d'], idea: [...RV.tags.idea, 'bulb', '#ffd23f'], improve: [...RV.tags.improve, 'wand', '#c4f56f'], praise: [...RV.tags.praise, 'heart', '#ff8fc7'] };
+const NOISE = '#8a8f98';
+const listBg = el('div', 'rl-bg');
+set(listBg, { top: `${LT - 7}px`, height: '2400px', backgroundPosition: `0 ${-(LT - 7)}px` });
+const filterSpecs = [['all', RV.all], ...Object.entries(TAGS).map(([kind, [many]]) => [kind, many]), ['noise', RV.noise]];
+const filters = el('div', 'rl-filters', filterSpecs.map(([kind, label]) => `<span class="${kind === 'all' ? 'on' : kind === 'noise' ? 'noise' : ''}" style="--tag:${TAGS[kind]?.[3] || NOISE}">${kind === 'all' ? '' : '<i class="dot"></i>'}${label}<b>${kind === 'all' ? RV.list.length : 0}</b></span>`).join(''));
+set(filters, { top: `${WS.kinds.y - 4}px`, height: `${WS.kinds.h + 8}px`, backgroundPosition: `0 ${-(WS.kinds.y - 4)}px` });
+const filterChips = Object.fromEntries([...filters.children].map((chip, index) => [filterSpecs[index][0], { node: chip, count: chip.querySelector('b') }]));
+rlist.append(listBg, filters);
+const rows = RV.list.map(([name, time, text, kind, important, noiseKind], index) => {
+  const tag = TAGS[kind];
+  const chip = `<span class="ai-tag">${icon(tag ? tag[2] : 'eyeOff')}${tag ? tag[1] : RV.noiseNames[noiseKind] || RV.noise}</span>`;
+  const node = el('div', 'rl-row', `<i class="bar"></i><div class="rl-main"><div class="rl-top"><b>${name}</b>${chip}${important ? `<span class="ai-prio">${RV.important}</span>` : ''}<small>${time}</small></div><p>${text}</p></div>${icon('more')}<i class="flash"></i>${index === 0 ? '<i class="gold"></i>' : ''}`);
+  node.style.setProperty('--tag', tag ? tag[3] : NOISE);
+  rlist.append(node);
+  return { node, kind, important: Boolean(important), index, chip: node.querySelector('.ai-tag'), prio: node.querySelector('.ai-prio'), bar: node.querySelector('.bar'), flash: node.querySelector('.flash'), gold: node.querySelector('.gold') };
+});
+const heads = Object.entries(TAGS).map(([kind, [many, , iconName, color]]) => {
+  const node = el('div', 'rl-head', `${icon(iconName)}<span>${many}</span><em>${rows.filter(row => row.kind === kind).length}</em>${kind === 'bug' ? `<small>${RV.importantFirst}</small>` : ''}`);
+  node.style.setProperty('--tag', color);
+  rlist.append(node);
+  return { node, kind };
+});
+const bugCount = rows.filter(row => row.kind === 'bug').length;
+const batchButton = el('div', 'rl-batch', `${icon('sparkle')}${RV.batch(bugCount)}`);
+const scanBand = el('div', 'rl-scan', `<span>${icon('sparkle')}${RV.reading}</span>`);
+rlist.append(batchButton, scanBand);
+
+/* The bug on its way to the author's AI agent, drawn over the blurred phone */
+const vec = $('#vec');
+const VEC = { card: { x: 540, y: 800 }, agent: { x: 540, y: 1430 } };
+const vecPaths = [
+  `M 540 985 C 610 1090, 470 1190, 540 1300`,
+  `M -160 1090 C 160 1060, 300 1300, 432 1392`,
+  `M 1240 1220 C 960 1160, 760 1290, 650 1396`,
+  `M 1240 1780 C 980 1740, 800 1580, 652 1470`
+];
+vec.innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="vecGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb03b"/><stop offset="1" stop-color="#b9a3ff"/></linearGradient><filter id="vecBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter></defs>${vecPaths.map((d, index) => `<path class="vg" d="${d}" pathLength="100" stroke="${index ? '#ff6b7d' : 'url(#vecGrad)'}" stroke-width="22" fill="none" stroke-linecap="round" filter="url(#vecBlur)" opacity=".45"/><path class="vl" d="${d}" pathLength="100" stroke="${index ? '#ff8a96' : 'url(#vecGrad)'}" stroke-width="6" fill="none" stroke-linecap="round"/>`).join('')}</svg>`;
+const vecGlows = [...vec.querySelectorAll('.vg')], vecLines = [...vec.querySelectorAll('.vl')];
+const agentNode = el('div', 'agent', `<i class="ring"></i><div class="core">${icon('sparkle')}</div><b class="count">0</b><div class="name">${X.agent.name}<small>${X.agent.who}</small></div>`);
+set(agentNode, { left: `${VEC.agent.x}px`, top: `${VEC.agent.y}px` });
+vec.append(agentNode);
+const agentCount = agentNode.querySelector('.count'), agentRing = agentNode.querySelector('.ring');
+const pillTexts = [X.agent.main, ...X.agent.bugs];
+const pills = pillTexts.map((text, index) => {
+  const node = el('div', 'vpill', `<b>${icon('bug')}</b><span>${text}</span>`);
+  vec.append(node);
+  return { node, path: vecLines[index], from: T.agent + [0.2, 0.55, 0.8, 1.05][index], to: T.agent + [1.1, 1.45, 1.7, 1.95][index] };
+});
+
+/* Мира's comment, cut out of comment-sent.png: it stays in focus, then comes down into the author's list */
+const flyer = el('div'); flyer.id = 'flyer'; flyer.style.backgroundImage = `url(${DIR}comment-sent.png)`;
+fx.append(flyer);
+
+/* ИИ-мир: one panel per fixed file */
+const fileRows = [
+  { add: 2, del: 2, start: 4, rows: [['h', '@@ export function exportPng(shot) {'], [' ', '  const box = shot.bounds()'], [' ', '  const { blur, y } = shot.shadow'], ['-', '  const pad = shot.padding'], ['+', '  const pad = shot.padding + blur * 2'], ['-', '  return render(box.grow(pad))'], ['+', '  return render(box.grow(pad, pad + y))']] },
+  { add: 1, del: 1, start: 5, rows: [['h', '@@ export function pick(items) {'], [' ', null], ['-', '  return items.find(i => i.type == PNG)'], ['+', '  return items.find(i => isImage(i.type))'], [' ', '}']] },
+  { add: 3, del: 1, start: 2, rows: [['h', '@@ export function setup(canvas, w, h) {'], [' ', "  const ctx = canvas.getContext('2d')"], ['+', '  const dpr = devicePixelRatio || 1'], ['-', '  canvas.width = w'], ['+', '  canvas.width = w * dpr'], ['+', '  ctx.scale(dpr, dpr)']] }
+];
+const panels = X.files.map((file, index) => {
+  const spec = fileRows[index];
+  let number = spec.start;
+  const html = spec.rows.map(([sign, code]) => {
+    const text = code ?? file.comment;
+    const kind = sign === 'h' ? 'hunk' : sign === '+' ? 'add' : sign === '-' ? 'del' : '';
+    const gutter = sign === 'h' || sign === '-' ? '' : String(number++);
+    return `<div class="row ${kind}"><span class="g">${gutter}</span><span class="s">${sign === 'h' || sign === ' ' ? '' : sign === '-' ? '−' : sign}</span><span class="c">${sign === 'h' ? escape(text) : colour(text)}</span></div>`;
+  }).join('');
+  const node = el('div', 'panel', `<div class="ph"><span class="dots"><i></i><i></i><i></i></span><span class="fname">${icon('file')}${file.name}</span><span class="stat"><span class="a">+${spec.add}</span><span class="r">−${spec.del}</span></span></div><div class="body">${html}</div><div class="tag">${icon('check')}${file.tag}</div>`);
+  fx.append(node);
+  const diff = R.taskRun.diffs[index];
+  return { node, rows: [...node.querySelectorAll('.row')], tag: node.querySelector('.tag'), from: appToStage(diff.x + diff.w / 2, diff.y) };
+});
+const swaps = T.swaps;
+
+/* Done: every bug ticked off */
+const checks = el('div', '', `<div class="ch"><b>${icon('check')}</b><span>${X.checks.title}</span></div>${X.checks.items.map(item => `<div class="cr"><i>${icon('check')}</i><span>${item}</span></div>`).join('')}<div class="ct">${icon('terminal')}<span>${X.checks.tests}</span></div>`); checks.id = 'checks';
+fx.append(checks);
+const checkRows = [...checks.querySelectorAll('.cr')], checkTests = checks.querySelector('.ct');
+
+/* The home screen: generic apps on two pages, a dock with dotop; «Фото» opens */
+const home = $('#home');
+const HOME = { cols: [92, 244, 396, 548], rows: [214, 404, 594, 784, 974], dockY: 1236, size: 118 };
+const page1 = [['image', '#ff9a4d', '#ff4f6d'], ['music', '#ff5f87', '#b43cff'], ['mic', '#3a3a44', '#16161c'], ['clock', '#2f2f36', '#0f0f13'], ['sun', '#3fa9ff', '#2463ff'], ['chart', '#2fd18b', '#139a64'], ['palette', '#ffc94d', '#ff8a3d'], ['film', '#5b6cff', '#3a2fd1'], ['pin', '#4be08a', '#14a8a0'], ['cloud', '#73c6ff', '#3d8bff'], ['bell', '#ff7a59', '#ff3d5a'], ['gamepad', '#8a5cff', '#5530d9'], ['folder', '#4aa8ff', '#1f6fe0'], ['heart', '#ff6b9a', '#ff3d6e'], ['moon', '#3b3f8f', '#1b1d52'], ['users', '#9aa4b2', '#5d6673']];
+const page2 = [['send', '#3fa9ff', '#1f6fe0'], ['doc', '#ffd23f', '#ff9f1a'], ['star', '#ff9a4d', '#ff4f6d'], ['search', '#9aa4b2', '#5d6673'], ['globe', '#4aa8ff', '#2463ff'], ['box', '#c58b5a', '#8a5a33'], ['lock', '#3a3a44', '#16161c'], ['bulb', '#ffe066', '#ffb03b'], ['image', '#ff6b9a', '#b43cff'], ['up', '#2fd1c4', '#1786a8'], ['comment', '#38d16a', '#14a04a'], ['check', '#ff7a59', '#ff3d5a']];
+const PHOTOS = 8;   // «Фото» on the second page
+const dockApps = [['phone', '#38d16a', '#1fa84a'], ['comment', '#38d16a', '#14a04a'], ['globe', '#3fa9ff', '#1f6fe0']];
+const iconHtml = (spec, label, x, y) => `<div class="hicon" style="left:${x - 59}px;top:${y - 59}px"><b style="background:linear-gradient(160deg, ${spec[1]}, ${spec[2]})">${icon(spec[0])}</b>${label ? `<span>${label}</span>` : ''}</div>`;
+home.innerHTML = `<div class="wall"></div><div class="apps"><div class="pages">${page1.map((spec, index) => iconHtml(spec, X.home.apps[index], HOME.cols[index % 4], HOME.rows[Math.floor(index / 4)])).join('')}${page2.map((spec, index) => iconHtml(spec, X.home.apps2[index], 640 + HOME.cols[index % 4], HOME.rows[Math.floor(index / 4)])).join('')}</div><div class="dots"><i></i><i></i><i></i></div><div class="dockbar"></div>${dockApps.map((spec, index) => iconHtml(spec, '', HOME.cols[index], HOME.dockY)).join('')}<div class="hicon dotop" style="left:${HOME.cols[3] - 59}px;top:${HOME.dockY - 59}px"><b>${logoMark}</b></div></div>`;
+const homeApps = home.querySelector('.apps'), homePages = home.querySelector('.pages'), homeDots = [...home.querySelectorAll('.dots i')];
+const photosAt = { x: HOME.cols[PHOTOS % 4], y: HOME.rows[Math.floor(PHOTOS / 4)] };
+const gallery = el('div', '', `<div class="gh">${X.home.gallery}</div><div class="gs">${X.home.recent} · ${X.home.count}</div><div class="gg">${Array.from({ length: 27 }, (_, index) => { const hue = (index * 47 + 12) % 360; return `<i style="background:linear-gradient(${(index * 53) % 360}deg, hsl(${hue} 70% 58%), hsl(${(hue + 50) % 360} 65% 32%))"></i>`; }).join('')}</div>`); gallery.id = 'gallery';
+const galleryGrid = gallery.querySelector('.gg');
+// The mini window, as src/mini.js draws it; the tongue it leaves at the edge
+const PIP = { x: 176, y: 96, scale: 440 / 640 };
+PIP.w = 640 * PIP.scale; PIP.h = 400 * PIP.scale;
+const pip = el('div', '', `<svg width="124" height="124" viewBox="0 0 124 124"><circle class="arc" cx="62" cy="62" r="24" fill="none" stroke="#8b7bff" stroke-width="9" stroke-linecap="round" stroke-dasharray="105.6 400"/><path class="tick" pathLength="100" d="M46 63 L57 74 L79 50" fill="none" stroke="#3fb950" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="pt">${X.pip.title}</b><b class="tm"></b><p class="pp">${X.pip.lines.map(text => `<span>${text}</span>`).join('')}</p><p class="pl"></p>`); pip.id = 'pip';
+const pipArc = pip.querySelector('.arc'), pipTick = pip.querySelector('.tick'), pipTime = pip.querySelector('.tm'), pipLine = pip.querySelector('.pl');
+const MINI = [[T.home, X.pip.steps[0]], [T.app + 0.8, X.pip.steps[1]], [T.finish, X.pip.steps[2]]];
+const tongue = el('div', '', icon('chevronLeft')); tongue.id = 'tongue';
+set(tongue, { top: `${PIP.y + PIP.h / 2 - 75}px` });
+screen.append(gallery, safari, pip, tongue, indicator, bracket, finger1, finger2);
+
+/* The player hears about it */
+const N = X.notice;
+const notice = el('div', '', `<div class="nmark">${logoMark}</div><div><div class="ntop"><span>dotop</span><small>${N.now}</small></div><p><span class="who"><i>${N.initials}</i>${N.who}</span><br>${N.text}</p></div>`); notice.id = 'notice';
+fx.append(notice);
+
+/* The loop: one phone in the middle, an oval ribbon round it through six capsules — Лента, Отзыв, Разбор ИИ,
+   Claude Code · Codex, ИИ чинит, Обновление — and back to Лента; it runs round again and again, faster each time, and
+   every pass through «Обновление» bumps the version. */
+const wave = $('#wave');
+const LOOP = { x: 540, y: 1140, rx: 372, ry: 575, phone: 0.5 };
+const loopD = `M ${LOOP.x} ${LOOP.y - LOOP.ry} A ${LOOP.rx} ${LOOP.ry} 0 1 1 ${LOOP.x} ${LOOP.y + LOOP.ry} A ${LOOP.rx} ${LOOP.ry} 0 1 1 ${LOOP.x} ${LOOP.y - LOOP.ry} Z`;
+wave.innerHTML = `<svg width="1080" height="1920" viewBox="0 0 1080 1920"><defs><linearGradient id="loopGrad" gradientUnits="userSpaceOnUse" x1="${LOOP.x - LOOP.rx}" y1="${LOOP.y - LOOP.ry}" x2="${LOOP.x + LOOP.rx}" y2="${LOOP.y + LOOP.ry}"><stop offset="0" stop-color="#ff2e63"/><stop offset=".45" stop-color="#ff8a3d"/><stop offset=".75" stop-color="#ffd23f"/><stop offset="1" stop-color="#b9a3ff"/></linearGradient><filter id="loopBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="16"/></filter></defs>
+  <path class="lg" d="${loopD}" pathLength="100" stroke="url(#loopGrad)" stroke-width="90" fill="none" stroke-linecap="round" filter="url(#loopBlur)" opacity=".45"/>
+  <path class="lc" d="${loopD}" pathLength="100" stroke="url(#loopGrad)" stroke-width="26" fill="none" stroke-linecap="round"/>
+  <path class="lr" d="${loopD}" pathLength="100" stroke="#fff6e0" stroke-width="14" fill="none" stroke-linecap="round" opacity=".95"/></svg>`;
+const loopPath = wave.querySelector('.lc');
+const loopLength = loopPath.getTotalLength();
+const loopCaps = X.loop.map(([iconName, label], index) => {
+  const node = el('div', 'lcap', `<b>${icon(iconName)}</b><em class="n">${String(index + 1).padStart(2, '0')}</em><span>${label}</span>${index === 0 ? `<em class="start">${X.start}</em>` : ''}`);
+  wave.append(node);
+  const point = loopPath.getPointAtLength(loopLength * index / X.loop.length);
+  return { node, x: point.x, y: point.y };
+});
+const ver = el('div', '', `<b>${icon('refresh')}</b><span>${X.version}</span><em>2.0.1</em>`); ver.id = 'ver';
+wave.append(ver);
+const versions = ['2.0.1', '2.1.0', '2.2.0', '2.3.0'];
+const STEPS = X.loop.length;
+// Where the ribbon's head is, in rounds: 0 at «Лента» on the first pass, 1 back there, 3 when the outro takes over.
+const loopTimes = [...T.stages.flat(), T.outro];
+const loopAt = t => knot(t, loopTimes, loopTimes.map((_, index) => index / STEPS));
+
+await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
+await new Promise(resolve => { const probe = new Image(); probe.onload = probe.onerror = resolve; probe.src = `${DIR}cover-kadr.jpg`; });
+await document.fonts.load('900 80px Inter');
+await document.fonts.load('900 196px Inter');
+await document.fonts.load('700 40px Inter');
+await document.fonts.load('650 37px Inter');
+await document.fonts.load('400 26px Inter');
+await document.fonts.load('800 100px "JetBrains Mono"');
+await document.fonts.load('500 30px "JetBrains Mono"');
+await document.fonts.ready;
+
+const widthOf = node => node.getBoundingClientRect().width;
+const lineWidths = codeLines.map(item => widthOf(item.node.querySelector('.txt')));
+const measureText = document.createElement('canvas').getContext('2d');
+measureText.font = `400 ${16 * K}px Inter`;
+// The typed lines are one left-aligned block, centered on the stage by its widest line (number column included).
+const codeLeft = Math.round((1080 - Math.max(...codeLines.map(item => widthOf(item.node)))) / 2);
+[...codeLines.map(item => item.node), caret].forEach(node => { node.style.left = `${codeLeft}px`; });
+// «с телефона.» fits the stage whatever the language.
+{
+  const width = widthOf(finalWord.querySelector('.main'));
+  if (width > 960) set(finalWord, { fontSize: `${Math.floor(160 * 960 / width)}px`, marginTop: `${-Math.floor(80 * 960 / width)}px` });
+}
+// The list before and after the sort, in page points: newest first; then under the kinds, important first, with
+// «В работу ИИ» under the bugs. The noise keeps its place and leaves.
+let batchY = 0;
+{
+  let y = LT;
+  rows.forEach(row => { row.h = row.node.offsetHeight; row.y0 = row.y1 = y; y += row.h + 6; });
+  y = LT;
+  heads.forEach(head => {
+    head.y = y; y += 26 + 6;
+    rows.filter(row => row.kind === head.kind).sort((a, b) => Number(b.important) - Number(a.important) || a.index - b.index).forEach(row => { row.y1 = y; y += row.h + 6; });
+    if (head.kind === 'bug') { batchY = y + 4; y += 4 + 46 + 10; }
+    y += 12;
+  });
+}
+heads.forEach(head => { head.node.style.top = `${head.y}px`; });
+batchButton.style.top = `${batchY}px`;
+// Where the page is scrolled: for the first wave the filters come just under the captions (app point 125, stage 520)
+// and «Разобрать» goes up under their scrim; once sorted, the filters go under it too, the bugs and their button fill
+// the screen and the next kind peeks in at the bottom.
+const SCROLL = { scan: WS.kinds.y - 125, sorted: Math.max(batchY + 46 + 16 - 734, WS.kinds.y + WS.kinds.h - 72) };
+// The first wave reaches each comment as it passes its middle; the ones below the screen are read right after.
+const scanTop = LT - 16, scanBottom = SCROLL.scan + 734 + 30;
+let unseen = 0;
+rows.forEach(row => {
+  const mid = row.y0 + row.h / 2;
+  row.tagAt = mid < scanBottom ? T.tags + SCAN * (mid - scanTop) / (scanBottom - scanTop) : T.tags + SCAN + 0.05 * unseen++;
+});
+// The second wave: the noise leaves one after another, the rest move under their kinds from the top down.
+const movers = rows.filter(row => row.kind !== 'noise').sort((a, b) => a.y1 - b.y1);
+movers.forEach((row, order) => { row.moveAt = T.group + 0.25 + order * 0.07; row.arc = (order % 2 ? 1 : -1) * 14; });
+rows.filter(row => row.kind === 'noise').forEach((row, order) => { row.leaveAt = T.group + order * 0.08; });
+heads.forEach((head, order) => { head.at = T.group + 0.45 + order * 0.12; });
+// «В работу ИИ»: the bugs as they stand, tags and all, for the stack that flies to the agent.
+const deckCards = movers.filter(row => row.kind === 'bug').map(row => {
+  const node = row.node.cloneNode(true);
+  node.querySelector('.flash').remove();
+  set(node.querySelector('.bar'), { transform: 'none' });
+  if (node.querySelector('.gold')) node.querySelector('.gold').style.opacity = 1;
+  deck.append(node);
+  return { node, row };
+});
+const wordWidth = widthOf(logo1.querySelector('.lword'));
+marquees.forEach(item => { item.unit = item.node.querySelector('span').getBoundingClientRect().width + 110; });
+loopCaps.forEach(cap => { cap.w = cap.node.offsetWidth; cap.x = clamp(cap.x, cap.w / 2 + 18, 1080 - cap.w / 2 - 18); });
+pills.forEach(pill => { pill.w = pill.node.offsetWidth; });
+// The swoosh under each caption's accent words, measured once the words have their font.
+for (const caption of captions) {
+  const title = caption.node.querySelector('.title');
+  const accentsIn = [...title.querySelectorAll('.acc')];
+  if (!accentsIn.length) continue;
+  const base = title.getBoundingClientRect();
+  const boxes = accentsIn.map(span => span.getBoundingClientRect());
+  const lastTop = Math.max(...boxes.map(box => Math.round(box.top)));
+  const lastLine = boxes.filter(box => Math.round(box.top) === lastTop);
+  const x0 = Math.min(...lastLine.map(box => box.left)) - base.left, x1 = Math.max(...lastLine.map(box => box.right)) - base.left;
+  const y = Math.max(...lastLine.map(box => box.bottom)) - base.top + 6;
+  const width = x1 - x0;
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'swoosh'); svg.setAttribute('width', '940'); svg.setAttribute('height', String(Math.ceil(y + 30)));
+  svg.innerHTML = `<path d="M ${(x0 + 4).toFixed(1)} ${(y + 6).toFixed(1)} C ${(x0 + width * 0.3).toFixed(1)} ${(y - 6).toFixed(1)}, ${(x0 + width * 0.62).toFixed(1)} ${(y + 12).toFixed(1)}, ${(x1 + 10).toFixed(1)} ${(y - 4).toFixed(1)}" pathLength="100" fill="none" stroke="${caption.color}" stroke-width="9" stroke-linecap="round"/>`;
+  title.append(svg);
+  caption.swoosh = svg.querySelector('path');
+}
+subtitles.forEach(sub => { sub.w = sub.node.offsetWidth; });
+
+// The lockup at one moment: where the mark is and how big, how much of the tile, the arch and the dot, which letters are up.
+function lockupAt(node, state) {
+  const mark = node.querySelector('.lmark');
+  set(mark, { opacity: state.markOn === false ? 0 : 1, transform: `translate(${(540 - 105).toFixed(1)}px, ${(state.markY - 105).toFixed(1)}px) scale(${state.markScale.toFixed(4)}) rotate(${(state.markRot || 0).toFixed(2)}deg)` });
+  set(node.querySelector('.tile'), { transform: `scale(${state.tile.toFixed(4)})` });
+  node.querySelector('.lmark svg').style.color = state.archColor;
+  dash(node.querySelector('.ap'), 0, state.arch);
+  const dot = ease.out3(state.dot);
+  set(node.querySelector('.ad'), { opacity: clamp(state.dot * 4).toFixed(3), transform: `translateY(${(-(1 - dot) * 15).toFixed(2)}px)` });
+  set(node.querySelector('.halo'), { opacity: (state.halo || 0).toFixed(3), transform: `translate(${(540 - 450).toFixed(1)}px, ${(state.markY - 450).toFixed(1)}px) scale(${(0.8 + (state.halo || 0) * 0.25).toFixed(3)})` });
+  const word = node.querySelector('.lword');
+  set(word, { transform: `translate(${((1080 - wordWidth) / 2).toFixed(1)}px, ${state.wordTop.toFixed(1)}px)` });
+  word.querySelectorAll('.lt').forEach((letter, index) => { set(letter, { transform: `translateY(${((1 - state.letters[index]) * 250).toFixed(1)}px)` }); });
+  set(word.querySelector('.lapp'), { transform: `translateY(${((1 - state.app) * 210).toFixed(1)}px)` });
+}
+
+// A finger comes down on a point of the screen, presses and lifts.
+function fingerAt(node, point, at, press = 0.1, hold = 0.25) {
+  const p = Math.min(seg(at.t, at.from - 0.18, at.from), 1 - seg(at.t, at.from + hold, at.from + hold + 0.22));
+  if (p <= 0) return false;
+  set(node, { opacity: p.toFixed(3), left: `${point.x}px`, top: `${point.y}px`, transform: `scale(${at.t < at.from ? 1 : lerp(0.82, 1, seg(at.t, at.from, at.from + press + 0.2)).toFixed(3)})` });
+  return true;
+}
+// A finger drags across the screen (points on the screen).
+function dragAt(node, t, from, until, a, b) {
+  const p = seg(t, from - 0.12, until + 0.12);
+  if (p <= 0 || p >= 1) return false;
+  const q = ease.inOut3(seg(t, from, until));
+  set(node, { opacity: Math.min(seg(t, from - 0.12, from), 1 - seg(t, until, until + 0.12)).toFixed(3), left: `${lerp(a.x, b.x, q).toFixed(1)}px`, top: `${lerp(a.y, b.y, q).toFixed(1)}px`, transform: 'scale(0.9)' });
+  return true;
+}
+// Four corners close in on what is about to be touched (a rect in app points).
+function focus(rect, t, from, until, tone = '') {
+  if (!rect || t < from || t > until + 0.3) return false;
+  const p = ease.out5(seg(t, from, from + 0.4));
+  const q = seg(t, until, until + 0.3);
+  const pad = lerp(44, 10, p) + Math.sin((t - from) * 5) * 2 * p + q * 16;
+  bracket.className = `br ${tone}`;
+  set(bracket, { left: `${rect.x * K - pad}px`, top: `${APP_TOP + rect.y * K - pad}px`, width: `${rect.w * K + pad * 2}px`, height: `${rect.h * K + pad * 2}px`, opacity: (clamp(p * 1.6) * (1 - q)).toFixed(3) });
+  return true;
+}
+// A screen that slides up from the bottom of the phone like a sheet.
+const rise = (t, at, length = 0.6) => (1 - ease.out5(seg(t, at, at + length))) * 1308;
+const elapsed = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+// The camera on the phone: how much bigger it is and how far its middle moves up or down. It goes down to Мира's field
+// while she types, up to her comment when it lands, closer still; back for the turn; close again for the sort.
+const stageY = appY => phoneScreen.top + appY * K;
+const aimAt = (appY, target, scale) => target - (PH.y + (stageY(appY) - PH.y) * scale);
+const CAM = (() => {
+  const C = R.comment;
+  const field = C.field.y + C.field.h / 2, posted = C.posted.y + C.posted.h / 2;
+  return { near: 1.3, close: 1.75, field: aimAt(field, 1430, 1.3), post: aimAt(posted, 1000, 1.3), closeUp: aimAt(posted, 980, 1.75) };
+})();
+function camera(t) {
+  const toField = ease.inOut3(seg(t, T.down + 0.45, T.type - 0.05));
+  const toPost = ease.inOut3(seg(t, T.up, T.up + 0.6));
+  const close = ease.inOut3(seg(t, T.zoom, T.zoom + 0.75));
+  const back = ease.inOut3(seg(t, T.turn - 0.75, T.turn - 0.05));
+  let s = lerp(1, CAM.near, toField), y = lerp(0, CAM.field, toField);
+  y = lerp(y, CAM.post, toPost);
+  s = lerp(s, CAM.close, close); y = lerp(y, CAM.closeUp, close);
+  s = lerp(s, 1, back); y = lerp(y, 0, back);
+  const sort = ease.inOut3(seg(t, T.run + 0.15, T.tags + 0.35)) * (1 - ease.inOut3(seg(t, T.fly + 0.2, T.fly + 0.9)));
+  return { s: s * lerp(1, ZOOM.scale, sort), y: y + ZOOM.y * sort, sort };
+}
+// Where an app point is on the stage under the camera (the phone holds still then).
+const camPoint = (cam, x, y) => { const p = appToStage(x, y); return { x: PH.x + (p.x - PH.x) * cam.s, y: PH.y + (p.y - PH.y) * cam.s + cam.y }; };
+
+function renderAt(t) {
+  const frame = Math.round(t * FPS);
+  const cam = camera(t);
+
+  /* How far the phone steps back for the code, and how much it blurs while the comment stays in focus */
+  const codeDim = seg(t, T.fix, T.fix + 0.4) * (1 - seg(t, T.home - 0.45, T.home));
+  const defocus = ease.inOut3(seg(t, T.focus, T.focus + 0.5)) * (1 - ease.inOut3(seg(t, T.turn - 0.7, T.turn - 0.15)));
+  const checkDim = seg(t, T.checks, T.checks + 0.3) * (1 - seg(t, T.publish - 0.3, T.publish - 0.05));
+  const scrim = Math.max(clamp((cam.s - 1) / 0.2), defocus);
+  const overlay = Math.max(codeDim, scrim, checkDim);
+
+  /* Backgrounds: warm, violet from the moment the bug leaves for the AI; back to warm under the wipe to the update */
+  const violet = t < T.feedBack ? seg(t, T.focus, T.focus + 0.8) : 0;
+  set($('#bgViolet'), { opacity: violet.toFixed(3) });
+  const introGlow = t < T.logo ? 0.25 + 0.5 * seg(t, T.words[2], T.logo) : 1;
+  document.querySelectorAll('#ribWarm .rib, #ribViolet .rib').forEach(group => {
+    const index = Number(group.dataset.i);
+    const sway = float(t);
+    const dx = Math.sin(t * 0.36 + index * 1.7) * 150 + (t / DURATION - 0.5) * (index % 2 ? -310 : 310) - sway.x * 2.2;
+    const dy = Math.cos(t * 0.28 + index) * 70 - sway.y * 1.6;
+    const depth = 1 + Math.sin(t * 0.45 + index * 2.1) * 0.08;
+    group.setAttribute('transform', `translate(${dx.toFixed(1)} ${dy.toFixed(1)}) rotate(${(Math.sin(t * 0.18 + index) * 4).toFixed(2)} 780 1200) translate(780 1200) scale(${depth.toFixed(4)}) translate(-780 -1200)`);
+    group.setAttribute('opacity', (group.closest('#ribWarm') ? introGlow : 1).toFixed(3));
+  });
+  document.querySelectorAll('#sparkles .s').forEach((node, index) => {
+    const pulse = 0.55 + 0.45 * Math.sin(t * 2.0 + index * 1.3);
+    set(node, { transform: `scale(${(Number(node.dataset.s) * (0.6 + pulse * 0.5)).toFixed(3)}) rotate(${(t * 10 + index * 40).toFixed(1)}deg)`, opacity: (0.25 + pulse * 0.6).toFixed(3) });
+  });
+  // The code store: strong behind the intro, back while the phone's Linux and its AI work
+  {
+    const intro = 1 - seg(t, T.logo - 0.2, T.logo + 0.4);
+    const ai = seg(t, T.linux, T.linux + 0.6) * (1 - seg(t, T.home - 0.3, T.home + 0.3));
+    const amount = Math.max(intro * 0.15, ai * 0.09);
+    set($('#rain'), { opacity: amount.toFixed(3), visibility: amount > 0.005 ? 'visible' : 'hidden' });
+    rainCols.forEach(col => { const travel = (t * Number(col.dataset.speed) + Number(col.dataset.offset)) % 1300; set(col, { transform: `translateY(${(-travel).toFixed(1)}px)` }); });
+  }
+  set($('#grain'), { transform: `translate(${-((frame * 37) % 80)}px, ${-((frame * 53) % 80)}px)` });
+  const leaks = [T.logo, T.feed, T.pinch1, T.hero, T.focus, T.turn + 0.3, T.linux, T.fix, T.home, T.finish, T.feedBack, T.loop, T.logo2];
+  const leak = Math.max(...leaks.map(at => Math.exp(-Math.abs(t - at) * 4) * (t >= at - 0.05 ? 1 : 0.3)));
+  set($('#leak'), { opacity: (leak * 0.5).toFixed(3) });
+  const hits = [[T.words[3], 0.16], [T.logo2, 0.3], [T.final, 0.2]];
+  const flash = Math.max(0, ...hits.map(([at, strength]) => (t >= at && t < at + 0.18 ? (1 - (t - at) / 0.18) * strength : 0)));
+  set($('#flash'), { opacity: flash.toFixed(3) });
+
+  /* Outlined words behind the phone, and the icons that draw themselves at its sides */
+  marquees.forEach(item => {
+    const on = t >= item.a - 0.05 && t < item.b + 0.05;
+    item.node.style.visibility = on ? 'visible' : 'hidden';
+    if (!on) return;
+    const fade = seg(t, item.a, item.a + 0.35) * (1 - seg(t, item.b - 0.25, item.b));
+    const travel = ((t - item.a) * 130) % item.unit;
+    const x = item.dir < 0 ? -travel - 40 : -item.unit + travel - 40;
+    set(item.node, { opacity: (fade * (1 - overlay * 0.85)).toFixed(3), transform: `translateX(${x.toFixed(1)}px)` });
+  });
+  glyphs.forEach(glyph => {
+    const on = t >= glyph.a && t < glyph.b;
+    glyph.node.style.visibility = on ? 'visible' : 'hidden';
+    if (!on) return;
+    const head = ease.inOut3(seg(t, glyph.a + 0.05, glyph.a + 0.9));
+    const tail = ease.in3(seg(t, glyph.b - 0.35, glyph.b));
+    glyph.shapes.forEach(shape => dash(shape, tail, head));
+    const grow = ease.out3(seg(t, glyph.a, glyph.a + 0.9));
+    set(glyph.node, { opacity: (0.55 * (1 - overlay)).toFixed(3), transform: `translate(${glyph.x - 160}px, ${glyph.y - 160}px) rotate(${(glyph.rot + (t - glyph.a) * 4).toFixed(2)}deg) scale(${lerp(0.86, 1, grow).toFixed(4)})` });
+  });
+
+  /* The ribbons crossing behind the mark */
+  {
+    const at = t < (T.logo + T.logo2) / 2 ? T.logo : T.logo2 - 0.15;
+    const timing = { A: [0, 0.8, 0.5, 1.4], B: [0.14, 0.9, 0.65, 1.55] };
+    for (const [id, [h0, h1, t0, t1]] of Object.entries(timing)) {
+      const head = ease.inOut3(seg(t, at + h0, at + h1)), tail = ease.inOut3(seg(t, at + t0, at + t1));
+      sweepPaths[id].forEach(path => dash(path, tail, head));
+    }
+  }
+
+  /* Intro: the calls are typed on the beats and stack up; «с телефона.» lands on the fourth */
+  {
+    const last = T.words[3];
+    const collapse = ease.in3(seg(t, last - 0.02, last + 0.16));
+    const active = codeLines.filter(item => t >= item.at).length - 1;
+    const count = codeLines.reduce((sum, item) => sum + (t >= item.at ? ease.outExpo(seg(t, item.at, item.at + 0.35)) : 0), 0);
+    const lineY = index => 960 + (index - (count - 1) / 2) * 128;
+    codeLines.forEach((item, index) => {
+      if (t < item.at || collapse >= 1) { item.node.style.opacity = 0; return; }
+      const typed = clamp((t - item.at) / 0.3);
+      const shown = Math.round(typed * item.chars);
+      const up = codeLines.filter(other => other.at > item.at && t >= other.at).reduce((sum, other) => sum + ease.outExpo(seg(t, other.at, other.at + 0.35)), 0);
+      const y = lineY(index);
+      const fresh = ease.outExpo(seg(t, item.at, item.at + 0.3));
+      const split = (1 - seg(t, item.at, item.at + 0.3)) * 14;
+      set(item.node, { opacity: ((index === active ? 1 : lerp(1, 0.32, clamp(up))) * (1 - collapse)).toFixed(3), transform: `translateY(${(y - 75).toFixed(1)}px) scale(${(lerp(1.12, 1, fresh) * (1 - collapse * 0.15)).toFixed(4)}) scaleY(${(1 - collapse * 0.8).toFixed(3)})`, filter: `blur(${((1 - fresh) * 10 + (index === active ? 0 : clamp(up) * 2.5) + collapse * 16).toFixed(2)}px) drop-shadow(${(-split).toFixed(1)}px 0 0 rgba(255,46,99,.8)) drop-shadow(${split.toFixed(1)}px 0 0 rgba(52,231,255,.8))` });
+      set(item.node.querySelector('.txt'), { width: `${(lineWidths[index] * shown / item.chars).toFixed(1)}px` });
+    });
+    const current = codeLines[Math.max(0, active)];
+    if (active >= 0 && collapse < 1) {
+      const typed = clamp((t - current.at) / 0.3);
+      const blink = typed < 1 || Math.floor(t * 4) % 2 === 0 ? 1 : 0;
+      if (!caret.isConnected) $('#code').append(caret);
+      set(caret, { opacity: (blink * (1 - collapse)).toFixed(3), transform: `translate(${(lineWidths[active] * typed + 10).toFixed(1)}px, ${(lineY(active) - 75).toFixed(1)}px)` });
+    } else caret.style.opacity = 0;
+    const on = t >= last && t < T.logo + 0.1;
+    if (!on) finalWord.style.opacity = 0;
+    else {
+      const p = ease.outExpo(seg(t, last, last + 0.32));
+      const exit = ease.in3(seg(t, T.logo - 0.2, T.logo + 0.1));
+      const split = (1 - seg(t, last, last + 0.35)) * 20;
+      set(finalWord, { opacity: (Math.min(1, p * 1.4) * (1 - exit)).toFixed(3), transform: `translateY(${(-exit * 60).toFixed(1)}px) scale(${(lerp(1.3, 1, p) * (1 + (t - last) * 0.03) * (1 - exit * 0.1)).toFixed(4)})`, filter: `blur(${((1 - p) * 18 + exit * 12).toFixed(2)}px)` });
+      set(finalWord.querySelector('.r'), { transform: `translate(${-split}px, ${split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
+      set(finalWord.querySelector('.c'), { transform: `translate(${split}px, ${-split * 0.3}px)`, opacity: split > 0.5 ? 0.9 : 0 });
+    }
+  }
+
+  /* The logo: the arch draws itself, the dot drops in, the tile grows behind, the mark rises and «dotop» comes up */
+  {
+    const visible = t >= T.logo && t < T.phoneIn + 0.6;
+    logo1.style.visibility = visible ? 'visible' : 'hidden';
+    if (visible) {
+      const tileP = ease.out5(seg(t, T.tile, T.tile + 0.55));
+      const move = ease.inOut3(seg(t, T.word, T.word + 0.7));
+      const letters = [0, 1, 2, 3, 4].map(index => ease.out5(seg(t, T.word + 0.3 + index * 0.07, T.word + 0.85 + index * 0.07)) * (1 - ease.in3(seg(t, T.phoneIn - 0.2 + index * 0.03, T.phoneIn + 0.1 + index * 0.03))));
+      lockupAt(logo1, {
+        markOn: t < T.phoneIn, markY: lerp(860, 660, move), markScale: lerp(2.1, 1, move) * (1 + Math.max(0, t - T.logo) * 0.006),
+        tile: tileP, arch: ease.inOut3(seg(t, T.logo + 0.1, T.logo + 0.95)), archColor: mixColor(INK, DARK, seg(tileP, 0.3, 0.7)), dot: seg(t, T.logo + 0.85, T.logo + 1.15),
+        halo: seg(t, T.logo, T.logo + 0.6) * (1 - seg(t, T.phoneIn - 0.2, T.phoneIn + 0.2)), wordTop: 809, letters,
+        app: ease.out5(seg(t, T.word + 0.75, T.word + 1.2)) * (1 - ease.in3(seg(t, T.phoneIn - 0.1, T.phoneIn + 0.15)))
+      });
+      const reading = logo1.querySelector('.reading');
+      set(reading, { top: '1062px' });
+      reading.querySelectorAll(':scope > *').forEach((part, index) => {
+        const p = ease.out3(seg(t, T.reading + index * 0.07, T.reading + 0.45 + index * 0.07));
+        const q = seg(t, T.phoneIn - 0.25, T.phoneIn);
+        set(part, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 22).toFixed(1)}px)` });
+      });
+    }
+    // The tile grows into the phone: same corners, same place, the arch fades off it
+    const m = ease.inOut3(seg(t, T.phoneIn, T.phoneIn + 0.8));
+    const on = t >= T.phoneIn && t < T.phoneIn + 0.95;
+    const from = 210 * (1 + (T.phoneIn - T.logo) * 0.006);
+    const box = { x: lerp(540 - from / 2, 202, m), y: lerp(660 - from / 2, 472, m), w: lerp(from, 676, m), h: lerp(from, 1421, m) };
+    show(mtile, on, { left: `${box.x.toFixed(1)}px`, top: `${box.y.toFixed(1)}px`, width: `${box.w.toFixed(1)}px`, height: `${box.h.toFixed(1)}px`, borderRadius: `${lerp(60, 112, m).toFixed(1)}px`, background: mixColor(INK, [17, 18, 20], ease.out3(seg(m, 0, 0.3))), opacity: (1 - seg(t, T.phoneIn + 0.82, T.phoneIn + 0.95)).toFixed(3) });
+    set(mtile.querySelector('svg'), { opacity: (1 - seg(t, T.phoneIn, T.phoneIn + 0.22)).toFixed(3) });
+  }
+
+  /* The phone: born from the tile; the camera goes down and up the post, close on the comment; it blurs while the
+     comment stays in focus, turns over to its author, comes close for the sort, steps back for the code, stands in
+     the middle of the loop; shrinks into the tile at the outro */
+  {
+    const born = seg(t, T.phoneIn + 0.72, T.phoneIn + 0.85);
+    const sway = float(t);
+    const scenePush = 1 + 0.02 * Math.sin((t - T.feed) * 0.3);
+    const tilt = Math.sin(t * 0.4) * 1.2 * sway.live;
+    const shadeAmount = Math.max(codeDim * 0.72, defocus * 0.5, checkDim * 0.5);
+    const turn = seg(t, T.turn, T.turn + 0.6);
+    const flip = turn < 0.5 ? ease.in3(turn * 2) * 90 : -90 + ease.out3(turn * 2 - 1) * 90;
+    const inLoop = ease.inOut3(seg(t, T.loop, T.loop + 0.8));
+    const gather = ease.in3(seg(t, T.outro, T.outro + 0.6));
+    const y = sway.y + codeDim * 90 + cam.y + lerp(0, LOOP.y - PH.y, inLoop) + lerp(0, 600 - LOOP.y, gather);
+    const scale = lerp(1, scenePush, sway.live) * (1 - codeDim * 0.1) * cam.s * lerp(1, LOOP.phone, inLoop) * lerp(1, 0.2, gather);
+    const visible = t >= T.phoneIn + 0.72 && t < T.outro + 0.6;
+    const filters = [];
+    if (defocus > 0.01) filters.push(`blur(${(defocus * 16).toFixed(1)}px)`);
+    if (shadeAmount > 0.01) filters.push(`brightness(${(1 - shadeAmount).toFixed(3)})`);
+    set($('#phone'), { visibility: visible ? 'visible' : 'hidden', opacity: visible ? (born * (1 - seg(t, T.outro + 0.3, T.outro + 0.6))).toFixed(3) : 0, transform: `translate(${sway.x.toFixed(1)}px, ${y.toFixed(1)}px) rotateY(${(sway.ry + flip).toFixed(2)}deg) rotateX(${sway.rx.toFixed(2)}deg) scale(${scale.toFixed(4)}) rotate(${tilt.toFixed(2)}deg)`, filter: filters.length ? filters.join(' ') : 'none' });
+    const content = seg(t, T.phoneIn + 0.8, T.phoneIn + 1.15);
+    set($('#status'), { opacity: content.toFixed(3) });
+    if (t < T.home) set(app, { opacity: content.toFixed(3) });
+  }
+
+  /* Inside the phone */
+  let focused = false;
+  finger1.style.opacity = 0; finger2.style.opacity = 0;
+  const playerSide = t < T.turn + 0.3;
+  // Мира's feed: card to card under bars that stay
+  {
+    let index = 0, motion = 0;
+    T.swipes.forEach(at => { const p = ease.inOut3(seg(t, at - 0.05, at + 0.45)); index += p; if (p > 0 && p < 1) motion = Math.sin(p * Math.PI); });
+    const onFeed = t < T.pinch1 + 0.95;
+    $('#blurYs').setAttribute('stdDeviation', `0 ${(motion * 12).toFixed(2)}`);
+    show(strip, onFeed && t < T.pinch1 + 0.1, { transform: `translateY(${(-index * CARD).toFixed(1)}px)`, filter: motion > 0.05 ? 'url(#blurY)' : 'none' });
+    show(chrome, onFeed, { opacity: (1 - seg(t, T.pinch1 + 0.15, T.pinch1 + 0.6)).toFixed(3) });
+    T.swipes.forEach((at, number) => dragAt(number ? finger2 : finger1, t, at - 0.08, at + 0.25, onScreen(250, 560), onScreen(250, 260)));
+  }
+  // Pinch: «Pulse» shrinks into its tile while the grid gathers around it; then three columns
+  {
+    const tile = R.grid2.pulse;
+    const p = ease.inOut3(seg(t, T.pinch1 + 0.1, T.pinch1 + 0.9));
+    const active = t >= T.pinch1 + 0.1 && t < T.pinch1 + 0.95;
+    const box = { x: lerp(0, tile.x, p), y: lerp(0, tile.y, p), w: lerp(390, tile.w, p), h: lerp(R.feed.feed.h, tile.h, p) };
+    const scale = Math.max(box.w / 390, box.h / R.feed.feed.h);
+    show(morph, active, { left: `${box.x * K}px`, top: `${box.y * K}px`, width: `${box.w * K}px`, height: `${box.h * K}px`, borderRadius: `${lerp(0, 10, p) * K}px`, backgroundSize: `${390 * scale * K}px ${797 * scale * K}px`, backgroundPosition: `${box.w * K / 2 - 195 * scale * K}px ${box.h * K / 2 - R.feed.feed.h / 2 * scale * K}px` });
+    const g2in = seg(t, T.pinch1 + 0.1, T.pinch1 + 0.75);
+    const step = seg(t, T.pinch2 + 0.05, T.pinch2 + 0.65);
+    const stepBlur = Math.sin(step * Math.PI) * 8;
+    const pivot2 = inApp(tile), pivot3 = inApp(R.grid3.pulse);
+    show(grid2, t >= T.pinch1 + 0.1 && t < T.pinch2 + 0.65, { opacity: (g2in * (1 - seg(t, T.pinch2 + 0.08, T.pinch2 + 0.4))).toFixed(3), transformOrigin: `${pivot2.x}px ${pivot2.y}px`, transform: `scale(${(lerp(1.5, 1, ease.out3(g2in)) * lerp(1, 0.68, ease.inOut3(step))).toFixed(4)})`, filter: blurOf(stepBlur) });
+    show(grid3, t >= T.pinch2 + 0.05 && t < T.fast + 0.03, { opacity: seg(t, T.pinch2 + 0.2, T.pinch2 + 0.5).toFixed(3), transformOrigin: `${pivot3.x}px ${pivot3.y}px`, transform: `scale(${lerp(1.45, 1, ease.inOut3(step)).toFixed(4)})`, filter: blurOf(stepBlur) });
+    let fingers = null;
+    for (const [a, b] of [[T.pinch1 - 0.1, T.pinch1 + 0.8], [T.pinch2 - 0.1, T.pinch2 + 0.55]]) if (t >= a && t < b + 0.2) fingers = { p: ease.inOut3(seg(t, a + 0.1, b)), fade: Math.min(seg(t, a, a + 0.12), 1 - seg(t, b, b + 0.2)) };
+    if (fingers) {
+      const center = onScreen(195, 420);
+      [finger1, finger2].forEach((finger, index) => {
+        const gap = lerp(250, 70, fingers.p) * K / 2;
+        const dir = index ? 1 : -1;
+        set(finger, { opacity: fingers.fade.toFixed(3), left: `${center.x + dir * gap * 0.8}px`, top: `${center.y + dir * gap * 0.6}px`, transform: `scale(${lerp(1, 0.92, fingers.p).toFixed(3)})` });
+      });
+    }
+  }
+  // The quick run: two flicks send the grid down past a pile of posts, fast but sharp, and it settles on «Кадр»
+  const kadrTile = { x: GR.kadr.x, y: GR.landing, w: GR.kadr.w, h: GR.kadr.h };
+  {
+    const distance = GR.kadrTop - GR.start - GR.landing;
+    const flick = (a, length, power) => 1 - Math.pow(1 - seg(t, a, a + length), power);
+    const run = 0.5 * flick(T.fast, 0.95, 2.4) + 0.5 * flick(T.fast + 0.35, T.land - T.fast - 0.35, 2.6);
+    const on = t >= T.fast && t < T.hero + 0.9;
+    show(fast, on, { transform: `translateY(${(-run * distance * K).toFixed(1)}px)` });
+    show(chromeGrid, on);
+    [T.fast, T.fast + 0.35].forEach((at, number) => dragAt(number ? finger2 : finger1, t, at - 0.06, at + 0.1, onScreen(270, 640), onScreen(270, 300)));
+    if (focus(kadrTile, t, T.land - 0.1, T.tapKadr + 0.05)) focused = true;
+    fingerAt(finger1, middle(kadrTile), { t, from: T.tapKadr }, 0.08, 0.1);
+  }
+  // A tap on «Кадр»: its cover opens into the post, the page rises under it
+  {
+    const gallery = R.post.gallery;
+    const h = ease.inOut3(seg(t, T.hero, T.hero + 0.65));
+    const heroOn = t >= T.hero && t < T.hero + 0.8;
+    const rect = { x: lerp(kadrTile.x, gallery.x, h), y: lerp(kadrTile.y, gallery.y, h), w: lerp(kadrTile.w, gallery.w, h), h: lerp(kadrTile.h, gallery.h, h) };
+    show(hero, heroOn, { left: `${rect.x * K}px`, top: `${rect.y * K}px`, width: `${rect.w * K}px`, height: `${rect.h * K}px`, borderRadius: `${lerp(6, 0, h) * K}px`, opacity: (1 - seg(t, T.hero + 0.65, T.hero + 0.8)).toFixed(3), boxShadow: `0 ${(20 * Math.sin(h * Math.PI)).toFixed(1)}px 60px rgba(0,0,0,${(0.5 * Math.sin(h * Math.PI)).toFixed(2)})` });
+    set(dim, { opacity: (t >= T.hero && t < T.hero + 0.9 ? ease.out3(seg(t, T.hero, T.hero + 0.4)) * 0.6 : 0).toFixed(3) });
+    // Мира's phone: the post from its top down to the comments; the sheet's ✕ and the field stay where they are
+    const page = ease.out5(seg(t, T.hero + 0.2, T.hero + 0.8));
+    const below = (gallery.y + gallery.h) * K;
+    const scroll = R.postScroll * ease.inOut3(seg(t, T.down, T.down + 0.9));
+    const on = playerSide && t >= T.hero + 0.25 && t < T.down + 0.95;
+    show(postWrap, on, { opacity: page.toFixed(3), transform: `translateY(${((1 - page) * 160).toFixed(1)}px)`, clipPath: t < T.hero + 0.65 ? `inset(${below.toFixed(1)}px 0 0 0)` : 'none' });
+    if (on) {
+      set(postTall, { transform: `translateY(${(-(8 + scroll) * K).toFixed(1)}px)` });
+      const moving = scroll > 0.5;
+      show(postView, moving); show(stickyBar, moving); show(stickyX, moving);
+    }
+  }
+  // Мира's comment: the field, her letters, «Отправить»; the list makes room and her comment lands on top, highlighted
+  {
+    const C = R.comment;
+    show(commentList, playerSide && t >= T.down + 0.88 && t < T.type + 0.1);
+    fingerAt(finger2, middle(C.field), { t, from: T.type }, 0.08, 0.14);
+    const typingOn = playerSide && t >= T.type + 0.05 && t < T.post + 0.05;
+    show(commentTyped, typingOn);
+    show(typing, typingOn);
+    if (typingOn) {
+      const text = X.comment;
+      const shown = text.slice(0, Math.round(clamp((t - T.type - 0.12) / TYPING) * text.length));
+      const inner = (C.field.w - 32) * K, width = measureText.measureText(shown).width;
+      const shift = Math.max(0, width - inner + 3);
+      set(typing, { left: `${(C.field.x + 2) * K}px`, top: `${(C.field.y + 2) * K}px`, width: `${(C.field.w - 4) * K}px`, height: `${(C.field.h - 4) * K}px`, borderRadius: `${(C.field.h / 2 - 2) * K}px` });
+      typing.querySelector('span').textContent = shown;
+      set(typing.querySelector('span'), { left: `${(14 * K - shift).toFixed(1)}px`, fontSize: `${16 * K}px`, lineHeight: `${(C.field.h - 4) * K}px` });
+      const busy = t < T.type + 0.12 + TYPING;
+      set(typing.querySelector('i'), { left: `${(14 * K - shift + width + 2).toFixed(1)}px`, height: `${(20 * K).toFixed(1)}px`, marginTop: `${(-10 * K).toFixed(1)}px`, opacity: busy || Math.floor(t * 4) % 2 === 0 ? 1 : 0 });
+    }
+    fingerAt(finger1, middle(C.send), { t, from: T.post }, 0.08, 0.14);
+    if (playerSide && focus(C.send, t, T.post - 0.4, T.post + 0.1)) focused = true;
+    const land = ease.inOut3(seg(t, T.post + 0.05, T.post + 0.5));
+    const sentOn = playerSide && t >= T.post + 0.05;
+    show(commentSent, sentOn);
+    const listTop = C.posted.y * K, listBottom = C.composer.y * K;
+    show(slide, sentOn && t < T.post + 0.55, { top: `${listTop.toFixed(1)}px`, width: '640px', height: `${(listBottom - listTop).toFixed(1)}px` });
+    set(slide.querySelector('img'), { top: `${(-listTop + land * C.posted.h * K).toFixed(1)}px` });
+    show(postedNew, sentOn && t < T.post + 0.55, { opacity: land.toFixed(3), transform: `translateY(${((1 - land) * -40).toFixed(1)}px)`, clipPath: `inset(${listTop.toFixed(1)}px 0 ${(1308 - (C.posted.y + C.posted.h) * K).toFixed(1)}px 0)` });
+    const glow = seg(t, T.post + 0.3, T.post + 0.5) * (1 - seg(t, T.turn - 0.6, T.turn - 0.3));
+    show(postedGlow, sentOn && glow > 0, { left: `${(C.posted.x - 6) * K}px`, top: `${(C.posted.y + 2) * K}px`, width: `${(C.posted.w + 12) * K}px`, height: `${(C.posted.h - 4) * K}px`, opacity: glow.toFixed(3) });
+  }
+  // ИИ-мир, the author's «Отзывы»: Мира's comment comes down into the list and the others make room; «Разобрать»;
+  // close up, a wave reads the list and tags every comment while the filters count them; a second wave gathers them
+  // under their kinds, important first, and lets the noise go; «В работу ИИ»
+  const wsScroll = SCROLL.scan * ease.inOut3(seg(t, T.run + 0.15, T.tags + 0.35)) + (SCROLL.sorted - SCROLL.scan) * ease.inOut3(seg(t, T.group + 0.2, T.grouped - 0.1));
+  {
+    const on = t >= T.turn + 0.3 && t < T.fly + 1.0;
+    const out = ease.inOut3(seg(t, T.fly + 0.35, T.fly + 0.9));
+    show(wsView, on, { transform: `translateX(${(-out * 220).toFixed(1)}px)`, filter: out > 0.01 ? `brightness(${(1 - out * 0.55).toFixed(3)})` : 'none' });
+    if (on) {
+      set(wsShot, { transform: `translateY(${(-wsScroll * K).toFixed(1)}px)` });
+      set(rlist, { transform: `scale(${K}) translateY(${(-wsScroll).toFixed(2)}px)` });
+      const room = ease.inOut3(seg(t, T.dock + 0.15, T.dock + 0.85));
+      const arrived = seg(t, T.dock + 0.96, T.dock + 1.08);
+      const counts = { bug: 0, idea: 0, improve: 0, praise: 0, noise: 0 }, bumps = {};
+      rows.forEach(row => {
+        if (t >= row.tagAt) { counts[row.kind] += 1; bumps[row.kind] = Math.max(bumps[row.kind] || 0, Math.sin(seg(t, row.tagAt, row.tagAt + 0.25) * Math.PI)); }
+        let y = row.y0 - (row.index ? (rows[0].h + 6) * (1 - room) : 0), x = 0, scale = 1;
+        let opacity = row.index ? 1 : arrived;
+        if (row.kind === 'noise') {
+          const leave = ease.in3(seg(t, row.leaveAt, row.leaveAt + 0.5));
+          opacity *= lerp(1, 0.45, ease.out3(seg(t, row.tagAt, row.tagAt + 0.4))) * (1 - leave);
+          x = leave * 120;
+        } else {
+          const p = ease.inOut3(seg(t, row.moveAt, row.moveAt + 0.8));
+          y = lerp(y, row.y1, p);
+          x = Math.sin(p * Math.PI) * row.arc;
+          scale = 1 + Math.sin(p * Math.PI) * 0.03;
+          if (row.kind === 'bug' && t >= T.fly) opacity = 0;   // the stack takes them from here
+        }
+        set(row.node, { opacity: opacity.toFixed(3), zIndex: row.kind === 'noise' ? '1' : '2', transform: `translate(${(16 + x).toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale.toFixed(4)})` });
+        const tagIn = ease.outBack(seg(t, row.tagAt, row.tagAt + 0.35));
+        set(row.chip, { opacity: clamp(tagIn * 1.4).toFixed(3), transform: `scale(${lerp(0.4, 1, tagIn).toFixed(3)})` });
+        if (row.prio) { const p = ease.outBack(seg(t, row.tagAt + 0.12, row.tagAt + 0.47)); set(row.prio, { opacity: clamp(p * 1.4).toFixed(3), transform: `scale(${lerp(0.4, 1, p).toFixed(3)})` }); }
+        set(row.bar, { transform: `scaleY(${ease.out3(seg(t, row.tagAt, row.tagAt + 0.3)).toFixed(3)})` });
+        set(row.flash, { opacity: (Math.sin(seg(t, row.tagAt, row.tagAt + 0.5) * Math.PI) * 0.85).toFixed(3) });
+      });
+      // It lands with a flash of its gold ring, and keeps the ring until the bugs leave for the AI.
+      const flare = Math.sin(seg(t, T.dock + 0.96, T.dock + 1.4) * Math.PI);
+      rows[0].gold.style.opacity = (arrived * (1 - seg(t, T.fly - 0.3, T.fly))).toFixed(3);
+      rows[0].gold.style.boxShadow = flare > 0.01 ? `inset 0 0 0 ${(1.5 + flare * 1.5).toFixed(2)}px rgba(255, 176, 59, .9), 0 0 ${(18 + flare * 30).toFixed(1)}px rgba(255, 176, 59, ${(0.3 + flare * 0.4).toFixed(2)})` : '';
+      // The AI's filters take the place of the players' ones once «Разобрать» is tapped, and count as the wave reads.
+      set(filters, { opacity: seg(t, T.run + 0.1, T.run + 0.4).toFixed(3) });
+      Object.entries(filterChips).forEach(([kind, chip]) => {
+        if (kind === 'all') return;
+        chip.count.textContent = String(counts[kind]);
+        set(chip.node, { transform: `scale(${(1 + (bumps[kind] || 0) * 0.12).toFixed(3)})` });
+      });
+      heads.forEach(head => { const p = ease.out3(seg(t, head.at, head.at + 0.45)); set(head.node, { opacity: p.toFixed(3), transform: `translateX(${((1 - p) * -24).toFixed(1)}px)` }); });
+      const pop = ease.outBack(seg(t, T.grouped + 0.45, T.grouped + 0.85));
+      const press = 1 - Math.sin(seg(t, T.batch, T.batch + 0.25) * Math.PI) * 0.05;
+      set(batchButton, { opacity: clamp(pop * 1.4).toFixed(3), transform: `scale(${(lerp(0.7, 1, pop) * press).toFixed(4)})` });
+      const sweepBand = seg(t, T.tags, T.tags + SCAN);
+      show(scanBand, t >= T.tags - 0.1 && t < T.tags + SCAN + 0.3, { top: `${(lerp(scanTop, scanBottom, sweepBand) - 70).toFixed(1)}px`, opacity: (seg(t, T.tags - 0.1, T.tags + 0.1) * (1 - seg(t, T.tags + SCAN, T.tags + SCAN + 0.3))).toFixed(3) });
+    }
+    fingerAt(finger1, middle(WS.run), { t, from: T.run }, 0.08, 0.14);
+    if (focus(WS.run, t, T.run - 0.5, T.run + 0.15, 'violet')) focused = true;
+    const button = { x: 16, y: batchY - wsScroll, w: 358, h: 46 };
+    fingerAt(finger2, middle(button), { t, from: T.batch }, 0.08, 0.14);
+    if (focus(button, t, T.grouped + 0.6, T.batch + 0.15, 'violet')) focused = true;
+  }
+  // «В работу ИИ»: the bugs stack up on Мира's and fly off to the agent, up out of the page
+  {
+    const on = t >= T.fly && t < T.fly + 1.2;
+    deck.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const stack = ease.inOut3(seg(t, T.fly, T.fly + 0.4));
+      const go = ease.in3(seg(t, T.fly + 0.35, T.fly + 1.0));
+      const first = deckCards[0].row.y1 - wsScroll;
+      deckCards.forEach((card, index) => {
+        const sy = lerp(card.row.y1 - wsScroll, first + index * 7, stack);
+        const x = lerp(16, 120, go), y = lerp(sy, -260 + index * 6, go);
+        set(card.node, { opacity: (1 - seg(t, T.fly + 0.85, T.fly + 1.05)).toFixed(3), zIndex: String(10 - index), transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${(lerp(1, 0.42, go) * (1 - stack * index * 0.02)).toFixed(4)}) rotate(${(Math.sin(go * Math.PI) * (index % 2 ? 3 : -3)).toFixed(2)}deg)`, filter: `drop-shadow(0 0 ${(go * 18).toFixed(1)}px rgba(185, 163, 255, .9))` });
+      });
+    }
+  }
+  // Linux in Safari: its cards, «Подключить», the kernel's log, Claude Code starts, the sign-in, «Готово», «Подключён»
+  {
+    const up = rise(t, T.linux, 0.6);
+    const out = ease.inOut3(seg(t, T.fix, T.fix + 0.5));
+    const states = [[linuxHome, T.linux], [linuxSignin, T.signin], [linuxDone, T.done]];
+    states.forEach(([shot, at], index) => {
+      const next = states[index + 1]?.[1] ?? Infinity;
+      const on = t >= at && t < next + 0.15 && t < T.fix + 0.5;
+      show(shot, on, { opacity: index ? seg(t, at, at + 0.15).toFixed(3) : 1, transform: `translate(${(-out * 220).toFixed(1)}px, ${index ? 0 : up.toFixed(1)}px)`, filter: out > 0.01 ? `brightness(${(1 - out * 0.5).toFixed(3)})` : 'none' });
+    });
+    const termOn = t >= T.boot && t < T.signin + 0.3;
+    show(term, termOn, { transform: `translateY(${rise(t, T.boot, 0.4).toFixed(1)}px)`, opacity: (1 - seg(t, T.signin, T.signin + 0.25)).toFixed(3) });
+    if (termOn) {
+      const typedAt = T.claude - 0.4;
+      termLines.forEach((node, index) => {
+        const at = index < bootLines.length ? T.boot + 0.15 + index * 0.13 : index === bootLines.length ? typedAt - 0.1 : T.claude + 0.12 + (index - bootLines.length - 1) * 0.22;
+        set(node, { opacity: seg(t, at, at + 0.06).toFixed(3) });
+      });
+      const word = 'claude';
+      termCommand.textContent = word.slice(0, Math.round(clamp((t - typedAt) / 0.3) * word.length));
+      termCursor.style.opacity = t < T.claude || Math.floor(t * 4) % 2 === 0 ? 1 : 0;
+    }
+    const bar = ease.out5(seg(t, T.linux + 0.2, T.linux + 0.7)) * (1 - ease.in3(seg(t, T.fix, T.fix + 0.35)));
+    show(safari, bar > 0.001, { opacity: bar.toFixed(3), transform: `translateY(${((1 - bar) * 140).toFixed(1)}px)` });
+    if (focus(R.linux.connect, t, T.connect - 0.4, T.connect + 0.05, 'violet')) focused = true;
+    fingerAt(finger2, middle(R.linux.connect), { t, from: T.connect }, 0.08, 0.1);
+    if (focus(R.linuxSignin.ready, t, T.ready - 0.45, T.ready + 0.1, 'violet')) focused = true;
+    fingerAt(finger1, middle(R.linuxSignin.ready), { t, from: T.ready }, 0.08, 0.12);
+    if (focus(R.linuxDone.done, t, T.done + 0.1, T.fix - 0.25, 'green')) focused = true;
+  }
+  // The task runs: its edits with their diffs slide in, the panels come out of them
+  {
+    const slideIn = ease.out5(seg(t, T.fix, T.fix + 0.55));
+    show(taskRun, t >= T.fix && t < T.home + 0.1, { transform: `translateX(${((1 - slideIn) * 640).toFixed(1)}px)` });
+  }
+  // Back from the home screen: the task done, every bug ticked off; «Опубликовать как обновление»
+  {
+    show(taskDone, t >= T.back && t < T.update + 0.7);
+    set(shade, { opacity: (checkDim * 0.35).toFixed(3) });
+    if (focus(R.taskDone.publish, t, T.publish - 0.4, T.publish + 0.2, 'violet')) focused = true;
+    fingerAt(finger1, middle(R.taskDone.publish), { t, from: T.publish }, 0.08, 0.16);
+  }
+  // The update form: «Исправления» 2.0.1 with its capsule, down to «Опубликовать обновление» — the top of the sheet
+  // and its ✕ stay while it scrolls — tapped, and the sheet goes down
+  {
+    const formDown = T.update + 0.55;
+    const on = t >= T.update - 0.05 && t < T.feedBack + 0.1;
+    const down = ease.inOut3(seg(t, formDown, formDown + 0.5));
+    const scrolling = on && down > 0 && down < 1;
+    const blur = Math.sin(down * Math.PI) * 8;
+    const close = ease.in3(seg(t, T.release + 0.2, T.feedBack));
+    const top = FORM.top * K, shiftA = -down * FORM.delta * K, shiftB = (1 - down) * FORM.delta * K;
+    show(updateForm, on && down < 1, { transform: `translateY(${(rise(t, T.update, 0.55) + shiftA).toFixed(1)}px)`, clipPath: scrolling ? `inset(${(top - shiftA).toFixed(1)}px 0 0 0)` : 'none', filter: blurOf(blur) });
+    const hole = `M${FORM.close.x * K} ${FORM.close.y * K} H${(FORM.close.x + FORM.close.w) * K} V${(FORM.close.y + FORM.close.h) * K} H${FORM.close.x * K} Z`;
+    show(formBottom, on && down > 0, { transform: `translateY(${(shiftB + close * 1308).toFixed(1)}px)`, clipPath: scrolling ? `path(evenodd, 'M0 ${Math.max(0, top - shiftB).toFixed(1)} H640 V1308 H0 Z ${hole}')` : 'none', filter: blurOf(blur) });
+    show(formHeadA, scrolling);
+    show(formHeadB, scrolling, { opacity: down.toFixed(3) });
+    show(formX, scrolling);
+    if (focus(R.form.patch, t, T.update + 0.4, formDown - 0.05)) focused = true;
+    if (focus(R.formBottom.publish, t, formDown + 0.4, T.release + 0.12)) focused = true;
+    fingerAt(finger2, middle(R.formBottom.publish), { t, from: T.release }, 0.08, 0.14);
+  }
+  // Мира's feed after the wipe: «Кадр» carries 2.0.1
+  {
+    const on = t >= T.feedBack - 0.05 && t < T.loop + 0.6;
+    show(updated, on);
+    show(chrome2, on);
+    if (focus(R.updated.chip, t, T.feedBack + 0.3, T.notice + 1.2)) focused = true;
+  }
+  // The loop: the phone shows the step the ribbon has reached, round after round
+  {
+    const flat = T.stages.flat();
+    const reached = flat.filter(at => t >= at).length - 1;
+    const on = reached >= 0 && t < T.outro + 0.6;
+    loopShots.forEach((shot, index) => {
+      const current = on && reached % STEPS === index;
+      const before = on && reached >= 1 && (reached - 1) % STEPS === index && t < flat[reached] + 0.15;
+      show(shot, current || before, { opacity: current ? seg(t, flat[reached], flat[reached] + 0.15).toFixed(3) : 1, zIndex: current ? 2 : 1 });
+    });
+    const feedStep = reached % STEPS === 0 || reached % STEPS === STEPS - 1;
+    show(loopChrome, on && feedStep, { opacity: seg(t, flat[Math.max(0, reached)], flat[Math.max(0, reached)] + 0.15).toFixed(3), zIndex: 3 });
+  }
+
+  /* The home screen: a swipe up, the page shrinks into dotop's icon, the mini window comes up; a swipe to the second
+     page, «Фото» opens with the window on top, back to the home screen; dragged to the edge the window leaves its
+     tongue; when the task is done the tongue lights up and the window comes back with «Готово»; a tap on it opens
+     dotop again */
+  {
+    const close = ease.inOut3(seg(t, T.home, T.home + 0.55));
+    const open = ease.out5(seg(t, T.back + 0.05, T.back + 0.6));
+    const homeOn = t >= T.home - 0.02 && t < T.back + 0.6;
+    const homeIn = seg(t, T.home, T.home + 0.3) * (1 - seg(t, T.back + 0.3, T.back + 0.6));
+    show(home, homeOn, { opacity: homeIn.toFixed(3) });
+    set(homeApps, { transform: `scale(${(lerp(1.1, 1, ease.out3(seg(t, T.home, T.home + 0.6))) * lerp(1, 1.08, open)).toFixed(4)})` });
+    const page = ease.inOut3(seg(t, T.page2, T.page2 + 0.5));
+    set(homePages, { transform: `translateX(${(-page * 640).toFixed(1)}px)` });
+    homeDots.forEach((dot, index) => { dot.style.background = `rgba(255,255,255,${(index === 0 ? lerp(1, 0.35, page) : index === 1 ? lerp(0.35, 1, page) : 0.35).toFixed(2)})`; });
+    dragAt(finger2, t, T.page2 - 0.05, T.page2 + 0.35, { x: 520, y: 700 }, { x: 140, y: 690 });
+    // The page: into the dock's dotop icon, and back out of the mini window
+    const dockIcon = { x: HOME.cols[3], y: HOME.dockY };
+    if (t >= T.home && t < T.back) {
+      const s = lerp(1, HOME.size / 640, close);
+      set(app, { transform: `translate(${lerp(0, dockIcon.x - 320 * s, close).toFixed(1)}px, ${lerp(0, dockIcon.y - 654 * s - APP_TOP, close).toFixed(1)}px) scale(${s.toFixed(4)})`, borderRadius: `${lerp(0, 160, close).toFixed(1)}px`, opacity: (1 - seg(close, 0.55, 1)).toFixed(3), visibility: close >= 1 ? 'hidden' : 'visible' });
+    } else if (t >= T.back) {
+      const center = { x: PIP.x + PIP.w / 2, y: PIP.y + PIP.h / 2 };
+      const s = lerp(0.3, 1, open);
+      set(app, { transform: `translate(${lerp(center.x - 320 * 0.3, 0, open).toFixed(1)}px, ${lerp(center.y - 654 * 0.3 - APP_TOP, 0, open).toFixed(1)}px) scale(${s.toFixed(4)})`, borderRadius: `${lerp(160, 0, open).toFixed(1)}px`, opacity: seg(open, 0, 0.3).toFixed(3), visibility: 'visible' });
+    } else set(app, { transform: 'none', borderRadius: '0px', visibility: 'visible' });
+    // «Фото»: out of its icon, its pictures scroll, back into its icon
+    {
+      const grow = ease.out5(seg(t, T.app, T.app + 0.5));
+      const shrink = ease.inOut3(seg(t, T.appOut, T.appOut + 0.45));
+      const p = grow * (1 - shrink);
+      const on = t >= T.app && t < T.appOut + 0.45;
+      const s = lerp(HOME.size / 640, 1, p);
+      show(gallery, on, { transform: `translate(${lerp(photosAt.x - 320 * s, 0, p).toFixed(1)}px, ${lerp(photosAt.y - 692 * s, 0, p).toFixed(1)}px) scale(${s.toFixed(4)})`, borderRadius: `${lerp(160, 0, p).toFixed(1)}px`, opacity: clamp(p * 3).toFixed(3) });
+      set(galleryGrid, { transform: `translateY(${(-ease.inOut3(seg(t, T.app + 0.8, T.app + 1.4)) * 430).toFixed(1)}px)` });
+      fingerAt(finger1, { x: photosAt.x, y: photosAt.y }, { t, from: T.app - 0.05 }, 0.06, 0.1);
+      dragAt(finger2, t, T.app + 0.8, T.app + 1.3, { x: 330, y: 1100 }, { x: 330, y: 600 });
+    }
+    // The swipes up from the bottom edge: out of dotop, out of «Фото»
+    {
+      dragAt(finger1, t, T.home - 0.22, T.home + 0.08, { x: 320, y: 1365 }, { x: 320, y: 1080 });
+      dragAt(finger1, t, T.appOut - 0.2, T.appOut + 0.1, { x: 320, y: 1365 }, { x: 320, y: 1060 });
+      set(indicator, { opacity: (seg(t, T.home - 0.45, T.home - 0.3) * (1 - seg(t, T.home, T.home + 0.2)) + homeIn * (1 - seg(t, T.back, T.back + 0.2))).toFixed(3) });
+    }
+    // The mini window
+    const appear = ease.outBack(seg(t, T.home + 0.35, T.home + 0.8));
+    const drag = ease.inOut3(seg(t, T.stash + 0.05, T.stash + 0.5));
+    const back = ease.out5(seg(t, T.finish + 0.3, T.finish + 0.85));
+    const away = (PIP.w + 40) * drag * (1 - back);
+    const gone = seg(t, T.back + 0.05, T.back + 0.3);
+    const pipOn = t >= T.home + 0.35 && t < T.back + 0.3;
+    const s = PIP.scale * lerp(0.5, 1, appear) * lerp(1, 0.9, gone);
+    const cx = PIP.x + PIP.w / 2 + away, cy = PIP.y + PIP.h / 2;
+    show(pip, pipOn, { opacity: (clamp(appear * 1.5) * (1 - gone)).toFixed(3), transform: `translate(${(cx - 320 * s).toFixed(1)}px, ${(cy - 200 * s).toFixed(1)}px) scale(${s.toFixed(4)})` });
+    if (pipOn) {
+      const done = t >= T.finish;
+      const seconds = 84 - Math.max(0, T.finish - t);
+      pipTime.textContent = elapsed(seconds);
+      pipLine.textContent = MINI.filter(([at]) => t >= at).at(-1)?.[1] || '';
+      pipLine.style.color = done ? '#3fb950' : '#b4a9ff';
+      pipArc.style.visibility = done ? 'hidden' : 'visible';
+      pipArc.setAttribute('transform', `rotate(${(t * 220).toFixed(1)} 62 62)`);
+      dash(pipTick, 0, done ? ease.out3(seg(t, T.finish + 0.5, T.finish + 0.8)) : 0);
+    }
+    // Dragged by a finger to the right edge; tapped when it is back
+    {
+      const p = seg(t, T.stash - 0.2, T.stash + 0.55);
+      if (p > 0 && p < 1) set(finger2, { opacity: Math.min(seg(t, T.stash - 0.2, T.stash - 0.08), 1 - seg(t, T.stash + 0.4, T.stash + 0.55)).toFixed(3), left: `${Math.min(610, PIP.x + PIP.w / 2 + away).toFixed(1)}px`, top: `${(PIP.y + PIP.h / 2).toFixed(1)}px`, transform: 'scale(0.9)' });
+    }
+    fingerAt(finger1, { x: PIP.x + PIP.w / 2, y: PIP.y + PIP.h / 2 }, { t, from: T.back }, 0.08, 0.12);
+    const tongueOn = seg(t, T.stash + 0.35, T.stash + 0.5) * (1 - seg(t, T.finish + 0.35, T.finish + 0.55));
+    const tongueRect = { x: 602 / K, y: (PIP.y + PIP.h / 2 - 75 - APP_TOP) / K, w: 38 / K, h: 150 / K };
+    if (focus(tongueRect, t, T.stash + 0.55, T.stash + 1.2, 'violet')) focused = true;
+    if (focus(tongueRect, t, T.finish - 0.05, T.finish + 0.3, 'green')) focused = true;
+    const lit = seg(t, T.finish, T.finish + 0.12);
+    const pulse = t >= T.finish ? Math.sin(seg(t, T.finish, T.finish + 0.4) * Math.PI) : 0;
+    set(tongue, { opacity: tongueOn.toFixed(3), background: lit > 0 ? `rgba(${Math.round(lerp(58, 46, lit))}, ${Math.round(lerp(58, 170, lit))}, ${Math.round(lerp(66, 90, lit))}, .95)` : 'rgba(58, 58, 66, .92)', transform: `translateX(${((1 - seg(t, T.stash + 0.35, T.stash + 0.55)) * 40).toFixed(1)}px) scaleY(${(1 + pulse * 0.12).toFixed(3)})`, boxShadow: pulse > 0.01 ? `-8px 0 ${(24 + pulse * 30).toFixed(0)}px rgba(62, 207, 142, ${(0.35 + pulse * 0.4).toFixed(2)})` : '-8px 0 24px rgba(0, 0, 0, .35)' });
+  }
+  if (!focused) bracket.style.opacity = 0;
+
+  /* The bug goes straight to the author's AI agent: lines draw themselves, the bugs run along them, the agent counts */
+  {
+    const on = t >= T.agent - 0.1 && t < T.turn - 0.25;
+    vec.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const fade = seg(t, T.agent - 0.1, T.agent + 0.25) * (1 - seg(t, T.turn - 0.7, T.turn - 0.3));
+      vec.style.opacity = fade.toFixed(3);
+      pills.forEach((pill, index) => {
+        const draw = ease.inOut3(seg(t, pill.from - 0.25, pill.from + 0.15));
+        dash(vecLines[index], 0, draw); dash(vecGlows[index], 0, draw);
+        const p = ease.inOut3(seg(t, pill.from, pill.to));
+        const length = pill.path.getTotalLength();
+        const point = pill.path.getPointAtLength(length * p);
+        const arrive = seg(t, pill.to - 0.12, pill.to + 0.05);
+        set(pill.node, { opacity: (seg(t, pill.from - 0.05, pill.from + 0.08) * (1 - arrive)).toFixed(3), transform: `translate(${(point.x - pill.w / 2).toFixed(1)}px, ${(point.y - 35).toFixed(1)}px) scale(${lerp(1, 0.5, arrive).toFixed(3)})` });
+      });
+      const arrived = pills.filter(pill => t >= pill.to).length;
+      agentCount.textContent = String(arrived);
+      const born = ease.outBack(seg(t, T.agent + 0.1, T.agent + 0.55));
+      const hit = Math.max(0, ...pills.map(pill => (t >= pill.to ? Math.exp(-(t - pill.to) * 7) : 0)));
+      set(agentNode, { opacity: clamp(born * 1.4).toFixed(3), transform: `scale(${(lerp(0.6, 1, born) * (1 + hit * 0.08)).toFixed(4)})` });
+      set(agentCount, { opacity: arrived ? 1 : 0, transform: `scale(${(1 + hit * 0.25).toFixed(3)})` });
+      set(agentRing, { transform: `scale(${(1 + hit * 0.3 + Math.sin(t * 3) * 0.03).toFixed(3)})`, opacity: (0.5 + hit * 0.5).toFixed(3) });
+    }
+  }
+
+  /* Мира's comment, in focus: it leaves the phone as the phone blurs, sits over the lines to the agent, waits while
+     the phone turns over and comes down into the author's list */
+  {
+    const on = t >= T.focus && t < T.dock + 1.1;
+    flyer.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const P = R.comment.posted;
+      const camAt = camera(T.focus);
+      const start = camPoint(camAt, P.x + P.w / 2, P.y + P.h / 2);
+      const centre = { x: VEC.card.x, y: VEC.card.y }, hang = { x: 540, y: 820 };
+      const row = appToStage(16 + 358 / 2, LT + rows[0].h / 2);
+      const a = ease.inOut3(seg(t, T.focus + 0.1, T.agent));
+      const b = ease.inOut3(seg(t, T.turn - 0.75, T.turn - 0.1));
+      const c = ease.inOut3(seg(t, T.dock, T.dock + 1.0));
+      const x = lerp(lerp(lerp(start.x, centre.x, a), hang.x, b), row.x, c);
+      const y = lerp(lerp(lerp(start.y, centre.y, a), hang.y, b), row.y, c) + Math.sin((t - T.focus) * 2.4) * 8 * a * (1 - c);
+      const fitA = lerp(lerp(camAt.s, 1.45, a), 1.2, b);
+      const w = lerp(P.w * fitA, 358, c) * K, h = lerp(P.h * fitA, rows[0].h, c) * K;
+      const fit = w / (P.w * K);
+      set(flyer, { left: `${(x - w / 2).toFixed(1)}px`, top: `${(y - h / 2).toFixed(1)}px`, width: `${w.toFixed(1)}px`, height: `${h.toFixed(1)}px`, borderRadius: `${(lerp(16, 14, c) * fit * K).toFixed(1)}px`, backgroundSize: `${(640 * fit).toFixed(1)}px ${(1308 * fit).toFixed(1)}px`, backgroundPosition: `${(-P.x * K * fit).toFixed(1)}px ${(-P.y * K * fit).toFixed(1)}px`, transform: `rotate(${(Math.sin(c * Math.PI) * 2).toFixed(2)}deg)`, boxShadow: `0 ${(30 * (1 - c)).toFixed(1)}px ${(80 * (1 - c)).toFixed(1)}px rgba(0,0,0,${(0.6 * (1 - c)).toFixed(2)})`, opacity: (1 - seg(t, T.dock + 0.96, T.dock + 1.08)).toFixed(3) });
+    }
+  }
+
+  /* Over the phone: the stack of code panels */
+  {
+    let front = 0;
+    swaps.forEach(at => { front += ease.inOut3(seg(t, at, at + 0.5)); });
+    const back = ease.inOut3(seg(t, T.home - 0.55, T.home - 0.1));
+    const homeAt = appToStage(195, 380);
+    panels.forEach((panel, index) => {
+      const enter = ease.out5(seg(t, T.fix + 0.3 + index * 0.1, T.fix + 0.95 + index * 0.1));
+      const on = t >= T.fix + 0.3 + index * 0.1 && t < T.home - 0.05;
+      if (!on) { panel.node.style.opacity = 0; return; }
+      const slot = index - front;
+      const gone = slot < 0 ? clamp(-slot) : 0;
+      const depth = Math.max(0, slot);
+      const restY = 820 - depth * 74, restScale = 1 - depth * 0.07;
+      const startX = panel.from.x - 540, startY = panel.from.y - restY;
+      const x = lerp(startX, 0, enter) - gone * 1350 + (homeAt.x - 540) * back;
+      const y = restY + lerp(startY, 0, enter) + (homeAt.y - restY) * back;
+      const scale = lerp(0.3, restScale, enter) * lerp(1, 0.2, back);
+      const visibleDepth = depth < 3.2 ? 1 - depth * 0.24 : 0;
+      set(panel.node, { opacity: (clamp(enter * 2) * visibleDepth * (1 - gone * 0.6) * (1 - back * 0.9)).toFixed(3), zIndex: String(Math.round(50 - depth * 10)), transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(4)}) rotateY(${(-gone * 28).toFixed(2)}deg) rotate(${(-gone * 6).toFixed(2)}deg)`, filter: `brightness(${(1 - Math.min(depth, 2) * 0.28).toFixed(3)})${gone > 0.05 ? ` blur(${(gone * 10).toFixed(1)}px)` : ''}` });
+      const frontAt = index === 0 ? T.fix + 0.7 : swaps[index - 1] + 0.3;
+      panel.rows.forEach((row, rowIndex) => {
+        const p = ease.out3(seg(t, frontAt + rowIndex * 0.09, frontAt + rowIndex * 0.09 + 0.25));
+        set(row, { opacity: lerp(0.3, 1, p).toFixed(3), transform: `translateX(${((1 - p) * 26).toFixed(1)}px)` });
+      });
+      const tagAt = frontAt + panel.rows.length * 0.09 + 0.05;
+      const tagIn = ease.outBack(seg(t, tagAt, tagAt + 0.35));
+      set(panel.tag, { opacity: clamp(tagIn * 1.3).toFixed(3), transform: `scale(${lerp(0.6, 1, tagIn).toFixed(3)})` });
+    });
+  }
+
+  /* Done: the card with every bug ticked off, over the phone */
+  {
+    const p = ease.out5(seg(t, T.checks, T.checks + 0.45));
+    const q = ease.in3(seg(t, T.publish - 0.35, T.publish - 0.05));
+    show(checks, t >= T.checks && t < T.publish, { opacity: (clamp(p * 1.4) * (1 - q)).toFixed(3), transform: `translate(0, ${(lerp(1120, 860, p) + q * 80).toFixed(1)}px) scale(${(lerp(0.9, 1, p) * (1 - q * 0.1)).toFixed(4)})` });
+    checkRows.forEach((rowNode, index) => {
+      const at = T.checks + 0.35 + index * 0.24;
+      const tick = ease.outBack(seg(t, at, at + 0.3));
+      const mark = rowNode.querySelector('i');
+      set(mark, { background: tick > 0.02 ? '#3ecf8e' : 'transparent', borderColor: tick > 0.02 ? '#3ecf8e' : 'rgba(255,255,255,.22)', transform: `scale(${(1 + Math.sin(seg(t, at, at + 0.3) * Math.PI) * 0.2).toFixed(3)})` });
+      set(mark.querySelector('.i'), { opacity: clamp(tick * 1.5).toFixed(3) });
+      set(rowNode, { opacity: lerp(0.55, 1, seg(t, at, at + 0.2)).toFixed(3) });
+    });
+    const testsAt = T.checks + 0.35 + checkRows.length * 0.24 + 0.1;
+    set(checkTests, { opacity: ease.out3(seg(t, testsAt, testsAt + 0.3)).toFixed(3) });
+  }
+
+  /* The player hears about it */
+  {
+    const p = ease.out5(seg(t, T.notice, T.notice + 0.5));
+    const q = ease.in3(seg(t, T.notice + 1.7, T.notice + 2.0));
+    set(notice, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * -60 - q * 60).toFixed(1)}px) scale(${lerp(0.96, 1, p).toFixed(3)})` });
+  }
+
+  /* The loop round the phone: the capsules come up, the ribbon draws itself from «Лента» through every step and back,
+     then a bright stretch of it runs round again, faster each round; at the outro all of it gathers in */
+  {
+    const on = t >= T.loop && t < T.outro + 0.7;
+    wave.style.visibility = on ? 'visible' : 'hidden';
+    if (on) {
+      const head = loopAt(t);
+      const gather = ease.inOut3(seg(t, T.outro, T.outro + 0.6));
+      const fadeOut = 1 - seg(t, T.outro + 0.3, T.outro + 0.6);
+      wave.querySelectorAll('.lg, .lc').forEach(path => dash(path, 0, clamp(head)));
+      const runner = wave.querySelector('.lr');
+      const started = t >= T.stages[0][0];
+      const stretch = 11, at = (head % 1) * 100;
+      runner.style.strokeDasharray = started ? `${stretch} ${100 - stretch}` : '0 1000';
+      runner.style.strokeDashoffset = started ? (stretch - at).toFixed(2) : '-200';
+      runner.setAttribute('opacity', started ? (0.95 * clamp(head * 8)).toFixed(3) : 0);
+      set(wave.querySelector('svg'), { opacity: (seg(t, T.loop + 0.2, T.loop + 0.6) * (1 - seg(t, T.outro, T.outro + 0.4))).toFixed(3) });
+      const flat = T.stages.flat();
+      const reached = flat.filter(time => t >= time).length - 1;
+      loopCaps.forEach((cap, index) => {
+        const p = ease.outBack(seg(t, T.loop + 0.35 + index * 0.08, T.loop + 0.8 + index * 0.08));
+        const lit = reached >= 0 && reached % STEPS === index && t < T.outro + 0.2;
+        const hit = lit ? Math.sin(seg(t, flat[reached], flat[reached] + 0.3) * Math.PI) * 0.12 : 0;
+        cap.node.classList.toggle('lit', lit);
+        const x = lerp(cap.x, 540, gather), y = lerp(cap.y, 600, gather);
+        set(cap.node, { opacity: (clamp(p * 1.4) * fadeOut).toFixed(3), transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${(lerp(0.5, 1, p) * (1 + hit) * lerp(1, 0.25, gather)).toFixed(4)})` });
+      });
+      // The version on the phone: one more every time the ribbon passes «Обновление»
+      const passes = T.stages.filter(round => t >= round[STEPS - 1]).length;
+      ver.querySelector('em').textContent = versions[passes];
+      const bump = passes ? Math.sin(seg(t, T.stages[passes - 1][STEPS - 1], T.stages[passes - 1][STEPS - 1] + 0.35) * Math.PI) * 0.16 : 0;
+      const vp = ease.outBack(seg(t, T.loop + 0.6, T.loop + 1.0));
+      const vy = lerp(LOOP.y - 1421 * LOOP.phone / 2 - 52, 600, gather);
+      set(ver, { opacity: (clamp(vp * 1.4) * fadeOut).toFixed(3), transform: `translate(540px, ${vy.toFixed(1)}px) translate(-50%, -50%) scale(${(lerp(0.6, 1, vp) * (1 + bump) * lerp(1, 0.3, gather)).toFixed(4)})` });
+    }
+  }
+
+  /* The ribbon wipe back to the player's feed */
+  wipes.forEach(wipe => {
+    const on = t >= wipe.at - 0.5 && t < wipe.at + 0.55;
+    wipe.group.setAttribute('visibility', on ? 'visible' : 'hidden');
+    if (!on) return;
+    const s = (a, b) => ease.inOut3(seg(t, wipe.at + a, wipe.at + b));
+    dash(wipe.lead, s(0.1, 0.5), s(-0.46, -0.08));
+    dash(wipe.main, s(0.03, 0.42), s(-0.38, 0));
+    wipe.stripes.forEach((stripe, index) => dash(stripe, s(0.02 + index * 0.02, 0.44 + index * 0.02), s(-0.4 + index * 0.02, 0.02 + index * 0.02)));
+  });
+
+  /* Captions; over the phone that came close or blurred they sit on a scrim */
+  set($('#capScrim'), { opacity: scrim.toFixed(3) });
+  for (const caption of captions) {
+    const node = caption.node;
+    const on = t >= caption.at - 0.01 && t < caption.until + 0.4;
+    node.style.visibility = on ? 'visible' : 'hidden';
+    if (!on) continue;
+    // A new kicker comes in once the last one has gone, so the two never sit on each other.
+    const kickIn = caption.keepKicker ? 1 : ease.out3(seg(t, caption.at + 0.24, caption.at + 0.6));
+    const kickOut = ease.in3(seg(t, caption.until, caption.until + 0.25));
+    const nextKeeps = captions.find(other => other.keepKicker && Math.abs(other.at - caption.until) < 0.01);
+    set(node.querySelector('.kicker'), { opacity: (kickIn * (nextKeeps ? 1 : 1 - kickOut)).toFixed(3) });
+    node.querySelectorAll('.kicker .line').forEach(lineNode => set(lineNode, { width: `${(kickIn * 56).toFixed(1)}px` }));
+    set(node.querySelector('.kicker .kt'), { letterSpacing: `${lerp(0.5, 0.2, kickIn).toFixed(3)}em` });
+    node.querySelectorAll('.title .w').forEach((word, index) => {
+      const p = ease.outExpo(seg(t, caption.at + 0.08 + index * 0.06, caption.at + 0.7 + index * 0.06));
+      const q = ease.in3(seg(t, caption.until + index * 0.025, caption.until + 0.22 + index * 0.025));
+      set(word, { opacity: (p * (1 - q)).toFixed(3), transform: `translateY(${((1 - p) * 70 - q * 50).toFixed(1)}px)`, filter: `blur(${((1 - p) * 14 + q * 10).toFixed(2)}px)` });
+    });
+    if (caption.swoosh) {
+      const words = node.querySelectorAll('.title .w').length;
+      const drawAt = caption.at + 0.45 + words * 0.06;
+      dash(caption.swoosh, ease.in3(seg(t, caption.until - 0.05, caption.until + 0.2)), ease.inOut3(seg(t, drawAt, drawAt + 0.45)));
+    }
+  }
+  // Subtitles: the narrator's line while he says it
+  subtitles.forEach(sub => {
+    const on = t >= sub.at && t < sub.until;
+    sub.node.style.visibility = on ? 'visible' : 'hidden';
+    if (!on) return;
+    const p = ease.out3(seg(t, sub.at, sub.at + 0.18));
+    const q = seg(t, sub.until - 0.2, sub.until);
+    set(sub.node, { opacity: (p * (1 - q)).toFixed(3), transform: `translate(-50%, ${((1 - p) * 10).toFixed(1)}px)` });
+  });
+
+  /* The end: the screens gather into the tile, the arch draws itself on it, the dot, «dotop», the three parts, the call */
+  {
+    const visible = t >= T.logo2 - 0.15;
+    logo2.style.visibility = visible ? 'visible' : 'hidden';
+    if (visible) {
+      const letters = [0, 1, 2, 3, 4].map(index => ease.out5(seg(t, T.logo2 + 1.0 + index * 0.07, T.logo2 + 1.55 + index * 0.07)));
+      const tileP = ease.out5(seg(t, T.logo2 - 0.1, T.logo2 + 0.45));
+      const pulse = t >= T.final ? Math.exp(-(t - T.final) * 5) : 0;
+      set($('#outro'), { transformOrigin: '540px 860px', transform: pulse > 0.001 ? `scale(${(1 + pulse * 0.035).toFixed(4)})` : 'none' });
+      lockupAt(logo2, {
+        markY: 600, markScale: (1 + Math.max(0, t - T.logo2) * 0.004) * (1 + pulse * 0.06), markRot: lerp(-8, 0, tileP), tile: tileP,
+        arch: ease.inOut3(seg(t, T.logo2 + 0.3, T.logo2 + 1.0)), archColor: mixColor(DARK, DARK, 0), dot: seg(t, T.logo2 + 0.9, T.logo2 + 1.2),
+        halo: seg(t, T.logo2 - 0.1, T.logo2 + 0.6) * 0.8 + pulse * 0.2, wordTop: 749, letters, app: ease.out5(seg(t, T.logo2 + 1.45, T.logo2 + 1.9))
+      });
+      const trio = logo2.querySelector('.trio');
+      set(trio, { top: '1000px' });
+      trio.querySelectorAll(':scope > *').forEach((part, index) => {
+        const p = ease.out3(seg(t, T.logo2 + 1.6 + index * 0.07, T.logo2 + 2.0 + index * 0.07));
+        set(part, { opacity: p.toFixed(3), transform: `translateY(${((1 - p) * 26).toFixed(1)}px)` });
+      });
+      const cp = ease.out5(seg(t, T.cta, T.cta + 0.6));
+      const breathe = t > T.cta + 0.8 ? 1 + (Math.sin((t - T.cta - 0.8) * 2.4) * 0.5 + 0.5) * 0.018 : 1;
+      set(logo2.querySelector('.cta-row'), { top: '1110px' });
+      set(logo2.querySelector('.cta'), { opacity: clamp(cp * 1.4).toFixed(3), transform: `translateY(${((1 - cp) * 40).toFixed(1)}px) scale(${(lerp(0.92, 1, cp) * breathe).toFixed(4)})` });
+    }
+  }
+
+  // A fade to black at the very end
+  set($('#stage'), { filter: t > T.fade ? `brightness(${(1 - seg(t, T.fade + 0.4, T.end)).toFixed(3)})` : 'none' });
+}
+
+window.renderAt = renderAt;
+window.timeline = { FPS, DURATION };
+if (params.has('play')) { const start = performance.now(); const tick = () => { renderAt(((performance.now() - start) / 1000) % DURATION); requestAnimationFrame(tick); }; tick(); }
+else renderAt(Number(params.get('t') || 0));
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>

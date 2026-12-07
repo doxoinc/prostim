@@ -10,11 +10,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, here, herePath } from './chrome.mjs';
 // CUT=2 renders the second cut: trailer2.html on timeline2.js → out/dotop-trailer-v2.mp4 with out/music-v2.wav;
-// CUT=3 the third: trailer3.html on timeline3.js → out/dotop-trailer-v3.mp4 with out/music-v3.wav.
+// CUT=3 the third: trailer3.html on timeline3.js → out/dotop-trailer-v3.mp4 with out/music-v3.wav;
+// CUT=4 the fourth, in the language LANG4 (ru or en): trailer4.html?lang= on timeline4.js → out/dotop-trailer-v4-ru.mp4
+// with out/music-v4-ru.wav (the narrator and the interface's sounds, from voice4.mjs and music.mjs).
+const LANG4 = process.env.LANG4 === 'en' ? 'en' : 'ru';
 const CUTS = {
   1: { timeline: './timeline.js', page: 'trailer.html', name: 'dotop-trailer', audio: 'out/music.wav', still: '' },
   2: { timeline: './timeline2.js', page: 'trailer2.html', name: 'dotop-trailer-v2', audio: 'out/music-v2.wav', still: 'v2-' },
-  3: { timeline: './timeline3.js', page: 'trailer3.html', name: 'dotop-trailer-v3', audio: 'out/music-v3.wav', still: 'v3-' }
+  3: { timeline: './timeline3.js', page: 'trailer3.html', name: 'dotop-trailer-v3', audio: 'out/music-v3.wav', still: 'v3-' },
+  4: { timeline: './timeline4.js', page: 'trailer4.html', query: `lang=${LANG4}&`, name: `dotop-trailer-v4-${LANG4}`, audio: `out/music-v4-${LANG4}.wav`, still: `v4-${LANG4}-`, phone: true }
 };
 const cut = CUTS[process.env.CUT || '1'] || CUTS[1];
 const { FPS, DURATION } = await import(cut.timeline);
@@ -32,7 +36,7 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
 page.on('pageerror', error => console.error('page error:', error.message));
 page.on('console', message => { if (message.type() === 'error') console.error('console:', message.text()); });
-await page.goto(`${here(cut.page).href}?t=0`);
+await page.goto(`${here(cut.page).href}?${cut.query || ''}t=0`);
 await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 const stage = await page.$('#stage');
 
@@ -69,4 +73,9 @@ console.log('video:', output);
 if (!from && to === DURATION) {
   execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-light.mp4`), '6'], { stdio: 'inherit' });
   console.log('light copy:', herePath(`out/${name}-light.mp4`));
+  // And one small enough to send to a phone (under 30 MB): 4.5 Mbit/s.
+  if (cut.phone) {
+    execFileSync(binary, [framesDir, String(FPS), existsSync(audio) ? audio : '-', herePath(`out/${name}-phone.mp4`), '4.5'], { stdio: 'inherit' });
+    console.log('phone copy:', herePath(`out/${name}-phone.mp4`));
+  }
 }

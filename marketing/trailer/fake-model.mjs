@@ -22,7 +22,20 @@ const readings = [
   [/каждый день/iu, ['praise'], '', 'Пользуются каждый день для постов'],
   [/dribbble/iu, ['praise'], '', 'Скриншот за 10 секунд выглядит как с Dribbble'],
   [/фича|мем:/iu, 'joke'],
-  [/подпишись|раздаю/iu, 'spam']
+  [/подпишись|раздаю/iu, 'spam'],
+  // The fourth cut's English reviews (timeline4.js)
+  [/shadow gets cut off on export too/iu, ['bug'], 'high', 'Confirmed: export cuts off the shadow'],
+  [/cuts off the shadow|cuts the shadow/iu, ['bug'], 'high', 'PNG export cuts off the shadow'],
+  [/paste from clipboard/iu, ['bug'], 'high', 'Paste from clipboard fails on Windows'],
+  [/blurry/iu, ['bug'], 'high', 'Screenshots are blurry on Retina'],
+  [/caption disappears/iu, ['bug'], 'medium', 'Caption disappears after a backdrop change'],
+  [/straight to gif/iu, ['idea'], 'medium', 'Export straight to GIF'],
+  [/size presets/iu, ['idea'], 'medium', 'Size presets for Telegram and X'],
+  [/backdrop presets/iu, ['idea'], 'low', 'Own backdrop presets'],
+  [/softer/iu, ['improve'], 'low', 'A softer shadow, like in macOS'],
+  [/every day/iu, ['praise'], '', 'Used every day for posts'],
+  [/meme:/iu, 'joke'],
+  [/follow my channel|promo codes/iu, 'spam']
 ];
 
 function read(n, text) {

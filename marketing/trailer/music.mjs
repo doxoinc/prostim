@@ -4,13 +4,17 @@
 // a low pluck. Cut to the same clock as the picture (timeline.js). Writes out/music.wav, 48 kHz stereo.
 // CUT=2 sounds the second cut (timeline2.js) into out/music-v2.wav: no music at all, only the interface — keys,
 // taps, swipes, pops, whooshes and chimes on its cues. CUT=3 does the same for the third cut (timeline3.js) into
-// out/music-v3.wav, with the agent's own two-note chime of the site (agentChime in site/src/app.js).
-import { mkdir, writeFile } from 'node:fs/promises';
+// out/music-v3.wav, with the agent's own two-note chime of the site (agentChime in site/src/app.js). CUT=4 sounds the
+// fourth cut (timeline4.js) in the language LANG4 into out/music-v4-ru.wav: the same interface, and over it the
+// narrator from voice4.mjs (out/vo-<lang>.json, out/vo/<lang>/*.wav), the interface ducking under his voice.
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { herePath } from './chrome.mjs';
 const CUT = process.env.CUT || '1';
-const timeline = await import({ 2: './timeline2.js', 3: './timeline3.js' }[CUT] || './timeline.js');
+const timeline = await import({ 2: './timeline2.js', 3: './timeline3.js', 4: './timeline4.js' }[CUT] || './timeline.js');
 const { T, cues, DURATION, BPM } = timeline;
-const uiOnly = CUT === '2' || CUT === '3';
+const uiOnly = CUT === '2' || CUT === '3' || CUT === '4';
+const LANG4 = process.env.LANG4 === 'en' ? 'en' : 'ru';
 
 const SR = 48000;
 const N = Math.round(SR * DURATION);
@@ -308,6 +312,27 @@ for (let index = 0; index < N; index += 1) {
   echoL[index] = (back >= 0 ? echo[back] + echoR[back] * 0.42 : 0);
   echoR[index] = (back >= 0 ? echoL[back] * 0.42 : 0);
 }
+// The narrator (CUT=4): every line where it starts in the picture; the interface goes down to 40 % under him, with
+// a quick attack and a slower release, so the clicks between his lines come back.
+const voice = new Float32Array(N), under = new Float32Array(N).fill(1);
+let voicePeak = 0;
+if (CUT === '4' && existsSync(herePath(`out/vo-${LANG4}.json`))) {
+  const { lines } = JSON.parse(await readFile(herePath(`out/vo-${LANG4}.json`), 'utf8'));
+  for (const line of timeline.VOICE) {
+    if (!lines[line.id]) continue;
+    const wav = await readFile(herePath(`out/vo/${LANG4}/${line.id}.wav`));
+    const start = at(line.at);
+    for (let index = 0; 44 + index * 2 < wav.length; index += 1) if (start + index < N) voice[start + index] += wav.readInt16LE(44 + index * 2) / 32768;
+  }
+  let level = 0;
+  const attack = Math.exp(-1 / (0.03 * SR)), release = Math.exp(-1 / (0.35 * SR));
+  for (let index = 0; index < N; index += 1) {
+    const on = Math.abs(voice[index]) > 0.02 ? 1 : 0;
+    level = on > level ? on + (level - on) * attack : on + (level - on) * release;
+    under[index] = 1 - 0.6 * Math.min(1, level * 1.6);
+    voicePeak = Math.max(voicePeak, Math.abs(voice[index]));
+  }
+}
 let peak = 0;
 for (let index = 0; index < N; index += 1) {
   const t = index / SR;
@@ -324,6 +349,17 @@ for (let index = 0; index < N; index += 1) {
   peak = Math.max(peak, Math.abs(L[index]), Math.abs(R[index]));
 }
 const gain = (uiOnly ? 0.71 : 0.89) / peak; // about −3 dBFS for the interface alone, −1 dBFS for the score
+// With the narrator: his voice at −2 dBFS in the middle, the interface at −9 dBFS, ducked under him.
+if (voicePeak > 0) {
+  const voiceGain = 0.8 / voicePeak, uiGain = 0.36 / peak;
+  for (let index = 0; index < N; index += 1) {
+    const t = index / SR;
+    const fade = t > T.fade + 0.2 ? Math.pow(Math.max(0, 1 - (t - T.fade - 0.2) / (DURATION - T.fade - 0.2)), 1.6) : 1;
+    const spoken = voice[index] * voiceGain * fade;
+    L[index] = (L[index] * uiGain * under[index] + spoken) / gain;
+    R[index] = (R[index] * uiGain * under[index] + spoken) / gain;
+  }
+}
 
 /* WAV, 16-bit */
 const data = Buffer.alloc(44 + N * 4);
@@ -336,6 +372,6 @@ for (let index = 0; index < N; index += 1) {
   data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, R[index] * gain)) * 32767), 46 + index * 4);
 }
 await mkdir(herePath('out/'), { recursive: true });
-const musicFile = { 2: 'out/music-v2.wav', 3: 'out/music-v3.wav' }[CUT] || 'out/music.wav';
+const musicFile = { 2: 'out/music-v2.wav', 3: 'out/music-v3.wav', 4: `out/music-v4-${LANG4}.wav` }[CUT] || 'out/music.wav';
 await writeFile(herePath(musicFile), data);
-console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2));
+console.log('music:', musicFile, (N / SR).toFixed(1), 's, peak before gain', peak.toFixed(2), voicePeak ? 'with the narrator' : '');
