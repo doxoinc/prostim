@@ -1052,8 +1052,9 @@ test('under the answer: «Скопировать», «Повторить» on th
   const detail = role => JSON.stringify({ id: 'w1', role, tasks });
   const actions = (index, role = 'owner') => runInContext(`turnActionsHtml(${detail(role)}.tasks[${index}], ${detail(role)})`, app.context);
   const first = actions(0);
-  assert.match(first, /<div class="turn-actions"><button type="button" class="turn-act" data-action="copy-answer" data-id="t1"/);
-  assert.match(first, /data-action="revert-task" data-id="t1"[^>]*>.*Откатить/);
+  assert.match(first, /<div class="turn-actions"><button type="button" class="turn-act has-tip" data-action="copy-answer" data-id="t1" aria-label="Скопировать ответ"><svg/);
+  assert.match(first, /data-action="revert-task" data-id="t1" aria-label="Откатить — [^"]+"><svg/);
+  assert.doesNotMatch(first, /<span>/, 'icons only: the words are their hints');
   assert.doesNotMatch(first, /retry-task/, 'only the last turn of the chat');
   const last = actions(1);
   assert.match(last, /data-action="copy-answer" data-id="t2"[\s\S]*data-action="retry-task" data-id="t2"/, 'a failed task can be sent again');
@@ -1063,11 +1064,11 @@ test('under the answer: «Скопировать», «Повторить» on th
   const doneLast = JSON.stringify({ id: 'w1', role: 'owner', tasks: [tasks[0]] });
   assert.doesNotMatch(runInContext(`turnActionsHtml(${doneLast}.tasks[0], ${doneLast})`, app.context), /retry-task/, 'a task that changed files is undone first, not repeated');
   const reverted = JSON.stringify({ id: 'w1', role: 'owner', tasks: [{ ...tasks[0], reverted: { at: 1, files: 1 } }] });
-  assert.match(runInContext(`turnActionsHtml(${reverted}.tasks[0], ${reverted})`, app.context), /retry-task[\s\S]*data-undo="1"[^>]*>.*Вернуть изменения/, 'after «Откатить» it can be tried again');
+  assert.match(runInContext(`turnActionsHtml(${reverted}.tasks[0], ${reverted})`, app.context), /retry-task[\s\S]*data-undo="1" aria-label="Вернуть изменения — [^"]+"><svg/, 'after «Откатить» it can be tried again');
   const extras = runInContext(`turnExtrasHtml(${detail('owner')}.tasks[0], ${detail('owner')})`, app.context);
   assert.match(extras, /^<div class="turn-extras" data-turn-extras="t1"><div class="turn-actions">/, 'the row comes first, right under the answer');
   const turns = runInContext(`runsHtml(${detail('owner')})`, app.context);
-  assert.match(turns, /data-action="prompt-edit" data-id="t1"/);
+  assert.match(turns, /<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="t1" aria-label="Изменить — [^"]+"><svg[^]*?<\/svg><\/button>/);
   assert.doesNotMatch(runInContext(`runsHtml(${detail('view')})`, app.context), /prompt-edit/);
   runInContext(`ai.details.set('w1', ${detail('owner')});`, app.context);
   app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'prompt-edit', id: 't2' } } : null) });
@@ -1083,7 +1084,7 @@ test('«Новый чат отсюда»: an icon with a hint under the answer, 
   ];
   const detail = role => ({ id: 'w1', role, tasks, chats: [{ id: 'c', title: 'Меню', count: 2, engines: ['claude'] }], device: { engines: [] } });
   const actions = role => runInContext(`turnActionsHtml(${JSON.stringify(tasks[0])}, ${JSON.stringify(detail(role))})`, app.context);
-  assert.match(actions('owner'), /<button type="button" class="turn-act turn-icon has-tip" data-action="chat-fork" data-workspace="w1" data-id="t1" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа"><svg/, 'an icon whose words are its hint');
+  assert.match(actions('owner'), /<button type="button" class="turn-act has-tip" data-action="chat-fork" data-workspace="w1" data-id="t1" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа"><svg/, 'an icon whose words are its hint');
   assert.doesNotMatch(actions('view'), /chat-fork/, 'not for one who only looks');
   runInContext(`ai.details.set('w1', ${JSON.stringify(detail('owner'))});`, app.context);
   app.dispatch('click', { closest: selector => (selector === '[data-action]' ? { dataset: { action: 'chat-fork', workspace: 'w1', id: 't1' } } : null) });

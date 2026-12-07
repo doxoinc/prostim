@@ -5786,10 +5786,10 @@ function turnExtrasHtml(task, detail) {
 function turnActionsHtml(task, detail) {
   if (isActive(task.status)) return '';
   const id = escapeHtml(task.id);
-  const copy = answerText(task) ? `<button type="button" class="turn-act" data-action="copy-answer" data-id="${id}" title="Скопировать ответ">${icon('copy')}<span>Скопировать</span></button>` : '';
-  const retry = canRetry(task, detail) ? `<button type="button" class="turn-act" data-action="retry-task" data-id="${id}" title="Отправить эту задачу ещё раз в этот чат">${icon('repost')}<span>Повторить</span></button>` : '';
+  const copy = answerText(task) ? `<button type="button" class="turn-act has-tip" data-action="copy-answer" data-id="${id}" aria-label="Скопировать ответ">${icon('copy')}</button>` : '';
+  const retry = canRetry(task, detail) ? `<button type="button" class="turn-act has-tip" data-action="retry-task" data-id="${id}" aria-label="Повторить — отправить эту задачу ещё раз">${icon('refresh')}</button>` : '';
   // «Новый чат отсюда»: an icon with a hint (on hover, or a long press on a phone, see holdTip).
-  const fork = canRun(detail) ? `<button type="button" class="turn-act turn-icon has-tip" data-action="chat-fork" data-workspace="${escapeHtml(detail.id)}" data-id="${id}" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа">${icon('fork')}</button>` : '';
+  const fork = canRun(detail) ? `<button type="button" class="turn-act has-tip" data-action="chat-fork" data-workspace="${escapeHtml(detail.id)}" data-id="${id}" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа">${icon('fork')}</button>` : '';
   const buttons = `${copy}${retry}${revertHtml(task, detail)}${fork}`;
   return buttons ? `<div class="turn-actions">${buttons}</div>` : '';
 }
@@ -5811,9 +5811,9 @@ function canRetry(task, detail) {
 // The owner only, once the task is over and if it changed something.
 function revertHtml(task, detail) {
   if (detail.role !== 'owner' || isActive(task.status) || !(task.events || []).some(event => event.kind === 'checkpoint')) return '';
-  if (task.reverted) return `<button type="button" class="turn-act turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" data-undo="1" title="Вернуть в папку то, что сделала эта задача">${icon('refresh')}<span>Вернуть изменения</span></button>`;
+  if (task.reverted) return `<button type="button" class="turn-act has-tip" data-action="revert-task" data-id="${escapeHtml(task.id)}" data-undo="1" aria-label="Вернуть изменения — то, что сделала эта задача, снова в папке">${icon('redo')}</button>`;
   if (!taskChangedFiles(task)) return '';
-  return `<button type="button" class="turn-act turn-revert" data-action="revert-task" data-id="${escapeHtml(task.id)}" title="Вернуть папку к тому, какой она была до этой задачи">${icon('undo')}<span>Откатить</span></button>`;
+  return `<button type="button" class="turn-act has-tip" data-action="revert-task" data-id="${escapeHtml(task.id)}" aria-label="Откатить — папка станет такой, какой была до этой задачи">${icon('undo')}</button>`;
 }
 
 function taskCostHtml(task) {
@@ -5842,7 +5842,7 @@ function runsHtml(detail) {
   const from = tasks[0]?.forkOf;
   const source = from && (detail.chats || []).find(chat => chat.id === from.chatId);
   const fromHtml = from ? `<button type="button" class="turn-from" ${source ? `data-action="chat-open" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(source.id)}"` : 'disabled'}>${icon('fork')}<span>${source ? `Продолжение чата «${escapeHtml(source.title)}»` : 'Продолжение другого чата'}</span></button>` : '';
-  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" title="Поставить текст в поле задачи, чтобы поправить и отправить снова">${icon('pen')}<span>Изменить</span></button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" aria-label="Изменить — текст встанет в поле, поправишь и отправишь снова">${icon('pen')}</button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
