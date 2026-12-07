@@ -9,7 +9,7 @@
 // (lock.js) keeps the screen on and the page safe from a pocket. Files stay as long as the browser keeps the
 // site's storage: on an iPhone that is for good when dotop is on the Home Screen.
 
-import { metaGet, metaSet, cleanPath, scanProject, getRecord, putRecord, deleteRecord, isFileRecord, hiddenPath, projectRange, idb, forgetProject, projectsChanged, projectFolder, mountedRoot } from './phone-files.js';
+import { metaGet, metaSet, cleanPath, scanProject, getRecord, putRecord, deleteRecord, isFileRecord, hiddenPath, projectRange, idb, forgetProject, projectsChanged, projectFolder, mountedRoot, startCheckpoint, finishCheckpoint, revertCheckpoint, forgetCheckpoints } from './phone-files.js';
 
 export const PHONE_KEY = 'dotop-phone';
 const PHONE_VERSION_FALLBACK = '0.23.0';
@@ -78,6 +78,12 @@ async function phoneGet(key, file) {
 }
 
 const phonePut = (key, file, value) => putRecord(key, file, value);
+// A project's git as last seen by linux-git.js («git:<key>»), or whether it has a .git at all.
+async function phoneGitInfo(key) {
+  const known = await phoneMeta(`git:${key}`).catch(() => null);
+  if (known) return { isGit: Boolean(known.isGit), branch: known.branch || '', dirty: Number(known.dirty) || 0, remote: known.remote || '' };
+  return { isGit: Boolean(await getRecord(key, '.git/HEAD').catch(() => null)), branch: '', dirty: 0, remote: '' };
+}
 const phoneDelete = (key, file) => deleteRecord(key, file);
 
 async function phoneHash(text) {
@@ -219,6 +225,8 @@ async function phoneForget(command) {
   // folder of it too.
   await forgetProject(command.workspaceKey);
   await idb('files', 'readwrite', store => store.delete(projectRange(command.workspaceKey)));
+  await forgetCheckpoints(command.workspaceKey);
+  await idb('meta', 'readwrite', store => store.delete(`git:${command.workspaceKey}`)).catch(() => {});
   phoneChanged();
   return { ok: true, deleted: true };
 }
@@ -254,7 +262,8 @@ function phoneEngines() {
 
 async function phoneHello(first = false) {
   if (!phone.token) return null;
-  const answer = await phoneApi('/api/agent/hello', { first, name: phone.name || 'Телефон', allow: 'edit', version: phone.version || PHONE_VERSION_FALLBACK, engines: phoneEngines(), workspaces: phone.workspaces.map(item => ({ key: item.key, name: item.name, isGit: false })), running: [...phone.tasks.keys()], screen: false });
+  const workspaces = await Promise.all(phone.workspaces.map(async item => ({ key: item.key, name: item.name, ...(await phoneGitInfo(item.key)) })));
+  const answer = await phoneApi('/api/agent/hello', { first, name: phone.name || 'Телефон', allow: 'edit', version: phone.version || PHONE_VERSION_FALLBACK, engines: phoneEngines(), workspaces, running: [...phone.tasks.keys()], screen: false });
   phone.cloud = answer?.cloud?.token ? answer.cloud : null;
   if (answer?.agent && answer.agent !== phone.version) { phone.version = answer.agent; if (!first) phoneHello().catch(() => {}); }
   if (Array.isArray(answer?.forget) && answer.forget.length) {
@@ -323,7 +332,8 @@ async function phoneCommand(command) {
     if (command.type === 'task') return phoneEnqueue(command);
     if (command.type === 'create') return reply(true, await phoneCreate(command));
     if (command.type === 'forget') { const done = await phoneForget(command); await reply(true, done); return phoneHello().catch(() => {}); }
-    if (command.type === 'say') return reply(true, { accepted: Boolean(phone.tasks.get(command.taskId)?.say?.(String(command.text || '').slice(0, 8000))) });
+    // A message added while the task works (Codex in the Linux answers whether its turn took it).
+    if (command.type === 'say') return reply(true, { accepted: Boolean(await phone.tasks.get(command.taskId)?.say?.(String(command.text || '').slice(0, 8000))) });
     if (command.type === 'cancel') {
       const task = phone.tasks.get(command.taskId);
       if (task) task.cancel(); else await phoneApi('/api/agent/events', { taskId: command.taskId, status: 'cancelled', events: [{ kind: 'error', text: 'Задача остановлена', t: Date.now() }] });
@@ -333,8 +343,21 @@ async function phoneCommand(command) {
     if (command.type === 'tree') return reply(true, await phoneTree(workspace.key));
     if (command.type === 'read') return reply(true, await phoneRead(workspace.key, command.path));
     if (command.type === 'write') return reply(true, await phoneWrite(workspace.key, command.path, command.content, command.baseHash));
-    if (command.type === 'git') return reply(true, { isGit: false });
+    // Git runs in the Linux of this browser (linux-git.js, loaded on the first use).
+    if (command.type === 'git') return reply(true, await (await import('./linux-git.js')).phoneGitReport({ workspace, accountId: phone.owner, workspaces: phone.workspaces, info: phoneGitInfo }));
+    if (command.type === 'git-sync') {
+      const done = await (await import('./linux-git.js')).phoneGitSync({ workspace, accountId: phone.owner, workspaces: phone.workspaces, command });
+      phoneChanged();
+      return reply(true, done);
+    }
     if (command.type === 'preview') return reply(true, await phonePreview(workspace.key, command));
+    // «Откатить» and «Вернуть» (phone-files.js keeps what each task changed): not while a task works there.
+    if (command.type === 'revert') {
+      if (phone.queues.has(workspace.key)) throw new Error('В папке идёт задача — дождись её конца или останови');
+      const done = await revertCheckpoint(workspace.key, String(command.checkpoint || ''));
+      phoneChanged();
+      return reply(true, done);
+    }
     return reply(false, null, 'На телефоне этого нет: нужен компьютер с агентом dotop');
   } catch (error) {
     return reply(false, null, error.message);
@@ -808,8 +831,21 @@ function phoneTrim(messages) {
   return kept;
 }
 
+// A task that may change files starts a checkpoint, as on a computer: the site offers «Откатить» after it, and
+// what it changed goes with its end (the event «changes»), whichever way it ends.
 async function phoneRun(command, workspace, emitter) {
   const mode = ['read', 'edit', 'full'].includes(command.mode) ? command.mode : 'edit';
+  if (mode === 'read') return phoneRunTask(command, workspace, emitter, mode);
+  const recording = startCheckpoint(workspace.key);
+  emitter.push({ kind: 'checkpoint', id: recording.id });
+  let closed = null;
+  const close = () => (closed ||= finishCheckpoint(recording).then(files => { if (files.length) emitter.push({ kind: 'changes', files: files.slice(0, 100) }); }, () => {}));
+  const finish = emitter.finish;
+  emitter.finish = async (status, events = []) => { for (const event of events) emitter.push(event); await close(); return finish(status); };
+  try { return await phoneRunTask(command, workspace, emitter, mode); } finally { await close(); }
+}
+
+async function phoneRunTask(command, workspace, emitter, mode) {
   const engine = String(command.engine || '');
   const attached = await phoneAttachments(command, workspace, emitter);
   command = { ...command, prompt: attached.prompt, images: attached.images };

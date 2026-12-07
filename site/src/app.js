@@ -5357,7 +5357,8 @@ function gitSyncHtml(id, git) {
   const url = git.remote || detail.remote || '';
   const repo = githubRepoOf(url);
   const account = githubAccount();
-  const pending = git.isGit ? (git.files?.length || 0) : 1;
+  // A phone with its Linux off does not know the list of changes (files: null): saving is offered all the same.
+  const pending = git.isGit && Array.isArray(git.files) ? git.files.length : 1;
   const off = busy ? 'disabled' : '';
   const wait = action => (busy === action ? '<span class="dots"><i></i><i></i><i></i></span>' : '');
   const key = `data-id="${escapeHtml(id)}"`;
@@ -5424,15 +5425,22 @@ async function gitAction(id, action, target) {
   refreshWorkspaces();
 }
 
+// A project of a phone: git runs in the phone's Linux, and the first save installs it there.
+const phoneGitNotes = {
+  'linux-off': 'Linux этого телефона сейчас выключен — список изменений появится, когда он работает. «Сохранить версию» запустит его сама.',
+  'no-git': 'В Linux телефона ещё нет git: «Сохранить версию» поставит его — один раз, минуту-две.'
+};
+
 function changesHtml(id) {
   const git = ai.git.get(id);
   if (!git || git.loading) return '<div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div>';
   if (git.error) return `<div class="tree-error">${escapeHtml(git.error)}<button class="text-link" data-action="refresh-git" data-id="${escapeHtml(id)}">Повторить</button></div>`;
+  const phoneNote = phoneGitNotes[git.phone] ? `<p class="muted-line">${phoneGitNotes[git.phone]}</p>` : '';
   if (!git.isGit) {
     const sync = gitSyncHtml(id, git);
-    return sync ? `<div class="changes"><p class="muted-line">В папке ещё нет Git. «Сохранить версию» включит его и запомнит всё, что есть сейчас: дальше здесь видны изменения и история.</p>${sync}</div>` : emptyState('branch', 'Папка без Git', '', 'Изменения видны в шагах задач. Чтобы видеть diff и историю, выполни в папке <code>git init</code>.');
+    return sync ? `<div class="changes"><p class="muted-line">В папке ещё нет Git. «Сохранить версию» включит его и запомнит всё, что есть сейчас: дальше здесь видны изменения и история.</p>${git.phone === 'no-git' ? phoneNote : ''}${sync}</div>` : emptyState('branch', 'Папка без Git', '', 'Изменения видны в шагах задач. Чтобы видеть diff и историю, выполни в папке <code>git init</code>.');
   }
-  const filesList = git.files.length ? `<ul class="file-list">${git.files.map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b><button class="text-link inline" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(file.path)}">${escapeHtml(file.path)}</button></li>`).join('')}</ul>` : '<p class="muted-line">Нет незакоммиченных изменений</p>';
+  const filesList = !Array.isArray(git.files) ? phoneNote : git.files.length ? `<ul class="file-list">${git.files.map(file => `<li><b class="fs fs-${escapeHtml(file.status.replace(/\?/g, 'n'))}">${escapeHtml(file.status)}</b><button class="text-link inline" data-action="ws-file" data-id="${escapeHtml(id)}" data-path="${escapeHtml(file.path)}">${escapeHtml(file.path)}</button></li>`).join('')}</ul>` : '<p class="muted-line">Нет незакоммиченных изменений</p>';
   const log = git.log?.length ? `<h3 class="sheet-sub">Последние коммиты</h3><ul class="commit-list">${git.log.map(commit => `<li><code>${escapeHtml(commit.hash)}</code><span>${escapeHtml(commit.subject)}</span><small>${escapeHtml(commit.when)}</small></li>`).join('')}</ul>` : '';
   const remote = git.remote || ai.details.get(id)?.remote || '';
   return `<div class="changes"><div class="changes-head"><span>${icon('branch')} ${escapeHtml(git.branch || 'ветка')}</span>${remote ? externalLink(remote, 'repo-link', `${icon('external')}${escapeHtml(remote.replace(/^https:\/\//, ''))}`) : ''}<button class="icon-btn git-refresh" data-action="refresh-git" data-id="${escapeHtml(id)}" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${gitSyncHtml(id, git)}${filesList}${git.diff ? unifiedDiffHtml(git.diff) : ''}${log}</div>`;
@@ -5815,8 +5823,9 @@ function renderWorkspace(id, tab = '') {
   }
   // The post tied to this folder: its players' feedback has a tab here, next to the tasks it turns into.
   const post = detail.role === 'owner' ? projects().find(item => item.workspaceId === id && isMine(item.handle)) : null;
+  // A phone has git in its Linux (linux-git.js), not a terminal of its own here.
   const phoneFolder = detail.device?.platform === 'phone';
-  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ...(phoneFolder ? [] : [['changes', 'branch', 'Изменения']]), ...(detail.role === 'owner' ? [...(phoneFolder ? [] : [['terminal', 'code', 'Терминал']]), ['access', 'users', 'Доступ']] : [])];
+  const tabs = [['', 'sparkle', 'Задачи'], ...(post ? [['reviews', 'comment', 'Отзывы']] : []), ['files', 'folder', 'Файлы'], ['changes', 'branch', 'Изменения'], ...(detail.role === 'owner' ? [...(phoneFolder ? [] : [['terminal', 'code', 'Терминал']]), ['access', 'users', 'Доступ']] : [])];
   const active = tabs.some(([key]) => key === tab) ? tab : '';
   const base = `#/ai/w/${encodeURIComponent(id)}`;
   const tabBar = `<nav class="ws-nav" aria-label="Разделы проекта">${tabs.map(([key, iconName, label]) => `<a href="${base}${key ? `/${key}` : ''}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>${icon(iconName)}<span>${label}</span></a>`).join('')}</nav>`;
@@ -6206,7 +6215,7 @@ function chatBarHtml(detail) {
     : `<button class="chat-chip" data-action="chat-open" data-workspace="${wid}" data-id="${escapeHtml(chat.id)}" data-chat-ws="${wid}" data-chat-menu="${escapeHtml(chat.id)}" data-chat-key="${escapeHtml(chat.id)}" title="${escapeHtml(chat.title)}"><span>${escapeHtml(chat.title)}</span></button>`;
   const freshChip = fresh ? `<span class="chat-chip on" data-chat-key="new" aria-current="true">${icon(ai.isolated?.[detail.id] ? 'branch' : 'plus')}<span>${ai.isolated?.[detail.id] ? 'Новый чат в копии' : 'Новый чат'}</span></span>` : '';
   // A chat in a copy of the project (a git worktree): only for a folder with git, for those who run tasks.
-  const copy = detail.branch && canRun(detail) && agentAtLeast(detail.device?.version, WORKBENCH_AGENT) ? `<button class="icon-btn chat-new" data-action="chat-copy" data-id="${wid}" aria-label="Новый чат в отдельной копии проекта" title="Новый чат в копии: работает параллельно, папку не трогает, пока не перенесёшь" ${fresh && ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('branch')}</button>` : '';
+  const copy = detail.branch && canRun(detail) && detail.device?.platform !== 'phone' && agentAtLeast(detail.device?.version, WORKBENCH_AGENT) ? `<button class="icon-btn chat-new" data-action="chat-copy" data-id="${wid}" aria-label="Новый чат в отдельной копии проекта" title="Новый чат в копии: работает параллельно, папку не трогает, пока не перенесёшь" ${fresh && ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('branch')}</button>` : '';
   return `<div class="chat-bar"><div class="chat-strip" role="group" aria-label="Чаты этой папки"><i class="chat-ink" aria-hidden="true"></i>${freshChip}${chats.slice(0, 16).map(chip).join('')}</div>${chats.length > 1 ? `<button class="icon-btn chat-all" data-action="chat-pick" data-id="${wid}" aria-label="Все чаты: ${chats.length}" title="Все чаты">${icon('chevronDown')}<small>${chats.length}</small></button>` : ''}${copy}<button class="icon-btn chat-new" data-action="chat-new" data-id="${wid}" aria-label="Новый чат" ${fresh && !ai.isolated?.[detail.id] ? 'disabled' : ''}>${icon('plus')}</button></div>${copyNoteHtml(detail)}`;
 }
 
@@ -9492,6 +9501,9 @@ document.addEventListener('click', async event => {
     try {
       const { task } = await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/revert`, undo ? { undo: true } : {});
       if (known) Object.assign(known, task);
+      // The files and the changes of the folder are read again.
+      const folder = [...ai.details.values()].find(detail => (detail.tasks || []).some(item => item.id === id));
+      if (folder) { ai.trees.delete(folder.id); ai.git.delete(folder.id); }
       toast(undo ? 'Изменения задачи вернулись' : 'Папка откачена');
       render();
     } catch (error) { toast(error.message); target.disabled = false; }

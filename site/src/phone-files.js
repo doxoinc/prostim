@@ -79,6 +79,7 @@ export function makeRecord(file, value, mtime = Date.now()) {
 
 // A write from the page (Files, the phone's AI, an upload): the Linux sees it within a second.
 export async function putRecord(key, file, value) {
+  await keepBefore(key, file, () => currentRecord(key, file));
   const record = makeRecord(file, value);
   live().get(key)?.outside(file, 'put');
   await idb('files', 'readwrite', store => store.put(record, `${key}/${file}`));
@@ -87,9 +88,141 @@ export async function putRecord(key, file, value) {
 }
 
 export async function deleteRecord(key, file) {
+  await keepBefore(key, file, () => currentRecord(key, file));
   live().get(key)?.outside(file, 'delete');
   await idb('files', 'readwrite', store => store.delete(`${key}/${file}`));
   live().get(key)?.outside(file);
+}
+
+// A path's record as the project has it now: a write of the Linux that has not reached the storage counts.
+function currentRecord(key, file) {
+  const fs = live().get(key);
+  return fs && !fs.closed ? fs.store.get(file) : getRecord(key, file);
+}
+
+/* Undo of a task («Откатить» on the site, phone.js). From the start of a task that may change files to its end,
+   each path it changes is kept as it was before, in the meta store («undo:<key>/<id>/<path>»), whoever writes it:
+   the phone's own AI, Claude Code or Codex in the Linux, an upload. «Откатить» puts back what the task and the
+   tasks after it changed, and keeps what it replaces under an id of its own, which «Вернуть» puts back. The last
+   UNDO_KEPT tasks of a project are kept; the hidden folders (node_modules, .git…) are not. */
+const UNDO_FILES = 5000;
+const UNDO_KEPT = 30;
+const undoRecordings = new Map();
+const undoListKey = key => `undos:${key}`;
+const undoEntryKey = (key, id, file) => `undo:${key}/${id}/${file}`;
+const undoRange = (key, id) => IDBKeyRange.bound(`undo:${key}/${id}/`, `undo:${key}/${id}/\uffff`);
+const newUndoId = () => `ph${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+let undoQueue = Promise.resolve();
+const undoLocked = act => { const next = undoQueue.catch(() => {}).then(act); undoQueue = next; return next; };
+
+// Before the first change of a path during a task: the path as it was goes into the task's record. `read` is
+// called now, before the write it comes with, so the copy is never of the task's own version; the write need
+// not wait for the copy to be saved (finishCheckpoint does).
+function keepBefore(key, file, read) {
+  const recordings = undoRecordings.get(key);
+  if (!recordings?.size || hiddenPath(file)) return null;
+  let original = null;
+  const waits = [];
+  for (const recording of recordings) {
+    let wait = recording.files.get(file);
+    if (!wait) {
+      if (recording.files.size >= UNDO_FILES) { recording.partial = true; continue; }
+      if (!original) { try { original = Promise.resolve(read()); } catch (error) { original = Promise.reject(error); } }
+      wait = original.then(record => metaSet(undoEntryKey(key, recording.id, file), { file, record: record || null }))
+        .catch(() => { recording.partial = true; recording.lost.add(file); });
+      recording.files.set(file, wait);
+    }
+    waits.push(wait);
+  }
+  return waits.length ? Promise.all(waits) : null;
+}
+
+// Two records with the same content (a blob by its size and time).
+function sameRecord(left, right) {
+  if (!left || !right) return !left && !right;
+  if (left.dir || right.dir) return Boolean(left.dir && right.dir);
+  if (left.link !== undefined || right.link !== undefined) return left.link === right.link;
+  if (left.text !== undefined || right.text !== undefined) return left.text === right.text;
+  return Boolean(left.blob && right.blob && left.size === right.size && left.mtime === right.mtime);
+}
+
+const recordStatus = (before, after) => !before ? '??' : !after ? 'D' : 'M';
+
+export function startCheckpoint(key) {
+  const recording = { id: newUndoId(), key, at: Date.now(), files: new Map(), lost: new Set(), partial: false };
+  if (!undoRecordings.has(key)) undoRecordings.set(key, new Set());
+  undoRecordings.get(key).add(recording);
+  return recording;
+}
+
+// The task is over: its record is kept if it changed something. Returns what changed, as the agent of a
+// computer says it: [{ path, status: «??» new, «M» changed, «D» deleted }].
+export async function finishCheckpoint(recording) {
+  const { key, id } = recording;
+  undoRecordings.get(key)?.delete(recording);
+  if (!undoRecordings.get(key)?.size) undoRecordings.delete(key);
+  await Promise.all(recording.files.values());
+  const changes = [];
+  for (const file of recording.files.keys()) {
+    if (recording.lost.has(file)) continue;
+    const entry = await metaGet(undoEntryKey(key, id, file)).catch(() => null);
+    if (!entry) continue;
+    const now = await currentRecord(key, file).catch(() => undefined);
+    if (!sameRecord(entry.record, now) && !now?.dir && !entry.record?.dir) changes.push({ path: file, status: recordStatus(entry.record, now) });
+  }
+  await undoLocked(async () => {
+    if (!changes.length) { await idb('meta', 'readwrite', store => store.delete(undoRange(key, id))).catch(() => {}); return; }
+    await saveUndoList(key, [...((await metaGet(undoListKey(key)).catch(() => null)) || []), { id, at: recording.at, ...(recording.partial ? { partial: true } : {}) }]);
+  });
+  return changes;
+}
+
+// The list of a project's undo records, the oldest ones gone with their copies.
+async function saveUndoList(key, list) {
+  const tasks = list.filter(item => !item.undo);
+  const undos = list.filter(item => item.undo);
+  const drop = new Set([...tasks.slice(0, Math.max(0, tasks.length - UNDO_KEPT)), ...undos.slice(0, Math.max(0, undos.length - 10))].map(item => item.id));
+  if (drop.size) await idb('meta', 'readwrite', store => { for (const id of drop) store.delete(undoRange(key, id)); }).catch(() => {});
+  await metaSet(undoListKey(key), list.filter(item => !drop.has(item.id)));
+}
+
+// «Откатить» (id of a task's record): each path the task or a later one changed, back to how it was before the
+// first of them changed it. «Вернуть» (id a revert gave): the paths back to how they were before that revert.
+// Returns { undo: the id that takes this back, files: how many paths changed }.
+export function revertCheckpoint(key, id) {
+  return undoLocked(async () => {
+    const list = (await metaGet(undoListKey(key))) || [];
+    const at = list.findIndex(item => item.id === id);
+    if (at < 0) throw new Error(`Точки отката этой задачи на телефоне уже нет: он хранит последние ${UNDO_KEPT} задач проекта`);
+    const chain = list[at].undo ? [list[at]] : list.slice(at).filter(item => !item.undo);
+    const originals = new Map();
+    for (const item of chain) {
+      const entries = await idb('meta', 'readonly', store => store.getAll(undoRange(key, item.id)));
+      for (const entry of entries || []) if (!originals.has(entry.file)) originals.set(entry.file, entry.record || null);
+    }
+    const changed = [];
+    for (const [file, record] of originals) {
+      const now = await currentRecord(key, file);
+      if (!sameRecord(now, record)) changed.push({ file, record, now: now || null });
+    }
+    // What is there now is kept first, under the id «Вернуть» gets.
+    const undo = { id: newUndoId(), at: Date.now(), undo: true };
+    if (changed.length) await idb('meta', 'readwrite', store => { for (const item of changed) store.put({ file: item.file, record: item.now }, undoEntryKey(key, undo.id, item.file)); });
+    // The files back, with the time of now: a watcher or a build sees they changed.
+    const fs = live().get(key);
+    for (const item of changed) fs?.store.forget(item.file);
+    const time = Date.now();
+    if (changed.length) await idb('files', 'readwrite', store => { for (const item of changed) item.record ? store.put(item.record.dir || item.record.link !== undefined ? item.record : { ...item.record, mtime: time }, `${key}/${item.file}`) : store.delete(`${key}/${item.file}`); });
+    for (const item of changed) await fs?.settle(item.file).catch(() => {});
+    await saveUndoList(key, [...list, undo]);
+    return { undo: undo.id, files: changed.filter(item => !item.record?.dir && !item.now?.dir).length };
+  });
+}
+
+// A project taken off the phone: its undo records go with it.
+export async function forgetCheckpoints(key) {
+  const list = (await metaGet(undoListKey(key)).catch(() => null)) || [];
+  await idb('meta', 'readwrite', store => { for (const item of list) store.delete(undoRange(key, item.id)); store.delete(undoListKey(key)); }).catch(() => {});
 }
 
 /* The project as a file system of the Linux */
@@ -155,11 +288,17 @@ export function idbStore(key) {
       return idb('files', 'readonly', store => store.get(full(file)));
     },
     async put(file, record) {
+      keepBefore(key, file, () => this.get(file));
       bytes += weight(record) - weight(pending.get(file));
       pending.set(file, record);
       if (bytes > 4 * MIB || pending.size >= 400) await commit(); else later();
     },
-    async remove(file) { bytes -= weight(pending.get(file)); pending.set(file, null); later(); },
+    async remove(file) {
+      keepBefore(key, file, () => this.get(file));
+      bytes -= weight(pending.get(file));
+      pending.set(file, null);
+      later();
+    },
     // The record saved now, as the storage has it: its blob is then read from the disk, not kept in memory.
     async putNow(file, record) {
       await this.put(file, record);
@@ -506,7 +645,7 @@ export class ProjectFs {
     let path;
     try { path = `/${cleanPath(file)}`; } catch { return; }
     if (phase) { this.store.forget(rel(path)); return; }
-    this.store.get(rel(path)).then(record => {
+    return this.store.get(rel(path)).then(record => {
       const node = this.nodes.get(path);
       if (!record) { if (node && node.type !== 'dir' && !node.body?.dirty) { node.gone = !node.opens; this.detach(path); } return; }
       if (node && node.type !== 'file') return;
@@ -517,6 +656,38 @@ export class ProjectFs {
         if (node.body && !node.body.dirty) { const body = new Body(node); node.body = node.opens ? body : null; }
       } else this.attach(path, { type: 'file', size: record.size || 0, mtimeMs: record.mtime || Date.now(), stored: true });
     }).catch(() => {});
+  }
+
+  // A record the page put back (a revert): the list follows, a folder or a link too, and folders left empty
+  // without a record of their own go, as after a reload.
+  async settle(file) {
+    if (!this.nodes) return;
+    let path;
+    try { path = `/${cleanPath(file)}`; } catch { return; }
+    if (path === '/') return;
+    const record = await this.store.get(rel(path));
+    const node = this.nodes.get(path);
+    if (isFileRecord(record)) {
+      if (node && node.type !== 'file') { if (this.kids.get(path)?.size) return; this.detach(path); }
+      return this.outside(file);
+    }
+    if (record?.dir) {
+      if (!node) this.attach(path, { type: 'dir', mtimeMs: record.mtime || Date.now(), mode: record.mode, explicit: true });
+      else if (node.type === 'dir') node.explicit = true;
+      return;
+    }
+    if (record) {
+      if (!node) this.attach(path, { type: 'symlink', target: String(record.link), mtimeMs: record.mtime || Date.now() });
+      else if (node.type === 'symlink') node.target = String(record.link);
+      return;
+    }
+    if (node?.type === 'dir') { if (this.kids.get(path)?.size) { node.explicit = false; return; } this.detach(path); }
+    else if (node && !node.body?.dirty) { node.gone = !node.opens; this.detach(path); }
+    for (let up = parentOf(path); up !== '/'; up = parentOf(up)) {
+      const dir = this.nodes.get(up);
+      if (!dir || dir.type !== 'dir' || dir.explicit || this.kids.get(up)?.size) break;
+      this.detach(up);
+    }
   }
 
   // unkernel: the last mount of it is gone (unmounted, or the Linux stopped). What was written is saved; the

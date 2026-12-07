@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeIndexedDb } from './fixtures/fake-indexeddb.mjs';
 
 // A phone as a computer (src/phone.js): the page links the browser as a device, keeps projects in IndexedDB and
 // runs the AI's loop itself, the model reached through the dotop cloud. Here the page is Node with the browser's
@@ -14,47 +15,6 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = 6100 + Math.floor(Math.random() * 40); // apart from the other suites (mcp, triage: 5920–5979)
 const base = `http://127.0.0.1:${port}`;
-
-// IndexedDB as far as phone.js uses it: stores of records by key, ranges of keys, transactions that complete.
-function fakeIndexedDb() {
-  const databases = new Map();
-  const later = fn => setTimeout(fn, 0);
-  class Range { constructor(lower, upper, lowerOpen) { this.lower = lower; this.upper = upper; this.lowerOpen = lowerOpen; } includes(key) { return (this.lowerOpen ? key > this.lower : key >= this.lower) && key <= this.upper; } }
-  globalThis.IDBKeyRange = { bound: (lower, upper, lowerOpen = false) => new Range(lower, upper, lowerOpen) };
-  const done = value => ({ result: value });
-  const inRange = (data, range, count) => [...data.entries()].filter(([key]) => !range || range.includes(key)).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).slice(0, count || undefined);
-  return {
-    open(name) {
-      const request = {};
-      later(() => {
-        let stores = databases.get(name);
-        const fresh = !stores;
-        if (fresh) { stores = new Map(); databases.set(name, stores); }
-        request.result = {
-          objectStoreNames: { contains: store => stores.has(store) },
-          createObjectStore: store => stores.set(store, new Map()),
-          transaction(storeName) {
-            const data = stores.get(storeName);
-            const transaction = {
-              objectStore: () => ({
-                get: key => done(data.get(key)),
-                put: (value, key) => { data.set(key, value); return done(key); },
-                delete: key => { for (const known of [...data.keys()]) if (key instanceof Range ? key.includes(known) : known === key) data.delete(known); return done(undefined); },
-                getAll: (range, count) => done(inRange(data, range, count).map(([, value]) => value)),
-                getAllKeys: (range, count) => done(inRange(data, range, count).map(([key]) => key))
-              })
-            };
-            later(() => transaction.oncomplete?.());
-            return transaction;
-          }
-        };
-        if (fresh) request.onupgradeneeded?.();
-        request.onsuccess?.();
-      });
-      return request;
-    }
-  };
-}
 
 // The page's globals: its storage, its document, fetch on the site's own origin.
 const memory = new Map();
@@ -196,6 +156,16 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     assert.match(chat[2].body.messages.find(message => message.tool_call_id === 'l1').content, /index\.html \(\d+ Б\)/, 'the list shows the file just written');
     const css = (await owner('GET', `/api/workspaces/${workspaceId}/file?path=style.css`)).body;
     assert.equal(css.content, 'h1{color:orange}');
+
+    // «Откатить»: the folder as it was before the task; «Вернуть» brings the task's files back.
+    assert.ok(finished.events.some(event => event.kind === 'checkpoint'), 'a checkpoint before the task');
+    assert.deepEqual(finished.events.find(event => event.kind === 'changes')?.files, [{ path: 'index.html', status: '??' }, { path: 'style.css', status: '??' }]);
+    const reverted = await owner('POST', `/api/tasks/${sent.body.task.id}/revert`, {});
+    assert.equal(reverted.status, 200, JSON.stringify(reverted.body));
+    assert.equal(reverted.body.task.reverted.files, 2);
+    assert.deepEqual((await owner('GET', `/api/workspaces/${workspaceId}/tree`)).body.entries.map(entry => entry.path), ['README.md']);
+    assert.equal((await owner('POST', `/api/tasks/${sent.body.task.id}/revert`, { undo: true })).status, 200);
+    assert.equal((await owner('GET', `/api/workspaces/${workspaceId}/file?path=style.css`)).body.content, 'h1{color:orange}');
 
     // A picture with the task: saved in the project's .prostim/inbox (hidden in Files), sent to the model itself.
     const picture = await owner('POST', '/api/files', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'), { 'Content-Type': 'image/png', 'X-File-Name': encodeURIComponent('макет.png') });

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { Readable, Writable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { fakeIndexedDb } from './fixtures/fake-indexeddb.mjs';
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,9 +18,38 @@ globalThis.localStorage = { getItem: key => memory.get(key) ?? null, setItem: (k
 globalThis.document = { visibilityState: 'visible', addEventListener() {}, documentElement: { lang: 'ru' } };
 globalThis.addEventListener = () => {};
 globalThis.navigator ??= { userAgent: 'node' };
+globalThis.indexedDB = fakeIndexedDb();
 const tasks = await import('../src/linux-tasks.js');
 const linux = await import('../src/linux.js');
+const gitOnPhone = await import('../src/linux-git.js');
 const run = promisify(execFile);
+const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
+
+const until = async (check, label, tries = 100) => {
+  for (let attempt = 0; attempt < tries; attempt += 1) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
+  throw new Error(`timed out: ${label}`);
+};
+
+// The page's Linux, as far as a task uses it: spawn() runs the made-up Claude Code or Codex of tests/fixtures on
+// pipes, as web streams. `env` goes to the program.
+function programsVm(env = {}) {
+  return {
+    async spawn(file, args) {
+      const script = args[1];
+      const name = /exec (claude|codex)/.exec(script)[1];
+      const rest = script.includes('app-server') ? ['app-server'] : args.slice(3);
+      const child = spawn(process.execPath, [path.join(fixtures, `fake-${name}.mjs`), ...rest], { stdio: 'pipe', env: { ...process.env, ...env } });
+      const ended = new Promise(resolve => child.on('exit', (code, signal) => resolve(signal ? { type: 'signal', signal } : { type: 'exit', code })));
+      return { stdin: Writable.toWeb(child.stdin), stdout: Readable.toWeb(child.stdout), stderr: Readable.toWeb(child.stderr), ended, kill: signal => child.kill(signal) };
+    },
+    async exec() { return { stdout: '', stderr: '', exitCode: 0 }; }
+  };
+}
+const steps = () => {
+  const events = [];
+  return { events, emitter: { cancelled: false, push: event => events.push(event) } };
+};
+const picture = { file: '.prostim/inbox/a.png', mime: 'image/png', blob: new Blob([new Uint8Array([137, 80, 78, 71])]) };
 
 test('lineDiff shows only the lines that changed', () => {
   assert.deepEqual(tasks.lineDiff('a\nb\nc\nd', 'a\nB\nc\nd'), [{ type: '-', text: 'b' }, { type: '+', text: 'B' }]);
@@ -162,6 +194,138 @@ test('pace: heavy work and its children pause and go on; a stale registration is
     await assert.rejects(readFile(path.join(dir, '999999')), 'a process that is gone is forgotten');
   } finally {
     try { process.kill(-child.pid, 'SIGCONT'); process.kill(-child.pid, 'SIGKILL'); } catch {}
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// «Дописать» while Claude Code works: the message goes on its input and is taken after the step it is on; the
+// answer to it is the task's answer. Pictures go in the first message.
+test('Claude Code in the Linux takes a message added while it works after the step it is on', async () => {
+  const { events, emitter } = steps();
+  const entry = {};
+  const running = tasks.runClaude(programsVm(), '/home/user/dotop/P', { taskId: 't1', prompt: 'сделай игру', images: [picture] }, { name: 'P' }, 'edit', emitter, entry, '2.1.0');
+  await until(() => events.some(event => event.kind === 'text'), 'the first step');
+  assert.equal(entry.say('и добавь звук'), true);
+  const final = await running;
+  assert.equal(final.kind, 'done', JSON.stringify(final));
+  assert.equal(final.text, 'Готово: и добавь звук');
+  assert.deepEqual(events.filter(event => event.kind === 'text').map(event => event.text), ['Делаю: сделай игру (картинок: 1)', 'Делаю: и добавь звук']);
+  assert.equal(entry.say, undefined, 'after the end nothing more is taken');
+});
+
+test('an old Claude Code gets the task as -p and takes nothing while it works', async () => {
+  const { emitter } = steps();
+  const entry = {};
+  const final = await tasks.runClaude(programsVm(), '/home/user/dotop/P', { taskId: 't2', prompt: 'проверь код' }, { name: 'P' }, 'edit', emitter, entry, '1.0.0');
+  assert.equal(final.text, 'Готово: проверь код');
+  assert.equal(entry.say, undefined);
+  assert.equal(tasks.claudeTakesInput('2.1.337'), true);
+  assert.equal(tasks.claudeTakesInput(''), true, 'a version the check did not learn is a new one');
+});
+
+// Codex's app server: a message joins the running turn (turn/steer), «Стоп» interrupts it.
+test('Codex in the Linux takes a message into the turn that runs, and stops gently', async () => {
+  const { events, emitter } = steps();
+  const entry = {};
+  const before = { before: () => null };
+  const running = tasks.runCodex(programsVm(), '/home/user/dotop/P', { taskId: 't3', prompt: 'сделай игру', images: [picture] }, { name: 'P' }, 'edit', emitter, entry, before, '0.174.0');
+  await until(() => events.some(event => event.kind === 'tool'), 'the turn runs');
+  assert.equal(await entry.say('и добавь звук'), true);
+  const final = await running;
+  assert.equal(final.kind, 'done', JSON.stringify(final));
+  assert.equal(final.text, 'Сделано: сделай игру; картинки: /home/user/dotop/P/.prostim/inbox/a.png; учёл: и добавь звук');
+  assert.equal(final.tokens, 120);
+  assert.equal(final.sessionId, 'thread-1');
+  assert.deepEqual(events.find(event => event.kind === 'start'), { kind: 'start', engine: 'codex', model: 'gpt-test', sessionId: 'thread-1', version: '0.174.0', mode: 'edit' });
+  assert.equal(events.find(event => event.kind === 'tool').command, "'ls'");
+  assert.equal(entry.say, undefined);
+
+  const stop = steps();
+  const stopping = {};
+  const stopped = tasks.runCodex(programsVm(), '/home/user/dotop/P', { taskId: 't4', prompt: 'долгая задача' }, { name: 'P' }, 'edit', stop.emitter, stopping, before, '0.174.0');
+  await until(() => stop.events.some(event => event.kind === 'tool'), 'the second turn runs');
+  stopping.cancel();
+  assert.deepEqual(await stopped, { kind: 'error', text: 'Задача остановлена' });
+  assert.equal(stop.emitter.cancelled, true);
+});
+
+test('a Codex without the app server runs the task with exec', async () => {
+  const { events, emitter } = steps();
+  const entry = {};
+  const final = await tasks.runCodex(programsVm({ FAKE_CODEX_OLD: '1' }), '/home/user/dotop/P', { taskId: 't5', prompt: 'проверь код' }, { name: 'P' }, 'edit', emitter, entry, { before: () => null }, '0.1.0-old');
+  assert.equal(final.kind, 'done', JSON.stringify(final));
+  assert.equal(final.text, 'Сделано через exec: проверь код');
+  assert.equal(events.find(event => event.kind === 'start').sessionId, 'thread-exec');
+});
+
+// Git on the phone (src/linux-git.js) is the git of its Linux in the project's folder; here the real git of this
+// machine in a temporary folder stands in for it.
+test('git on the phone: the first version, the changes, a push and a pull, as on a computer', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'phone-git-'));
+  const work = path.join(dir, 'work');
+  const home = path.join(dir, 'home');
+  await mkdir(path.join(work, '.prostim/inbox'), { recursive: true });
+  await mkdir(path.join(work, 'node_modules/x'), { recursive: true });
+  await mkdir(home);
+  await writeFile(path.join(work, 'index.html'), '<h1>Ровер</h1>\n');
+  await writeFile(path.join(work, '.prostim/inbox/a.png'), 'png');
+  await writeFile(path.join(work, 'node_modules/x/index.js'), 'x');
+  const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (args, cwd = work) => run('git', args, { cwd, env }).then(result => result.stdout.trim());
+  const vm = {
+    mounts: new Map(),
+    async exec(file, args, options = {}) {
+      // The folder is made ready for the mount (phone-files.js, PREPARE): nothing to do here.
+      if (file === 'sh' && String(args[1]).includes('/home/user/.dotop-old')) return { stdout: '', stderr: '', exitCode: 0 };
+      const cwd = String(options.cwd || '').startsWith('/home/user/dotop/') ? work : dir;
+      try {
+        const { stdout, stderr } = await run(file, args, { cwd, env: { ...env, ...options.env, GIT_CEILING_DIRECTORIES: dir } });
+        return { stdout, stderr, exitCode: 0 };
+      } catch (error) { return { stdout: error.stdout || '', stderr: error.stderr || '', exitCode: typeof error.code === 'number' ? error.code : 1 }; }
+    },
+    async mount() { return { mounted: true, unmount: async () => {} }; }
+  };
+  const workspace = { key: 'phone-git', name: 'Ровер' };
+  const sync = (action, more = {}) => gitOnPhone.phoneGitSync({ workspace, workspaces: [workspace], vm, command: { action, identity: { name: 'Карман', email: 'pocket@users.noreply.github.com' }, ...more } });
+  const report = () => gitOnPhone.phoneGitReport({ workspace, workspaces: [workspace], vm, info: async () => ({ isGit: false }) });
+  try {
+    assert.deepEqual(await report(), { isGit: false });
+    const first = await sync('commit', { message: 'Первая версия' });
+    assert.deepEqual([first.ok, first.committed, first.branch, first.dirty], [true, true, 'main', 0]);
+    assert.equal(await git(['log', '--format=%an|%s']), 'Карман|Первая версия');
+    assert.deepEqual((await git(['ls-files'])).split('\n'), ['.gitignore', 'index.html'], 'dotop\'s folder and installed packages stay out');
+    assert.equal((await report()).log[0].subject, 'Первая версия');
+
+    await writeFile(path.join(work, 'index.html'), '<h1>Ровер 2</h1>\n');
+    const changed = await report();
+    assert.deepEqual(changed.files, [{ status: 'M', path: 'index.html' }]);
+    assert.match(changed.diff, /\+<h1>Ровер 2<\/h1>/);
+
+    // «Отправить»: the change is saved and goes to the remote.
+    await git(['init', '--bare', '-q', '-b', 'main', path.join(dir, 'remote.git')], dir);
+    await git(['remote', 'add', 'origin', path.join(dir, 'remote.git')]);
+    const pushed = await sync('push', { token: 'not-for-this-remote' });
+    assert.deepEqual([pushed.ok, pushed.pushed, pushed.committed], [true, true, true], JSON.stringify(pushed));
+    assert.equal(await git(['--git-dir', path.join(dir, 'remote.git'), 'log', '-1', '--format=%s']), 'Изменения из dotop');
+
+    // «Забрать»: a change made elsewhere comes to the phone.
+    await git(['clone', '-q', path.join(dir, 'remote.git'), path.join(dir, 'other')], dir);
+    await writeFile(path.join(dir, 'other/level.json'), '{}');
+    await git(['add', '-A'], path.join(dir, 'other'));
+    await git(['-c', 'user.name=Друг', '-c', 'user.email=friend@example.com', 'commit', '-qm', 'Уровень'], path.join(dir, 'other'));
+    await git(['push', '-q', 'origin', 'main'], path.join(dir, 'other'));
+    const pulled = await sync('pull');
+    assert.deepEqual([pulled.ok, pulled.pulled], [true, true], JSON.stringify(pulled));
+    assert.equal(await readFile(path.join(work, 'level.json'), 'utf8'), '{}');
+
+    await assert.rejects(sync('publish', { url: 'https://example.com/me/game.git' }), /Неверный адрес репозитория/);
+    assert.equal(gitOnPhone.gitPublicRepo('https://me:secret@github.com/me/game.git'), 'https://github.com/me/game');
+    // With the Linux off the tab shows the commits remembered, their times counted again.
+    const off = await gitOnPhone.phoneGitReport({ workspace, workspaces: [workspace], info: async () => ({ isGit: true, branch: 'main', remote: '' }) });
+    assert.deepEqual([off.isGit, off.files, off.phone, off.log.length], [true, null, 'linux-off', 3]);
+    assert.equal(gitOnPhone.gitAgo(1000, 1000 * 1000 + 3 * 3600 * 1000), '3 hours ago');
+    assert.equal(gitOnPhone.gitAgo(1000, 1000 * 1000 + 1000), '1 second ago');
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SOURCES = [
   'src/app.js', 'src/data.js', 'src/page.js', 'src/chat.js', 'src/ads.js', 'src/looks.js', 'src/social.js', 'src/ecosystem.js',
-  'src/trust.js', 'src/timeline.js', 'src/publisher.js', 'src/recommend.js', 'src/compress.js', 'src/help.js', 'src/state.js', 'src/lock.js', 'src/phone-files.js', 'src/phone.js', 'src/linux.js', 'src/linux-tasks.js',
+  'src/trust.js', 'src/timeline.js', 'src/publisher.js', 'src/recommend.js', 'src/compress.js', 'src/help.js', 'src/state.js', 'src/lock.js', 'src/phone-files.js', 'src/phone.js', 'src/linux.js', 'src/linux-tasks.js', 'src/linux-git.js',
   'server/index.mjs', 'server/admin.mjs', 'server/ai.mjs', 'server/boxes.mjs', 'server/cloud.mjs', 'server/linkpreview.mjs',
   'server/notify.mjs', 'server/oauth.mjs', 'server/payments.mjs', 'server/mail.mjs', 'server/triage.mjs', 'server/visits.mjs', 'server/linux.mjs', 'server/wisp.mjs', 'agent/prostim-agent.mjs'
 ];
