@@ -43,11 +43,26 @@ async function openFile(directory) {
   const uploadsDir = path.join(directory, 'uploads');
   await mkdir(uploadsDir, { recursive: true });
   let data = empty();
+  // A missing db.json is a new server. A db.json that is there but cannot be read is NOT: starting with an
+  // empty state would overwrite it on the first save, 250 ms later, and every account and project with it.
+  // So the server refuses to start and leaves the file as it is, for a person to look at or restore from a snapshot.
+  let text = null;
   try {
-    const parsed = JSON.parse(await readFile(file, 'utf8'));
-    if (parsed && typeof parsed === 'object') data = { ...empty(), ...parsed };
+    text = await readFile(file, 'utf8');
   } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('db.json unreadable, starting fresh:', error.message);
+    if (error.code !== 'ENOENT') throw new Error(`db.json could not be read (${error.message}); not starting, so it is not overwritten: ${file}`);
+  }
+  if (text !== null) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`db.json is not valid JSON (${error.message}); not starting, so it is not overwritten: ${file}`);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`db.json does not hold the state object; not starting, so it is not overwritten: ${file}`);
+    }
+    data = { ...empty(), ...parsed };
   }
   let timer = null;
   let writing = Promise.resolve();

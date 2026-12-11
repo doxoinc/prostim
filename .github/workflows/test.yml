@@ -1,0 +1,46 @@
+# Tests on every push. A commit of main whose tests pass is moved to the branch «production», and only that
+# branch goes to the live server (deploy/aws/update.sh). A commit with failing tests stays on main and is not deployed.
+name: Тесты
+
+on:
+  push:
+    branches-ignore: [production]
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A fast-forward only: an older run that finishes late cannot move production back.
+      - run: git push origin "${GITHUB_SHA}:refs/heads/production"

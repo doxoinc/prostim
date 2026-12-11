@@ -171,8 +171,34 @@ saver=$!
 
 node /tmp/dotop-agent.mjs "${dirs[@]}" &
 agent=$!
-stopping() { kill "$agent" 2>/dev/null; kill "$saver" 2>/dev/null; wait "$agent" 2>/dev/null; save; exit 0; }
+
+# 6. Self-shutdown. Normally the server stops the computer: after 20 idle minutes, on «Остановить», when the
+# balance runs out. If the server is down, or has lost track of this computer, nobody would, and the machine
+# would run and cost money for days. So every minute (DOTOP_ALIVE_SECONDS) the computer asks the server whether it should still run.
+# Stopped or unknown to the server for 5 checks in a row, or no answer at all for DOTOP_LOST_MINUTES (30 by
+# default; a deploy takes a minute or two), it stops the agent, saves its files if it still can and ends this
+# script: a Fargate task ends with it, a machine with a card shuts down and is deleted. A server without this
+# check (an answer of 404) counts as an answer, so it changes nothing there.
+# >>> watchdog (tests/box-watchdog.test.mjs runs this block on its own)
+lost_limit="${DOTOP_LOST_MINUTES:-30}"
+( lost=0; unwanted=0; answer="$WORK/.prostim/alive"
+  while sleep "${DOTOP_ALIVE_SECONDS:-60}"; do
+    code=$(curl -s -o "$answer" -w '%{http_code}' -m 20 -H "Authorization: Bearer $DOTOP_TOKEN" "$DOTOP_SERVER/api/agent/box/alive" 2>/dev/null)
+    case "$code" in
+      200) lost=0; if grep -q '"keep":false' "$answer"; then unwanted=$((unwanted + 1)); else unwanted=0; fi ;;
+      401|403) lost=0; unwanted=$((unwanted + 1)) ;;
+      404) lost=0; unwanted=0 ;;
+      *) lost=$((lost + 1)) ;;
+    esac
+    if [ "$unwanted" -ge 5 ]; then echo "dotop: сервер считает компьютер остановленным — выключаюсь"; kill "$agent" 2>/dev/null; exit 0; fi
+    if [ "$lost" -ge "$lost_limit" ]; then echo "dotop: нет связи с сервером $lost_limit минут — выключаюсь"; kill "$agent" 2>/dev/null; exit 0; fi
+  done ) &
+watchdog=$!
+# <<< watchdog
+
+stopping() { kill "$agent" 2>/dev/null; kill "$saver" 2>/dev/null; kill "$watchdog" 2>/dev/null; wait "$agent" 2>/dev/null; save; exit 0; }
 trap stopping TERM INT
 wait "$agent"
 kill "$saver" 2>/dev/null
+kill "$watchdog" 2>/dev/null
 save
