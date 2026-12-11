@@ -97,6 +97,7 @@ let adObserver = null; // marks an ad the moment its first pixels scroll in
 // The steps taken inside the app through a post: the post, all its updates, one update. Closing or «back»
 // goes one step down the browser history while the step was ours; a post opened from a link closes to the feed.
 const projectTrail = [];
+let shownHash = location.hash; // the hash the screen shows, for the way back when the browser does not say
 let lastService = 'feed';
 let renderedView = '';
 let workspacePane = 'assistant';
@@ -397,7 +398,7 @@ function dropProject(id, { elsewhere = false } = {}) {
   document.querySelectorAll?.(`.grid-tile[data-id="${id}"], [data-action="open-project"][data-id="${id}"]`).forEach(element => element.remove());
   const open = (route().section === 'project' && route().page === id) || (dialogContext?.id === id && ['project', 'comments'].includes(dialogContext.kind));
   if (open && modal.open) {
-    closeDialog();
+    closeDialog({ all: true });
     if (elsewhere) toast(project && !isMine(project.handle) ? 'Автор удалил этот пост' : 'Пост удалён');
   }
   redrawPage();
@@ -448,7 +449,7 @@ function syncScreen() {
   syncPostActions();
   const open = route().section === 'project' ? route().page : ['project', 'comments'].includes(dialogContext?.kind) ? dialogContext.id : '';
   if (open && modal.open) {
-    if (gone(open)) closeDialog(); else patchComments(open);
+    if (gone(open)) closeDialog({ all: true }); else patchComments(open);
   }
   renderChrome(document.body.dataset.section || 'feed', route());
   redrawPage();
@@ -549,12 +550,21 @@ function route() {
 }
 
 function go(hash) {
-  if (modal.open) modal.close();
-  dialogContext = null;
+  // From one page of a post to another (an update's «back» to the post itself) the sheet stays open and its
+  // content is swapped: closing it first showed the page under it for a moment before the post opened again.
+  const inPlace = modal.open && route().section === 'project' && isPostHash(hash) && postSteps.has(dialogContext?.kind) && Boolean(history.replaceState);
+  if (!inPlace) {
+    if (modal.open) modal.close();
+    dialogContext = null;
+    sheetUnder = null;
+  }
   if (route().section === 'project' && history.replaceState) {
     projectTrail.length = 0;
+    const left = location.hash;
     history.replaceState(null, '', hash);
-    render(false);
+    shownHash = location.hash;
+    if (inPlace) showPostStep(left, -1);
+    else render(false);
   } else location.hash = hash;
 }
 
@@ -999,7 +1009,21 @@ function slideTabs(bar, name, chosen = 'on') {
 function slideBars(root) {
   if (typeof root?.querySelectorAll !== 'function') return;
   const scope = root === modal ? `modal:${modal.dataset?.kind || ''}` : `main:${barsView}`;
-  [...root.querySelectorAll(SLIDE_BARS)].forEach((bar, index) => slideTabs(bar, `${scope}:${bar.classList?.[0] || ''}:${index}`, bar.matches?.('.subnav, .ptabs') ? 'active' : 'on'));
+  const counts = new Map();
+  [...root.querySelectorAll(SLIDE_BARS)].forEach(bar => {
+    const base = `${scope}:${barSignature(bar)}`;
+    const nth = counts.get(base) || 0;
+    counts.set(base, nth + 1);
+    slideTabs(bar, `${base}:${nth}`, bar.matches?.('.subnav, .ptabs') ? 'active' : 'on');
+  });
+}
+
+// What a bar is, by its own items: a bar that shows up or goes (a list that loaded, a block only some pages have)
+// must not hand its memory to the next one, or that one slides over to the item it already had.
+function barSignature(bar) {
+  const items = [...(bar?.querySelectorAll?.(':scope > a, :scope > button') || [])];
+  const mark = item => item.getAttribute?.('href') || [...(item.attributes || [])].filter(attribute => attribute.name.startsWith('data-') && attribute.name !== 'data-count').map(attribute => `${attribute.name}=${attribute.value}`).join(',') || item.textContent || '';
+  return `${bar?.classList?.[0] || ''}:${bar?.getAttribute?.('aria-label') || ''}:${items.map(mark).join('|')}`;
 }
 
 // A new page or a sheet opened afresh starts from what it shows, not from what an earlier one had chosen.
@@ -1007,20 +1031,35 @@ function forgetBars(scope) {
   for (const key of [...tabsSeen.keys()]) if (key.startsWith(`${scope}:`)) tabsSeen.delete(key);
 }
 
+/* The underline under Лента, ИИ-мир and Steam. The top bar is drawn anew on every render, so the underline is a
+   new element each time. It stands under the section on screen from its first frame and slides only when the
+   section changed: a render while it slides (a list that came, a tab inside the section) goes on from where the
+   slide was. Before, a CSS transition slid every new underline in from the left edge, so it moved at every
+   render, even to the section it was already on. */
+let servicesBarMove = null; // { from, to, at }: the slide under way
+const SERVICES_BAR_MOVE = 400;
+
 function placeServicesBar() {
   const nav = topbar.querySelector?.('.services');
   const bar = nav?.querySelector?.('.services-bar');
   const active = nav?.querySelector?.('a.active');
   if (!bar?.style || !active) return;
   const x = active.offsetLeft + active.offsetWidth / 2;
+  const now = Date.now();
   if (servicesBarX !== null && servicesBarX !== x) {
-    bar.style.transition = 'none';
-    bar.style.transform = `translateX(${servicesBarX}px)`;
-    void bar.offsetWidth;
-    bar.style.transition = '';
+    // A change in the middle of a slide starts from where the underline is now.
+    const move = servicesBarMove;
+    const progress = move && now - move.at < SERVICES_BAR_MOVE ? (now - move.at) / SERVICES_BAR_MOVE : 1;
+    const eased = 1 - (1 - progress) ** 3;
+    const from = move && progress < 1 ? move.from + (move.to - move.from) * eased : servicesBarX;
+    servicesBarMove = { from, to: x, at: now };
   }
-  bar.style.transform = `translateX(${x}px)`;
   servicesBarX = x;
+  bar.style.transform = `translateX(${x}px)`;
+  const move = servicesBarMove;
+  if (!move || move.to !== x || now - move.at >= SERVICES_BAR_MOVE || typeof bar.animate !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  const slide = bar.animate([{ transform: `translateX(${move.from}px)` }, { transform: `translateX(${x}px)` }], { duration: SERVICES_BAR_MOVE, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  if (slide) slide.currentTime = now - move.at;
 }
 
 const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, admin: 5.6, help: 5.7, u: 6 };
@@ -3832,7 +3871,7 @@ function resetAccountState() {
 async function enterAccount(message) {
   resetAccountState();
   await reloadAll({ rerender: false });
-  if (modal.open) closeDialog();
+  if (modal.open) closeDialog({ all: true });
   go('#/me');
   render();
   window.scrollTo?.(0, 0);
@@ -7137,6 +7176,14 @@ function renderEditor() {
 
 function showDialog(content, context = null) {
   const wasOpen = modal.open;
+  // A sheet opened from a post (sharing, its menu, a gift, the boost…) takes the post's place in the same sheet;
+  // closing it brings the post back where it was read, not the page under the post.
+  const kind = context?.kind || '';
+  // The post drawn again in place of such a sheet (closed, or a review sent) is read on where it was left.
+  const back = wasOpen && postSteps.has(kind) && !postSteps.has(dialogContext?.kind) && sheetUnder?.hash === location.hash ? sheetUnder : null;
+  if (!wasOpen || postSteps.has(kind)) sheetUnder = null;
+  else if (postSteps.has(dialogContext?.kind) && kind !== 'publish' && route().section === 'project') sheetUnder = { hash: location.hash, scroll: modal.scrollTop || 0, detent: sheetDetent };
+  if (back) sheetDetent = back.detent;
   if (modal.dataset.kind === 'publish' && context?.kind !== 'publish') forgetPublishDraft();
   dialogContext = context;
   modal.dataset.kind = context?.kind || '';
@@ -7157,6 +7204,7 @@ function showDialog(content, context = null) {
     sheetDetent = detent;
     setSheetOffset(0, true);
   }
+  if (back) modal.scrollTop = back.scroll;
   modal.dataset.detent = sheetDetent;
   modal.classList.toggle('scrolled', modal.scrollTop > 8);
   if (!wasOpen) forgetBars('modal');
@@ -7167,16 +7215,21 @@ function isPhone() {
   return Boolean(window.matchMedia?.('(max-width: 760px)').matches);
 }
 
-function closeDialog() {
-  if (swapPlayerForReview() || payStepBack() || topupStepBack()) return;
+/* Closing takes away the top layer only: a sheet opened from a post gives the post back, a page of a post (its
+   updates, one update, its statistics, another post opened from it) steps back to the page before it, in the same
+   sheet. Only the last layer closes the sheet. `all` closes everything: the post itself was hidden or removed. */
+function closeDialog({ all = false } = {}) {
+  if (!all && (swapPlayerForReview() || payStepBack() || topupStepBack())) return;
   connectionVersion += 1;
-  if (dialogContext?.kind === 'publish' && dialogContext.id && projectById(dialogContext.id)) {
+  if (!all && dialogContext?.kind === 'publish' && dialogContext.id && projectById(dialogContext.id)) {
     const id = dialogContext.id;
     postDraft = null;
     clearPublishMedia();
     openProject(id);
     return;
   }
+  if (!all && (returnToPost() || stepBackInPost())) return;
+  sheetUnder = null;
   if (modal.open) modal.close();
   dialogContext = null;
   if (route().section === 'project') {
@@ -7190,7 +7243,76 @@ function closeDialog() {
 // A step inside the app: the hash goes into the history and onto the trail, so «back» and closing return here.
 function stepInto(hash) {
   location.hash = hash;
+  stepForward = location.hash;
   projectTrail.push(location.hash);
+}
+
+/* The pages of a post share one sheet: the post, all its updates, one update, its statistics. */
+const postSteps = new Set(['project', 'updates-page', 'update-page', 'post-stats']);
+const isPostHash = hash => /^#\/project\/[^/]/.test(String(hash || ''));
+let sheetUnder = null; // { hash, scroll, detent }: the post under a sheet opened from it
+let stepForward = ''; // the page stepInto went to: it opens at its top
+const stepScroll = new Map(); // a page of a post → how far it was read when left, for the way back
+
+function canReturnToPost(under = sheetUnder) {
+  return Boolean(under && modal.open && !postSteps.has(dialogContext?.kind) && location.hash === under.hash && route().section === 'project' && projectById(route().page));
+}
+
+function returnToPost() {
+  const under = sheetUnder;
+  sheetUnder = null;
+  if (!canReturnToPost(under)) return false;
+  sheetUnder = under; // showDialog puts the post back where it was read and at its height
+  openProjectRoute(route());
+  sheetUnder = null;
+  if (!postSteps.has(dialogContext?.kind)) return false;
+  settleStep(under.scroll, -1);
+  return true;
+}
+
+// The page before this one is a page of a post we went through: one step down the history, and the sheet stays.
+function canStepBack() {
+  return modal.open && postSteps.has(dialogContext?.kind) && route().section === 'project' && projectTrail.length > 1 && projectTrail.at(-1) === location.hash && isPostHash(projectTrail.at(-2));
+}
+
+function stepBackInPost() {
+  if (!canStepBack()) return false;
+  projectTrail.pop();
+  history.back();
+  return true;
+}
+
+// The history moved from one page of a post to another (a step, «back», the browser's own arrows): the sheet
+// keeps its place and shows the new page. A page met again opens where it was left; a new one at its top.
+function showPostStep(left, direction = 0) {
+  if (left) stepScroll.set(left, sheetUnder?.hash === left ? sheetUnder.scroll : modal.scrollTop || 0);
+  const forward = direction > 0 || (!direction && stepForward === location.hash);
+  stepForward = '';
+  sheetUnder = null;
+  const saved = forward ? undefined : stepScroll.get(location.hash);
+  stepScroll.delete(location.hash);
+  if (stepScroll.size > 40) stepScroll.delete(stepScroll.keys().next().value);
+  dialogContext = null;
+  render(false);
+  if (modal.open && postSteps.has(dialogContext?.kind)) settleStep(saved ?? 0, forward ? 1 : -1);
+}
+
+// The new page in the sheet: its scroll, the sheet back in place if a swipe had moved it, a short fade in.
+function settleStep(scroll, direction) {
+  modal.classList?.remove?.('sheet-closing');
+  if (modal.style) {
+    modal.style.opacity = '';
+    if (modal.style.transform) setSheetOffset(0, true);
+  }
+  modal.dataset.detent = sheetDetent;
+  modal.scrollTop = scroll;
+  modal.classList?.toggle?.('scrolled', scroll > 8);
+  // Pictures that load a moment later may make room for the place it was read to.
+  if (scroll) globalThis.requestAnimationFrame?.(() => { if (modal.open && modal.scrollTop < scroll) modal.scrollTop = scroll; });
+  // Only the opacity moves: a transform on the page would shift its pinned background and head for a moment.
+  const page = modal.lastElementChild;
+  if (!page?.classList || typeof page.animate !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  page.animate([{ opacity: direction ? 0 : 0.4 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
 }
 
 // «Back» from the updates or from one update: one step down while it was ours, else to the post itself.
@@ -9199,7 +9321,7 @@ document.addEventListener('click', async event => {
     if (activeView?.id === id) endView();
     trackSignal(projectById(id), 'hide');
     if (feedOrder) feedOrder.entries = feedOrder.entries.filter(entry => entry.id !== id);
-    closeDialog();
+    closeDialog({ all: true });
     document.querySelectorAll?.(`.feed-item[data-project="${id}"]`).forEach(item => item.remove?.());
     toast('Покажем меньше похожего');
   } else if (action === 'reset-taste') {
@@ -9731,7 +9853,7 @@ document.addEventListener('click', async event => {
     try {
       await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}`);
       dropProject(id);
-      if (modal.open) closeDialog();
+      if (modal.open) closeDialog({ all: true });
       toast('Проект удалён');
     } catch (error) { toast(error.message); }
   } else if (action === 'toggle-sound') {
@@ -10166,7 +10288,8 @@ document.addEventListener('submit', async event => {
     try {
       await apiCall('POST', '/api/reports', { kind: form.dataset.kind, id: form.dataset.id, project: form.dataset.project, reason: data.get('reason'), note: value('note') });
       hideReported(form.dataset.kind, form.dataset.id, form.dataset.project);
-      closeDialog();
+      // A reported post leaves the screen with its sheets; a reported comment goes, and the post stays.
+      closeDialog({ all: form.dataset.kind === 'project' });
       toast('Спасибо. Жалоба у модераторов, автор не узнает, кто её отправил');
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'note-form') {
@@ -10827,6 +10950,10 @@ function dismissSheet() {
 // The X, the backdrop and swipes close with motion: the sheet slides down on phones, the card fades on computers.
 function closeAnimated() {
   if (swapPlayerForReview() || payStepBack() || topupStepBack()) return;
+  // Under this layer is another one of the same sheet (the post under its menu, the post under its updates): the
+  // sheet does not slide away, it shows the layer under it. Sliding out first looked like the post closing and
+  // opening again.
+  if (!modal.classList?.contains('sheet-closing') && (canReturnToPost() || canStepBack())) { closeDialog(); return; }
   const backToPost = dialogContext?.kind === 'publish' && dialogContext.id;
   if (!modal.open || backToPost || modal.classList.contains('sheet-closing') || !modal.style) { if (!modal.classList?.contains('sheet-closing')) closeDialog(); return; }
   modal.classList.add('sheet-closing');
@@ -11135,10 +11262,19 @@ function openPlusFromLink() {
 window.addEventListener('hashchange', event => {
   // The browser's own «back» leaves our steps behind: the trail ends where the page now is.
   while (projectTrail.length && projectTrail.at(-1) !== location.hash) projectTrail.pop();
-  const from = String(event?.oldURL || '').replace(/^[^#]*/, '');
+  const from = String(event?.oldURL || '').replace(/^[^#]*/, '') || shownHash;
+  shownHash = location.hash;
   if (from && !from.startsWith('#/help')) helpReturn = from;
   if (openPlusFromLink()) return;
   connectionVersion += 1;
+  // From one page of a post to another, or back to the post from a sheet opened on it: the same sheet shows the
+  // new page. Closing it and opening it again flashed the page under the post and played the opening once more.
+  if (modal.open && isPostHash(from) && route().section === 'project' && projectById(route().page) && (postSteps.has(dialogContext?.kind) || sheetUnder)) {
+    showPostStep(from);
+    updateAgentOrb();
+    return;
+  }
+  sheetUnder = null;
   if (modal.open) modal.close();
   dialogContext = null;
   const before = { key: renderedView, view: renderedView.split(/[:/]/)[0] };
@@ -14233,7 +14369,9 @@ function navigateToUpdate(projectId, updateId, replace = false) {
     const ours = projectTrail.at(-1) === location.hash;
     history.replaceState(null, '', hash);
     if (ours) projectTrail[projectTrail.length - 1] = location.hash;
+    shownHash = location.hash;
     render(false);
+    if (modal.open) settleStep(0, 1);
   } else stepInto(hash);
 }
 
@@ -14640,7 +14778,7 @@ async function setPref(key, kind, id = '') {
   if (kind === 'hidden') dropHiddenFromFeed();
   if (dialogContext?.kind === 'feed-prefs') { openFeedPrefs(); return; }
   if (id && activeView?.id === id && kind) trackSignal(projectById(id), 'hide');
-  closeDialog();
+  closeDialog({ all: kind === 'hidden' });
   toast(kind === 'hidden' ? `Больше не покажем ${label}` : kind === 'less' ? `Меньше про ${label}` : kind === 'more' ? `Больше про ${label}` : `${label}: как раньше`);
 }
 
