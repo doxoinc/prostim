@@ -1753,3 +1753,112 @@ test('what people write stays out of the English translation, the sample posts d
   assert.match(app.elements.get('main').innerHTML, /\d+ (тема|темы|тем)</);
   assert.doesNotMatch(app.elements.get('main').innerHTML, /\b[2-4] тем</);
 });
+
+test('the underline under Лента, ИИ-мир and Steam stays put when the page draws again, and slides only to another section', () => {
+  const app = createApp();
+  const played = [];
+  let left = 0;
+  const bar = { style: {}, offsetWidth: 20, animate(frames, options) { played.push({ frames, options }); return {}; } };
+  const active = { get offsetLeft() { return left; }, offsetWidth: 40 };
+  const nav = { querySelector: selector => (selector === '.services-bar' ? bar : selector === 'a.active' ? active : null) };
+  app.elements.get('#topbar').querySelector = selector => (selector === '.services' ? nav : null);
+  runInContext('servicesBarX = null; servicesBarMove = null; placeServicesBar(); placeServicesBar(); placeServicesBar()', app.context);
+  assert.equal(bar.style.transform, 'translateX(20px)', 'it stands under the section from its first frame');
+  assert.equal(played.length, 0, 'drawing the same section again does not move it');
+  left = 100;
+  runInContext('placeServicesBar()', app.context);
+  assert.equal(played.length, 1);
+  assert.deepEqual(Array.from(played[0].frames, frame => frame.transform), ['translateX(20px)', 'translateX(120px)'], 'from the section before to the new one');
+  runInContext('placeServicesBar()', app.context);
+  assert.equal(played.length, 2, 'a render in the middle of the slide goes on with it');
+  assert.deepEqual(Array.from(played[1].frames, frame => frame.transform), ['translateX(20px)', 'translateX(120px)']);
+  runInContext('servicesBarMove.at -= 1000; placeServicesBar(); placeServicesBar()', app.context);
+  assert.equal(played.length, 2, 'once there, it stays put');
+  assert.equal(bar.style.transform, 'translateX(120px)');
+});
+
+test('a switch that shows up or goes does not make the next one slide to the pick it already had', () => {
+  const app = createApp();
+  const played = [];
+  const item = (href, left, on) => ({
+    classList: { contains: name => on && name === 'on' },
+    getAttribute: name => (name === 'href' ? href : null),
+    getBoundingClientRect: () => ({ left, top: 0, width: 60, height: 30 }),
+    animate(frames, options) { played.push({ frames, options }); return {}; },
+    querySelector: () => null
+  });
+  const bar = (label, items) => ({ classList: ['seg'], getAttribute: name => (name === 'aria-label' ? label : null), matches: () => false, querySelectorAll: () => items, getBoundingClientRect: () => ({ left: 0, top: 0 }), style: {}, querySelector: () => null, prepend() {} });
+  app.context.getComputedStyle = element => ({ flexGrow: '1', backgroundColor: element.classList?.contains?.('on') ? 'white' : 'gray', backgroundImage: 'none', boxShadow: 'none', borderRadius: '99px', color: 'white', content: 'none', position: 'static' });
+  app.context.document.createElement = () => ({ style: {}, setAttribute() {}, remove() {}, animate(frames, options) { played.push({ frames, options }); return {}; } });
+  const first = bar('Период', [item('#a', 0, true), item('#b', 70, false)]);
+  const second = bar('Сортировка', [item('#c', 0, false), item('#d', 70, true)]);
+  let bars = [first, second];
+  app.context.slideRoot = { querySelectorAll: () => bars };
+  runInContext('slideBars(slideRoot)', app.context);
+  bars = [second];
+  runInContext('slideBars(slideRoot)', app.context);
+  assert.equal(played.length, 0, 'the second switch kept its pick');
+  second.querySelectorAll = () => [item('#c', 0, true), item('#d', 70, false)];
+  runInContext('slideBars(slideRoot)', app.context);
+  assert.ok(played.length > 0, 'a real change of pick still slides');
+});
+
+test('closing what is on top of a post takes away that layer only, in the same sheet: no flash of the feed, no second opening', () => {
+  const app = createApp();
+  const modal = app.elements.get('#modal');
+  runInContext(`projectById('forest-light').updates = [{ id: 'u2', title: 'Второе обновление', kind: 'minor', createdAt: Date.now(), blocks: [] }, { id: 'u1', title: 'Первое обновление', kind: 'minor', createdAt: Date.now() - 1000, blocks: [] }]`, app.context);
+  let opened = 0;
+  let closed = 0;
+  const { showModal, close } = modal;
+  modal.showModal = function () { opened += 1; showModal.call(this); };
+  modal.close = function () { closed += 1; close.call(this); };
+  // The browser's history: a step goes on top, «back» takes it away and says so with hashchange.
+  const visits = ['#/feed'];
+  app.context.history.back = () => { visits.pop(); app.navigate(visits.at(-1)); };
+  const step = hash => { runInContext(`stepInto(${JSON.stringify(hash)})`, app.context); visits.push(hash); app.navigate(hash); };
+  const press = (action, data = {}) => app.dispatch('click', { dataset: { action, ...data }, closest(selector) { return selector === '[data-action]' ? this : null; } });
+
+  step('#/project/forest-light');
+  assert.equal(opened, 1);
+  assert.match(modal.innerHTML, /Лесной свет/);
+  modal.scrollTop = 640;
+  step('#/project/forest-light/updates');
+  assert.match(modal.innerHTML, /Все обновления/);
+  assert.equal(modal.scrollTop, 0, 'a new page opens at its top');
+  step('#/project/forest-light/update/u1');
+  assert.match(modal.innerHTML, /Первое обновление/);
+  assert.deepEqual([opened, closed], [1, 0], 'the steps forward swap the page inside the open sheet');
+
+  press('close-modal');
+  assert.equal(app.context.location.hash, '#/project/forest-light/updates', 'closing the update goes back one step');
+  assert.match(modal.innerHTML, /Все обновления/);
+  press('close-modal');
+  assert.equal(app.context.location.hash, '#/project/forest-light');
+  assert.match(modal.innerHTML, /Лесной свет/);
+  assert.equal(modal.scrollTop, 640, 'the post comes back where it was read');
+  assert.deepEqual([opened, closed, modal.open], [1, 0, true], 'the sheet never closed on the way back');
+
+  press('share', { id: 'forest-light' });
+  assert.match(modal.innerHTML, /Поделиться/);
+  modal.scrollTop = 0;
+  press('close-modal');
+  assert.match(modal.innerHTML, /Лесной свет/, 'a sheet opened from the post closes back to the post, not to the feed');
+  assert.equal(modal.scrollTop, 640);
+  assert.equal(app.context.location.hash, '#/project/forest-light');
+  assert.deepEqual([opened, closed], [1, 0]);
+
+  press('share', { id: 'forest-light' });
+  app.context.history.back();
+  assert.equal(modal.open, false, 'the browser\'s own «back» to the feed still closes everything');
+  assert.equal(closed, 1);
+
+  step('#/project/forest-light');
+  step('#/project/forest-light/updates');
+  press('post-back', { id: 'forest-light' });
+  assert.equal(app.context.location.hash, '#/project/forest-light', '«back» on the updates page');
+  assert.match(modal.innerHTML, /Лесной свет/);
+  press('close-modal');
+  assert.equal(modal.open, false, 'the post itself is the last layer: closing it closes the sheet');
+  assert.equal(app.context.location.hash, '#/feed');
+  assert.deepEqual([opened, closed], [2, 2]);
+});
