@@ -3011,6 +3011,13 @@ async function runCodexServer(command, workspace, mode, engine, emitter, cloud =
   return finished;
 }
 
+// «1 файл», «2 файла», «5 файлов».
+function ruPlural(count, one, few, many) {
+  const tens = Math.abs(count) % 100, units = tens % 10;
+  if (tens > 10 && tens < 20) return many;
+  return units === 1 ? one : units >= 2 && units <= 4 ? few : many;
+}
+
 async function runDemo(command, workspace, emitter) {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   bindCancel(command.taskId, emitter);
@@ -3033,7 +3040,7 @@ async function runDemo(command, workspace, emitter) {
   if (emitter.cancelled) return 'cancelled';
   const real = engines.filter(engine => engine.id !== 'demo');
   const note = real.length ? real.map(engine => `${engine.label}: ${engine.note || 'не готов'}`).join('\n') : 'Claude Code и Codex на этом компьютере не найдены.';
-  emitter.push({ kind: 'done', ok: true, text: `Демо-режим. В проекте «${workspace.name}» ${files.length} файлов${readme ? `, начал бы с ${readme.path}` : ''}.\n\nЧтобы задачи выполняла модель:\n${note}`, durationMs: 2200, sessionId: '' });
+  emitter.push({ kind: 'done', ok: true, text: `Демо-режим. В проекте «${workspace.name}» ${files.length} ${ruPlural(files.length, 'файл', 'файла', 'файлов')}${readme ? `, начал бы с ${readme.path}` : ''}.\n\nЧтобы задачи выполняла модель:\n${note}`, durationMs: 2200, sessionId: '' });
   return 'done';
 }
 

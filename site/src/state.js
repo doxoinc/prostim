@@ -4,6 +4,17 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 }
 
+// Lines the site wrote itself (the sample posts and topics) are translated like the rest of the interface.
+export const siteTexts = new Set();
+export const isSiteText = value => siteTexts.has(String(value ?? ''));
+
+// What people write (a post's title, a comment, a task) as text on the page: kept out of the English
+// translation, which would otherwise swap words that happen to match interface lines («Игра 2» → «Game 2»).
+export function ownText(value) {
+  const text = escapeHtml(value);
+  return !text || isSiteText(value) ? text : `<span translate="no">${text}</span>`;
+}
+
 export function safeUrl(value) {
   if (!value) return '';
   try {
