@@ -1,10 +1,9 @@
-# Tests on every push. A commit of main whose tests pass is moved to the branch «production», and only that
-# branch goes to the live server (deploy/aws/update.sh). A commit with failing tests stays on main and is not deployed.
+# Tests on every push, so a red mark on GitHub shows a broken commit. The live server still deploys every commit
+# of main by itself (deploy/aws/update.sh) and does not wait for these tests.
 name: Тесты
 
 on:
   push:
-    branches-ignore: [production]
   workflow_dispatch:
 
 concurrency:
@@ -31,16 +30,3 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
 
-  release:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # A fast-forward only: an older run that finishes late cannot move production back.
-      - run: git push origin "${GITHUB_SHA}:refs/heads/production"

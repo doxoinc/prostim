@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Product documentation lives in `docs/`. The web service lives in `site/`: browser code in `site/src/`, the Node.js server in `site/server/`, the device agent in `site/agent/`, tests in `site/tests/`. Production runs on AWS: `deploy/aws/` holds the systemd units, the script that loads settings from SSM, and the deploy scripts; GitHub Actions (`.github/workflows/test.yml`) runs the tests on every push and moves a commit of `main` that passes them to the branch `production`; the server deploys every new commit of `production` within a minute. `render.yaml` keeps the old Render service, which now only redirects to the new address. See [site/README.md](site/README.md) for details.
+Product documentation lives in `docs/`. The web service lives in `site/`: browser code in `site/src/`, the Node.js server in `site/server/`, the device agent in `site/agent/`, tests in `site/tests/`. Production runs on AWS: `deploy/aws/` holds the systemd units, the script that loads settings from SSM, and the deploy scripts; the server deploys every new commit of `main` within a minute. `render.yaml` keeps the old Render service, which now only redirects to the new address. See [site/README.md](site/README.md) for details.
 
 ## Build, Test, and Development Commands
 
