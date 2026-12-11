@@ -51,6 +51,9 @@ test('the boot script is served to the computers, and Plus lists the cloud compu
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /shellscript/);
   assert.match(await response.text(), /dotop-tools/);
+  // The computer asks whether to keep running with its own key; without a known key the answer is no.
+  assert.equal((await fetch(`${base}/api/agent/box/alive`)).status, 401);
+  assert.equal((await fetch(`${base}/api/agent/box/alive`, { headers: { Authorization: 'Bearer nobody' } })).status, 401);
   const android = await fetch(`${base}/android.sh`);
   assert.equal(android.status, 200, 'the one-command Android setup');
   const script = await android.text();

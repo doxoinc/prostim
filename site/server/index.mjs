@@ -5490,6 +5490,14 @@ on('POST', '/api/box/stop', async ({ user }) => { needUser(user); return await b
 // The person looks at the box's projects: it is in use, the idle timer starts over.
 on('POST', '/api/box/touch', async ({ user }) => { needUser(user); const box = D.boxes?.[user.id]; if (box?.deviceId) boxes.touch(box.deviceId); return { ok: true }; });
 
+// The cloud computer asks every minute whether it should still run (agent/box-boot.sh). If this server is gone for
+// half an hour, or answers that the computer is stopped, the computer saves what it can and shuts itself down:
+// a machine this server forgot, or cannot reach to stop, must not run and cost money on its own.
+on('GET', '/api/agent/box/alive', async ({ device }) => {
+  if (!device) fail(401, 'Устройство не привязано');
+  const box = boxes.byDevice(device.id);
+  return { keep: Boolean(box && ['starting', 'running'].includes(box.status)) };
+});
 on('GET', '/api/agent/box/snapshot', async ({ device, response }) => {
   if (!device) fail(401, 'Устройство не привязано');
   const box = boxes.byDevice(device.id) || fail(404, 'Это не облачный компьютер');
