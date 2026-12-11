@@ -1,6 +1,6 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
 import { brandMark, brandMarks, icon, logoMark } from './icons.js';
-import { STORAGE_KEY, escapeHtml, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
+import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
 import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
@@ -17,6 +17,13 @@ import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forg
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
 import { postStages, postPlatforms, postPlayers, postPricing, postSeeking, pageFonts, pageSizes, pageWeights, pageBackgrounds, pageColors, pageBlockTypes, PAGE_BLOCK_LIMIT, POST_LINK_LIMIT, linkKind, normalizeUrl, cleanDemoUrl, imageRatios, focusStyle, cleanTheme, cleanPostFields, themeVars, themeClass, fontFamiliesFor, blockClass, blockStyle, pageHtml, updateTextFromBlocks, updateKinds, cleanUpdateKind, UPDATE_BLOCK_LIMIT, CAPSULE_WIDTH, CAPSULE_HEIGHT } from './page.js';
+
+// The sample posts and topics are the site's own words: their English lines live in the dictionary.
+(function noteSiteTexts(value) {
+  if (typeof value === 'string') siteTexts.add(value);
+  else if (Array.isArray(value)) value.forEach(noteSiteTexts);
+  else if (value && typeof value === 'object') Object.values(value).forEach(noteSiteTexts);
+})([demoProjects, initialTopics]);
 
 const main = document.querySelector('main');
 const topbar = document.querySelector('#topbar');
@@ -649,7 +656,10 @@ function timeAgo(timestamp) {
   if (seconds < 60) return 'сейчас';
   if (seconds < 3600) return `${Math.floor(seconds / 60)} мин назад`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} ч назад`;
-  if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)} дн назад`;
+  if (seconds < 86400 * 7) {
+    const days = Math.floor(seconds / 86400);
+    return days === 1 ? 'вчера' : `${days} ${pluralFor('ru', days, 'день', 'дня', 'дней')} назад`;
+  }
   return new Date(timestamp).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
 }
 
@@ -788,6 +798,7 @@ function render(force = true) {
     if (changedPage && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
   }
   if (current.section === 'project') openProjectRoute(current, landing);
+  else if (view === 'feed') offerOnboarding();
 }
 
 // #/project/<id> opens the post; #/project/<id>/updates — all its updates; #/project/<id>/update/<uid> — the
@@ -1303,7 +1314,7 @@ function coverArt(project) {
   const theme = cleanTheme(project.theme);
   ensureFonts(fontFamiliesFor(project));
   const stage = labelOf(postStages, project.stage);
-  return `<div class="scene cover-art ${themeClass({ ...theme, bg: theme.bg || '#1d2a14' })}" style="${themeVars({ ...theme, bg: theme.bg || '#1d2a14' })}"><span class="cover-art-glow"></span><div class="cover-art-inner"><span class="cover-art-icon">${icon(categoryIcons[project.category] || 'sparkle')}</span><b class="cover-art-title">${escapeHtml(project.title || 'Название проекта')}</b>${stage ? `<span class="cover-art-stage">${stage}</span>` : ''}</div></div>`;
+  return `<div class="scene cover-art ${themeClass({ ...theme, bg: theme.bg || '#1d2a14' })}" style="${themeVars({ ...theme, bg: theme.bg || '#1d2a14' })}"><span class="cover-art-glow"></span><div class="cover-art-inner"><span class="cover-art-icon">${icon(categoryIcons[project.category] || 'sparkle')}</span><b class="cover-art-title">${project.title ? ownText(project.title) : 'Название проекта'}</b>${stage ? `<span class="cover-art-stage">${stage}</span>` : ''}</div></div>`;
 }
 
 function labelOf(options, key) {
@@ -1762,7 +1773,7 @@ function gridTilesHtml(entries, counts = new Map()) {
     const still = gridStillHtml(project);
     // A tile with a picture is grey with a soft sheen until the picture arrives, then the picture fades in.
     // The kind and the title are there at once, so the grid reads before it has loaded.
-    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${escapeHtml(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}${isAiPost(project) ? '<i class="ai-badge mini" aria-label="Сделано с ИИ">ИИ</i>' : ''}</small></span></button>`;
+    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${ownText(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}${isAiPost(project) ? '<i class="ai-badge mini" aria-label="Сделано с ИИ">ИИ</i>' : ''}</small></span></button>`;
   }).join('');
 }
 
@@ -2687,7 +2698,7 @@ function peekHtml(project, thumb = '') {
   const id = escapeHtml(project.id);
   const title = escapeHtml(project.title || '');
   const when = project.createdAt ? timeAgo(project.createdAt) : '';
-  const card = `<button class="peek-card" data-action="open-project" data-id="${id}" aria-label="Открыть пост «${title}»">${peekMediaHtml(project, thumb)}<span class="peek-shade"></span><span class="peek-info"><span class="peek-author">${avatar(project, 'peek-ava')}<b>${escapeHtml(project.author || '')}</b>${when ? `<small>· ${escapeHtml(when)}</small>` : ''}</span><b class="peek-title">${title}</b>${project.summary ? `<span class="peek-summary">${escapeHtml(project.summary)}</span>` : ''}<small class="peek-kind">${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}</small></span></button>`;
+  const card = `<button class="peek-card" data-action="open-project" data-id="${id}" aria-label="Открыть пост «${title}»">${peekMediaHtml(project, thumb)}<span class="peek-shade"></span><span class="peek-info"><span class="peek-author">${avatar(project, 'peek-ava')}<b>${escapeHtml(project.author || '')}</b>${when ? `<small>· ${escapeHtml(when)}</small>` : ''}</span><b class="peek-title">${title}</b>${project.summary ? `<span class="peek-summary">${ownText(project.summary)}</span>` : ''}<small class="peek-kind">${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}</small></span></button>`;
   const menu = `<div class="peek-menu" role="menu"><div class="cmenu-quick" style="--n:3">${peekQuickHtml(project)}</div><div class="cmenu-group"><button role="menuitem" data-action="open-project" data-id="${id}">${icon('doc')}<span>Открыть пост</span></button><button role="menuitem" data-action="peek-feed" data-id="${id}">${icon('reel')}<span>Смотреть в ленте</span></button><button role="menuitem" data-action="profile" data-handle="${escapeHtml(project.handle || '')}">${icon('user')}<span>${escapeHtml(project.author || 'Автор')}<small>Профиль автора</small></span></button></div></div>`;
   return `<div class="peek-dim"></div><div class="peek-stage">${card}${menu}</div>`;
 }
@@ -3012,7 +3023,7 @@ function mediaInner(project, reason = '') {
     : '';
   const from = slideFrom.has(project.id) ? slideFrom.get(project.id) : -1;
   const dots = count > 1 ? `<div class="slide-dots" role="img" aria-label="Слайд ${slide + 1} из ${count}">${Array.from({ length: count }, (_, index) => `<i class="${index === slide ? 'on' : index === from ? 'was' : ''}"></i>`).join('')}</div>` : '';
-  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] || isAiPost(project) ? `<span class="card-kinds">${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}${aiBadgeHtml(project)}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${escapeHtml(project.title)}</button><p class="card-summary">${escapeHtml(project.summary)}</p>${cardUpdateHtml(project)}${cardNoteHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
+  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] || isAiPost(project) ? `<span class="card-kinds">${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}${aiBadgeHtml(project)}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${ownText(project.title)}</button><p class="card-summary">${ownText(project.summary)}</p>${cardUpdateHtml(project)}${cardNoteHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
 }
 
 // The post's own call to action, right on the card: «Играть» for a demo that runs in the browser,
@@ -3059,7 +3070,7 @@ function cardNoteHtml(project) {
 
 function tagline(project) {
   const stage = labelOf(postStages, project.stage);
-  const parts = visibleTags(project).slice(0, stage ? 3 : 4).map(escapeHtml);
+  const parts = visibleTags(project).slice(0, stage ? 3 : 4).map(ownText);
   if (stage) parts.unshift(`<span class="stage">${escapeHtml(stage)}</span>`);
   return parts.length ? `<p class="card-tagline">${parts.join(' · ')}</p>` : '';
 }
@@ -3207,7 +3218,7 @@ function thumbKindHtml(project) {
 }
 
 function thumbsHtml(list) {
-  return `<div class="thumb-grid">${list.map(project => `<button class="thumb" data-action="open-project" data-id="${escapeHtml(project.id)}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="thumb-title">${escapeHtml(project.title)}</span><span class="thumb-meta">${thumbKindHtml(project)}<span class="thumb-votes">${icon('up')}${voteCount(project)}</span></span></button>`).join('')}</div>`;
+  return `<div class="thumb-grid">${list.map(project => `<button class="thumb" data-action="open-project" data-id="${escapeHtml(project.id)}" aria-label="${escapeHtml(project.title)}">${scene(project, 0, 'still')}<span class="thumb-title">${ownText(project.title)}</span><span class="thumb-meta">${thumbKindHtml(project)}<span class="thumb-votes">${icon('up')}${voteCount(project)}</span></span></button>`).join('')}</div>`;
 }
 
 function searchResults() {
@@ -3218,7 +3229,7 @@ function searchResults() {
   }
   const found = searchProjects(projects().filter(visibleInFeed), query);
   if (!found.length) return emptyState('search', 'Ничего не нашли', '', 'Ищем по названиям, тегам, авторам, описаниям, страницам и обновлениям');
-  return `<div class="search-hits">${found.slice(0, 40).map(({ project, snippet }) => `<button class="search-hit" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span class="search-text"><b>${escapeHtml(project.title)}</b><small>@${escapeHtml(project.handle)} · ${escapeHtml(categoryNames[project.category] || '')}</small><em>${snippet || escapeHtml(project.summary)}</em></span></button>`).join('')}</div>`;
+  return `<div class="search-hits">${found.slice(0, 40).map(({ project, snippet }) => `<button class="search-hit" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span class="search-text"><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)} · ${escapeHtml(categoryNames[project.category] || '')}</small><em>${snippet || escapeHtml(project.summary)}</em></span></button>`).join('')}</div>`;
 }
 
 function followPill(handle, className = '', short = false) {
@@ -3304,7 +3315,7 @@ function stickerHtml(sticker) {
 function fundingCardHtml(message, project) {
   const kind = labelOf(fundingKinds, message.funding?.kind) || 'Финансирование';
   const amount = labelOf(fundingAmounts, message.funding?.amount);
-  const inner = `<span class="deal-mark small">${icon('briefcase')}</span><span><b>Заявка на финансирование</b><small>${escapeHtml(kind)}${amount ? ` · ${escapeHtml(amount)}` : ''}${project ? ` · «${escapeHtml(project.title)}»` : ''}</small></span>`;
+  const inner = `<span class="deal-mark small">${icon('briefcase')}</span><span><b>Заявка на финансирование</b><small>${escapeHtml(kind)}${amount ? ` · ${escapeHtml(amount)}` : ''}${project ? ` · «${ownText(project.title)}»` : ''}</small></span>`;
   return project ? `<button class="bubble-deal" data-action="open-project" data-id="${escapeHtml(project.id)}">${inner}</button>` : `<span class="bubble-deal">${inner}</span>`;
 }
 
@@ -3318,7 +3329,7 @@ function bubbleHtml(message, thread) {
   const deal = message.topic === 'funding' ? fundingCardHtml(message, shared) : '';
   const post = deal || message.project ? deal || (shared ? `<button class="bubble-post" data-action="open-project" data-id="${escapeHtml(shared.id)}"><span class="bubble-post-art">${scene(shared, 0, 'still')}</span><span><b>${escapeHtml(shared.title)}</b><small>@${escapeHtml(shared.handle)} · ${escapeHtml(shared.summary)}</small></span></button>` : '<span class="bubble-text muted">Пост удалён</span>') : '';
   const voice = message.voice ? voiceHtml(message.voice, message.duration) : '';
-  const body = sticker ? stickerHtml(sticker) : `${post}${voice}${image ? `<button class="bubble-image" data-action="view-chat-image" data-src="${image}" aria-label="Открыть картинку"><img src="${image}" alt="Скриншот" loading="lazy"></button>` : ''}${message.text ? `<span class="bubble-text">${escapeHtml(message.text)}</span>` : ''}`;
+  const body = sticker ? stickerHtml(sticker) : `${post}${voice}${image ? `<button class="bubble-image" data-action="view-chat-image" data-src="${image}" aria-label="Открыть картинку"><img src="${image}" alt="Скриншот" loading="lazy"></button>` : ''}${message.text ? `<span class="bubble-text">${ownText(message.text)}</span>` : ''}`;
   const reactions = counts.length ? `<div class="reactions">${counts.map(([emoji, count]) => `<button class="reaction ${message.reactions.mine === emoji ? 'on' : ''}" data-action="react" data-id="${escapeHtml(message.id)}" data-emoji="${emoji}" aria-label="Реакция ${emoji}">${emoji}${count > 1 ? `<b>${count}</b>` : ''}</button>`).join('')}</div>` : '';
   const reactable = online && message.id && !thread.official;
   const quote = message.replyTo ? messageQuoteHtml(message.replyTo, thread) : '';
@@ -3388,7 +3399,7 @@ async function openMessagePrompt(threadId, messageId) {
   }
   let projectId = linked.some(project => project.id === message.project) ? message.project : [...linked].sort((left, right) => (right.lastUpdateAt || right.createdAt || 0) - (left.lastUpdateAt || left.createdAt || 0))[0].id;
   const text = message.text || quoteKinds[message.voice ? 'voice' : message.sticker ? 'sticker' : message.image ? 'image' : 'project'];
-  const picker = linked.length > 1 ? `<div class="seg prompt-projects" role="radiogroup" aria-label="Проект">${linked.map(project => `<button role="radio" data-project="${escapeHtml(project.id)}" aria-checked="${project.id === projectId}" class="${project.id === projectId ? 'on' : ''}">${escapeHtml(project.title)}</button>`).join('')}</div>` : '';
+  const picker = linked.length > 1 ? `<div class="seg prompt-projects" role="radiogroup" aria-label="Проект">${linked.map(project => `<button role="radio" data-project="${escapeHtml(project.id)}" aria-checked="${project.id === projectId}" class="${project.id === projectId ? 'on' : ''}">${ownText(project.title)}</button>`).join('')}</div>` : '';
   const dialog = openLayer(`<div class="crop comment-task prompt-task"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">В промпт</b><span></span></div><div class="prompt-quote"><b>${escapeHtml(thread.name)} · личное сообщение</b><p>${escapeHtml(text)}</p></div>${picker}<p class="hub-hint prompt-where"></p><div class="prompt-state"><i class="spin"></i><span>ИИ читает README, файлы проекта и сообщение…</span></div><textarea class="field" rows="10" maxlength="8000" aria-label="Текст задачи" hidden></textarea><small class="prompt-source"></small><div class="seg" role="radiogroup"><button role="radio" aria-checked="false" data-mode="read">Только план</button><button role="radio" aria-checked="true" class="on" data-mode="edit">Исправить</button></div><button class="btn btn-grad btn-block task-send" disabled>${icon('send')} Отправить и открыть папку</button></div>`, 'comment-task');
   let mode = 'edit';
   let asked = 0;
@@ -3886,7 +3897,8 @@ async function finishAuth(created) {
   render();
   window.scrollTo?.(0, 0);
   toast(created ? `Добро пожаловать, ${me?.name || ''}!` : 'С возвращением!');
-  if (remote?.account?.onboarding) openOnboarding();
+  offerOnboarding.done = false;
+  if (remote?.account?.onboarding) offerOnboarding();
 }
 
 /* Profile and reputation */
@@ -4674,7 +4686,7 @@ function renderSteam(page) {
   }
   if (tab === 'discussions') {
     const topics = allTopics();
-    return `<div class="page">${navigation}<div class="page-head"><h1 class="sr-only">Обсуждения Steam</h1><span class="muted-count">${topics.length} тем</span><button class="btn btn-primary btn-sm" data-action="new-topic">${icon('plus')} Тема</button></div><div class="topic-list">${topics.map(topic => `<button class="topic-row" data-action="topic" data-id="${escapeHtml(topic.id)}">${avatar({ initials: (topic.author || '?').slice(0, 1), color: topic.color || (topic.author === 'Вы' ? '#e5e1d8' : '#b7d5fa'), avatar: topic.avatar })}<span class="topic-text"><small>${topic.pinned ? `${icon('pin')} ` : ''}${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author || '')}${topic.createdAt ? ` · ${timeAgo(topic.createdAt)}` : ''}</small><b>${escapeHtml(topic.title)}</b></span><span class="topic-count">${icon('comment')}${topicReplies(topic).length}</span></button>`).join('')}</div></div>`;
+    return `<div class="page">${navigation}<div class="page-head"><h1 class="sr-only">Обсуждения Steam</h1><span class="muted-count">${topics.length} ${pluralFor('ru', topics.length, 'тема', 'темы', 'тем')}</span><button class="btn btn-primary btn-sm" data-action="new-topic">${icon('plus')} Тема</button></div><div class="topic-list">${topics.map(topic => `<button class="topic-row" data-action="topic" data-id="${escapeHtml(topic.id)}">${avatar({ initials: (topic.author || '?').slice(0, 1), color: topic.color || (topic.author === 'Вы' ? '#e5e1d8' : '#b7d5fa'), avatar: topic.avatar })}<span class="topic-text"><small>${topic.pinned ? `${icon('pin')} ` : ''}${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author || '')}${topic.createdAt ? ` · ${timeAgo(topic.createdAt)}` : ''}</small><b>${ownText(topic.title)}</b></span><span class="topic-count">${icon('comment')}${topicReplies(topic).length}</span></button>`).join('')}</div></div>`;
   }
   return `<div class="page">${navigation}<section class="steam-hero"><div class="hero-art chrome-art">${liquidHtml()}${wavesSvg('hero-waves')}</div><span class="hero-fee" aria-hidden="true"><b>${feePercent}</b><small>наша доля</small></span><div class="hero-copy"><span class="hero-kicker">${icon('gamepad')} ${escapeHtml(studio.name)} · паблишинг</span><h1>Выпускаем твою игру <span class="chroma" data-text="в Steam">в Steam</span></h1><p class="hero-lead">Берём всего <b class="accent-text">${feePercent}</b> с выплаты Steam. Договор, страница, билд, запуск и выплаты — через издателя в Молдове.</p><div class="hero-actions"><button class="btn btn-primary hero-main" data-action="application">${icon('send')} Подать заявку</button>${steamLinkHtml('btn btn-glass', 'Мы в Steam')}<a class="btn btn-glass" href="#/steam/studio">${icon('users')} Кто мы</a></div></div></section>${moneySplitHtml()}${offersRailHtml()}${perksHtml()}${gamesHtml()}${publisherMineHtml()}<section class="block"><h2 class="block-title">Путь игры</h2>${stepsHtml()}</section>${servicesHtml()}${payoutHtml()}<div class="blocks-2">${calculatorHtml()}${mySteamProjectsHtml() || readinessHtml()}</div>${studioCardHtml()}${roadmapHtml()}${faqHtml()}</div>`;
 }
@@ -5002,7 +5014,7 @@ function boxPageHtml() {
     ? `<div class="pair-status ${box.status === 'running' ? 'ok' : ''}">${box.status === 'running' ? icon('check') : '<span class="dots"><i></i><i></i><i></i></span>'}<div><b>${escapeHtml(boxStatusFor(box))}${box.status === 'running' && box.startedAt ? ` · ${Math.max(1, Math.round((Date.now() - box.startedAt) / 60000))} мин` : ''}</b><small>${escapeHtml(sizeLabel(box.size))}</small></div>${box.status === 'running' ? `<a class="btn btn-primary btn-sm" href="#/ai">К проектам</a>` : ''}</div>${box.status === 'running' && box.kind === 'gpu' ? (box.screen ? `<button class="btn btn-grad btn-block box-screen-open" data-action="box-screen" data-id="${escapeHtml(box.deviceId)}">${icon('monitor')} Открыть экран</button>` : `<p class="fine box-note"><span class="dots"><i></i><i></i><i></i></span> Рабочий стол готовится — экран откроется здесь</p>`) : ''}`
     : box?.error ? `<p class="fine box-note">${icon('clock')} ${escapeHtml(box.error)}</p>` : '';
   const chips = { standard: ['globe', 'gamepad'], power: ['box', 'code'], studio: ['film', 'code'], gpu: ['monitor', 'gamepad'], gpuPro: ['monitor', 'film'] };
-  const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-mark" title="Мощности Amazon Web Services">${brandMark('aws')}</span><span class="box-size-main"><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ядра · ${size.memory} ГБ</small>${size.gpu ? `<small>${escapeHtml(size.gpu)}</small>` : ''}</span><em class="box-size-price"><b>$${size.priceUsdHour.toFixed(2)}/ч</b>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}</em></label>`;
+  const sizeCard = size => `<label class="box-size ${chosen === size.key ? 'on' : ''} ${size.ready === false ? 'soon' : ''}"><input type="radio" name="box-size" value="${size.key}" ${chosen === size.key ? 'checked' : ''} ${live || size.ready === false ? 'disabled' : ''}><span class="box-size-mark" title="Мощности Amazon Web Services">${brandMark('aws')}</span><span class="box-size-main"><span class="box-size-top"><b>${escapeHtml(size.label)}</b><span class="box-size-icons">${(chips[size.key] || []).map(name => icon(name)).join('')}</span></span><small>${size.cpu} ${pluralFor('ru', size.cpu, 'ядро', 'ядра', 'ядер')} · ${size.memory} ГБ</small>${size.gpu ? `<small>${escapeHtml(size.gpu)}</small>` : ''}</span><em class="box-size-price"><b>$${size.priceUsdHour.toFixed(2)}/ч</b>${size.key === 'standard' ? '<i class="box-plus">10 ч в Плюсе</i>' : ''}${size.ready === false ? '<i class="box-soon">скоро</i>' : ''}</em></label>`;
   const sizes = boxKinds.map(([kind, iconName, title, text]) => { const list = view.sizes.filter(size => (size.kind || 'cpu') === kind); return list.length ? `<div class="box-kind"><h3 title="${escapeHtml(text)}">${icon(iconName)}${title}</h3></div><div class="box-sizes ${kind}" role="radiogroup" aria-label="${title}">${list.map(sizeCard).join('')}</div>` : ''; }).join('');
   const soon = view.sizes.find(size => size.key === chosen)?.ready === false;
   // With Plus or without: Plus hours of «Стандарт» go first, then the balance — at least an hour of it to start.
@@ -6016,7 +6028,7 @@ function runsHtml(detail) {
   const from = tasks[0]?.forkOf;
   const source = from && (detail.chats || []).find(chat => chat.id === from.chatId);
   const fromHtml = from ? `<button type="button" class="turn-from" ${source ? `data-action="chat-open" data-workspace="${escapeHtml(detail.id)}" data-id="${escapeHtml(source.id)}"` : 'disabled'}>${icon('fork')}<span>${source ? `Продолжение чата «${escapeHtml(source.title)}»` : 'Продолжение другого чата'}</span></button>` : '';
-  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${escapeHtml(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" aria-label="Изменить — текст встанет в поле, поправишь и отправишь снова">${icon('pen')}</button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), mini: miniFor(task, detail), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
+  return fromHtml + tasks.map((task, index) => `${chatSwitchHtml(tasks[index - 1], task)}<div class="turn"><div class="turn-prompt"><p>${ownText(task.prompt)}</p>${attachmentsHtml(task.attachments)}<small>${task.handle && !isMine(task.handle) ? `@${escapeHtml(task.handle)} · ` : ''}${escapeHtml(modeNames[task.mode] || '')} · ${clockTime(task.createdAt)}</small></div>${canRun(detail) && (detail.role === 'owner' || isMine(task.handle)) ? `<button type="button" class="turn-edit has-tip" data-action="prompt-edit" data-id="${escapeHtml(task.id)}" aria-label="Изменить — текст встанет в поле, поправишь и отправишь снова">${icon('pen')}</button>` : ''}${renderRun(task, { canCancel: detail.role === 'owner' || isMine(task.handle), opened: openedFor(task.id), remember: blocks => rememberRun(task, blocks), mini: miniFor(task, detail), ...answerRights(task, detail) })}${turnExtrasHtml(task, detail)}</div>`).join('');
 }
 
 function renderWorkspace(id, tab = '') {
@@ -6945,7 +6957,7 @@ function topupMainHtml(cloud, mode) {
   const cheap = cheapestModel(cloud.catalog || []);
   const packs = cloudPacks.map(amount => `<button type="button" class="topup-pack ${!topup.own && topup.amount === amount ? 'on' : ''}" data-action="topup-amount" data-amount="${amount}" aria-pressed="${!topup.own && topup.amount === amount}" ${off}>${usdShort(amount)}</button>`).join('');
   const own = `<label class="topup-pack topup-own ${topup.own ? 'on' : ''}"><span class="topup-own-sign" aria-hidden="true">$</span><input name="topup-own" type="text" inputmode="decimal" autocomplete="off" maxlength="6" placeholder="Своя" aria-label="Своя сумма в долларах, до $500" value="${escapeHtml(topup.own)}" ${off}></label>`;
-  const pcLine = first ? `<button type="button" class="topup-use" data-action="topup-view" data-view="pcs">${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от ${priceHour(first.priceUsdHour)} — минимальный «${escapeHtml(first.label)}», ${first.cpu} ядра · ${first.memory} ГБ</small></span>${icon('chevronRight')}</button>` : '';
+  const pcLine = first ? `<button type="button" class="topup-use" data-action="topup-view" data-view="pcs">${brandMark('aws', icon('cloud'))}<span><b>Облачный ПК</b><small>от ${priceHour(first.priceUsdHour)} — минимальный «${escapeHtml(first.label)}», ${first.cpu} ${pluralFor('ru', first.cpu, 'ядро', 'ядра', 'ядер')} · ${first.memory} ГБ</small></span>${icon('chevronRight')}</button>` : '';
   const modelLine = cheap ? `<button type="button" class="topup-use" data-action="topup-view" data-view="models">${icon('sparkle')}<span><b>Модели ИИ</b><small>от ${pricePer(cheap.input)} за 1 млн токенов — ${escapeHtml(cheap.name)}</small></span>${icon('chevronRight')}</button>` : '';
   return `<div class="sheet-body topup-sheet"><span class="cloud-mark big">${icon('sparkle')}</span><h2 id="modal-title">Баланс</h2><p class="lead">Сейчас на балансе <b>${dollars(cloud.balanceUsd)}</b>. Один баланс на облачный ПК, модели ИИ и покупки в dotop — искры, Плюс, продвижение. Не сгорает.</p><div class="topup-amounts" role="group" aria-label="Сумма">${packs}${own}</div><div class="topup-uses">${pcLine}${modelLine}</div><p class="fine">${cloud.plus ? `Сначала тратится облако из Плюса (${dollars(cloud.includedUsd)} в месяц), потом баланс.` : `С Плюсом облако на ${dollars(cloud.includedUsd)} в месяц включено, баланс тратится сверх.`} Своим ключом API платишь провайдеру напрямую — баланс тогда не нужен.</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}${mode ? '' : '<p class="test-note">Пополнение заработает, когда подключат оплату.</p>'}<button type="button" class="btn btn-grad btn-block topup-go" data-action="topup-go" ${off}>${icon('coins')} <span>${topupGoLabel()}</span></button></div>`;
 }
@@ -7279,10 +7291,10 @@ function openProject(id) {
   const theme = cleanTheme(project.theme);
   ensureFonts(fontFamiliesFor(project));
   const promotion = mine && online ? promotionHtml(project) : '';
-  const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${escapeHtml(project.description)}</p>` : '';
+  const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${escapeHtml(project.title)}</h2><p class="store-summary">${escapeHtml(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
@@ -7333,7 +7345,7 @@ function openBoost(projectId) {
   const plans = boostPlans.map(plan => `<label class="plan"><input type="radio" name="plan" value="${plan.id}" data-price="${boostPrice(plan, plus)}" ${plan.best ? 'checked' : ''}><span class="plan-card">${plan.best ? '<i class="plan-best">Выгодно</i>' : ''}<b>${plan.title}</b><em>до ${plan.impressions.toLocaleString(uiLocale())} показов</em><strong>${usd(boostPrice(plan, plus))}</strong>${plus ? `<s>${usd(plan.price)}</s>` : ''}</span></label>`).join('');
   const chosen = boostPlans.find(plan => plan.best) || boostPlans[0];
   const mode = remote?.config?.payments;
-  showDialog(`<div class="sheet-body boost"><span class="boost-mark">${icon('megaphone')}</span><h2 id="modal-title">Продвинуть «${escapeHtml(project.title)}»</h2>${boostGiftsHtml(project)}<p class="lead">Пост будет появляться в ленте у других людей после каждых ${AD_EVERY} постов, с пометкой «Реклама». Перед ним край ленты подсвечивается и рекламу можно пропустить — смотрят те, кому интересно.</p><form id="boost-form" class="form" data-id="${escapeHtml(project.id)}"><div class="plan-grid">${plans}</div><p class="fine">Показ засчитывается один раз на человека за полчаса. Подписчики Плюс рекламу не видят.${plus ? ' Твоя скидка Плюс уже учтена.' : ''}</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${mode ? '' : 'disabled'}>${mode ? `Оплатить <span data-boost-price>${usd(boostPrice(chosen, plus))}</span>` : 'Оплата скоро появится'}</button></form></div>`, { kind: 'boost', id: projectId });
+  showDialog(`<div class="sheet-body boost"><span class="boost-mark">${icon('megaphone')}</span><h2 id="modal-title">Продвинуть «${ownText(project.title)}»</h2>${boostGiftsHtml(project)}<p class="lead">Пост будет появляться в ленте у других людей после каждых ${AD_EVERY} постов, с пометкой «Реклама». Перед ним край ленты подсвечивается и рекламу можно пропустить — смотрят те, кому интересно.</p><form id="boost-form" class="form" data-id="${escapeHtml(project.id)}"><div class="plan-grid">${plans}</div><p class="fine">Показ засчитывается один раз на человека за полчаса. Подписчики Плюс рекламу не видят.${plus ? ' Твоя скидка Плюс уже учтена.' : ''}</p>${mode === 'test' ? `<p class="test-note">${icon('lock')} Тестовый режим: оплата ещё не подключена, деньги не списываются.</p>` : ''}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit" ${mode ? '' : 'disabled'}>${mode ? `Оплатить <span data-boost-price>${usd(boostPrice(chosen, plus))}</span>` : 'Оплата скоро появится'}</button></form></div>`, { kind: 'boost', id: projectId });
 }
 
 // A quiet row in the profile settings; the loud offer only ever appears as an ad slot in the feed.
@@ -8861,9 +8873,9 @@ function openTopic(id) {
   if (!topic) return;
   const replies = topicReplies(topic);
   const list = replies.length
-    ? replies.map(reply => `<div class="comment">${avatar({ initials: reply.initials || reply.name.slice(0, 1), color: reply.color || (reply.name === 'Вы' ? '#e5e1d8' : '#b7d5fa') })}<div><b>${reply.handle ? `<button class="text-link inline" data-action="profile" data-handle="${escapeHtml(reply.handle)}">${escapeHtml(reply.name)}</button>` : escapeHtml(reply.name)}</b>${reply.createdAt ? `<small>${timeAgo(reply.createdAt)}</small>` : ''}<p>${escapeHtml(reply.text)}</p></div></div>`).join('')
+    ? replies.map(reply => `<div class="comment">${avatar({ initials: reply.initials || reply.name.slice(0, 1), color: reply.color || (reply.name === 'Вы' ? '#e5e1d8' : '#b7d5fa') })}<div><b>${reply.handle ? `<button class="text-link inline" data-action="profile" data-handle="${escapeHtml(reply.handle)}">${escapeHtml(reply.name)}</button>` : escapeHtml(reply.name)}</b>${reply.createdAt ? `<small>${timeAgo(reply.createdAt)}</small>` : ''}<p>${ownText(reply.text)}</p></div></div>`).join('')
     : `<p class="comments-empty">${icon('comment')} Ответь первым</p>`;
-  showDialog(`<div class="sheet-body"><p class="kicker">${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author)}</p><h2 id="modal-title">${escapeHtml(topic.title)}</h2><div class="comments">${list}</div><form id="reply-form" data-id="${escapeHtml(id)}" class="composer sticky"><input name="text" required maxlength="2000" placeholder="${online && !me ? 'Войди, чтобы ответить' : 'Ответить…'}" aria-label="Ответ в теме" autocomplete="off"><button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`, { kind: 'topic', id });
+  showDialog(`<div class="sheet-body"><p class="kicker">${escapeHtml(topic.category || 'Общее')} · ${escapeHtml(topic.author)}</p><h2 id="modal-title">${ownText(topic.title)}</h2><div class="comments">${list}</div><form id="reply-form" data-id="${escapeHtml(id)}" class="composer sticky"><input name="text" required maxlength="2000" placeholder="${online && !me ? 'Войди, чтобы ответить' : 'Ответить…'}" aria-label="Ответ в теме" autocomplete="off"><button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`, { kind: 'topic', id });
 }
 
 function openConnection(provider) {
@@ -11641,7 +11653,7 @@ function openPlaytest(projectId) {
   const rows = results.map((item, index) => `<div class="pt-step" data-step="${index}"><span class="pt-step-text"><i>${index + 1}</i>${escapeHtml(item.step)}</span><div class="pt-verdict" role="radiogroup" aria-label="Шаг ${index + 1}"><button type="button" role="radio" class="ok ${item.ok === true ? 'on' : ''}" aria-checked="${item.ok === true}" data-ok="1">${icon('check')}Прошло</button><button type="button" role="radio" class="bad ${item.ok === false ? 'on' : ''}" aria-checked="${item.ok === false}" data-ok="0">${icon('close')}Не прошло</button></div><input class="field pt-step-note" maxlength="300" placeholder="${item.ok === false ? 'Что пошло не так?' : 'Заметка — необязательно'}" aria-label="Заметка к шагу ${index + 1}" value="${escapeHtml(item.note || '')}"></div>`).join('');
   const agent = navigator.userAgent || '';
   const guess = /iphone|ipad/i.test(agent) ? 'iPhone, Safari' : /android/i.test(agent) ? 'Android' : /mac/i.test(agent) ? 'Mac' : /win/i.test(agent) ? 'Windows' : '';
-  const dialog = openLayer(`<div class="crop playtest-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Тест-задание</b><span></span></div><div class="pt-scroll"><h3 class="pt-title">${escapeHtml(test.title)}</h3><p class="pt-sub">«${escapeHtml(project.title)}» · ${escapeHtml(project.author)}</p><section class="pt-env"><h4>Среда</h4>${open}${facts ? `<div class="pt-facts">${facts}</div>` : ''}${test.notes ? `<p class="pt-notes">${escapeHtml(test.notes)}</p>` : ''}${folder}${prompt}</section><section class="pt-report"><h4>Отчёт по шагам</h4>${rows}<textarea class="field pt-text" rows="3" maxlength="1200" placeholder="Общее впечатление, где застрял, что добавить" aria-label="Общий отзыв">${escapeHtml(previous?.test?.note || '')}</textarea><input class="field pt-platform" maxlength="60" placeholder="Где проверял: телефон, браузер, ПК" aria-label="Где проверял" value="${escapeHtml(previous?.test?.platform || guess)}"><div class="pt-shots"><label class="pt-shot-add">${icon('image')}<span>Скриншоты · до 4</span><input class="file-cover" type="file" accept="image/*" multiple data-pt-shots></label><div class="pt-shot-list"></div></div><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block pt-send">${icon('send')} ${previous ? 'Обновить отчёт' : 'Отправить отчёт'}</button>${previous ? '' : `<button class="text-link pt-leave" data-action="playtest-leave" data-id="${escapeHtml(project.id)}">Отказаться от задания</button>`}</section></div></div>`, 'playtest');
+  const dialog = openLayer(`<div class="crop playtest-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Тест-задание</b><span></span></div><div class="pt-scroll"><h3 class="pt-title">${escapeHtml(test.title)}</h3><p class="pt-sub">«${ownText(project.title)}» · ${escapeHtml(project.author)}</p><section class="pt-env"><h4>Среда</h4>${open}${facts ? `<div class="pt-facts">${facts}</div>` : ''}${test.notes ? `<p class="pt-notes">${escapeHtml(test.notes)}</p>` : ''}${folder}${prompt}</section><section class="pt-report"><h4>Отчёт по шагам</h4>${rows}<textarea class="field pt-text" rows="3" maxlength="1200" placeholder="Общее впечатление, где застрял, что добавить" aria-label="Общий отзыв">${escapeHtml(previous?.test?.note || '')}</textarea><input class="field pt-platform" maxlength="60" placeholder="Где проверял: телефон, браузер, ПК" aria-label="Где проверял" value="${escapeHtml(previous?.test?.platform || guess)}"><div class="pt-shots"><label class="pt-shot-add">${icon('image')}<span>Скриншоты · до 4</span><input class="file-cover" type="file" accept="image/*" multiple data-pt-shots></label><div class="pt-shot-list"></div></div><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block pt-send">${icon('send')} ${previous ? 'Обновить отчёт' : 'Отправить отчёт'}</button>${previous ? '' : `<button class="text-link pt-leave" data-action="playtest-leave" data-id="${escapeHtml(project.id)}">Отказаться от задания</button>`}</section></div></div>`, 'playtest');
   const shots = (previous?.images || []).map(url => ({ preview: uploadUrl(url) || url, url }));
   const drawShots = () => { dialog.querySelector('.pt-shot-list').innerHTML = shots.map((shot, index) => `<span class="pt-shot ${shot.url ? '' : 'loading'}"><img src="${escapeHtml(shot.preview)}" alt=""><button type="button" class="icon-btn" data-shot="${index}" aria-label="Убрать">${icon('close')}</button></span>`).join(''); };
   drawShots();
@@ -11788,7 +11800,7 @@ function openPlaytestsList() {
   // Tasks you took first, then the ones with Plus authors, then the biggest reward, then the freshest.
   const list = projects().filter(project => project.playtest?.open && !isMine(project.handle) && visibleInFeed(project))
     .sort((a, b) => Number(b.playtest.joined) - Number(a.playtest.joined) || Number(b.playtest.boosted) - Number(a.playtest.boosted) || playtestReward(b.playtest) - playtestReward(a.playtest) || (b.playtest.updatedAt || 0) - (a.playtest.updatedAt || 0));
-  const rows = list.map(project => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(project.playtest.joined ? 'check' : 'users')}</span><span><b>${escapeHtml(project.playtest.title)}</b><small>«${escapeHtml(project.title)}» · ${playtestFactsHtml(project.playtest)}</small></span><em class="pt-reward">${icon('sparkle')}+${playtestReward(project.playtest)}</em></button>`).join('');
+  const rows = list.map(project => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(project.playtest.joined ? 'check' : 'users')}</span><span><b>${escapeHtml(project.playtest.title)}</b><small>«${ownText(project.title)}» · ${playtestFactsHtml(project.playtest)}</small></span><em class="pt-reward">${icon('sparkle')}+${playtestReward(project.playtest)}</em></button>`).join('');
   showDialog(`<div class="sheet-body"><h2 id="modal-title">Тест-задания</h2><p class="hub-hint">Авторы просят проверить игры и приложения по шагам. Отчёт, по которому выйдет обновление, приносит ${sparkRules.fixed.amount} искр, а принятый — ещё и награду автора, если он её назначил.</p>${rows ? `<div class="hub-list">${rows}</div>` : emptyState('users', 'Сейчас открытых заданий нет', '', 'Загляни позже или подпишись на авторов — новые задания придут в уведомлениях')}</div>`, { kind: 'playtests' });
 }
 
@@ -11882,7 +11894,7 @@ function openGift(projectId, giftId, options = {}) {
   const topupText = `${icon('plus')} Пополнить искры`;
   const noteText = price => (balance >= price ? `У тебя ${balance} ${plural(balance, 'искра', 'искры', 'искр')}, после подарка останется ${balance - price}.` : (canBuy ? `Нужно ${price}, у тебя ${balance}. Пополни искры — с баланса или картой — и подари.` : `Нужно ${price}, у тебя ${balance}.`));
   const short = price => price > balance && canBuy;
-  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${escapeHtml(project.title)}»</b><span></span></div>${goal}${hero}${picks}${rewardRows}${contact}<textarea class="field gift-note" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${short(gift.price) ? 'data-topup="1"' : enough ? '' : 'disabled'}>${short(gift.price) ? topupText : sendText(gift.price)}</button><div class="gift-packs" hidden></div><p class="support-note">${noteText(gift.price)}</p>${extras}</div>`, 'gift');
+  const dialog = openLayer(`<div class="crop gift-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Поддержать «${ownText(project.title)}»</b><span></span></div>${goal}${hero}${picks}${rewardRows}${contact}<textarea class="field gift-note" rows="2" maxlength="140" placeholder="Пара слов автору — необязательно" aria-label="Пара слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block gift-send" ${short(gift.price) ? 'data-topup="1"' : enough ? '' : 'disabled'}>${short(gift.price) ? topupText : sendText(gift.price)}</button><div class="gift-packs" hidden></div><p class="support-note">${noteText(gift.price)}</p>${extras}</div>`, 'gift');
   // The packs, the smallest one that covers the gift marked; buying one comes back to this gift.
   const showPacks = () => {
     const need = Math.max(1, currentPrice() - balance);
@@ -11950,7 +11962,7 @@ function openSupporters(projectId) {
     const gift = giftById(item.gift);
     return `<div class="gift-row-line"><i class="gift-ico small g-${escapeHtml(item.gift)}">${icon(gift?.icon || 'sparkle')}</i><span><b>${escapeHtml(item.name)}</b> · ${escapeHtml(gift?.label || 'Подарок')}${item.text ? `<em>«${escapeHtml(item.text)}»</em>` : ''}</span><small>${escapeHtml(timeAgo(item.at) || '')}</small></div>`;
   }).join('');
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Поддержали «${escapeHtml(project.title)}»</h2><p class="hub-hint">${number.format(funding.raised || 0)} ${plural(funding.raised || 0, 'искра', 'искры', 'искр')} от ${funding.people} ${plural(funding.people, 'человека', 'человек', 'человек')}${funding.goal ? ` · цель ${number.format(funding.goal)}` : ''}</p>${rows ? `<div class="support-list">${rows}</div>` : ''}${rewardList}${recent ? `<h3 class="set-title">Последние подарки</h3><div class="gift-recent">${recent}</div>` : ''}<button class="btn btn-ghost btn-block" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('chevronLeft')} К посту</button></div>`, { kind: 'supporters', id: projectId });
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Поддержали «${ownText(project.title)}»</h2><p class="hub-hint">${number.format(funding.raised || 0)} ${plural(funding.raised || 0, 'искра', 'искры', 'искр')} от ${funding.people} ${plural(funding.people, 'человека', 'человек', 'человек')}${funding.goal ? ` · цель ${number.format(funding.goal)}` : ''}</p>${rows ? `<div class="support-list">${rows}</div>` : ''}${rewardList}${recent ? `<h3 class="set-title">Последние подарки</h3><div class="gift-recent">${recent}</div>` : ''}<button class="btn btn-ghost btn-block" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('chevronLeft')} К посту</button></div>`, { kind: 'supporters', id: projectId });
 }
 
 // The author's settings for the block: a goal, what it is for, a page for money, investors.
@@ -12044,7 +12056,7 @@ function openFundingRequest(projectId) {
   const project = projectById(projectId);
   if (!project) return;
   const chips = (name, list, chosen) => `<div class="deal-chips" role="radiogroup">${list.map(([key, label]) => `<label class="deal-chip"><input type="radio" name="${name}" value="${key}" ${key === chosen ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
-  const dialog = openLayer(`<div class="crop funding-editor deal-form-wrap"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Финансирование</b><span></span></div><form class="form deal-form"><p class="deal-for">${icon('briefcase')}<span>«${escapeHtml(project.title)}» · @${escapeHtml(project.handle)}</span></p><span class="pt-label">Что предлагаешь</span>${chips('kind', fundingKinds, 'investment')}<span class="pt-label">Примерная сумма · можно не указывать</span>${chips('amount', fundingAmounts, '')}<label class="pt-label">Пара слов о предложении<textarea class="field" name="text" rows="4" maxlength="2000" required placeholder="Кто вы, что предлагаете и что хотите взамен"></textarea></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} Отправить заявку</button><p class="fine">Заявка придёт автору личным сообщением в папку «Финансирование». Ответ — в твоих «Входящих».</p></form></div>`, 'funding-request');
+  const dialog = openLayer(`<div class="crop funding-editor deal-form-wrap"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Финансирование</b><span></span></div><form class="form deal-form"><p class="deal-for">${icon('briefcase')}<span>«${ownText(project.title)}» · @${escapeHtml(project.handle)}</span></p><span class="pt-label">Что предлагаешь</span>${chips('kind', fundingKinds, 'investment')}<span class="pt-label">Примерная сумма · можно не указывать</span>${chips('amount', fundingAmounts, '')}<label class="pt-label">Пара слов о предложении<textarea class="field" name="text" rows="4" maxlength="2000" required placeholder="Кто вы, что предлагаете и что хотите взамен"></textarea></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} Отправить заявку</button><p class="fine">Заявка придёт автору личным сообщением в папку «Финансирование». Ответ — в твоих «Входящих».</p></form></div>`, 'funding-request');
   dialog.querySelector('.deal-form').addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -12358,7 +12370,7 @@ async function shopWear(button) {
 function openShopBoost() {
   const mine = projects().filter(project => isMine(project.handle));
   if (!mine.length) return;
-  const rows = mine.map(project => `<button class="gift-row" data-action="boost-gift" data-pay="sparks" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(categoryIcons[project.category] || 'sparkle')}</span><span><b>${escapeHtml(project.title)}</b><small>${escapeHtml(categoryNames[project.category] || '')}</small></span>${icon('chevronRight')}</button>`).join('');
+  const rows = mine.map(project => `<button class="gift-row" data-action="boost-gift" data-pay="sparks" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(categoryIcons[project.category] || 'sparkle')}</span><span><b>${ownText(project.title)}</b><small>${escapeHtml(categoryNames[project.category] || '')}</small></span>${icon('chevronRight')}</button>`).join('');
   showDialog(`<div class="sheet-body"><h2 id="modal-title">Какой пост продвинуть?</h2><p class="hub-hint">Сутки в рекламе ленты, до 300 показов, за ${sparkPrices.boostDay} искр.</p><div class="gifts">${rows}</div></div>`, { kind: 'shop-boost' });
 }
 
@@ -12412,7 +12424,7 @@ function deskCardHtml(item) {
     taskDone && linked ? `<a class="desk-note" href="#/ai/w/${encodeURIComponent(linked.id)}">${icon('check')} ИИ закончил задачу — можно выпустить обновление</a>` : '',
     project.playtest?.open ? `<button class="desk-note" data-action="hub-open" data-id="${pid}" data-tab="testers">${icon('users')} Тест-задание: ${project.playtest.taken || 0} из ${project.playtest.slots || 0} мест</button>` : ''
   ].join('');
-  return `<article class="desk-card"><button class="desk-head" data-action="open-project" data-id="${pid}"><span><b>${escapeHtml(project.title)}</b><small>${escapeHtml(categoryNames[project.category] || '')} · ${stats.plays} ${plural(stats.plays, 'игрок', 'игрока', 'игроков')} в демо</small></span>${icon('chevronRight')}</button><div class="desk-parts">${feed}${aiPart}${steam}</div>${extras ? `<div class="desk-notes">${extras}</div>` : ''}</article>`;
+  return `<article class="desk-card"><button class="desk-head" data-action="open-project" data-id="${pid}"><span><b>${ownText(project.title)}</b><small>${escapeHtml(categoryNames[project.category] || '')} · ${stats.plays} ${plural(stats.plays, 'игрок', 'игрока', 'игроков')} в демо</small></span>${icon('chevronRight')}</button><div class="desk-parts">${feed}${aiPart}${steam}</div>${extras ? `<div class="desk-notes">${extras}</div>` : ''}</article>`;
 }
 
 function deskHtml(owned) {
@@ -12441,7 +12453,7 @@ function mySteamProjectsHtml() {
   if (!mine.length) return '';
   return `<section class="block my-steam"><h2 class="block-title desk-title">Мои игры на пути в Steam<a class="text-link inline" href="#/me/desk">Пульт ${icon('chevronRight')}</a></h2>${mine.map(project => {
     const readiness = projectReadiness(project);
-    return `<button class="set-row" data-action="hub-open" data-id="${escapeHtml(project.id)}"><span class="ready-ring small" style="--p:${readiness.percent}"><b>${readiness.percent}</b></span><span><b>${escapeHtml(project.title)}</b><small>${escapeHtml(steamLabels[project.steam?.status || 'none'])}${project.publisherNoticed ? ' · издатель заметил' : ''}</small></span>${icon('chevronRight')}</button>`;
+    return `<button class="set-row" data-action="hub-open" data-id="${escapeHtml(project.id)}"><span class="ready-ring small" style="--p:${readiness.percent}"><b>${readiness.percent}</b></span><span><b>${ownText(project.title)}</b><small>${escapeHtml(steamLabels[project.steam?.status || 'none'])}${project.publisherNoticed ? ' · издатель заметил' : ''}</small></span>${icon('chevronRight')}</button>`;
   }).join('')}</section>`;
 }
 
@@ -12560,6 +12572,13 @@ function applyFeedMode(mode) {
 const onboardTags = ['Инди', 'Пиксель-арт', 'Roguelike', 'Кооператив', 'Хоррор', 'Головоломки', 'Стратегии', 'RPG', 'Платформер', 'Симулятор', 'Визуальная новелла', 'Шутер', 'Казуальные', 'Мобильные', 'VR', 'Мультиплеер', 'ИИ', 'Open source', 'Продуктивность', 'Дизайн', 'Музыка', 'Образование', 'Инструменты разработчика', 'Геймдев'];
 const onboardGoals = [['play', 'Играю', 'gamepad'], ['make', 'Делаю игры', 'code'], ['apps', 'Делаю приложения', 'grid'], ['team', 'Ищу команду', 'users'], ['publish', 'Хочу издать игру', 'rocket']];
 let onboard = null;
+// The feed's questions are asked in the feed, once a visit: someone who signed up in ИИ-мир or Steam is asked
+// when they first open the feed, not over the page they came for.
+function offerOnboarding() {
+  if (offerOnboarding.done || !online || !remote?.account?.onboarding || modal.open || document.body.dataset.section !== 'feed' || route().section === 'project') return;
+  offerOnboarding.done = true;
+  openOnboarding();
+}
 
 function onboardingTags() {
   const counts = new Map();
@@ -13788,7 +13807,7 @@ function updateRowCardHtml(project, update, roomy = false) {
   const picture = art ? `<img class="upd-art" src="${art}" alt="" loading="lazy">`
     : roomy ? `<span class="upd-mark">${icon(kind.icon)}</span>`
       : thumb ? `<img class="upd-thumb" src="${thumb}" alt="" loading="lazy">` : `<span class="upd-thumb">${icon(kind.icon)}</span>`;
-  return `<button class="upd-row ${roomy ? 'roomy' : ''}${art ? ' has-art' : ''}" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${picture}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, roomy)}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}</span><b class="upd-title">${escapeHtml(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
+  return `<button class="upd-row ${roomy ? 'roomy' : ''}${art ? ' has-art' : ''}" data-action="open-update" data-id="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}" style="--kind:${kind.color}">${picture}<span class="upd-text"><span class="upd-top">${updateKindHtml(update, roomy)}${update.version ? `<b class="upd-version">${escapeHtml(update.version)}</b>` : ''}<small>${escapeHtml(timeAgo(update.createdAt) || '')}</small>${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}</span><b class="upd-title">${ownText(update.title)}</b>${lead ? `<span class="upd-lead">${escapeHtml(lead)}</span>` : ''}</span>${icon('chevronRight')}</button>`;
 }
 
 // The updates of a post, newest first: the two newest as compact rows; «Все» opens all of them on a page of
@@ -13817,7 +13836,7 @@ function openUpdatesPage(projectId) {
   const theme = cleanTheme(project.theme);
   const pid = escapeHtml(project.id);
   const rows = list.map(update => updateRowCardHtml(project, update, true)).join('');
-  showDialog(`<article class="store updates-page ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div></article>`, { kind: 'updates-page', id: project.id });
+  showDialog(`<article class="store updates-page ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${ownText(project.title)}</span></button><h2 id="modal-title" class="store-title">Все обновления <span>${list.length}</span></h2></div><div class="upd-index">${rows}</div></article>`, { kind: 'updates-page', id: project.id });
 }
 
 // The page of one update, like an update of a game on Steam: the cover across the top, the kind, the title,
@@ -13838,7 +13857,7 @@ function openUpdatePage(projectId, updateId) {
   const date = update.createdAt ? new Date(update.createdAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   // Opened from the list of all updates, «back» says where it leads.
   const fromList = projectTrail.length > 1 && projectTrail.at(-1) === location.hash && /\/updates$/.test(projectTrail.at(-2));
-  showDialog(`<article class="store update-full ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${backdropHtml(theme)}${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${escapeHtml(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Предыдущее обновление', 'chevronLeft', true)}${step(list[index - 1], 'Следующее обновление', 'chevronRight', false)}</nav></article>`, { kind: 'update-page', id: project.id, update: update.id });
+  showDialog(`<article class="store update-full ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)};--kind:${updateKinds[cleanUpdateKind(update.kind)].color}">${backdropHtml(theme)}${cover ? `<div class="update-hero"><img src="${cover}" alt=""></div>` : ''}<div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(fromList ? 'Все обновления' : project.title)}</span></button>${updateKindHtml(update, true)}<h2 id="modal-title" class="store-title">${ownText(update.title)}</h2><p class="update-full-meta">${update.version ? `<b>${escapeHtml(update.version)}</b>` : ''}<span>${escapeHtml(date)}</span>${update.editedAt ? '<span>исправлено</span>' : ''}${update.fromAi ? '<span class="update-ai" title="Написано ИИ в ИИ-мире">ИИ</span>' : ''}${updateToolsHtml(project, update)}</p></div><div class="store-page update-full-body">${body || '<p class="fine">В обновлении только заголовок.</p>'}</div><nav class="update-steps" aria-label="Другие обновления">${step(list[index + 1], 'Предыдущее обновление', 'chevronLeft', true)}${step(list[index - 1], 'Следующее обновление', 'chevronRight', false)}</nav></article>`, { kind: 'update-page', id: project.id, update: update.id });
 }
 
 /* Statistics: a post's (#/project/<id>/stats) and the whole account's (#/me/stats), for the author.
@@ -13880,7 +13899,7 @@ function openPostStats(projectId) {
   if (!project) return;
   if (!online || !me || !(isMine(project.handle) || remote?.account?.admin)) { openProject(projectId); return; }
   const pid = escapeHtml(project.id);
-  showDialog(`<article class="store stats-page"><div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${escapeHtml(project.title)}</span></button><h2 id="modal-title" class="store-title">Статистика</h2></div><div class="st-page" data-stats-body></div></article>`, { kind: 'post-stats', id: project.id });
+  showDialog(`<article class="store stats-page"><div class="update-full-head"><button class="update-back" data-action="post-back" data-id="${pid}">${icon('chevronLeft')}<span>${ownText(project.title)}</span></button><h2 id="modal-title" class="store-title">Статистика</h2></div><div class="st-page" data-stats-body></div></article>`, { kind: 'post-stats', id: project.id });
   drawStats('post', project.id);
 }
 
@@ -14223,7 +14242,7 @@ function cardUpdateHtml(project) {
   if (!update || Date.now() - update.createdAt > 14 * 864e5) return '';
   const major = update.kind === 'major';
   const kind = updateKinds[cleanUpdateKind(update.kind)];
-  return `<button class="card-update ${major ? 'major' : ''}" style="--kind:${kind.color}" ${major ? `data-action="open-update" data-update="${escapeHtml(update.id)}"` : 'data-action="open-project"'} data-id="${escapeHtml(project.id)}">${icon(kind.icon)}<span>${major ? `<b>${kind.label}</b> · ` : ''}${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${escapeHtml(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
+  return `<button class="card-update ${major ? 'major' : ''}" style="--kind:${kind.color}" ${major ? `data-action="open-update" data-update="${escapeHtml(update.id)}"` : 'data-action="open-project"'} data-id="${escapeHtml(project.id)}">${icon(kind.icon)}<span>${major ? `<b>${kind.label}</b> · ` : ''}${update.version ? `<b>${escapeHtml(update.version)}</b> · ` : ''}${ownText(update.title)}</span><small>${escapeHtml(timeAgo(update.createdAt) || '')}</small></button>`;
 }
 
 /* The open post: what it is, then what you can do with it — every action signed, the ones you have
@@ -14280,7 +14299,7 @@ function versionsSectionHtml(project) {
 const FACTS_SHOWN = 5;
 function aboutSectionHtml(project) {
   const facts = storeFactsHtml(project).map(([iconName, label, value, extra]) => `<span class="pf ${extra}" title="${escapeHtml(label)}">${icon(iconName)}${escapeHtml(value)}</span>`);
-  const tags = visibleTags(project).map(tag => `<span class="pf tag">${escapeHtml(tag)}</span>`);
+  const tags = visibleTags(project).map(tag => `<span class="pf tag"${isSiteText(tag) ? '' : ' translate="no"'}>${escapeHtml(tag)}</span>`);
   const pills = [...facts, ...tags];
   if (!pills.length) return '';
   const more = pills.length - FACTS_SHOWN;
@@ -14328,7 +14347,7 @@ function computerPickHtml() {
 function openFork(id) {
   const project = projectById(id);
   if (!project || needLogin('Чтобы сделать свою версию, войди в аккаунт')) return;
-  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('branch')}</span><h2 id="modal-title">Своя версия</h2><p class="hub-hint">«${escapeHtml(project.title)}» — открытый проект @${escapeHtml(project.handle)}. Твоя версия — отдельный пост со ссылкой на оригинал. Код скачается к тебе на компьютер, а дальше его меняешь ты или ИИ по твоим задачам.</p><form id="fork-form" class="form" data-id="${escapeHtml(id)}"><label class="field-label" for="fork-title">Название версии</label><input id="fork-title" name="fork-title" class="field" maxlength="80" value="${escapeHtml(`${project.title} — моя версия`.slice(0, 80))}"><span class="field-label">Куда скачать код</span>${computerPickHtml()}<p class="fine">В ленте версия появится с первым обновлением. У оригинала будет видно, сколько у него версий, а его автор узнает о твоей.</p><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('branch')} Сделать версию</button></form></div>`, { kind: 'fork', id });
+  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('branch')}</span><h2 id="modal-title">Своя версия</h2><p class="hub-hint">«${ownText(project.title)}» — открытый проект @${escapeHtml(project.handle)}. Твоя версия — отдельный пост со ссылкой на оригинал. Код скачается к тебе на компьютер, а дальше его меняешь ты или ИИ по твоим задачам.</p><form id="fork-form" class="form" data-id="${escapeHtml(id)}"><label class="field-label" for="fork-title">Название версии</label><input id="fork-title" name="fork-title" class="field" maxlength="80" value="${escapeHtml(`${project.title} — моя версия`.slice(0, 80))}"><span class="field-label">Куда скачать код</span>${computerPickHtml()}<p class="fine">В ленте версия появится с первым обновлением. У оригинала будет видно, сколько у него версий, а его автор узнает о твоей.</p><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('branch')} Сделать версию</button></form></div>`, { kind: 'fork', id });
 }
 
 async function downloadForkCode(projectId, deviceId, status) {
@@ -14370,7 +14389,7 @@ async function submitFork(form) {
 function openForkCode(id) {
   const project = projectById(id);
   if (!project) return;
-  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('download')}</span><h2 id="modal-title">Скачать код</h2><p class="hub-hint">Агент dotop скачает открытый код в новую папку <code>~/prostim-projects</code> и свяжет её с «${escapeHtml(project.title)}». Ничего не запускается.</p><form id="fork-code-form" class="form" data-id="${escapeHtml(id)}"><span class="field-label">На какой компьютер</span>${computerPickHtml()}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('download')} Скачать</button></form></div>`, { kind: 'fork', id });
+  showDialog(`<div class="sheet-body fork-sheet"><span class="fork-mark">${icon('download')}</span><h2 id="modal-title">Скачать код</h2><p class="hub-hint">Агент dotop скачает открытый код в новую папку <code>~/prostim-projects</code> и свяжет её с «${ownText(project.title)}». Ничего не запускается.</p><form id="fork-code-form" class="form" data-id="${escapeHtml(id)}"><span class="field-label">На какой компьютер</span>${computerPickHtml()}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('download')} Скачать</button></form></div>`, { kind: 'fork', id });
 }
 
 async function submitForkCode(form) {
@@ -14434,7 +14453,7 @@ function openUpdateForm(id, draft = null) {
   const kinds = Object.entries(updateKinds).map(([key, item]) => `<label class="kind-pick" style="--kind:${item.color}"><input type="radio" name="kind" value="${key}" ${key === kind ? 'checked' : ''}><span>${icon(item.icon)}${item.label}</span></label>`).join('');
   updateCapsule = { url: uploadUrl(draft?.capsule) ? draft.capsule : '', uploading: false };
   const capsuleField = `<div class="capsule-field"><label class="toggle-row capsule-toggle"><input type="checkbox" name="capsule-on" ${updateCapsule.url ? 'checked' : ''}><span>${icon('image')}<b>Капсула</b><small>Своя картинка над обновлением, ${CAPSULE_WIDTH}×${CAPSULE_HEIGHT} — как в Steam</small></span><i class="toggle" aria-hidden="true"></i></label><div class="capsule-pick" ${updateCapsule.url ? '' : 'hidden'}>${capsuleBoxHtml()}<input type="file" class="capsule-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div></div>`;
-  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${escapeHtml(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление открывается своей страницей — как в Steam.</p>${capsuleField}<div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
+  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${ownText(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление открывается своей страницей — как в Steam.</p>${capsuleField}<div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
   renderPageEditor();
   const field = modal.querySelector('.capsule-field');
   field.querySelector('[name="capsule-on"]').addEventListener('change', event => {
@@ -14550,7 +14569,7 @@ function openPostMenu(id) {
     online && !mine && !(project.notes || []).some(note => note.mine) ? menuItem('note-add', 'pen', 'Добавить пометку', `data-id="${pid}"`) : '',
     online && !mine ? menuItem('report', 'flag', 'Пожаловаться', `data-kind="project" data-id="${pid}"`, true) + menuItem('block', 'ban', blockedList().includes(project.handle) ? `Разблокировать @${handle}` : `Заблокировать @${handle}`, `data-handle="${handle}"`, true) : ''
   ];
-  showDialog(`<div class="sheet-body menu-sheet"><div class="menu-head"><span class="menu-art">${scene(project, 0, 'still')}</span><span><b id="modal-title">${escapeHtml(project.title)}</b><small>@${handle}</small></span></div>${quick.length ? `<div class="menu-quick" style="--n:${quick.length}">${quick.join('')}</div>` : ''}<div class="menu-list">${menuGroups(groups)}</div></div>`, { kind: 'post-menu', id });
+  showDialog(`<div class="sheet-body menu-sheet"><div class="menu-head"><span class="menu-art">${scene(project, 0, 'still')}</span><span><b id="modal-title">${ownText(project.title)}</b><small>@${handle}</small></span></div>${quick.length ? `<div class="menu-quick" style="--n:${quick.length}">${quick.join('')}</div>` : ''}<div class="menu-list">${menuGroups(groups)}</div></div>`, { kind: 'post-menu', id });
 }
 
 function menuGroups(groups) {
@@ -14697,7 +14716,7 @@ function openNoteForm(id) {
   if (isMine(project.handle)) { toast('К своему посту пометку не пишут: расскажи об этом в посте или обновлении'); return; }
   if ((project.notes || []).some(note => note.mine)) { toast('У тебя уже есть пометка к этому посту'); openProject(id); return; }
   const kinds = noteKinds.map(([key, label, hint]) => `<label class="report-reason note-reason"><input type="radio" name="kind" value="${key}"><span><b>${label}</b><small>${hint}</small></span></label>`).join('');
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Добавить пометку</h2><p class="hub-hint">К посту «${escapeHtml(project.title)}». Её увидят все, когда пометку сочтут полезной читатели с разными взглядами. Кто её написал, не узнает никто.</p><form id="note-form" class="form" data-id="${escapeHtml(project.id)}"><div class="report-reasons">${kinds}</div><textarea class="field" name="text" rows="4" maxlength="500" placeholder="Что не так и откуда это известно. Спокойно и по фактам" aria-label="Текст пометки"></textarea><input class="field" name="source" maxlength="500" inputmode="url" placeholder="Ссылка на источник · необязательно" aria-label="Ссылка на источник" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon('send')} Отправить на проверку</button><p class="fine">Пост не удаляется. Если автор не указал ИИ, а читатели согласились с пометкой «Сделано с ИИ», у поста появится значок ИИ.</p></form></div>`, { kind: 'note-form', id });
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Добавить пометку</h2><p class="hub-hint">К посту «${ownText(project.title)}». Её увидят все, когда пометку сочтут полезной читатели с разными взглядами. Кто её написал, не узнает никто.</p><form id="note-form" class="form" data-id="${escapeHtml(project.id)}"><div class="report-reasons">${kinds}</div><textarea class="field" name="text" rows="4" maxlength="500" placeholder="Что не так и откуда это известно. Спокойно и по фактам" aria-label="Текст пометки"></textarea><input class="field" name="source" maxlength="500" inputmode="url" placeholder="Ссылка на источник · необязательно" aria-label="Ссылка на источник" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon('send')} Отправить на проверку</button><p class="fine">Пост не удаляется. Если автор не указал ИИ, а читатели согласились с пометкой «Сделано с ИИ», у поста появится значок ИИ.</p></form></div>`, { kind: 'note-form', id });
 }
 
 async function rateNote(projectId, noteId, value) {
@@ -14955,7 +14974,7 @@ function openPlayer(id) {
     online && !isMine(project.handle) ? `<button class="btn btn-ghost btn-sm" data-action="watch" data-id="${escapeHtml(id)}">${icon('bell')} ${watchingList().includes(id) ? 'Следишь' : 'Следить'}</button>` : '',
     `<button class="btn btn-ghost btn-sm" data-action="vote" data-id="${escapeHtml(id)}" aria-pressed="${state.votes.includes(id)}">${icon('up')} Поддержать</button>`
   ].join('');
-  showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${escapeHtml(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
+  showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${ownText(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
 }
 
 /* Demo reviews: stars, quick marks and a few words, right after playing */
@@ -14998,7 +15017,7 @@ function openReview(id, afterPlay = false) {
   let stars = before?.review?.stars || 0;
   const picked = new Set(before?.review?.tags || []);
   const chips = (list, group) => `<div class="review-tags ${group}">${list.map(([key, label]) => `<button type="button" class="${picked.has(key) ? 'on' : ''}" aria-pressed="${picked.has(key)}" data-tag="${key}">${label}</button>`).join('')}</div>`;
-  showDialog(`<div class="sheet-body review-sheet"><span class="review-orb">${icon('gamepad')}</span><h2 id="modal-title">${afterPlay ? 'Как тебе' : 'Оцени'} «${escapeHtml(project.title)}»?</h2><p class="hub-hint">Автор видит каждый отзыв и может сразу отдать его ИИ в работу. Учтут в обновлении — получишь ${sparkRules.fixed.amount} искр.</p><div class="review-stars" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(step => `<button type="button" role="radio" aria-checked="${step === stars}" aria-label="${step} из 5" data-star="${step}">${icon('star')}</button>`).join('')}</div><small class="review-word" aria-live="polite"></small><h4 class="review-head">Что понравилось</h4>${chips(reviewTags.good, 'good')}<h4 class="review-head">Что мешало</h4>${chips(reviewTags.bad, 'bad')}<textarea class="field" rows="3" maxlength="1200" placeholder="Где застрял, что добавить, что понравилось больше всего?" aria-label="Отзыв"></textarea><button class="btn btn-grad btn-block review-send" ${stars ? '' : 'disabled'}>${icon('send')} ${before ? 'Обновить отзыв' : 'Отправить отзыв'}</button><button class="text-link review-skip" data-action="close-modal">Не сейчас</button></div>`, { kind: 'review', id });
+  showDialog(`<div class="sheet-body review-sheet"><span class="review-orb">${icon('gamepad')}</span><h2 id="modal-title">${afterPlay ? 'Как тебе' : 'Оцени'} «${ownText(project.title)}»?</h2><p class="hub-hint">Автор видит каждый отзыв и может сразу отдать его ИИ в работу. Учтут в обновлении — получишь ${sparkRules.fixed.amount} искр.</p><div class="review-stars" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(step => `<button type="button" role="radio" aria-checked="${step === stars}" aria-label="${step} из 5" data-star="${step}">${icon('star')}</button>`).join('')}</div><small class="review-word" aria-live="polite"></small><h4 class="review-head">Что понравилось</h4>${chips(reviewTags.good, 'good')}<h4 class="review-head">Что мешало</h4>${chips(reviewTags.bad, 'bad')}<textarea class="field" rows="3" maxlength="1200" placeholder="Где застрял, что добавить, что понравилось больше всего?" aria-label="Отзыв"></textarea><button class="btn btn-grad btn-block review-send" ${stars ? '' : 'disabled'}>${icon('send')} ${before ? 'Обновить отзыв' : 'Отправить отзыв'}</button><button class="text-link review-skip" data-action="close-modal">Не сейчас</button></div>`, { kind: 'review', id });
   const sheet = modal.querySelector('.review-sheet');
   const words = ['', 'Совсем не зашло', 'Так себе', 'Нормально', 'Хорошо', 'Отлично!'];
   const paint = () => {
@@ -15142,7 +15161,7 @@ function commentHtml(project, comment, reply = false) {
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
     ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? '<small>учтено в обновлении</small>' : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${escapeHtml(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${helped}${actions}</div>${like}</div>`;
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${helped}${actions}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.
@@ -15774,8 +15793,8 @@ async function boot() {
   miniAuto(miniAutoTask);
   if (online) { connectEvents(); countVisit(); }
   registerWorker().then(() => checkPush());
-  if (online && remote?.account?.onboarding) openOnboarding();
-  else if (online && me) restorePublishDraft();
+  if (online && remote?.account?.onboarding) offerOnboarding();
+  if (online && me && !modal.open) restorePublishDraft();
   // Back from Google / Yandex / GitHub: show what went wrong, or greet, and tidy the address.
   const params = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search || '') : null;
   if (params?.has('auth_error')) toast(params.get('auth_error'));

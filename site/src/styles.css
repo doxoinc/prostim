@@ -8,7 +8,7 @@
   --line-strong: rgba(236, 244, 230, .15);
   --text: #f1f4ec;
   --muted: rgba(241, 244, 236, .66);
-  --dim: rgba(241, 244, 236, .42);
+  --dim: rgba(241, 244, 236, .55);
   --accent: #f2f1ee;
   --accent-ink: #0b0b0c;
   --blue: #9fcaff;
@@ -1486,8 +1486,8 @@ body.pulling #topbar .services, body.ptr-loading #topbar .services { opacity: .1
 .pf-hand { --page-font: Caveat, "Segoe Print", "Bradley Hand", cursive; --font-k: 1.32; }
 .pf-pixel { --page-font: "Press Start 2P", ui-monospace, monospace; --font-k: .62; }
 .themed { background: var(--page-bg); color: var(--page-ink); --text: var(--page-ink); }
-.themed.is-dark { --muted: rgba(244, 246, 239, .7); --dim: rgba(244, 246, 239, .46); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .18); --surface-2: rgba(255, 255, 255, .07); --surface-3: rgba(255, 255, 255, .12); }
-.themed.is-light { color-scheme: light; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .48); --line: rgba(20, 23, 20, .1); --line-strong: rgba(20, 23, 20, .18); --surface-2: rgba(20, 23, 20, .06); --surface-3: rgba(20, 23, 20, .1); }
+.themed.is-dark { --muted: rgba(244, 246, 239, .7); --dim: rgba(244, 246, 239, .55); --line: rgba(255, 255, 255, .1); --line-strong: rgba(255, 255, 255, .18); --surface-2: rgba(255, 255, 255, .07); --surface-3: rgba(255, 255, 255, .12); }
+.themed.is-light { color-scheme: light; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .62); --line: rgba(20, 23, 20, .1); --line-strong: rgba(20, 23, 20, .18); --surface-2: rgba(20, 23, 20, .06); --surface-3: rgba(20, 23, 20, .1); }
 .themed .btn-ghost:hover { background: var(--surface-3); filter: brightness(.96); }
 .store, .pe-canvas { --brand: var(--page-accent); --brand-ink: var(--page-accent-ink); --accent: var(--page-accent); --accent-ink: var(--page-accent-ink); }
 .pb { margin: 0; font-family: var(--page-font, inherit); font-size: calc(var(--base, 16px) * var(--k, 1) * var(--font-k, 1)); line-height: 1.5; overflow-wrap: anywhere; }
@@ -2727,13 +2727,13 @@ dialog[data-kind="player"] { width: min(1180px, calc(100% - 32px)); height: calc
 
 /* Themes: dark is the default look; light follows the same tokens. On a phone the feed stays a dark cinema
    (the media fills the screen, as in TikTok and Reels); on a computer it follows the chosen theme like every page. */
-:root[data-theme="light"] { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .46); --accent: #141714; --accent-ink: #fbfaf7; }
-@media (max-width: 760px) { :root[data-theme="light"] body[data-view="feed"] { color-scheme: dark; --bg: #0c0e0d; --surface: #151917; --surface-2: #1c211e; --surface-3: #262c28; --line: rgba(236, 244, 230, .08); --line-strong: rgba(236, 244, 230, .15); --text: #f1f4ec; --muted: rgba(241, 244, 236, .66); --dim: rgba(241, 244, 236, .42); --accent: #f2f1ee; --accent-ink: #0b0b0c; } }
-:root[data-theme="light"] body[data-view="feed"] dialog, :root[data-theme="light"] dialog.layer { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .46); --accent: #141714; --accent-ink: #fbfaf7; }
+:root[data-theme="light"] { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .62); --accent: #141714; --accent-ink: #fbfaf7; }
+@media (max-width: 760px) { :root[data-theme="light"] body[data-view="feed"] { color-scheme: dark; --bg: #0c0e0d; --surface: #151917; --surface-2: #1c211e; --surface-3: #262c28; --line: rgba(236, 244, 230, .08); --line-strong: rgba(236, 244, 230, .15); --text: #f1f4ec; --muted: rgba(241, 244, 236, .66); --dim: rgba(241, 244, 236, .55); --accent: #f2f1ee; --accent-ink: #0b0b0c; } }
+:root[data-theme="light"] body[data-view="feed"] dialog, :root[data-theme="light"] dialog.layer { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .62); --accent: #141714; --accent-ink: #fbfaf7; }
 @media (prefers-color-scheme: light) {
-  :root[data-theme="auto"] { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .46); --accent: #141714; --accent-ink: #fbfaf7; }
-  @media (max-width: 760px) { :root[data-theme="auto"] body[data-view="feed"] { color-scheme: dark; --bg: #0c0e0d; --surface: #151917; --surface-2: #1c211e; --surface-3: #262c28; --line: rgba(236, 244, 230, .08); --line-strong: rgba(236, 244, 230, .15); --text: #f1f4ec; --muted: rgba(241, 244, 236, .66); --dim: rgba(241, 244, 236, .42); --accent: #f2f1ee; --accent-ink: #0b0b0c; } }
-  :root[data-theme="auto"] body[data-view="feed"] dialog,   :root[data-theme="auto"] dialog.layer { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .46); --accent: #141714; --accent-ink: #fbfaf7; }
+  :root[data-theme="auto"] { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .62); --accent: #141714; --accent-ink: #fbfaf7; }
+  @media (max-width: 760px) { :root[data-theme="auto"] body[data-view="feed"] { color-scheme: dark; --bg: #0c0e0d; --surface: #151917; --surface-2: #1c211e; --surface-3: #262c28; --line: rgba(236, 244, 230, .08); --line-strong: rgba(236, 244, 230, .15); --text: #f1f4ec; --muted: rgba(241, 244, 236, .66); --dim: rgba(241, 244, 236, .55); --accent: #f2f1ee; --accent-ink: #0b0b0c; } }
+  :root[data-theme="auto"] body[data-view="feed"] dialog,   :root[data-theme="auto"] dialog.layer { color-scheme: light; --bg: #f6f5f2; --surface: #ffffff; --surface-2: #f0efeb; --surface-3: #e6e4de; --line: rgba(20, 23, 20, .08); --line-strong: rgba(20, 23, 20, .15); --text: #141714; --muted: rgba(20, 23, 20, .68); --dim: rgba(20, 23, 20, .62); --accent: #141714; --accent-ink: #fbfaf7; }
 }
 /* Light theme for the sections: Steam's night sky and the pale section colours get daylight versions, so text,
    switches and panels keep their contrast on a light page. Cards with their own art (the Steam banner) stay dark. */

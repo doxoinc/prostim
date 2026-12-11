@@ -1273,7 +1273,7 @@ test('grid tiles use the small cover copy, stay grey until a picture arrives, an
   assert.doesNotMatch(tiles, /<video|i-big\.jpg/);
   assert.match(tiles, /class="grid-tile " data-action="grid-open" data-id="t1"/, 'a tile with a picture starts grey');
   assert.match(tiles, /class="grid-tile loaded" data-action="grid-open" data-id="t3"/, 'a drawn cover needs no waiting');
-  assert.match(tiles, /<b>Видео без копии<\/b>/, 'the title is there before the picture');
+  assert.match(tiles, /<b><span translate="no">Видео без копии<\/span><\/b>/, 'the title is there before the picture, kept out of the translation');
   runInContext(`globalThis.fetched = [];
     globalThis.Image = class { set src(value) { fetched.push(value); } };
     remote.projects = Array.from({ length: 30 }, (_, index) => ({ id: 'q' + index, title: 'Q' + index, handle: 'a', media: [{ type: 'image', url: '/uploads/full' + index + '.jpg', ...(index % 2 ? { thumb: '/uploads/small' + index + '.jpg' } : {}) }] }));
@@ -1516,7 +1516,7 @@ test('the inbox has folders: personal chats, financing requests with their card,
   assert.match(funding, /Автор/);
   assert.doesNotMatch(funding, /Друг|Добро пожаловать/);
   const chat = runInContext(`renderInbox('author')`, app.context);
-  assert.match(chat, /<button class="bubble-deal" data-action="open-project" data-id="p1">.*Заявка на финансирование.*Инвестиции · \$1–10 тыс\. · «Ровер»/);
+  assert.match(chat, /<button class="bubble-deal" data-action="open-project" data-id="p1">.*Заявка на финансирование.*Инвестиции · \$1–10 тыс\. · «<span translate="no">Ровер<\/span>»/);
 });
 
 test('the feed draws only up to the post a tile opens and a few more, not everything the grid lined up', () => {
@@ -1528,7 +1528,7 @@ test('the feed draws only up to the post a tile opens and a few more, not everyt
   assert.equal(runInContext('feedDrawCount()', app.context), 32 + 1 + 8, 'up to the 7th r2 (entry 32) and eight after');
   runInContext('feedJump = null;', app.context);
   const tiles = runInContext("gridTilesHtml([{ id: 'r1' }])", app.context);
-  assert.match(tiles, /<span class="grid-meta"><b>R1<\/b><small>Игры<\/small><\/span>/, 'title and category in every tile');
+  assert.match(tiles, /<span class="grid-meta"><b><span translate="no">R1<\/span><\/b><small>Игры<\/small><\/span>/, 'title and category in every tile');
 });
 
 test('on a computer two buttons: vertical reels, and a grid button that steps 2 → 3 → 4 columns and over again', () => {
@@ -1737,4 +1737,19 @@ test('a switch moves its mark to the new pick: the pill slides as a copy, the un
 
   runInContext(`forgetBars('test')`, app.context);
   assert.equal(runInContext(`tabsSeen.has('test:seg:0')`, app.context), false, 'a new sheet starts from what it shows');
+});
+
+test('what people write stays out of the English translation, the sample posts do not, and counts read right', () => {
+  const app = createApp();
+  assert.equal(runInContext(`ownText('Игра 2')`, app.context), '<span translate="no">Игра 2</span>', 'a title someone wrote');
+  assert.equal(runInContext(`ownText('Лесной свет')`, app.context), 'Лесной свет', 'a sample post is the site\'s own line');
+  assert.equal(runInContext(`ownText('')`, app.context), '');
+  assert.match(runInContext(`blockHtml({ type: 'text', text: 'Мой текст' })`, app.context), /translate="no"/);
+  const day = 864e5;
+  assert.equal(runInContext(`timeAgo(Date.now() - ${day + 1000})`, app.context), 'вчера');
+  assert.equal(runInContext(`timeAgo(Date.now() - ${2 * day + 1000})`, app.context), '2 дня назад');
+  assert.equal(runInContext(`timeAgo(Date.now() - ${5 * day + 1000})`, app.context), '5 дней назад');
+  app.navigate('#/steam/discussions');
+  assert.match(app.elements.get('main').innerHTML, /\d+ (тема|темы|тем)</);
+  assert.doesNotMatch(app.elements.get('main').innerHTML, /\b[2-4] тем</);
 });

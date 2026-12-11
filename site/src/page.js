@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { escapeHtml, safeUrl } from './state.js';
+import { escapeHtml, isSiteText, safeUrl } from './state.js';
 
 // A post is a small store page: facts (stage, platforms, price, what the author is looking for),
 // store links and a page the author builds from blocks with their own colours and fonts.
@@ -341,8 +341,10 @@ export function blockStyle(block) {
 
 const uploadPath = value => /^\/uploads\/[\w.-]+$/.test(value || '') ? value : '';
 
+// The author's own words on the page are kept out of the English translation (translate="no").
 export function blockHtml(block) {
-  const attrs = `class="${blockClass(block)}"${blockStyle(block)}`;
+  const own = isSiteText(block.text ?? block.items?.[0]) ? '' : ' translate="no"';
+  const attrs = `class="${blockClass(block)}"${blockStyle(block)}${own}`;
   if (block.type === 'heading') return `<h3 ${attrs}>${richText(block.text)}</h3>`;
   if (block.type === 'text') return `<p ${attrs}>${richText(block.text)}</p>`;
   if (block.type === 'list') return `<ul ${attrs}>${block.items.map(item => `<li>${richText(item)}</li>`).join('')}</ul>`;
@@ -353,12 +355,12 @@ export function blockHtml(block) {
     const ratio = block.type === 'image' && imageRatios[block.ratio] && block.ratio ? block.ratio : '';
     const shape = ratio ? ` style="aspect-ratio:${ratio.replace(':', ' / ')};object-fit:cover;${focusStyle(block.focus)}"` : '';
     const media = block.type === 'video' ? `<video src="${url}#t=0.1" controls playsinline preload="metadata"></video>` : `<img src="${url}" alt="${escapeHtml(block.caption || '')}" loading="lazy"${shape}>`;
-    return `<figure class="pb pb-media${ratio ? ' shaped' : ''}">${media}${block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : ''}</figure>`;
+    return `<figure class="pb pb-media${ratio ? ' shaped' : ''}">${media}${block.caption ? `<figcaption${isSiteText(block.caption) ? '' : ' translate="no"'}>${escapeHtml(block.caption)}</figcaption>` : ''}</figure>`;
   }
   if (block.type === 'button') {
     const link = linkKind(block.url);
     if (!link) return '';
-    return `<a class="pb pb-button" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer nofollow ugc">${icon(link.icon)}<span>${escapeHtml(block.label || link.label)}</span>${icon('external')}</a>`;
+    return `<a class="pb pb-button" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer nofollow ugc">${icon(link.icon)}<span${block.label && !isSiteText(block.label) ? ' translate="no"' : ''}>${escapeHtml(block.label || link.label)}</span>${icon('external')}</a>`;
   }
   if (block.type === 'divider') return '<hr class="pb pb-divider">';
   return '';
