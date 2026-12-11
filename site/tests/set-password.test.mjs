@@ -38,7 +38,7 @@ test('a new account with its e-mail confirmed, then a new password; taken handle
 
 test('the site lets the new account in by handle and by e-mail', async () => {
   const data = path.join(dir, 'site');
-  const port = 6000 + Math.floor(Math.random() * 90); // apart from models and triage (5880–5959)
+  const port = 6200 + Math.floor(Math.random() * 40); // apart from every other suite (codex 5980–6019, linux 6050–6089)
   const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: data, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', ADMIN_HANDLES: 'warcudagames' };
   const start = async () => {
     const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env, stdio: ['ignore', 'ignore', 'inherit'] });

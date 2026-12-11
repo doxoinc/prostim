@@ -12,7 +12,7 @@ import { cryptoPayWebhookOk, nowPaymentsWebhookOk, starsFor } from '../server/pa
 
 // The four providers against stand-ins: a payment counts only when the provider confirms it.
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = 5300 + Math.floor(Math.random() * 300);
+const port = 6300 + Math.floor(Math.random() * 100); // apart from github (5300–5599)
 const base = `http://127.0.0.1:${port}`;
 let server;
 let mock;

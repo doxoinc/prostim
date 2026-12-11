@@ -106,7 +106,7 @@ test('refused: other hosts, other ports, UDP, a host with no public address', as
 
 test('the server opens the network only with the person\'s key from /api/linux, under /api/', async () => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'dotop-wisp-'));
-  const port = 6010 + Math.floor(Math.random() * 40);
+  const port = 6250 + Math.floor(Math.random() * 40); // apart from codex (5980–6019) and set-password (6200–6239)
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', BOX_RUNNER: '', LINUX_WARM: '0', LINUX_NET_PING_MS: '300' }, stdio: 'ignore' });
   const upgrade = (target, headers = {}) => [`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), '', ''].join('\r\n');
