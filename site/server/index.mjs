@@ -27,7 +27,7 @@ import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
 import { vapidKeys } from './push.mjs';
-import { createVisits, isBotAgent } from './visits.mjs';
+import { createVisits, isBotAgent, visitPeriod } from './visits.mjs';
 import { cleanSource, createAnalytics, statPeriod, viewerPlace } from './analytics.mjs';
 import { VIDEO_UPLOAD_LIMIT, allowedVideoQuality } from '../src/compress.js';
 import { createVideoWorker, probeVideoFile, videoWork } from './video.mjs';
@@ -1814,7 +1814,7 @@ function adminChecks() {
     .slice(0, 60);
 }
 
-function adminView(request) {
+function adminView(request, period = '7d') {
   const now = Date.now();
   const origin = siteOrigin(request);
   const people = Object.values(D.users).filter(user => !user.demo && !user.official);
@@ -1880,7 +1880,7 @@ function adminView(request) {
       ...admin.admins.map(id => personCard(D.users[id])).filter(Boolean).map(person => ({ ...person, locked: false }))
     ],
     log: admin.log.slice(0, 30),
-    visits: visits.view(),
+    visits: visitsView(period),
     publisher: publisherDesk()
   };
 }
@@ -1969,8 +1969,19 @@ on('POST', '/api/admin/offers/:id', async ({ request, user, params, body }) => {
   return adminView(request);
 });
 
+// Visitors over one period for the admin page, with the accounts made in it and how many people (not admins)
+// have the site open now while signed in.
+function visitsView(period) {
+  const signups = (from, to) => Object.values(D.users).filter(user => !user.demo && !user.official && user.createdAt >= from && user.createdAt < to).length;
+  const online = [...browserStreams.keys()].filter(id => D.users[id] && !admin.isAdmin(D.users[id])).length;
+  return visits.view(visitPeriod(period), { signups, online });
+}
+
 // The admin's own time zone sets where the days of the visitor counts begin.
-on('GET', '/api/admin', async ({ request, user, query }) => { needAdmin(user); visits.setZone(query.get('zone')); return adminView(request); });
+on('GET', '/api/admin', async ({ request, user, query }) => { needAdmin(user); visits.setZone(query.get('zone')); return adminView(request, query.get('visits')); });
+
+// Only the visitors, for another period (today, yesterday, 24h, 7d, 30d, 90d).
+on('GET', '/api/admin/visits', async ({ user, query }) => { needAdmin(user); visits.setZone(query.get('zone')); return { visits: visitsView(query.get('period')) }; });
 
 // One note per page load once a person has done something on the page; the answer is the same whether it counted
 // or not, so a bot learns nothing from it.
@@ -1979,7 +1990,8 @@ on('POST', '/api/visit', async ({ request, user, body }) => {
     ip: clientIp(request), agent: request.headers['user-agent'], languages: request.headers['accept-language'],
     site: request.headers['sec-fetch-site'], origin: request.headers.origin,
     hosts: [request.headers.host, request.headers['x-forwarded-host'], process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).host : ''].filter(Boolean),
-    admin: Boolean(user && admin.isAdmin(user)), signedIn: Boolean(user)
+    admin: Boolean(user && admin.isAdmin(user)), signedIn: Boolean(user),
+    ...viewerPlace(request.headers, countryOf(clientIp(request)))
   }, body);
   return { ok: true };
 });
