@@ -13102,7 +13102,7 @@ async function openInviteSheet() {
 /* «Админка» (#/admin): payment keys and switches, features, bonus codes, invitations, admins. Only for admins;
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
-const adminState = { data: null, loading: false, error: '', checks: {}, at: 0 };
+const adminState = { data: null, loading: false, error: '', checks: {}, at: 0, visitPeriod: '7d', visitMetric: 'people', visitsLoading: false };
 const adminTabs = [['', 'Обзор', 'grid'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
@@ -13184,7 +13184,7 @@ async function loadAdmin() {
   try {
     // The admin's time zone: the visitor counts start their days at this admin's midnight.
     const zone = Intl.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
-    adminState.data = await apiCall('GET', `/api/admin${zone ? `?zone=${encodeURIComponent(zone)}` : ''}`);
+    adminState.data = await apiCall('GET', `/api/admin?visits=${encodeURIComponent(adminState.visitPeriod)}${zone ? `&zone=${encodeURIComponent(zone)}` : ''}`);
     adminState.error = '';
   } catch (error) {
     adminState.error = error.message;
@@ -13204,7 +13204,11 @@ function rerenderAdmin() {
 async function adminCall(method, path, body, okText = 'Сохранено') {
   try {
     const result = await apiCall(method, path, body);
-    if (result.overview) adminState.data = result;
+    if (result.overview) {
+      // Changes answer with the visitors of the default period; the one the admin picked stays.
+      if (result.visits?.period !== adminState.visitPeriod && adminState.data?.visits) result.visits = adminState.data.visits;
+      adminState.data = result;
+    }
     if (result.check) adminState.checks[result.check.method] = result.check;
     if (okText) toast(okText);
     rerenderAdmin();
@@ -13272,23 +13276,121 @@ function adminOverviewHtml(data) {
   return `${banner}${adminVisitsHtml(data.visits)}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div>${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
 }
 
-// People who came to the site, without bots: today, 7 and 30 days (each person once), a bar a day for 30 days.
+/* «Посетители» on the admin page: people who came to the site, without bots, over a period the admin picks — today,
+   yesterday, the last 24 hours (a bar an hour) or 7, 30, 90 days (a bar a day) — against the period before it,
+   with where they are, where they came from, what they came on and where they landed. Built from the same parts
+   as a post's statistics (st-*). The server counts it all (server/visits.mjs). */
+
+const visitPeriods = [['today', 'Сегодня'], ['yesterday', 'Вчера'], ['24h', '24 часа'], ['7d', '7 дней'], ['30d', '30 дней'], ['90d', '90 дней']];
+const visitMetrics = [['people', 'Люди'], ['views', 'Просмотры страниц'], ['fresh', 'Новые'], ['signed', 'Вошли в аккаунт'], ['bots', 'Боты']];
+const visitSourceNames = { direct: 'Прямые заходы', search: 'Поисковики', social: 'Соцсети и мессенджеры', link: 'Другие сайты', campaign: 'Метки utm' };
+const visitBrowserNames = { chrome: 'Chrome', safari: 'Safari', yandex: 'Яндекс Браузер', edge: 'Edge', firefox: 'Firefox', opera: 'Opera', samsung: 'Samsung Internet', inapp: 'Браузер внутри приложения', other: 'Другое' };
+const visitSystemNames = { ios: 'iOS', android: 'Android', windows: 'Windows', macos: 'macOS', linux: 'Linux', chromeos: 'ChromeOS', other: 'Другое' };
+const visitPageNames = { feed: 'Лента', project: 'Пост', u: 'Профиль автора', me: 'Свой профиль', ai: 'ИИ-мир', steam: 'Steam', search: 'Обзор и поиск', inbox: 'Сообщения', activity: 'Уведомления', settings: 'Настройки', help: 'Справка', plus: 'Плюс', sparks: 'Искры', admin: 'Админка', other: 'Другое', '~': 'Остальные' };
+
+function languageName(code) {
+  if (!code) return 'Не определён';
+  try { return new Intl.DisplayNames([uiLocale()], { type: 'language' }).of(code) || code; } catch { return code; }
+}
+
+async function loadVisits(period) {
+  adminState.visitPeriod = period;
+  adminState.visitsLoading = true;
+  rerenderAdmin();
+  try {
+    const zone = Intl.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
+    const result = await apiCall('GET', `/api/admin/visits?period=${encodeURIComponent(period)}${zone ? `&zone=${encodeURIComponent(zone)}` : ''}`);
+    if (adminState.data && adminState.visitPeriod === period) adminState.data.visits = result.visits;
+  } catch (error) {
+    toast(error.message);
+  }
+  adminState.visitsLoading = false;
+  rerenderAdmin();
+}
+
+// A tile with the change against the period before; people over several days have nothing to compare with.
+function visitTile(iconName, label, value, before, format = statCount, hint = '') {
+  return `<div class="st-tile">${icon(iconName)}<small>${label}</small><b>${format(value)}</b>${before === null || before === undefined ? (hint ? `<em class="st-delta">${escapeHtml(hint)}</em>` : '') : statDelta(value, before)}</div>`;
+}
+
+function visitBarsHtml(visits, metric, label) {
+  const id = `c${statChartId += 1}`;
+  const series = visits.series;
+  const hourly = visits.unit === 'hour';
+  const values = series.map(item => Number(item[metric]) || 0);
+  const top = Math.max(1, ...values);
+  const sum = values.reduce((total, value) => total + value, 0);
+  const clock = hour => `${String(hour).padStart(2, '0')}:00`;
+  const when = item => (hourly ? `${visits.period === '24h' ? `${shortDate(item.at)}, ` : ''}${clock(item.hour)}–${clock((item.hour + 1) % 24)}` : statDay(item.day));
+  const whole = metric === 'people' ? visits.total.people : sum;
+  const period = visitPeriods.find(([key]) => key === visits.period)?.[1].toLowerCase() || '';
+  statCharts.set(id, { rest: [statCount(whole), `${label} · ${period}`], points: series.map((item, index) => [item.future ? '—' : statCount(values[index]), `${when(item)} · ${label}`]) });
+  const bars = values.map((value, index) => `<span class="st-bar ${value ? '' : 'none'}" data-i="${index}" style="--h:${value ? Math.max(4, Math.round(value / top * 100)) : 0}%"><i></i></span>`).join('');
+  const first = series[0];
+  const last = series.at(-1);
+  const axis = hourly ? [clock(first.hour), clock(series[Math.floor(series.length / 2)].hour), visits.period === 'yesterday' ? '24:00' : visits.period === 'today' ? '24:00' : 'сейчас'] : [statDay(first.day), statDay(last.day)];
+  return `${statHeadHtml(id)}<div class="st-plot st-bars ${series.length > 40 ? 'dense' : ''}" data-chart="${id}" style="--n:${series.length}" role="img" aria-label="${escapeHtml(`${label}: ${statCount(whole)}`)}"><i class="st-top" aria-hidden="true">${statCount(sum ? top : 0)}</i>${bars}</div><div class="st-axis">${axis.map(text => `<span>${escapeHtml(text)}</span>`).join('')}</div>`;
+}
+
+// A list with a bar for each line: countries, the sites that linked here.
+function visitRankHtml(items, name, limit = 15) {
+  const all = items.reduce((sum, item) => sum + item.count, 0);
+  if (!all) return '<p class="st-none">Появится с первыми посетителями</p>';
+  const top = Math.max(1, ...items.map(item => item.count));
+  const shown = items.slice(0, limit).map(item => `<li><span>${name(item.key)}</span><b>${statCount(item.count)}</b><small>${statPercent(item.count / all * 100)}</small><i class="st-post-bar" style="--w:${Math.round(item.count / top * 100)}%"></i></li>`).join('');
+  const rest = items.length > limit ? `<p class="st-note">И ещё ${items.length - limit}</p>` : '';
+  return `<ul class="vis-rank">${shown}</ul>${rest}`;
+}
+
 function adminVisitsHtml(visits) {
-  if (!visits) return '';
-  const people = count => `${count} ${plural(count, 'человек', 'человека', 'человек')}`;
-  const views = count => `${count} ${plural(count, 'заход', 'захода', 'заходов')}`;
-  const today = visits.today;
+  if (!visits?.total) return '';
+  const period = adminState.visitPeriod || visits.period;
+  const total = visits.total;
+  const prev = visits.prev;
+  const back = Math.max(0, total.visits - total.fresh);
+  const perVisit = data => (data.visits ? data.views / data.visits : 0);
+  const decimal = value => (Math.round(value * 10) / 10).toLocaleString(uiLocale());
+  const tabs = `<div class="st-periods vis-periods" role="tablist" aria-label="Период">${visitPeriods.map(([key, label]) => `<button role="tab" aria-selected="${key === period}" class="${key === period ? 'on' : ''}" data-action="admin-visits-period" data-period="${key}">${label}</button>`).join('')}</div>`;
   const tiles = [
-    ['eye', 'Сегодня', today.people, `${views(today.views)} · новых ${today.fresh}`],
-    ['users', 'За 7 дней', visits.week, ''],
-    ['grid', 'За 30 дней', visits.month, ''],
-    ['ban', 'Отсеяно ботов', visits.bots, 'за 30 дней']
-  ];
-  const top = Math.max(1, ...visits.days.map(day => day.people));
-  const dayTime = key => new Date(`${key}T12:00:00`).getTime();
-  const bars = visits.days.map(day => `<span class="${day.people ? '' : 'none'}" style="--h:${day.people ? Math.max(4, Math.round(day.people / top * 100)) : 0}%" title="${escapeHtml(`${shortDate(dayTime(day.day))} · ${people(day.people)} · ${views(day.views)}${day.bots ? ` · ботов ${day.bots}` : ''}`)}"><i></i></span>`).join('');
-  const why = visits.why.map(item => `<div class="adm-line"><span>${escapeHtml(item.label)}</span><b>${item.count}</b></div>`).join('');
-  return `<section class="adm-card adm-visits"><div class="adm-card-head"><h2>Посетители</h2>${today.signed ? `<small>сегодня вошли в аккаунт: ${today.signed}</small>` : ''}</div><div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div><div class="vis-chart" role="img" aria-label="Люди по дням за 30 дней">${bars}</div><div class="vis-axis"><span>${shortDate(dayTime(visits.days[0].day))}</span><span>сегодня</span></div>${why ? `<details class="adm-guide"><summary>${icon('ban')} Кого не посчитали</summary>${why}</details>` : ''}<p class="fine">Считаем людей, а не загрузки страниц: один браузер — один человек в день. Заход засчитывается, когда на странице что-то сделали (тап, клавиша, прокрутка колесом) или пробыли на ней 10 секунд. Поисковые роботы, превью ссылок, скрипты и браузеры под управлением программ не считаются, свои заходы админов — тоже.</p></section>`;
+    visitTile('users', 'Люди', total.people, prev.people, statCount, 'каждый один раз'),
+    visitTile('eye', 'Заходы', total.visits, prev.visits),
+    visitTile('sparkle', 'Новые', total.fresh, prev.fresh),
+    visitTile('refresh', 'Вернулись', back, Math.max(0, prev.visits - prev.fresh)),
+    visitTile('doc', 'Просмотры страниц', total.views, prev.views),
+    `<div class="st-tile">${icon('rows')}<small>Страниц за заход</small><b>${decimal(perVisit(total))}</b>${statDelta(perVisit(total), perVisit(prev))}</div>`,
+    visitTile('key', 'Вошли в аккаунт', total.signed, prev.signed),
+    visitTile('user', 'Регистрации', total.signups, prev.signups, statCount, total.fresh ? `${statPercent(statShare(total.signups, total.fresh))} от новых` : ''),
+    visitTile('ban', 'Отсеяно ботов', total.bots, prev.bots)
+  ].join('');
+  const metric = visitMetrics.some(([key]) => key === adminState.visitMetric) ? adminState.visitMetric : 'people';
+  const label = visitMetrics.find(([key]) => key === metric)[1];
+  const chips = visitMetrics.map(([key, name]) => `<button class="${key === metric ? 'on' : ''}" aria-pressed="${key === metric}" data-action="admin-visits-metric" data-metric="${key}">${name}</button>`).join('');
+  const slot = list => list.map((item, index) => ({ ...item, slot: index + 1 }));
+  const rings1 = [
+    statRingHtml('Новые и вернувшиеся', [{ key: 'new', name: 'Новые', count: total.fresh, slot: 1 }, { key: 'back', name: 'Вернулись', count: back, slot: 2 }], [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')]),
+    statRingHtml('Страны', slot(visits.regions.map(item => ({ key: item.key, name: `${regionFlag(item.key)} ${regionName(item.key)}`, count: item.count }))), [String(visits.regions.filter(item => item.key).length), plural(visits.regions.filter(item => item.key).length, 'страна', 'страны', 'стран')]),
+    statRingHtml('Откуда пришли', slot(visits.sources.map(item => ({ key: item.key, name: visitSourceNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')]),
+    statRingHtml('Устройства', slot(visits.devices.map(item => ({ key: item.key, name: statDeviceNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')])
+  ].join('');
+  const rings2 = [
+    statRingHtml('Браузеры', slot(visits.browsers.map(item => ({ key: item.key, name: visitBrowserNames[item.key] || item.key, count: item.count }))), [String(visits.browsers.length), '']),
+    statRingHtml('Системы', slot(visits.systems.map(item => ({ key: item.key, name: visitSystemNames[item.key] || item.key, count: item.count }))), [String(visits.systems.length), '']),
+    statRingHtml('Языки браузера', slot(visits.languages.map(item => ({ key: item.key, name: languageName(item.key), count: item.count }))), [String(visits.languages.filter(item => item.key).length), '']),
+    statRingHtml('Куда пришли', slot(visits.pages.map(item => ({ key: item.key, name: visitPageNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')])
+  ].join('');
+  const siteName = key => (key.startsWith('utm:') ? `${icon('tag')} ${escapeHtml(key.slice(4))}` : key === '~' ? 'Остальные' : `${icon('link')} ${escapeHtml(key)}`);
+  const why = visits.why.map(item => `<div class="adm-line"><span>${escapeHtml(item.label)}</span><b>${statCount(item.count)}</b></div>`).join('');
+  const online = visits.online ? `<small>${icon('eye')} сейчас открыт у ${visits.online} ${plural(visits.online, 'человека', 'человек', 'человек')} с аккаунтом</small>` : '';
+  return `<section class="adm-card adm-visits"><div class="adm-card-head"><h2>Посетители</h2>${online}</div>${tabs}<div class="st-page ${adminState.visitsLoading ? 'vis-wait' : ''}">`
+    + `<div class="st-tiles vis-tiles">${tiles}</div>`
+    + `<section class="st-card"><div class="st-metrics">${chips}</div>${visitBarsHtml(visits, metric, label)}</section>`
+    + `<section class="st-card"><h3>Кто приходил</h3><div class="st-rings">${rings1}</div></section>`
+    + `<div class="st-pair"><section class="st-card"><h3>Страны</h3>${visitRankHtml(visits.regions, key => `${regionFlag(key)} ${escapeHtml(regionName(key))}`)}</section><section class="st-card"><h3>Сайты и метки</h3>${visitRankHtml(visits.sites.filter(item => item.key), siteName)}<p class="st-note">Сайты, с которых перешли по ссылке, и метки utm_source из адреса</p></section></div>`
+    + `<section class="st-card"><h3>Чем и куда</h3><div class="st-rings">${rings2}</div></section>`
+    + (visits.unit === 'day' ? statHoursHtml(visits.hours, 'Когда заходят', 'Чаще всего заходят здесь') : '')
+    + (why ? `<details class="adm-guide"><summary>${icon('ban')} Кого не посчитали · ${statCount(total.bots)}</summary>${why}</details>` : '')
+    + `<p class="st-note">Считаем людей, а не загрузки страниц: один браузер — один человек, «заход» — первый раз за день. Заход засчитывается, когда на странице что-то сделали (тап, клавиша, прокрутка колесом) или пробыли на ней 10 секунд. Поисковые роботы, превью ссылок, скрипты и браузеры под управлением программ не считаются, свои заходы админов — тоже. Страна — по данным CloudFront, дни и часы — по часовому поясу этого устройства. Страны, источники, устройства и браузеры собираются с этого обновления, а люди и заходы есть и за прежние дни.</p>`
+    + `</div></section>`;
 }
 
 function adminPayHtml(data) {
@@ -13414,6 +13516,8 @@ function adminSwitch(changed) {
 
 async function adminAction(action, target) {
   if (action === 'admin-reload') { adminState.data = null; rerenderAdmin(); }
+  else if (action === 'admin-visits-period') loadVisits(target.dataset.period || '7d');
+  else if (action === 'admin-visits-metric') { adminState.visitMetric = target.dataset.metric || 'people'; rerenderAdmin(); }
   else if (action === 'admin-preset') { const field = target.closest('form')?.elements?.amount; if (field) { field.value = target.dataset.amount; field.focus?.(); } }
   else if (action === 'admin-desk-filter') { adminState.deskFilter = target.dataset.id; rerenderAdmin(); }
   else if (action === 'admin-check') {
@@ -14209,7 +14313,7 @@ function statAudienceHtml(stats, total) {
 }
 
 // When viewers come, by the hour of this device's clock.
-function statHoursHtml(hours) {
+function statHoursHtml(hours, title = 'Когда смотрят', peakText = 'Чаще всего зрители здесь') {
   const shift = Math.round(-new Date().getTimezoneOffset() / 60);
   const local = Array.from({ length: 24 }, (_, hour) => Number(hours[((hour - shift) % 24 + 24) % 24]) || 0);
   const sum = local.reduce((total, value) => total + value, 0);
@@ -14218,9 +14322,9 @@ function statHoursHtml(hours) {
   const span = hour => `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
   const id = `c${statChartId += 1}`;
   const top = Math.max(1, ...local);
-  statCharts.set(id, { rest: [span(peak), 'Чаще всего зрители здесь'], points: local.map((value, hour) => [statCount(value), `Заходы в ${span(hour)}`]) });
+  statCharts.set(id, { rest: [span(peak), peakText], points: local.map((value, hour) => [statCount(value), `Заходы в ${span(hour)}`]) });
   const bars = local.map((value, hour) => `<span class="st-bar ${value ? '' : 'none'} ${hour === peak ? 'peak' : ''}" data-i="${hour}" style="--h:${value ? Math.max(4, Math.round(value / top * 100)) : 0}%"><i></i></span>`).join('');
-  return `<section class="st-card"><h3>Когда смотрят</h3>${statHeadHtml(id)}<div class="st-plot st-bars hours" data-chart="${id}" style="--n:24" role="img" aria-label="Чаще всего зрители здесь: ${span(peak)}">${bars}</div><div class="st-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><p class="st-note">По времени этого устройства</p></section>`;
+  return `<section class="st-card"><h3>${title}</h3>${statHeadHtml(id)}<div class="st-plot st-bars hours" data-chart="${id}" style="--n:24" role="img" aria-label="${escapeHtml(`${peakText}: ${span(peak)}`)}">${bars}</div><div class="st-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><p class="st-note">По времени этого устройства</p></section>`;
 }
 
 function statChartCardHtml(kind, series, metrics) {
@@ -15954,6 +16058,17 @@ async function boot() {
    tap, key, wheel or mouse move and 1.5 s with the page in front, or 10 s in front. A crawler that never runs this,
    a page that is never looked at, a browser driven by a program (navigator.webdriver) send nothing; the server
    checks the rest (server/visits.mjs). The id is random and stays in this browser. */
+// Where this load came from, read before the page tidies its address: the site that linked here (its host
+// only), a utm_source tag and the section it opened on.
+const visitLanding = (() => {
+  if (typeof location === 'undefined') return {};
+  let ref = '';
+  try { ref = document.referrer ? new URL(document.referrer).host : ''; } catch {}
+  let utm = '';
+  try { utm = new URLSearchParams(location.search).get('utm_source') || ''; } catch {}
+  return { ref, utm: utm.slice(0, 40), entry: location.hash ? route().section : 'feed' };
+})();
+
 function visitorId() {
   try {
     let id = localStorage.getItem('dotop-visitor') || '';
@@ -15982,7 +16097,7 @@ function countVisit() {
     stop();
     fetch('/api/visit', {
       method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, moved, shown: Math.round(time), webdriver: Boolean(navigator.webdriver), langs: navigator.languages?.length || (navigator.language ? 1 : 0), screen: [screen.width, screen.height] })
+      body: JSON.stringify({ id, moved, shown: Math.round(time), webdriver: Boolean(navigator.webdriver), langs: navigator.languages?.length || (navigator.language ? 1 : 0), screen: [screen.width, screen.height], ...visitLanding })
     }).catch(() => {});
   }, 500);
   events.forEach(name => addEventListener(name, act, { capture: true, passive: true }));

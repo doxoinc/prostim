@@ -1862,3 +1862,33 @@ test('closing what is on top of a post takes away that layer only, in the same s
   assert.equal(app.context.location.hash, '#/feed');
   assert.deepEqual([opened, closed], [2, 2]);
 });
+
+test('the admin page draws its visitors for every period, hour by hour and day by day', async () => {
+  const { createVisits } = await import('../server/visits.mjs');
+  const D = {};
+  let time = Date.UTC(2026, 11, 5, 10);
+  const visits = createVisits({ D, save: () => {}, now: () => time });
+  const agent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const page = ip => ({ ip, agent, languages: 'ru-RU', site: 'same-origin', origin: 'https://dotop.app', hosts: ['dotop.app'], country: 'MD', device: 'phone' });
+  const proof = (id, extra = {}) => ({ id: `visitor-${String(id).padStart(12, '0')}`, moved: true, shown: 2000, langs: 1, screen: [393, 852], ...extra });
+  visits.hit(page('203.0.113.1'), proof(1, { ref: 'www.google.com', entry: 'project' }));
+  visits.hit(page('203.0.113.2'), proof(2, { utm: 'tiktok' }));
+  visits.hit({ ...page('203.0.113.3'), agent: 'curl/8.4.0' }, proof(3));
+  time += 864e5;
+  visits.hit(page('203.0.113.1'), proof(1, { ref: 't.me' }));
+  const app = createApp();
+  for (const period of ['today', 'yesterday', '24h', '7d', '30d', '90d']) {
+    app.context.visitData = visits.view(period, { signups: () => 1, online: 2 });
+    const html = runInContext(`adminState.visitPeriod = ${JSON.stringify(period)}; adminVisitsHtml(visitData)`, app.context);
+    assert.match(html, /Посетители/, period);
+    assert.match(html, /aria-selected="true"[^>]*data-period="[^"]+"/, period);
+    assert.match(html, /Молдова|Moldova/, period);
+    assert.match(html, /Отсеяно ботов/, period);
+    assert.doesNotMatch(html, /undefined|NaN/, period);
+  }
+  app.context.visitData = visits.view('7d');
+  const week = runInContext("adminState.visitPeriod = '7d'; adminVisitsHtml(visitData)", app.context);
+  assert.match(week, /google\.com/);
+  assert.match(week, /tiktok/);
+  assert.match(week, /Когда заходят/);
+});

@@ -424,10 +424,20 @@ test('the admin page counts visitors who did something on the page, not admins, 
   assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
   assert.equal(await visit(browser, proof('visitor-aaaaaaaaaaaa')), 200);
   assert.equal(await visit({ ...browser, 'User-Agent': 'curl/8.4.0' }, proof('visitor-bbbbbbbbbbbb')), 200);
+  // The country comes from CloudFront; where they came from and where they landed, from the page.
+  assert.equal(await visit({ ...browser, 'CloudFront-Viewer-Country': 'MD', 'CloudFront-Is-Mobile-Viewer': 'true' }, { ...proof('visitor-cccccccccccc'), ref: 't.me', entry: 'ai' }), 200);
   const page = await boss('GET', `/api/admin?zone=${encodeURIComponent('Europe/Kyiv')}`);
   assert.equal(page.body.visits.zone, 'Europe/Kyiv');
-  assert.deepEqual([page.body.visits.today.people, page.body.visits.today.views, page.body.visits.bots], [1, 2, 1]);
-  assert.equal(page.body.visits.days.length, 30);
+  assert.equal(page.body.visits.period, '7d');
+  assert.equal(page.body.visits.series.length, 7);
+  const today = (await boss('GET', `/api/admin/visits?period=today&zone=${encodeURIComponent('Europe/Kyiv')}`)).body.visits;
+  assert.deepEqual([today.period, today.total.people, today.total.views, today.total.bots], ['today', 2, 3, 1]);
+  assert.deepEqual(today.regions.find(item => item.key === 'MD')?.count, 1);
+  assert.deepEqual(today.sources.map(item => [item.key, item.count]).sort(), [['direct', 1], ['social', 1]]);
+  assert.deepEqual(today.devices.map(item => item.key).sort(), ['phone']);
+  assert.ok(today.total.signups >= 0 && today.series.length >= 23);
+  assert.equal((await boss('GET', '/api/admin?visits=30d')).body.visits.series.length, 30);
+  assert.equal((await other('GET', '/api/admin/visits?period=today')).status, 403);
 });
 
 test('sign-in keys typed on the page bring the button to the site, are kept sealed and can be taken back', async () => {
