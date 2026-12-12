@@ -13309,8 +13309,10 @@ async function loadVisits(period) {
 }
 
 // A tile with the change against the period before; people over several days have nothing to compare with.
+// One cell of the visitors' summary: the label with a small icon, then the number with its change beside it.
 function visitTile(iconName, label, value, before, format = statCount, hint = '') {
-  return `<div class="st-tile">${icon(iconName)}<small>${label}</small><b>${format(value)}</b>${before === null || before === undefined ? (hint ? `<em class="st-delta">${escapeHtml(hint)}</em>` : '') : statDelta(value, before)}</div>`;
+  const change = before === null || before === undefined ? (hint ? `<em class="st-delta">${escapeHtml(hint)}</em>` : '') : statDelta(value, before);
+  return `<div class="vis-stat"><small>${icon(iconName)}<span>${label}</span></small><p><b>${format(value)}</b>${change}</p></div>`;
 }
 
 function visitBarsHtml(visits, metric, label) {
@@ -13357,7 +13359,7 @@ function adminVisitsHtml(visits) {
     visitTile('sparkle', 'Новые', total.fresh, prev.fresh),
     visitTile('refresh', 'Вернулись', back, Math.max(0, prev.visits - prev.fresh)),
     visitTile('doc', 'Просмотры страниц', total.views, prev.views),
-    `<div class="st-tile">${icon('rows')}<small>Страниц за заход</small><b>${decimal(perVisit(total))}</b>${statDelta(perVisit(total), perVisit(prev))}</div>`,
+    visitTile('rows', 'Страниц за заход', perVisit(total), perVisit(prev), decimal),
     visitTile('key', 'Вошли в аккаунт', total.signed, prev.signed),
     visitTile('user', 'Регистрации', total.signups, prev.signups, statCount, total.fresh ? `${statPercent(statShare(total.signups, total.fresh))} от новых` : ''),
     visitTile('ban', 'Отсеяно ботов', total.bots, prev.bots)
@@ -13382,7 +13384,7 @@ function adminVisitsHtml(visits) {
   const why = visits.why.map(item => `<div class="adm-line"><span>${escapeHtml(item.label)}</span><b>${statCount(item.count)}</b></div>`).join('');
   const online = visits.online ? `<small>${icon('eye')} сейчас открыт у ${visits.online} ${plural(visits.online, 'человека', 'человек', 'человек')} с аккаунтом</small>` : '';
   return `<section class="adm-card adm-visits"><div class="adm-card-head"><h2>Посетители</h2>${online}</div>${tabs}<div class="st-page ${adminState.visitsLoading ? 'vis-wait' : ''}">`
-    + `<div class="st-tiles vis-tiles">${tiles}</div>`
+    + `<div class="vis-stats">${tiles}</div>`
     + `<section class="st-card"><div class="st-metrics">${chips}</div>${visitBarsHtml(visits, metric, label)}</section>`
     + `<section class="st-card"><h3>Кто приходил</h3><div class="st-rings">${rings1}</div></section>`
     + `<div class="st-pair"><section class="st-card"><h3>Страны</h3>${visitRankHtml(visits.regions, key => `${regionFlag(key)} ${escapeHtml(regionName(key))}`)}</section><section class="st-card"><h3>Сайты и метки</h3>${visitRankHtml(visits.sites.filter(item => item.key), siteName)}<p class="st-note">Сайты, с которых перешли по ссылке, и метки utm_source из адреса</p></section></div>`
