@@ -1639,6 +1639,34 @@ test('the post\'s main button says what the web version is and has a compact cop
   assert.match(runInContext(`cardCtaHtml(projectById('site'))`, app.context), /<span>Открыть<\/span>/);
 });
 
+test('while a demo plays, Space typed on the page goes to the game and the frame takes the focus back', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [{ id: 'game', handle: 'a', title: 'Игра', category: 'games', demo: 'https://a.github.io/game/', comments: [] }] };`, app.context);
+  const sent = [];
+  let focused = 0;
+  const frame = { src: 'https://a.github.io/game/', addEventListener() {}, focus() { focused += 1; }, contentWindow: { postMessage: (message, origin) => sent.push({ message, origin }) } };
+  app.elements.get('#modal').querySelector = selector => (selector === '.player-frame iframe' ? frame : null);
+  runInContext(`openPlayer('game')`, app.context);
+  focused = 0;
+  const press = (type, key, target = { tagName: 'BUTTON', closest: () => ({}) }) => {
+    const event = { type, key, code: key === ' ' ? 'Space' : key, repeat: false, target, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() {} };
+    for (const listener of app.documentListeners.get(type) || []) listener(event);
+    return event;
+  };
+  const down = press('keydown', ' ');
+  assert.equal(down.prevented, true, 'Space does not press the bar button the mouse clicked last');
+  assert.deepEqual(JSON.parse(JSON.stringify(sent[0])), { message: { type: 'dotop:key', event: 'keydown', key: ' ', code: 'Space', repeat: false }, origin: 'https://a.github.io' });
+  assert.equal(focused, 1);
+  press('keyup', ' ');
+  assert.equal(sent[1].message.event, 'keyup');
+  assert.equal(press('keydown', 'Enter').prevented, false, 'Enter on a focused button still presses it');
+  assert.equal(press('keydown', ' ', { tagName: 'TEXTAREA' }).prevented, false, 'typing in a field stays typing');
+  assert.equal(press('keydown', 'Escape').prevented, false, 'Escape still closes the player');
+  runInContext(`modal.close(); dialogContext = null`, app.context);
+  assert.equal(press('keydown', ' ').prevented, false, 'with the player closed the page has its keys');
+  assert.equal(sent.length, 2);
+});
+
 test('reading a task chat back folds the bars; at the top of the page they are there again', () => {
   const app = createApp();
   const scrollTo = (y, from) => JSON.parse(runInContext(`document.documentElement = { scrollHeight: 6000 }; window.innerHeight = 800; chatView.lastY = ${from}; window.scrollY = ${y}; onChatScroll(); JSON.stringify(chatView.reading)`, app.context));

@@ -15227,6 +15227,31 @@ function openPlayer(id) {
   }
 }
 
+// A click on the player's bar or around the frame takes the keyboard away from the game, and Space would then
+// press the button last clicked («Во весь экран») instead of jumping. While the player is open, keys typed on
+// the page go to the game: as a message it may listen to ({ type: 'dotop:key' }), and the frame takes the focus
+// back, so the next keys reach it directly. Escape still closes the player.
+const PLAYER_KEYS = new Set([' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D', 'Enter', 'p', 'P', 'm', 'M']);
+function playerFrame() {
+  return dialogContext?.kind === 'player' && modal.open ? modal.querySelector?.('.player-frame iframe') || null : null;
+}
+function forwardPlayerKey(event) {
+  const frame = playerFrame();
+  if (!frame || !PLAYER_KEYS.has(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+  const target = event.target;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) || target?.isContentEditable) return;
+  // Enter on a focused link or button of the bar still presses it.
+  if (event.key === 'Enter' && target?.closest?.('a, button')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  let origin = '*';
+  try { origin = new URL(frame.src).origin; } catch {}
+  try { frame.contentWindow?.postMessage({ type: 'dotop:key', event: event.type, key: event.key, code: event.code, repeat: event.repeat }, origin); } catch {}
+  if (event.type === 'keydown') frame.focus?.({ preventScroll: true });
+}
+document.addEventListener('keydown', forwardPlayerKey, true);
+document.addEventListener('keyup', forwardPlayerKey, true);
+
 /* Demo reviews: stars, quick marks and a few words, right after playing */
 
 let playerOpenedAt = 0;
