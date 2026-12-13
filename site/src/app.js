@@ -2,7 +2,7 @@ import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, rea
 import { brandMark, brandMarks, icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
-import { chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
+import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
@@ -163,21 +163,40 @@ const canReachServer = typeof fetch === 'function' && /^https?:$/.test(globalThi
 // person, not to the one that made it — this one already shows it (server/live.mjs).
 const TAB_ID = `t${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
 
+let clockOffset = 0;
+const serverNow = () => Date.now() + clockOffset;
+
+// A read that gets no answer at all (a weak signal, a network switching) is asked again twice, a little later
+// each time; a change (POST and the rest) is not, so nothing is done twice.
+const GET_RETRIES = [600, 1800];
+
 async function apiCall(method, path, body) {
   let response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: 'same-origin',
-      headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
-      body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
-    });
-  } catch {
-    // No answer at all: the browser's own words («Failed to fetch», «Load failed») mean nothing to a person.
-    const error = new Error(globalThis.navigator?.onLine === false ? 'Нет интернета — проверь связь' : 'Нет связи с сервером — попробуй ещё раз');
-    error.status = 0;
-    throw error;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetch(path, {
+        method,
+        credentials: 'same-origin',
+        headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
+        body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
+      });
+      break;
+    } catch {
+      if (method === 'GET' && attempt < GET_RETRIES.length && globalThis.navigator?.onLine !== false) {
+        await new Promise(resolve => setTimeout(resolve, GET_RETRIES[attempt]));
+        continue;
+      }
+      if (online) setNetDown(true);
+      // No answer at all: the browser's own words («Failed to fetch», «Load failed») mean nothing to a person.
+      const error = new Error(globalThis.navigator?.onLine === false ? 'Нет интернета — проверь связь' : 'Нет связи с сервером — попробуй ещё раз');
+      error.status = 0;
+      throw error;
+    }
   }
+  if (document.body?.classList?.contains?.('net-down')) setNetDown(false);
+  // The server's clock, for rules counted from its times (a message can be changed for an hour after it was sent).
+  const date = Date.parse(response.headers?.get?.('date') || '');
+  if (date) clockOffset = date - Date.now();
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok) {
@@ -762,6 +781,8 @@ function unreadCount() {
 
 function render(force = true) {
   const current = route();
+  // Leaving a chat ends changing a message in it.
+  if (chatEdit && !(current.section === 'inbox' && current.page === chatEdit.threadId)) chatEdit = null;
   const landing = !renderedView;
   if (current.section === 'project' && renderedView) {
     openProjectRoute(current);
@@ -816,13 +837,34 @@ function render(force = true) {
 let routeProject = '';
 function openProjectRoute(current = route(), landing = false) {
   const project = projectById(current.page);
-  if (!project) return;
+  if (!project) { fetchMissingPost(current.page); return; }
   if (routeProject !== project.id && !(lastOpen.id === project.id && Date.now() - lastOpen.at < 4000)) trackSignal(project, 'open', landing ? { source: 'link' } : {});
   routeProject = project.id;
   if (current.extra === 'update' && current.more) openUpdatePage(current.page, current.more);
   else if (current.extra === 'updates') openUpdatesPage(current.page);
   else if (current.extra === 'stats') openPostStats(current.page);
   else openProject(current.page);
+}
+
+// A link to a post this page does not have yet (new, or not in this feed): the sheet opens at once with the post's
+// skeleton while it is asked for; then the post itself, or a plain «not found» / «no connection» with a retry.
+let missingPost = '';
+async function fetchMissingPost(id) {
+  if (!online || !id || missingPost === id) return;
+  missingPost = id;
+  const wait = { kind: 'post-wait', id };
+  showDialog(`<div class="sheet-body">${skeletonHtml('post')}</div>`, wait);
+  try {
+    const { project } = await apiCall('GET', `/api/projects/${encodeURIComponent(id)}?tab=${TAB_ID}`);
+    replaceProject(project);
+    if (route().section === 'project' && route().page === id) openProjectRoute();
+  } catch (error) {
+    if (dialogContext?.kind !== 'post-wait' || dialogContext.id !== id) return;
+    const lost = !error.status || error.status >= 500;
+    showDialog(`<div class="sheet-body">${emptyState(lost ? 'cloud' : 'search', lost ? 'Нет связи' : 'Пост не найден', lost ? `<button class="btn btn-primary" data-action="post-retry" data-id="${escapeHtml(id)}">${icon('refresh')} Повторить</button>` : '<a class="btn btn-ghost" href="#/feed">В ленту</a>', lost ? escapeHtml(error.message) : 'Его удалили или скрыли')}</div>`, wait);
+  } finally {
+    missingPost = '';
+  }
 }
 
 function markRead(id) {
@@ -1330,8 +1372,26 @@ function setFeedSound(on, flash) {
 function mediaHtml(item, title, mode) {
   const html = rawMediaHtml(item, title, mode);
   const style = mode === 'player' ? '' : focusStyle(item.focus);
-  return style ? html.replace(/<(img|video) /, `<$1 style="${style}" `) : html;
+  return style ? html.replace(/<(img|video) /g, `<$1 style="${style}" `) : html;
 }
+
+// A picture comes in two steps, as in Instagram: its small copy (thumb, a few KB) at once, blurred, then the full
+// picture fades in over it once it has arrived. Small places (thumbnails) take the small copy alone. Without a
+// small copy the place shimmers grey until the picture is here.
+function pictureHtml(item, title, mode) {
+  const thumb = uploadUrl(item.thumb);
+  const alt = escapeHtml(title || 'Скриншот проекта');
+  if (mode === 'still' && thumb) return `<div class="scene photo upload"><img src="${thumb}" alt="${alt}" loading="lazy" decoding="async" draggable="false"></div>`;
+  return `<div class="scene photo upload blur-up ${thumb ? 'has-low' : ''}">${thumb ? `<img class="low" src="${thumb}" alt="" aria-hidden="true" decoding="async" draggable="false">` : ''}<img class="full" src="${item.url}" alt="${alt}" loading="lazy" decoding="async" draggable="false"></div>`;
+}
+
+// The full picture has arrived: it fades in, the shimmer stops.
+function markFullImage(image) {
+  if (!image?.classList?.contains?.('full')) return;
+  image.classList.add('ready');
+  image.parentElement?.classList?.add('loaded');
+}
+document.addEventListener('load', event => { if (event.target?.tagName === 'IMG') markFullImage(event.target); }, true);
 
 function rawMediaHtml(item, title, mode) {
   if (item.type === 'video') {
@@ -1345,7 +1405,7 @@ function rawMediaHtml(item, title, mode) {
     // its first frame to have something to show.
     return `<div class="scene photo upload video"><video src="${item.url}" ${poster ? `poster="${poster}"` : ''} muted loop playsinline preload="${poster ? 'none' : 'metadata'}" data-feed-video></video>${soundButtonHtml()}</div>`;
   }
-  return `<div class="scene photo upload"><img src="${item.url}" alt="${escapeHtml(title || 'Скриншот проекта')}" loading="lazy" draggable="false"></div>`;
+  return pictureHtml(item, title, mode);
 }
 
 // A post without photos gets a poster: its title in the page font on the page colour.
@@ -3318,6 +3378,8 @@ function renderInbox(id) {
   if (id) {
     const thread = threadById(id);
     if (!thread) return `<div class="page">${emptyState('inbox', 'Чат не найден', '<a class="btn btn-ghost" href="#/inbox">Все чаты</a>')}</div>`;
+    // An edit of a message removed since (here or by the other tab) is dropped.
+    if (chatEdit && (chatEdit.threadId !== thread.id || !thread.all.some(message => message.id === chatEdit.id))) chatEdit = null;
     const log = thread.all.map(message => bubbleHtml(message, thread)).join('');
     const profile = thread.handle && !thread.official ? `<button class="text-link" data-action="profile" data-handle="${escapeHtml(thread.handle)}">Профиль</button>` : '';
     const composer = thread.official ? '<p class="chat-hint">Это служебный чат: сюда приходят ответы про заявки</p>'
@@ -3373,7 +3435,7 @@ function bubbleHtml(message, thread) {
   const reactable = online && message.id && !thread.official;
   const quote = message.replyTo ? messageQuoteHtml(message.replyTo, thread) : '';
   const fixed = message.resolved ? `<span class="msg-flag ok">${icon('check')}Учтено в обновлении</span>` : message.tasked ? `<span class="msg-flag ai">${icon('sparkle')}У ИИ в работе</span>` : '';
-  return `<div class="msg-row ${mine ? 'me' : 'them'}" ${reactable ? `data-msg="${escapeHtml(message.id)}"` : ''}><div class="bubble ${mine ? 'me' : 'them'} ${kind}${quote ? ' has-quote' : ''}">${quote}${body}${message.time ? `<small>${escapeHtml(message.time)}</small>` : ''}</div>${reactions}${fixed}</div>`;
+  return `<div class="msg-row ${mine ? 'me' : 'them'}" ${reactable ? `data-msg="${escapeHtml(message.id)}"` : ''}><div class="bubble ${mine ? 'me' : 'them'} ${kind}${quote ? ' has-quote' : ''}">${quote}${body}${message.time || message.edited ? `<small>${message.edited ? `<span class="msg-edited">изменено</span> ` : ''}${escapeHtml(message.time || '')}</small>` : ''}</div>${reactions}${fixed}</div>`;
 }
 
 /* Replies in a chat: swipe a message to the right (or «Ответить» in its menu) and the next message answers it.
@@ -3390,6 +3452,7 @@ function messageQuoteHtml(quote, thread) {
 }
 
 function chatReplyBarHtml(thread) {
+  if (chatEdit?.threadId === thread.id) return `<div class="chat-reply-bar chat-edit-bar">${icon('pen')}<span><b>Изменение сообщения</b><small>${escapeHtml(chatEdit.text)}</small></span><button type="button" class="icon-btn" data-action="msg-edit-cancel" aria-label="Не изменять">${icon('close')}</button></div>`;
   if (!chatReply || chatReply.threadId !== thread.id) return '';
   return `<div class="chat-reply-bar">${icon('reply')}<span><b>${escapeHtml(quoteWho(chatReply, thread))}</b><small>${escapeHtml(quoteText(chatReply))}</small></span><button type="button" class="icon-btn" data-action="msg-reply-cancel" aria-label="Не отвечать">${icon('close')}</button></div>`;
 }
@@ -3400,6 +3463,7 @@ function startChatReply(threadId, messageId) {
   const thread = threadById(threadId);
   const message = thread?.all?.find(item => item.id === messageId);
   if (!thread || !message) return;
+  if (chatEdit) stopChatEdit(true);
   const kind = message.text ? '' : message.voice ? 'voice' : message.sticker ? 'sticker' : message.image ? 'image' : message.project ? 'project' : '';
   chatReply = { threadId: thread.id, id: message.id, from: message.from, text: String(message.text || '').slice(0, 160), kind };
   showChatReplyBar(thread);
@@ -3412,6 +3476,84 @@ function showChatReplyBar(thread) {
   composer.querySelector('.chat-reply-bar')?.remove?.();
   const html = thread ? chatReplyBarHtml(thread) : '';
   if (html) composer.querySelector('#dm-form')?.insertAdjacentHTML('beforebegin', html);
+}
+
+/* Changing and removing messages. «Изменить» (one's own, for an hour after sending) puts the words into the field
+   with a bar «Изменение сообщения» above it, as in Telegram; sending saves them and the bubble says «изменено».
+   «Удалить» asks: «Удалить у себя» — only here; «Удалить у всех» (one's own) — the message goes for both, with
+   nothing left in its place. The other person's page hears of both at once (the «dm» live event). */
+let chatEdit = null;
+
+function startChatEdit(threadId, messageId) {
+  const message = chatMessage(threadId, messageId);
+  if (!message || message.from !== 'me') return;
+  if (!canEditMessage(message, serverNow())) { toast('Сообщение можно изменить только в течение часа после отправки'); return; }
+  chatReply = null;
+  chatEdit = { threadId, id: messageId, text: message.text };
+  showChatReplyBar(threadById(threadId));
+  const field = document.querySelector?.('#dm-form input[name="text"]');
+  if (field) {
+    field.value = message.text;
+    field.focus?.();
+    field.setSelectionRange?.(field.value.length, field.value.length);
+  }
+}
+
+function stopChatEdit(clearField = false) {
+  if (!chatEdit) return;
+  chatEdit = null;
+  showChatReplyBar(null);
+  const field = document.querySelector?.('#dm-form input[name="text"]');
+  if (field && clearField) field.value = '';
+}
+
+async function saveChatEdit(threadId, text) {
+  const editing = chatEdit;
+  if (!editing || editing.threadId !== threadId) return false;
+  if (text === editing.text) { stopChatEdit(true); return true; }
+  const y = window.scrollY || 0;
+  try {
+    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/edit`, { id: editing.id, text })).threads;
+  } catch (error) {
+    toast(error.message);
+    // The hour has passed or the message is gone: there is nothing left to change.
+    if (error.status === 403 || error.status === 404) stopChatEdit(false);
+    return true;
+  }
+  chatEdit = null;
+  const field = document.querySelector?.('#dm-form input[name="text"]');
+  if (field) field.value = '';
+  render();
+  window.scrollTo?.(0, y);
+  return true;
+}
+
+function openMessageDelete(threadId, messageId) {
+  const message = chatMessage(threadId, messageId);
+  if (!online || !message) return;
+  const attrs = `data-id="${escapeHtml(message.id)}" data-thread="${escapeHtml(threadId)}"`;
+  const preview = message.text || quoteKinds[message.voice ? 'voice' : message.sticker ? 'sticker' : message.image ? 'image' : 'project'];
+  const main = `<div class="cmenu-preview"><b>Удалить сообщение?</b>${preview ? `<p>${escapeHtml(preview)}</p>` : ''}</div><div class="cmenu-group">${message.from === 'me' ? `<button role="menuitem" class="danger" data-action="msg-delete-for" data-for="all" ${attrs}>${icon('trash')}<span>Удалить у всех<small>Пропадёт и у собеседника</small></span></button>` : ''}<button role="menuitem" class="danger" data-action="msg-delete-for" data-for="me" ${attrs}>${icon('trash')}<span>Удалить у себя<small>${message.from === 'me' ? 'Собеседник его по-прежнему увидит' : 'Пропадёт только у тебя'}</small></span></button></div>`;
+  const host = menuHost('Удалить сообщение');
+  host.panels = { main };
+  host.innerHTML = `<div class="cmenu ${finePointer() ? 'desk' : ''}" role="menu" tabindex="-1" autofocus>${main}</div>`;
+  if (!host.open) host.showModal();
+  commentMenuAt = Date.now();
+  host.point = null;
+  placeCommentMenu();
+  haptic('heavy');
+}
+
+async function deleteChatMessage(threadId, messageId, scope) {
+  if (!online || !threadId || !messageId) return;
+  const y = window.scrollY || 0;
+  try {
+    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/delete`, { id: messageId, for: scope === 'all' ? 'all' : 'me' })).threads;
+  } catch (error) { toast(error.message); return; }
+  if (chatEdit?.id === messageId) stopChatEdit(true);
+  if (chatReply?.id === messageId) chatReply = null;
+  render();
+  window.scrollTo?.(0, y);
 }
 
 function showQuotedMessage(id) {
@@ -3968,8 +4110,8 @@ function profileAvatarHtml(person, handle) {
 
 function reviewsHtml(handle) {
   const reviews = reviewsCache.get(handle);
-  if (!reviews) return '<div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div>';
-  if (reviews.error) return emptyState('close', 'Не загрузилось', '', escapeHtml(reviews.error));
+  if (!reviews) return skeletonHtml('short');
+  if (reviews.error) return emptyState('cloud', 'Не загрузилось', `<button class="btn btn-ghost" data-action="reviews-retry" data-handle="${escapeHtml(handle)}">Повторить</button>`, escapeHtml(reviews.error));
   if (!reviews.length) return emptyState('users', 'Отзывов пока нет', isMine(handle) || !online ? '' : `<button class="btn btn-primary" data-action="rate" data-handle="${escapeHtml(handle)}">★ Оценить</button>`, 'Оценки помогают понять, можно ли доверять человеку');
   return `<div class="reviews">${reviews.map(review => `<div class="review">${avatar(review)}<div><b>${review.handle ? `<button class="text-link inline" data-action="profile" data-handle="${escapeHtml(review.handle)}">${escapeHtml(review.name)}</button>` : escapeHtml(review.name)}</b>${stars(review.score)}<small>${timeAgo(review.createdAt)}</small>${review.text ? `<p>${escapeHtml(review.text)}</p>` : ''}</div></div>`).join('')}</div>`;
 }
@@ -4314,7 +4456,8 @@ async function openPeople(handle, list = 'followers') {
   const draw = (current, handles) => {
     const tabs = [['followers', 'Подписчики', person.followers ?? 0], ['following', 'Подписки', person.following ?? 0]];
     const rows = handles === null
-      ? '<div class="loading-line"><span class="dots"><i></i><i></i><i></i></span></div>'
+      ? skeletonHtml('list')
+      : handles.error ? `<p class="muted-line">${escapeHtml(handles.error)}</p>`
       : handles.length
         ? handles.map(item => userByHandle(item)).filter(Boolean).map(user => `<div class="person-row"><button class="author-link" data-action="profile" data-handle="${escapeHtml(user.handle)}">${ringAvatar(user, 'lg', user)}<span><b>${escapeHtml(user.name)}${plusBadge(user)}</b><small>@${escapeHtml(user.handle)}</small></span></button>${isMine(user.handle) ? '' : followPill(user.handle, 'small')}</div>`).join('')
         : `<p class="muted-line">${current === 'followers' ? 'Подписчиков пока нет' : 'Пока ни на кого не подписан'}</p>`;
@@ -4325,7 +4468,7 @@ async function openPeople(handle, list = 'followers') {
     const result = await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/people?list=${list === 'following' ? 'following' : 'followers'}`);
     if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, result.people || []);
   } catch (error) {
-    toast(error.message);
+    if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, { error: error.message }); else toast(error.message);
   }
 }
 
@@ -4690,6 +4833,81 @@ function neuralHtml(className = '') {
 
 function logoLoaderHtml(text = '') {
   return `<div class="logo-loader" role="status" aria-label="${escapeHtml(text || 'Загрузка')}"><span class="ll-stage"><span class="ll-ring"></span><span class="ll-ring"></span><span class="brand-mark big ll-mark">${logoMark}<i class="ll-sheen"></i></span></span>${text ? `<small>${escapeHtml(text)}</small>` : ''}</div>`;
+}
+
+/* Skeletons: while something loads, its place shows its shape in grey with a soft shimmer running over it (still
+   with prefers-reduced-motion), like Instagram and TikTok — a feed card, a post, a profile, the list of chats, a
+   conversation, a list of people or notices. Never an empty screen. */
+const skelLine = width => `<i class="skel skel-line" style="width:${width}%"></i>`;
+const skelRow = (index, size = '') => `<div class="skel-row"><i class="skel skel-ava ${size}"></i><span class="skel-text">${skelLine([42, 55, 36, 48, 60][index % 5])}${skelLine([78, 64, 82, 70, 58][index % 5])}</span></div>`;
+
+function skeletonHtml(kind) {
+  let body;
+  if (kind === 'feed') {
+    body = `<div class="skel-feed"><div class="skel skel-card"><span class="skel-rail"><i></i><i></i><i></i><i></i></span><span class="skel-info"><span class="skel-author"><i class="skel-dot"></i><i class="skel-bar" style="width:34%"></i></span><i class="skel-bar" style="width:62%"></i><i class="skel-bar" style="width:84%"></i></span></div></div>`;
+  } else if (kind === 'post') {
+    body = `<div class="skel-post"><i class="skel skel-media"></i><div class="skel-post-text"><div class="skel-row"><i class="skel skel-ava"></i><span class="skel-text">${skelLine(36)}${skelLine(22)}</span></div><i class="skel skel-title"></i>${skelLine(92)}${skelLine(86)}${skelLine(58)}<div class="skel-actions">${'<i class="skel skel-pill"></i>'.repeat(3)}</div>${[0, 1, 2].map(index => skelRow(index)).join('')}</div></div>`;
+  } else if (kind === 'profile') {
+    body = `<div class="page skel-profile"><div class="skel-profile-head"><i class="skel skel-ava xl"></i><i class="skel skel-title" style="width:180px"></i>${skelLine(24)}<div class="skel-stats">${'<i class="skel skel-stat"></i>'.repeat(3)}</div><i class="skel skel-pill wide"></i></div><div class="skel-grid">${'<i class="skel skel-tile"></i>'.repeat(6)}</div></div>`;
+  } else if (kind === 'threads') {
+    body = `<div class="page narrow"><div class="skel-list">${Array.from({ length: 7 }, (_, index) => skelRow(index, 'lg')).join('')}</div></div>`;
+  } else if (kind === 'chat') {
+    const bubbles = [['them', 46], ['them', 28], ['me', 52], ['them', 38], ['me', 30], ['me', 58], ['them', 44]];
+    body = `<div class="page chat-page skel-chat"><div class="chat-head"><i class="skel skel-ava xl"></i>${skelLine(18)}</div><div class="chat-log">${bubbles.map(([side, width]) => `<div class="msg-row ${side}"><i class="skel skel-bubble ${side}" style="width:${width}%"></i></div>`).join('')}</div></div>`;
+  } else {
+    body = `<div class="skel-list">${Array.from({ length: kind === 'short' ? 3 : 6 }, (_, index) => skelRow(index)).join('')}</div>`;
+  }
+  return `<div class="skel-wrap" role="status" aria-busy="true" aria-label="Загрузка">${body}</div>`;
+}
+
+// The skeleton of the screen an address opens: shown while the page loads for the first time.
+function routeSkeleton(current = route()) {
+  if (current.section === 'inbox') return skeletonHtml(current.page ? 'chat' : 'threads');
+  if (['u', 'me'].includes(current.section)) return skeletonHtml('profile');
+  if (['feed', 'project', ''].includes(current.section)) return skeletonHtml('feed');
+  return `<div class="page narrow">${skeletonHtml('list')}</div>`;
+}
+
+/* No connection. The first load tries again by itself (sooner when the browser says the network is back) and,
+   while it cannot, says so plainly with a «Повторить» button — not an empty screen, and not the demo pretending
+   to be the site. A strip on top says the same while the connection is gone later. */
+function offlineHtml(waiting = false) {
+  return `<div class="page narrow offline-page"><span class="hero-icon">${icon('cloud')}</span><h1>Нет связи</h1><p class="lead">${globalThis.navigator?.onLine === false ? 'Похоже, пропал интернет.' : 'Сервер не отвечает.'} Страница обновится сама, когда связь вернётся.</p><button class="btn btn-primary" data-action="net-retry" ${waiting ? 'disabled' : ''}>${waiting ? '<i class="spin"></i> Подключаемся…' : `${icon('refresh')} Повторить`}</button></div>`;
+}
+
+const netRetryDelays = [1000, 2000, 4000, 8000, 15000, 30000];
+let netWake = null;
+
+// The first bootstrap: a few quick tries, then the «Нет связи» page with tries further apart until one works.
+// A server that answers with an error of its own (not a lost connection) ends the waiting: the page then works
+// as before without it.
+async function loadFirst() {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await loadBootstrap();
+      return true;
+    } catch (error) {
+      if (error.status && error.status < 500) return false;
+      main.innerHTML = offlineHtml();
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, netRetryDelays[Math.min(attempt, netRetryDelays.length - 1)]);
+        netWake = () => { clearTimeout(timer); netWake = null; resolve(); };
+      });
+      if (main.querySelector?.('.offline-page')) main.innerHTML = offlineHtml(true);
+    }
+  }
+}
+
+function setNetDown(down) {
+  document.body.classList?.toggle?.('net-down', down);
+  let strip = document.querySelector?.('#net-strip');
+  if (!down) { strip?.remove?.(); return; }
+  if (strip || typeof document.createElement !== 'function') return;
+  strip = document.createElement('div');
+  strip.id = 'net-strip';
+  strip.setAttribute('role', 'status');
+  strip.innerHTML = `${icon('cloud')}<span>Нет связи — показываем то, что уже загружено</span>`;
+  document.body.appendChild(strip);
 }
 
 // Big marketing numbers: the author keeps 98%, the publisher takes 2%.
@@ -9756,17 +9974,35 @@ document.addEventListener('click', async event => {
   } else if (action === 'react') {
     closeReactBar();
     await reactTo(route().page, id, target.dataset.emoji);
-  } else if (['msg-reply', 'msg-prompt', 'msg-copy', 'msg-report'].includes(action)) {
+  } else if (['msg-reply', 'msg-prompt', 'msg-copy', 'msg-report', 'msg-edit', 'msg-delete'].includes(action)) {
     closeReactBar();
     closeCommentSwipe();
     const threadId = target.dataset.thread || route().page;
     if (action === 'msg-reply') startChatReply(threadId, id);
     else if (action === 'msg-prompt') openMessagePrompt(threadId, id);
     else if (action === 'msg-copy') copyText(chatMessage(threadId, id)?.text || '');
+    else if (action === 'msg-edit') startChatEdit(threadId, id);
+    else if (action === 'msg-delete') openMessageDelete(threadId, id);
     else openReport('message', id);
+  } else if (action === 'activity-retry') {
+    activity.loaded = false;
+    main.innerHTML = renderActivity();
+    loadActivity();
+  } else if (action === 'reviews-retry') {
+    reviewsCache.delete(target.dataset.handle);
+    renderKeepingInput();
+  } else if (action === 'post-retry') {
+    fetchMissingPost(id);
+  } else if (action === 'net-retry') {
+    target.disabled = true;
+    netWake?.();
+  } else if (action === 'msg-delete-for') {
+    await deleteChatMessage(target.dataset.thread, id, target.dataset.for);
   } else if (action === 'msg-reply-cancel') {
     chatReply = null;
     showChatReplyBar(null);
+  } else if (action === 'msg-edit-cancel') {
+    stopChatEdit(true);
   } else if (action === 'msg-quote') showQuotedMessage(id);
   else if (action === 'view-chat-image') openViewer([`<img src="${escapeHtml(target.dataset.src)}" alt="" draggable="false">`], 0);
   else if (action === 'dictate') {
@@ -10400,6 +10636,7 @@ document.addEventListener('submit', async event => {
   } else if (form.id === 'dm-form') {
     if (!value('text')) return;
     stopDictation();
+    if (chatEdit?.threadId === form.dataset.id) { await saveChatEdit(form.dataset.id, value('text')); return; }
     try { await sendChat(form.dataset.id, { text: value('text') }); } catch (error) { toast(error.message); return; }
     document.querySelector('#dm-form input')?.focus?.();
   } else if (form.classList?.contains('own-key-form')) {
@@ -11282,15 +11519,63 @@ window.addEventListener('hashchange', event => {
   animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
   updateAgentOrb();
 });
+// A picture that did not come is asked for once more a moment later (a weak signal drops single files); after
+// that its place shows the drawn stand-in, and the picture is asked for again when the connection returns.
 document.addEventListener('error', event => {
-  if (event.target.matches?.('.scene.photo img')) event.target.parentElement.classList.add('image-unavailable');
+  const image = event.target;
+  if (!image.matches?.('.scene.photo img')) return;
+  if (!image.dataset.retried && globalThis.navigator?.onLine !== false) {
+    image.dataset.retried = '1';
+    setTimeout(() => retryImage(image), 1500);
+    return;
+  }
+  image.parentElement.classList.add('image-unavailable');
+}, true);
+
+function retryImage(image) {
+  const src = image?.getAttribute?.('src');
+  if (!src || !image.isConnected) return;
+  image.parentElement?.classList?.remove('image-unavailable');
+  image.removeAttribute('src');
+  image.setAttribute('src', src);
+}
+
+// A video of the feed that waits for data shows a small ring over its frame (after a moment, so a short wait
+// shows nothing); one that failed is loaded again once.
+document.addEventListener('waiting', event => {
+  const video = event.target;
+  if (!video.matches?.('video[data-feed-video]')) return;
+  clearTimeout(video.bufferTimer);
+  video.bufferTimer = setTimeout(() => video.parentElement?.classList?.add('buffering'), 450);
+}, true);
+for (const name of ['playing', 'canplay', 'pause', 'emptied']) {
+  document.addEventListener(name, event => {
+    const video = event.target;
+    if (!video.matches?.('video[data-feed-video]')) return;
+    clearTimeout(video.bufferTimer);
+    video.parentElement?.classList?.remove('buffering');
+  }, true);
+}
+document.addEventListener('error', event => {
+  const video = event.target;
+  if (!video.matches?.('video[data-feed-video]') || video.dataset.retried || !video.getAttribute('src')) return;
+  video.dataset.retried = '1';
+  setTimeout(() => { if (video.isConnected) { const playing = video.closest?.('.feed-item')?.classList?.contains('in-view'); video.load?.(); if (playing) video.play?.()?.catch?.(() => {}); } }, 1500);
 }, true);
 // The connection drops and comes back: a word about it instead of taps that fail one by one, and on its return
 // the screen catches up with what happened meanwhile.
-globalThis.addEventListener?.('offline', () => toast('Нет интернета — всё обновится, когда связь вернётся'));
+globalThis.addEventListener?.('offline', () => {
+  toast('Нет интернета — всё обновится, когда связь вернётся');
+  if (online) setNetDown(true);
+});
 globalThis.addEventListener?.('online', () => {
+  // Still on the first load: try again now instead of waiting for the next try.
+  if (netWake) { netWake(); return; }
+  setNetDown(false);
   toast('Связь вернулась');
   if (online && me) syncAll();
+  // Pictures that failed while the connection was gone are asked for again.
+  document.querySelectorAll?.('.image-unavailable img').forEach(retryImage);
 });
 
 document.addEventListener('visibilitychange', () => {
@@ -13781,7 +14066,8 @@ function renderActivity() {
   if (!me) return `<div class="page narrow">${loginCard('Войди, чтобы видеть подписчиков, ответы и обновления проектов')}</div>`;
   const fresh = activity.items.filter(item => !item.read);
   const older = activity.items.filter(item => item.read);
-  const list = !activity.loaded ? `<div class="notice-loading">${logoLoaderHtml()}</div>`
+  const list = !activity.loaded ? skeletonHtml('list')
+    : activity.error && !activity.items.length ? emptyState('cloud', 'Не загрузилось', '<button class="btn btn-ghost" data-action="activity-retry">Повторить</button>', escapeHtml(activity.error))
     : activity.items.length ? `${fresh.length ? `<h2 class="row-title">Новые</h2>${fresh.map(noticeRowHtml).join('')}` : ''}${older.length ? `<h2 class="row-title">Раньше</h2>${older.map(noticeRowHtml).join('')}` : ''}`
       : emptyState('bell', 'Пока тихо', '<a class="btn btn-ghost" href="#/feed">В ленту</a>', 'Здесь появятся подписчики, ответы, поддержка и обновления проектов, за которыми ты следишь');
   return `<div class="page narrow activity"><h1 class="sr-only">Уведомления</h1><div id="push-banner">${pushBannerHtml()}</div><div class="notice-list">${list}</div></div>`;
@@ -13830,8 +14116,9 @@ async function loadActivity() {
     if (data.unread) await apiCall('POST', '/api/notifications/read').catch(() => {});
     remote.activity = { unread: 0 };
     navigator.clearAppBadge?.()?.catch?.(() => {});
+    activity.error = '';
   } catch (error) {
-    toast(error.message);
+    activity.error = error.message;
   }
   activity.loaded = true;
   activity.loading = false;
@@ -15483,7 +15770,8 @@ const SWIPE_ROWS = '.comment[data-comment], .chat-row[data-chat], .msg-row[data-
 // A swipe to the right answers: past this many pixels the reply is armed.
 const REPLY_PULL = 64;
 
-// What can be done with a message in a chat: someone else's can go to the AI as a task or be reported.
+// What can be done with a message in a chat: someone else's can go to the AI as a task or be reported; one's own
+// can be changed for an hour after it was sent (canEditMessage, src/chat.js); any can be removed.
 function messageActions(row) {
   const message = chatMessage(route().page, row.dataset.msg);
   if (!message) return [];
@@ -15491,15 +15779,19 @@ function messageActions(row) {
   return [
     ...(!mine && projects().some(project => isMine(project.handle)) ? [['msg-prompt', 'sparkle', 'В промпт', 'ai']] : []),
     ['msg-reply', 'reply', 'Ответить', 'reply'],
+    ...(mine && canEditMessage(message, serverNow()) ? [['msg-edit', 'pen', 'Изменить', 'more']] : []),
     ...(message.text ? [['msg-copy', 'copy', 'Копировать', 'more']] : []),
-    ...(!mine ? [['msg-report', 'flag', 'Пожаловаться', 'danger']] : [])
+    ...(!mine ? [['msg-report', 'flag', 'Пожаловаться', 'danger']] : []),
+    ['msg-delete', 'trash', 'Удалить', 'danger']
   ];
 }
 
 function swipeButtons(row) {
   if (row.matches('.msg-row')) {
     const attrs = `data-id="${escapeHtml(row.dataset.msg)}" data-thread="${escapeHtml(route().page)}"`;
-    return messageActions(row).map(([action, iconName, label, tone]) => `<button class="swipe-act swipe-${tone}" data-action="${action}" ${attrs}>${icon(iconName)}<span>${label === 'Пожаловаться' ? 'Жалоба' : label}</span></button>`);
+    // A swipe holds four buttons at most: past that «Копировать» stays in the long-press menu only.
+    const actions = messageActions(row);
+    return actions.filter(([action]) => actions.length <= 4 || action !== 'msg-copy').map(([action, iconName, label, tone]) => `<button class="swipe-act swipe-${tone}" data-action="${action}" ${attrs}>${icon(iconName)}<span>${label === 'Пожаловаться' ? 'Жалоба' : label}</span></button>`);
   }
   if (row.matches('.chat-row')) {
     const attrs = `data-workspace="${escapeHtml(row.dataset.chatWs)}" data-id="${escapeHtml(row.dataset.chat)}"`;
@@ -16060,13 +16352,12 @@ async function boot() {
   window.matchMedia?.('(prefers-color-scheme: light)')?.addEventListener?.('change', () => applyTheme());
   if (readSetting(SOUND_KEY, '0') === '1') feedMuted = false;
   if (canReachServer) {
-    main.innerHTML = `<div class="boot">${logoLoaderHtml()}</div>`;
-    try {
-      await loadBootstrap();
-      online = true;
-    } catch {
-      online = false;
-    }
+    // The shape of the screen that is coming, in grey with a shimmer, until the data is here.
+    const first = route();
+    document.body.dataset.section = ['project', ''].includes(first.section) ? 'feed' : first.section;
+    document.body.dataset.view = ['feed', 'project', ''].includes(first.section) ? 'feed' : 'page';
+    main.innerHTML = routeSkeleton(first);
+    online = await loadFirst();
   }
   render();
   initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });

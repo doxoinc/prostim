@@ -11,7 +11,7 @@ import { addHelp, emptyHelp, helpSummary, trustSummary } from '../src/trust.js';
 import { demoProjects, initialTopics } from '../src/data.js';
 import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recordStat, statSignals, tasteSignals } from '../src/recommend.js';
 import { cleanDemoUrl, cleanFocus, cleanPage, cleanPostFields, cleanTheme, cleanUpdateBlocks, cleanUpdateKind, forkSource, normalizeUrl, updateKinds, updateTextFromBlocks } from '../src/page.js';
-import { chatReactions, reactionSummary, stickerById } from '../src/chat.js';
+import { MESSAGE_EDIT_MS, canEditMessage, chatReactions, reactionSummary, stickerById } from '../src/chat.js';
 import { codeLetter, createMailer } from './mail.mjs';
 import { I18N_EN } from '../src/i18n-en.js';
 import { translateFor, useDictionary } from '../src/i18n.js';
@@ -323,7 +323,8 @@ function topicView(topic) {
   };
 }
 
-// The message a reply answers, as the small block above the reply: who wrote it and a short excerpt.
+// The message a reply answers, as the small block above the reply: who wrote it and a short excerpt. A reply to a
+// message removed since (or hidden by this person) carries no block at all, not a «сообщение удалено».
 function messageQuote(list, id, meId) {
   const original = list.find(message => message.id === id);
   if (!original) return { id, from: '', text: '', kind: 'gone' };
@@ -335,7 +336,9 @@ function threadsFor(meId) {
   const byOther = new Map();
   for (const message of D.messages) {
     if (message.from !== meId && message.to !== meId) continue;
-    const other = message.from === meId ? message.to : message.from;
+    // «Удалить у себя»: the message stays for the other person only.
+    if (message.hiddenFor?.includes(meId)) continue;
+    const other =message.from === meId ? message.to : message.from;
     if (!byOther.has(other)) byOther.set(other, []);
     byOther.get(other).push(message);
   }
@@ -349,7 +352,7 @@ function threadsFor(meId) {
       unread: list.filter(message => message.to === meId && message.createdAt > (reads[other] || 0)).length,
       lastAt: list[list.length - 1].createdAt,
       blocked: blockedBy(meId, other), blockedMe: blockedBy(other, meId),
-      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), ...(message.replyTo ? { replyTo: messageQuote(list, message.replyTo, meId) } : {}), ...(message.taskId ? { tasked: true } : {}), ...(message.resolved ? { resolved: true } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
+      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), ...(message.replyTo && list.some(item => item.id === message.replyTo) ? { replyTo: messageQuote(list, message.replyTo, meId) } : {}), ...(message.taskId ? { tasked: true } : {}), ...(message.resolved ? { resolved: true } : {}), ...(message.editedAt ? { edited: true, editedAt: message.editedAt } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
     };
   }).sort((left, right) => right.lastAt - left.lastAt);
 }
@@ -4766,6 +4769,49 @@ on('POST', '/api/messages/:handle/task', async ({ user, params, body }) => {
   }
   db.save();
   return { task, workspaceId: workspace.id, threads: threadsFor(user.id) };
+});
+
+// Changing one's own message: words only, within an hour of sending (MESSAGE_EDIT_MS in src/chat.js). The other
+// person sees the new words at once, with «изменено» by the time.
+const messageEditMs = Number(process.env.MESSAGE_EDIT_MS) > 0 ? Number(process.env.MESSAGE_EDIT_MS) : MESSAGE_EDIT_MS;
+on('POST', '/api/messages/:handle/edit', async ({ user, params, body }) => {
+  needUser(user);
+  const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
+  const message = inConversation(String(body.id || ''), user.id, target.id) || fail(404, 'Сообщение не найдено');
+  if (message.hiddenFor?.includes(user.id)) fail(404, 'Сообщение не найдено');
+  if (message.from !== user.id) fail(403, 'Изменить можно только своё сообщение');
+  if (!canEditMessage(message, Date.now(), messageEditMs)) fail(403, message.text && !message.sticker && !message.voice ? 'Сообщение можно изменить только в течение часа после отправки' : 'Это сообщение нельзя изменить');
+  const text = cleanText(body.text, 2000) || fail(400, 'Пустое сообщение');
+  if (text !== message.text) {
+    message.text = text;
+    message.editedAt = Date.now();
+    db.save();
+    pushTo([target.id, user.id], 'dm', { from: user.handle, edited: message.id });
+  }
+  return { threads: threadsFor(user.id) };
+});
+
+// Removing a message. «Удалить у себя» (for: 'me') hides any message of the conversation from this person only.
+// «Удалить у всех» (for: 'all') is for one's own messages: the message goes completely, with no «сообщение
+// удалено» in its place — the other person no longer sees it in the chat or in the list of chats.
+on('POST', '/api/messages/:handle/delete', async ({ user, params, body }) => {
+  needUser(user);
+  const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
+  const message = inConversation(String(body.id || ''), user.id, target.id) || fail(404, 'Сообщение не найдено');
+  if (message.hiddenFor?.includes(user.id)) fail(404, 'Сообщение не найдено');
+  if (body.for === 'all') {
+    if (message.from !== user.id) fail(403, 'У всех можно удалить только своё сообщение');
+    D.messages.splice(D.messages.indexOf(message), 1);
+    db.save();
+    pushTo([target.id, user.id], 'dm', { from: user.handle, deleted: message.id });
+  } else {
+    message.hiddenFor = [...(message.hiddenFor || []), user.id];
+    // Hidden from both sides: nobody can see it any more, so it is not kept.
+    if (message.hiddenFor.includes(target.id)) D.messages.splice(D.messages.indexOf(message), 1);
+    db.save();
+    pushTo([user.id], 'dm', { from: user.handle, deleted: message.id });
+  }
+  return { threads: threadsFor(user.id) };
 });
 
 on('POST', '/api/messages/:handle/read', async ({ user, params }) => {

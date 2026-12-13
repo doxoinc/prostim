@@ -1924,3 +1924,58 @@ test('the admin page draws its visitors for every period, hour by hour and day b
   assert.match(week, /tiktok/);
   assert.match(week, /Когда заходят/);
 });
+
+test('chat messages: one\'s own can be changed for an hour and deleted, «изменено» shows, the edit bar replaces the reply bar', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: {}, me: { handle: 'fan' }, projects: [], threads: [
+    { id: 'friend', handle: 'friend', name: 'Друг', folder: 'personal', unread: 0, lastAt: Date.now(), messages: [
+      { id: 'old', from: 'me', text: 'Давно', createdAt: Date.now() - 2 * 3600e3 },
+      { id: 'theirs', from: 'them', text: 'Привет', createdAt: Date.now() - 60e3 },
+      { id: 'fresh', from: 'me', text: 'Првиет', edited: true, createdAt: Date.now() - 60e3 },
+      { id: 'sticker', from: 'me', text: '', sticker: 'gg', createdAt: Date.now() } ] }] };`, app.context);
+  app.navigate('#/inbox/friend');
+  const actions = id => runInContext(`messageActions({ dataset: { msg: '${id}' } }).map(([action]) => action).join(',')`, app.context);
+  assert.match(actions('fresh'), /msg-edit/, 'a message sent a minute ago can be changed');
+  assert.doesNotMatch(actions('old'), /msg-edit/, 'after an hour «Изменить» is gone');
+  assert.doesNotMatch(actions('theirs'), /msg-edit/, 'someone else\'s message cannot be changed');
+  assert.doesNotMatch(actions('sticker'), /msg-edit/, 'a sticker has no words to change');
+  for (const id of ['fresh', 'old', 'theirs']) assert.match(actions(id), /msg-delete/, 'any message can be deleted');
+  const chat = runInContext(`renderInbox('friend')`, app.context);
+  assert.match(chat, /<span class="msg-edited">изменено<\/span>/);
+  assert.equal((chat.match(/msg-edited/g) || []).length, 1, 'only the changed message says so');
+  runInContext(`chatEdit = { threadId: 'friend', id: 'fresh', text: 'Првиет' }`, app.context);
+  assert.match(runInContext(`chatReplyBarHtml(threadById('friend'))`, app.context), /chat-edit-bar.*Изменение сообщения.*Првиет.*data-action="msg-edit-cancel"/);
+  app.navigate('#/feed');
+  assert.equal(runInContext('chatEdit', app.context), null, 'leaving the chat ends the edit');
+});
+
+test('the delete menu offers «у всех» only for one\'s own message', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: {}, me: { handle: 'fan' }, projects: [], threads: [
+    { id: 'friend', handle: 'friend', name: 'Друг', unread: 0, lastAt: 1, messages: [{ id: 'mine', from: 'me', text: 'Моё', createdAt: 1 }, { id: 'theirs', from: 'them', text: 'Чужое', createdAt: 2 }] }] };`, app.context);
+  const menu = id => runInContext(`(() => { const shown = []; const host = { panels: null, innerHTML: '', open: false, showModal() { this.open = true; }, setAttribute() {}, addEventListener() {}, querySelector: () => null }; commentMenuHost = host; openMessageDelete('friend', '${id}'); return host.innerHTML; })()`, app.context);
+  const own = menu('mine');
+  assert.match(own, /data-for="all"[^>]*>.*Удалить у всех/);
+  assert.match(own, /data-for="me"/);
+  const theirs = menu('theirs');
+  assert.doesNotMatch(theirs, /data-for="all"/);
+  assert.match(theirs, /Удалить у себя/);
+});
+
+test('loading: each screen has its skeleton, pictures come blurred from the small copy first', () => {
+  const app = createApp();
+  const skeleton = hash => runInContext(`location.hash = '${hash}'; routeSkeleton()`, app.context);
+  assert.match(skeleton('#/feed'), /skel-feed/);
+  assert.match(skeleton('#/project/x'), /skel-feed/);
+  assert.match(skeleton('#/inbox'), /skel-list/);
+  assert.match(skeleton('#/inbox/friend'), /skel-chat/);
+  assert.match(skeleton('#/u/someone'), /skel-profile/);
+  assert.match(skeleton('#/activity'), /skel-list/);
+  assert.match(runInContext(`skeletonHtml('post')`, app.context), /role="status" aria-busy="true".*skel-post/);
+  const two = runInContext(`mediaHtml({ type: 'image', url: '/uploads/big.webp', thumb: '/uploads/small.webp', focus: [30, 70] }, 'Игра', 'feed')`, app.context);
+  assert.match(two, /class="scene photo upload blur-up has-low"><img style="[^"]+" class="low" src="\/uploads\/small.webp"[^>]*><img style="[^"]+" class="full" src="\/uploads\/big.webp"/, 'the small copy below, the full picture over it, both keep the chosen point');
+  assert.match(runInContext(`mediaHtml({ type: 'image', url: '/uploads/big.webp', thumb: '/uploads/small.webp' }, 'Игра', 'still')`, app.context), /src="\/uploads\/small.webp"/, 'a thumbnail takes the small copy alone');
+  assert.doesNotMatch(runInContext(`mediaHtml({ type: 'image', url: '/uploads/big.webp', thumb: '/uploads/small.webp' }, 'Игра', 'still')`, app.context), /big.webp/);
+  assert.match(runInContext(`mediaHtml({ type: 'image', url: '/uploads/big.webp' }, 'Игра', 'feed')`, app.context), /blur-up "><img class="full"/, 'without a small copy the place shimmers until the picture is here');
+  assert.match(runInContext(`offlineHtml()`, app.context), /Нет связи.*data-action="net-retry"/);
+});
