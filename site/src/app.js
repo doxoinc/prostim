@@ -15219,6 +15219,12 @@ function openPlayer(id) {
     `<button class="btn btn-ghost btn-sm" data-action="vote" data-id="${escapeHtml(id)}" aria-pressed="${state.votes.includes(id)}">${icon('up')} Поддержать</button>`
   ].join('');
   showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${ownText(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
+  // The keyboard goes to the game at once (Space, arrows), not to the page under the dialog.
+  const game = modal.querySelector?.('.player-frame iframe');
+  if (game) {
+    game.addEventListener?.('load', () => { if (dialogContext?.kind === 'player') game.focus?.({ preventScroll: true }); });
+    game.focus?.({ preventScroll: true });
+  }
 }
 
 /* Demo reviews: stars, quick marks and a few words, right after playing */
