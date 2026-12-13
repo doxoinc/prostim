@@ -41,7 +41,7 @@ function createApp() {
   const context = createContext({ document, window, location, history: { back() {} }, navigator: {}, URL, Map, Set, FormData, Blob, TextDecoder, Uint8Array, AbortSignal, atob, setTimeout, clearTimeout, console, crypto: globalThis.crypto });
   runInContext(source, context);
   return {
-    context, elements, documentListeners,
+    context, elements, documentListeners, windowListeners,
     navigate(hash) { location.hash = hash; windowListeners.get('hashchange')(); },
     dispatch(name, target) { for (const listener of documentListeners.get(name) || []) listener({ target, preventDefault() {}, stopPropagation() {} }); }
   };
@@ -1662,7 +1662,11 @@ test('while a demo plays, Space typed on the page goes to the game and the frame
   assert.equal(press('keydown', 'Enter').prevented, false, 'Enter on a focused button still presses it');
   assert.equal(press('keydown', ' ', { tagName: 'TEXTAREA' }).prevented, false, 'typing in a field stays typing');
   assert.equal(press('keydown', 'Escape').prevented, false, 'Escape still closes the player');
-  runInContext(`modal.close(); dialogContext = null`, app.context);
+  app.windowListeners.get('message')({ source: {}, data: { type: 'dotop:escape' } });
+  assert.equal(app.elements.get('#modal').open, true, 'another window cannot close the player');
+  app.windowListeners.get('message')({ source: frame.contentWindow, data: { type: 'dotop:escape' } });
+  assert.equal(app.elements.get('#modal').open, false, 'Escape inside the game closes the player');
+  runInContext(`dialogContext = null`, app.context);
   assert.equal(press('keydown', ' ').prevented, false, 'with the player closed the page has its keys');
   assert.equal(sent.length, 2);
 });

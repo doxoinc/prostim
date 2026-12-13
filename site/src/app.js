@@ -15251,6 +15251,12 @@ function forwardPlayerKey(event) {
 }
 document.addEventListener('keydown', forwardPlayerKey, true);
 document.addEventListener('keyup', forwardPlayerKey, true);
+// Escape pressed inside the game's frame never reaches this page; a game may say so ({ type: 'dotop:escape' }),
+// and the player closes as it does for Escape here.
+window.addEventListener?.('message', event => {
+  const frame = playerFrame();
+  if (frame && event.source === frame.contentWindow && event.data?.type === 'dotop:escape') closeAnimated();
+});
 
 /* Demo reviews: stars, quick marks and a few words, right after playing */
 
