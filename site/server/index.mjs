@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db.mjs';
 import { HttpError, fail, sha256, token, hashPassword, verifyPassword, pairingCode, parseCookies, clip, cleanText, safeHttpUrl, initialsOf, colorFor, limiter } from './util.mjs';
-import { addHelp, emptyHelp, helpSummary, trustSummary } from '../src/trust.js';
+import { addHelp, emptyHelp, helpPoints, helpSummary, trustSummary } from '../src/trust.js';
 import { demoProjects, initialTopics } from '../src/data.js';
 import { cleanStats, cleanTaste, emptyTaste, projectQuality, recordSignal, recordStat, statSignals, tasteSignals } from '../src/recommend.js';
 import { cleanDemoUrl, cleanFocus, cleanPage, cleanPostFields, cleanTheme, cleanUpdateBlocks, cleanUpdateKind, forkSource, normalizeUrl, updateKinds, updateTextFromBlocks } from '../src/page.js';
@@ -234,6 +234,45 @@ function userStats() {
   }
   for (const rating of D.ratings) stats.get(rating.targetId)?.scores.push(rating.score);
   return stats;
+}
+
+// A person's help, for the «Вклад» tab: each comment of theirs on someone else's post (one this viewer may see)
+// that the author marked, took into a task, shipped a fix for or paid a test reward for, with the dated events
+// on it. Help in private messages stays private. Dates that older records lack fall back to the comment's own date;
+// the reward and «taken into a task» dates are kept from Dec 2026 on (fixSparks, bountyPaid, taskedAt).
+// contribReport (src/trust.js) sorts the record by period.
+function contribItems(target, viewerId) {
+  const refs = new Set(target.sparkRefs || []);
+  const items = [];
+  const comments = [];
+  for (const project of D.projects) {
+    if (project.ownerId === target.id || !visibleTo(project, viewerId)) continue;
+    for (const comment of project.comments) {
+      if (comment.userId !== target.id || comment.hidden) continue;
+      const at = Number(comment.createdAt) || 0;
+      const likes = Math.min(5, Array.isArray(comment.likes) ? comment.likes.filter(id => id !== comment.userId).length : Number(comment.likes) || 0);
+      const posted = likes * helpPoints.like + (comment.review ? helpPoints.review : 0);
+      const fixedSparks = comment.fixSparks || (refs.has(`fixed:${comment.id}`) ? sparkRules.fixed.amount : 0);
+      const bounty = comment.bountyPaid || (refs.has(`bounty:${comment.id}`) ? -1 : 0);
+      const update = comment.resolved ? (project.updates || []).find(item => item.id === comment.resolved) : null;
+      const pinned = project.pinnedComment === comment.id;
+      if (!(comment.accepted || comment.taskId || comment.resolved || pinned || bounty)) {
+        comments.push([at, posted]);
+        continue;
+      }
+      const events = [{ type: 'posted', at, points: posted }];
+      if (pinned) events.push({ type: 'pinned', at, points: helpPoints.pinned });
+      if (comment.accepted) events.push({ type: 'accepted', at: comment.acceptedAt || at, points: helpPoints.accepted });
+      if (comment.taskId) events.push({ type: 'tasked', at: comment.taskedAt || D.tasks[comment.taskId]?.createdAt || at, points: helpPoints.tasked });
+      if (comment.resolved) events.push({ type: 'fixed', at: update?.createdAt || comment.acceptedAt || at, points: helpPoints.fixed, sparks: fixedSparks, title: update?.title || '', version: update?.version || '' });
+      if (bounty) events.push({ type: 'bounty', at: comment.bountyAt || comment.acceptedAt || at, points: 0, sparks: Math.max(0, bounty) });
+      items.push({
+        id: comment.id, project: { id: project.id, title: project.title }, kind: commentKind(comment), test: Boolean(comment.test), review: Boolean(comment.review),
+        text: cleanText(comment.test ? comment.test.title || comment.text : comment.text, 240), createdAt: at, likes, events
+      });
+    }
+  }
+  return { since: target.createdAt || 0, items, comments };
 }
 
 function publicUser(user, stats = userStats()) {
@@ -3423,6 +3462,9 @@ function payBounty(project, comment, owner) {
   spendSparks(owner, amount, `Награда тестеру · «${project.title}»`);
   tester.sparkRefs = [...tester.sparkRefs, key].slice(-300);
   tester.sparks = (tester.sparks || 0) + amount;
+  // Kept on the report too, for the tester's record of help (contribItems).
+  comment.bountyPaid = amount;
+  comment.bountyAt = Date.now();
   tester.sparkLog = [{ amount, label: `Награда автора «${project.title}»`, at: Date.now() }, ...(tester.sparkLog || [])].slice(0, 30);
   notifier.notify(tester.id, { type: 'bounty', actorId: owner.id, projectId: project.id, snippet: String(amount), url: `/#/project/${project.id}` });
   return 'paid';
@@ -3934,6 +3976,7 @@ function addProjectUpdate(project, user, { title, text = '', version = '', kind 
       if (comment.resolved || !(comment.taskId === taskId || fromTask.has(comment.id))) continue;
       comment.resolved = update.id;
       if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'fixed', comment.id, user.id)) {
+        comment.fixSparks = sparkRules.fixed.amount;
         notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
       }
     }
@@ -4480,6 +4523,12 @@ on('DELETE', '/api/users/:handle/rate', async ({ user, params }) => {
   D.ratings = D.ratings.filter(rating => !(rating.raterId === user.id && rating.targetId === target.id));
   db.save();
   return { user: publicUser(target) };
+});
+
+on('GET', '/api/users/:handle/contrib', async ({ user, params }) => {
+  const target = userByHandle(params.handle) || fail(404, 'Автор не найден');
+  if (user && blockedEither(user.id, target.id)) fail(404, 'Автор не найден');
+  return contribItems(target, user?.id || '');
 });
 
 on('GET', '/api/users/:handle/reviews', async ({ params }) => {

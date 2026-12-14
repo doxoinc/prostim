@@ -8,6 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { contribReport } from '../src/trust.js';
 
 // Notifications, push delivery, updates, reposts, comments, reports, blocks and posts from links,
 // against a real server with a stand-in push service and stand-in web pages.
@@ -407,6 +408,20 @@ test('one project across the feed, ИИ-мир and Steam: links, tasks from comm
   await device.agent('/api/agent/events', { taskId: tasked.task.id, status: 'done', events: [{ kind: 'done', ok: true, text: 'Исправил' }] });
   const updated = (await author('POST', `/api/projects/${post.id}/updates`, { title: 'Вылет исправлен', taskId: tasked.task.id })).body.project;
   assert.equal(updated.updates[0].title, 'Вылет исправлен');
+
+  // the player's record of help: the comment with its dated steps, on the author's post; the author's own help is not there
+  const record = (await stranger('GET', '/api/users/ecofan/contrib')).body;
+  assert.equal(record.items.length, 1);
+  const [helped] = record.items;
+  assert.deepEqual([helped.id, helped.project.title, helped.kind], [comment, 'Маяк', 'bug']);
+  assert.deepEqual(helped.events.map(event => event.type).sort(), ['accepted', 'fixed', 'pinned', 'posted', 'tasked']);
+  const fix = helped.events.find(event => event.type === 'fixed');
+  assert.deepEqual([fix.title, fix.sparks, fix.points], ['Вылет исправлен', 50, 25]);
+  const report = contribReport(record, { period: 'month' });
+  assert.deepEqual([report.points, report.helped, report.fixed, report.sparks, report.projects.length], [55, 1, 1, 50, 1]);
+  assert.equal(report.awards.find(award => award.id === 'bugs').grade, 1);
+  assert.deepEqual((await stranger('GET', '/api/users/ecoauthor/contrib')).body.items, [], 'comments on one\'s own post are not help');
+  assert.equal((await stranger('GET', '/api/users/nobody-here/contrib')).status, 404);
 
   // the application is tied to the project, then the release
   const application = (await author('POST', '/api/applications', { title: 'Маяк', description: 'Нужна помощь с релизом', contact: '@author', projectId: post.id })).body.application;

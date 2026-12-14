@@ -1,7 +1,7 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
 import { brandMark, brandMarks, engineMarks, icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
-import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
+import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp, contribPeriods, contribReport, accountAge, awardGrades } from './trust.js';
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
@@ -114,6 +114,9 @@ let soundBlocked = false;
 let avatarDraft = null;
 let liveEvents = null;
 const reviewsCache = new Map();
+// A person's record of help for the «Вклад» tab, by handle, and the period it shows.
+const contribCache = new Map();
+let contribPeriod = 'all';
 // Sales: the slider walks the usual steps; the number above it takes any count typed in, up to COPIES_MAX.
 const calculator = { price: 15, copies: 5000 };
 const copySteps = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
@@ -1178,6 +1181,8 @@ function afterRender(view, changedPage, current) {
   if (view === 'steam') countUp();
   if (view === 'u' && current.extra === 'reviews') loadReviews(current.page);
   if (view === 'me' && current.page === 'reviews' && me) loadReviews(me.handle);
+  if (view === 'u' && current.extra === 'contrib') loadContrib(current.page);
+  if (view === 'me' && current.page === 'contrib' && me) loadContrib(me.handle);
   if (view === 'activity') loadActivity();
   if (view !== 'feed') {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, 0); }
@@ -4299,6 +4304,221 @@ function profileAvatarHtml(person, handle) {
   return `<button class="${ringClass(tier, 'lvl-profile')}" style="--ring:${tier.color}" data-action="trust-info" data-handle="${escapeHtml(handle)}" aria-label="${label}">${avatar(person, 'xxl')}${decoHtml(person.look)}${gaugeSvg(person, tier, 16)}${tier.strong ? '<i class="lvl-orbit" aria-hidden="true"></i>' : ''}<span class="lvl-badge">${rated ? `★ ${ratingText(person.ratingAverage)}` : '—'}</span></button>`;
 }
 
+/* Contribution: the «Вклад» tab. The server sends a person's record of help (GET /api/users/:handle/contrib);
+   contribReport (src/trust.js) sorts it by the period chosen here. */
+
+const longDate = time => new Date(time).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+
+// «На dotop 5 лет · с 3 марта 2021»: everyone sees how long an account has been here.
+function accountAgeHtml(person, className = 'profile-age') {
+  if (!person?.createdAt || !online) return '';
+  const { count, unit } = accountAge(person.createdAt);
+  const words = { year: ['год', 'года', 'лет'], month: ['месяц', 'месяца', 'месяцев'], day: ['день', 'дня', 'дней'] }[unit];
+  const age = unit === 'day' && count < 1 ? 'Первый день на dotop' : `На dotop ${count} ${plural(count, ...words)}`;
+  return `<p class="${className}" title="Дата регистрации">${icon('clock')}<span>${age}</span><span class="age-date">с ${longDate(person.createdAt)}</span></p>`;
+}
+
+async function loadContrib(handle, force = false) {
+  if (!online || (contribCache.has(handle) && !force)) return;
+  try {
+    contribCache.set(handle, await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/contrib`));
+  } catch (error) {
+    contribCache.set(handle, { error: error.message });
+  }
+  const current = route();
+  if ((current.section === 'u' && current.page === handle) || (current.section === 'me' && isMine(handle))) renderKeepingInput();
+}
+
+const contribEventText = { posted: 'Написал', pinned: 'Закреплено автором', accepted: 'Автор: «Помогло»', tasked: 'Взято в работу', fixed: 'Вышло в обновлении', bounty: 'Награда за тест' };
+const contribKindText = { bug: 'Баг', idea: 'Идея', solution: 'Решение', review: 'Отзыв', question: 'Вопрос' };
+
+// Medals for «Вклад»: each award has its own emblem, struck into a disc whose shape and metal show the grade.
+// Bronze is a round disc with a milled edge, silver a rosette, gold a star-burst with laurel sprigs and a gem.
+// Locked medals are dark and unpolished, the emblem only engraved.
+const medalMetals = [
+  { hi: '#6b717b', mid: '#3d424a', lo: '#23262b', edge: '#17191c', field: ['#2f3339', '#40454d'], emb: ['#5a606a', '#3a3f46'] },
+  { hi: '#ffd2a8', mid: '#cd7f43', lo: '#7a3c14', edge: '#4f230a', field: ['#a35a26', '#d68a50'], emb: ['#ffe0c2', '#e0995e'] },
+  { hi: '#ffffff', mid: '#c4ccd6', lo: '#6d7886', edge: '#434c58', field: ['#8f9aa8', '#d5dce5'], emb: ['#ffffff', '#dfe5ec'] },
+  { hi: '#fff6c8', mid: '#f2c03a', lo: '#9a6400', edge: '#5e3c00', field: ['#c78c10', '#f4cb52'], emb: ['#fffbe0', '#ffd860'] }
+];
+// Each emblem is drawn on a 24-unit box centred at 0 0: shapes to fill and lines to stroke.
+const medalEmblems = {
+  first: { fill: 'M0 -11L3.2 -3.6L11 -3.4L4.9 1.6L7 9.4L0 4.9L-7 9.4L-4.9 1.6L-11 -3.4L-3.2 -3.6Z' },
+  bugs: {
+    fill: 'M0 -5.5C4.6 -5.5 6.4 -1.4 6.4 2.6C6.4 7.6 3.4 10.4 0 10.4C-3.4 10.4 -6.4 7.6 -6.4 2.6C-6.4 -1.4 -4.6 -5.5 0 -5.5ZM0 -11C2.6 -11 3.8 -9.2 3.8 -7.4C3.8 -6.6 2.4 -6 0 -6C-2.4 -6 -3.8 -6.6 -3.8 -7.4C-3.8 -9.2 -2.6 -11 0 -11Z',
+    line: 'M0 -5.2V10M-6.2 0L-10.6 -2.4M6.2 0L10.6 -2.4M-6.4 4L-11 4.6M6.4 4L11 4.6M-5.2 7.6L-9 10.6M5.2 7.6L9 10.6M-1.8 -10.6L-4.4 -13.6M1.8 -10.6L4.4 -13.6'
+  },
+  ideas: {
+    fill: 'M0 -10.6C5 -10.6 8 -7 8 -3C8 0.6 5.4 2.6 4.4 5.4H-4.4C-5.4 2.6 -8 0.6 -8 -3C-8 -7 -5 -10.6 0 -10.6ZM-4 6.8H4V8.6H-4ZM-3 10H3C3 11.4 1.8 12 0 12C-1.8 12 -3 11.4 -3 10Z',
+    line: 'M-2.4 4.6L-1.4 -2.2L0 0L1.4 -2.2L2.4 4.6'
+  },
+  tests: {
+    fill: 'M-7.6 -6H7.6C10.6 -6 12 -3.4 12.6 0.4L13.2 4.6C13.6 7.8 11.4 9.4 9.4 9.4C7.8 9.4 6.8 8.4 5.8 6.8L4.4 4.6H-4.4L-5.8 6.8C-6.8 8.4 -7.8 9.4 -9.4 9.4C-11.4 9.4 -13.6 7.8 -13.2 4.6L-12.6 0.4C-12 -3.4 -10.6 -6 -7.6 -6Z',
+    holes: 'M-9.8 -1.2H-8.2V-2.8H-6.6V-1.2H-5V0.4H-6.6V2H-8.2V0.4H-9.8ZM6.6 -2.4A1.3 1.3 0 1 0 6.61 -2.4ZM9.4 0.4A1.3 1.3 0 1 0 9.41 0.4Z'
+  },
+  fixes: {
+    fill: 'M0 -12.6C4.4 -9 6 -4.6 6 0.4V5.4H-6V0.4C-6 -4.6 -4.4 -9 0 -12.6ZM-6 0.6L-10 4.8V9L-6 7ZM6 0.6L10 4.8V9L6 7ZM-3.4 6.6H3.4L2.2 9.6H-2.2Z',
+    holes: 'M0 -5.6A2.4 2.4 0 1 0 0.01 -5.6Z',
+    line: 'M-1.4 11.4L0 13.6L1.4 11.4'
+  },
+  projects: {
+    fill: 'M0 -9.4A3.4 3.4 0 1 1 -0.01 -9.4ZM-6.2 6.6C-6.2 1.6 -3.6 -1 0 -1C3.6 -1 6.2 1.6 6.2 6.6ZM-8.4 -5.8A2.6 2.6 0 1 1 -8.41 -5.8ZM8.4 -5.8A2.6 2.6 0 1 1 8.39 -5.8ZM-12.4 5.2C-12.4 1.4 -10.6 -0.6 -8.4 -0.6C-7.4 -0.6 -6.6 -0.2 -6 0.4C-7 1.8 -7.6 3.6 -7.6 5.2ZM12.4 5.2C12.4 1.4 10.6 -0.6 8.4 -0.6C7.4 -0.6 6.6 -0.2 6 0.4C7 1.8 7.6 3.6 7.6 5.2Z',
+    line: 'M-11 9.6H11'
+  },
+  streak: {
+    fill: 'M0.6 -12.4C1.8 -7.6 7.8 -5 7.8 2C7.8 7.4 4.2 11 0 11C-4.2 11 -7.8 7.8 -7.8 3C-7.8 -0.6 -5.8 -3 -4 -4.4C-4 -1.8 -3 0 -1.4 0.6C-2.4 -4.4 -1.4 -9.2 0.6 -12.4Z',
+    holes: 'M0.4 0.4C1.4 2.6 4 3.8 4 6.6C4 8.8 2.2 10.2 0 10.2C-2.2 10.2 -3.8 8.8 -3.8 6.8C-3.8 4.8 -2.4 3.6 -1.2 3C-1 4.2 -0.4 4.8 0.4 5C0 3.4 -0.2 1.8 0.4 0.4Z'
+  },
+  sparks: {
+    fill: 'M-2 -12L0.4 -3.6L8 -1L0.4 1.6L-2 10L-4.4 1.6L-12 -1L-4.4 -3.6ZM7.4 -11L8.4 -8.2L11.2 -7.2L8.4 -6.2L7.4 -3.4L6.4 -6.2L3.6 -7.2L6.4 -8.2ZM8.2 4.4L9 6.4L11 7.2L9 8L8.2 10L7.4 8L5.4 7.2L7.4 6.4Z'
+  },
+  veteran: {
+    fill: 'M0 -12L9.6 -8.4V-1.4C9.6 5 5.4 9.8 0 12C-5.4 9.8 -9.6 5 -9.6 -1.4V-8.4Z',
+    holes: 'M0 -5.4L1.6 -2.2L5 -1.8L2.5 0.6L3.1 4L0 2.4L-3.1 4L-2.5 0.6L-5 -1.8L-1.6 -2.2Z'
+  }
+};
+const medalN = value => Math.round(value * 100) / 100;
+// A ring of points: `count` spikes between radius r1 and r2 around (cx, cy).
+const medalRing = (cx, cy, count, r1, r2, turn = 0) => `M${Array.from({ length: count * 2 }, (_, i) => {
+  const a = turn + (i * Math.PI) / count - Math.PI / 2;
+  const r = i % 2 ? r2 : r1;
+  return `${medalN(cx + Math.cos(a) * r)} ${medalN(cy + Math.sin(a) * r)}`;
+}).join('L')}Z`;
+// A rosette edge made of round scallops.
+const medalScallop = (cx, cy, count, r, bump) => {
+  let d = '';
+  for (let i = 0; i < count; i++) {
+    const a0 = (i / count) * Math.PI * 2 - Math.PI / 2;
+    const a1 = ((i + 1) / count) * Math.PI * 2 - Math.PI / 2;
+    const am = (a0 + a1) / 2;
+    const p0 = [cx + Math.cos(a0) * r, cy + Math.sin(a0) * r];
+    const pm = [cx + Math.cos(am) * (r + bump * 2), cy + Math.sin(am) * (r + bump * 2)];
+    const p1 = [cx + Math.cos(a1) * r, cy + Math.sin(a1) * r];
+    d += `${i ? '' : `M${medalN(p0[0])} ${medalN(p0[1])}`}Q${medalN(pm[0])} ${medalN(pm[1])} ${medalN(p1[0])} ${medalN(p1[1])}`;
+  }
+  return `${d}Z`;
+};
+// A laurel sprig curving from the bottom up one side of the medal: a stem with pairs of leaves along it.
+const medalSprig = (side, color, dark, cx, cy) => {
+  const R = 24.5;
+  const point = deg => {
+    const a = (deg * Math.PI) / 180;
+    return [cx - side * Math.cos(a) * R, cy + Math.sin(a) * R];
+  };
+  let stem = '';
+  let leaves = '';
+  for (let i = 0; i <= 6; i++) {
+    const deg = 96 + i * 17;
+    const [x, y] = point(deg);
+    stem += `${i ? 'L' : 'M'}${medalN(x)} ${medalN(y)}`;
+    if (!i) continue;
+    const a = (deg * Math.PI) / 180;
+    const along = (Math.atan2(Math.cos(a), side * Math.sin(a)) * 180) / Math.PI + 180;
+    for (const tilt of [-38, 38]) {
+      const rot = along + tilt;
+      const r = (rot * Math.PI) / 180;
+      const lx = x + Math.cos(r) * 3.4;
+      const ly = y + Math.sin(r) * 3.4;
+      leaves += `<ellipse cx="${medalN(lx)}" cy="${medalN(ly)}" rx="3.7" ry="1.6" transform="rotate(${medalN(rot)} ${medalN(lx)} ${medalN(ly)})" fill="${color}" stroke="${dark}" stroke-width=".5"/>`;
+    }
+  }
+  return `<path d="${stem}" fill="none" stroke="${dark}" stroke-width="1"/>${leaves}`;
+};
+
+function medalSvg(award, ribbon = 'var(--look, #6cb8ff)') {
+  // A one-step award is a single honour: it shows in gold.
+  const grade = award.grade ? (award.steps?.length === 1 ? 3 : award.grade) : 0;
+  const metal = medalMetals[grade];
+  const emblem = medalEmblems[award.id] || medalEmblems.first;
+  const id = `md-${award.id}-${grade}`;
+  const cx = 32;
+  const cy = 47;
+  let back = '';
+  let rim = '';
+  if (grade === 3) {
+    back += `<path d="${medalRing(cx, cy, 16, 25.5, 21)}" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".6"/>`;
+    back += medalSprig(-1, metal.hi, metal.edge, cx, cy) + medalSprig(1, metal.hi, metal.edge, cx, cy);
+    rim = `<circle cx="${cx}" cy="${cy}" r="20" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+  } else if (grade === 2) {
+    rim = `<path d="${medalScallop(cx, cy, 14, 19.6, 1.3)}" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+  } else {
+    rim = `<circle cx="${cx}" cy="${cy}" r="21" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+    if (grade === 1) rim += `<circle cx="${cx}" cy="${cy}" r="19.9" fill="none" stroke="${metal.edge}" stroke-width="1.6" stroke-dasharray=".8 1.1" opacity=".55"/>`;
+  }
+  const field = `<circle cx="${cx}" cy="${cy}" r="15.6" fill="url(#${id}-field)" stroke="${metal.edge}" stroke-width=".7"/><circle cx="${cx}" cy="${cy}" r="14.2" fill="none" stroke="${metal.hi}" stroke-width=".5" opacity=".5"/>`;
+  // The emblem, raised from the field: a dark shadow under it, the metal, then its holes and lines cut in.
+  const at = `translate(${cx} ${cy}) scale(.92)`;
+  const shapes = (color, lineColor) => `${emblem.fill ? `<path d="${emblem.fill}" fill="${color}"/>` : ''}${emblem.line ? `<path d="${emblem.line}" fill="none" stroke="${lineColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}`;
+  let mark = `<g transform="translate(.7 1) ${at.replace('translate(', 'translate(').trim()}" opacity="${grade ? 0.55 : 0.35}">${shapes(metal.edge, metal.edge)}</g>`;
+  mark += `<g transform="${at}">${shapes(`url(#${id}-emb)`, grade ? metal.emb[0] : metal.emb[0])}`;
+  if (emblem.holes) mark += `<path d="${emblem.holes}" fill="${grade ? metal.lo : '#24272c'}"/>`;
+  if (emblem.fill && grade) mark += `<path d="${emblem.fill}" fill="none" stroke="${metal.edge}" stroke-width=".55" opacity=".7"/>`;
+  mark += '</g>';
+  // Ribbon: two tails in the profile's colour with a light stripe, folded under the medal.
+  const tails = `<path d="M17 0H29L37 28H25Z" fill="${grade ? ribbon : '#2b2f35'}"/><path d="M47 0H35L27 28H39Z" fill="${grade ? ribbon : '#2b2f35'}"/>`
+    + `<path d="M17 0H29L37 28H25Z" fill="url(#${id}-fold)"/><path d="M47 0H35L27 28H39Z" fill="url(#${id}-fold2)"/>`
+    + `<path d="M21.6 0H24.4L32.4 28H29.6ZM42.4 0H39.6L31.6 28H34.4Z" fill="#fff" opacity="${grade ? 0.38 : 0.08}"/>`;
+  const clasp = `<rect x="22" y="23" width="20" height="6" rx="2" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".6"/>`;
+  const gem = grade === 3 ? `<path d="M32 22.6L35 26L32 29.4L29 26Z" fill="${ribbon}" stroke="${metal.edge}" stroke-width=".6"/><path d="M32 22.6L33.4 26H30.6Z" fill="#fff" opacity=".6"/>` : '';
+  const shine = grade ? `<path d="M${cx - 15} ${cy - 6}A16 16 0 0 1 ${cx + 6} ${cy - 15}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".75"/><ellipse cx="${cx - 7}" cy="${cy - 9}" rx="7" ry="3" transform="rotate(-35 ${cx - 7} ${cy - 9})" fill="#fff" opacity=".22"/>` : '';
+  const defs = `<linearGradient id="${id}-rim" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="${metal.hi}"/><stop offset=".45" stop-color="${metal.mid}"/><stop offset="1" stop-color="${metal.lo}"/></linearGradient>`
+    + `<radialGradient id="${id}-field" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="${metal.field[1]}"/><stop offset="1" stop-color="${metal.field[0]}"/></radialGradient>`
+    + `<linearGradient id="${id}-emb" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${metal.emb[0]}"/><stop offset="1" stop-color="${metal.emb[1]}"/></linearGradient>`
+    + `<linearGradient id="${id}-fold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>`
+    + `<linearGradient id="${id}-fold2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>`;
+  return `<svg class="medal medal-g${grade}" viewBox="0 0 64 78" aria-hidden="true"><defs>${defs}</defs>${tails}${back}${clasp}${rim}${field}${mark}${shine}${gem}</svg>`;
+}
+
+function contribChartHtml(report) {
+  const top = Math.max(1, ...report.chart.map(bar => bar.points));
+  const label = bar => (report.period === 'month' ? bar.label : new Date(bar.year, bar.month, 1).toLocaleDateString(uiLocale(), { month: 'short' }).replace('.', ''));
+  const bars = report.chart.map(bar => `<span class="cbar${bar.points ? '' : ' empty'}" title="${escapeHtml(label(bar))}: ${bar.points}"><i style="height:${Math.round(bar.points / top * 100)}%"></i><small>${escapeHtml(report.period === 'month' && bar.key % 5 && bar.key !== 1 ? '' : label(bar))}</small></span>`).join('');
+  return `<div class="contrib-chart" role="img" aria-label="Очки помощи по ${report.period === 'month' ? 'дням' : 'месяцам'}">${bars}</div>`;
+}
+
+function contribHtml(handle, person) {
+  const record = contribCache.get(handle);
+  if (!record) return skeletonHtml('short');
+  if (record.error) return emptyState('cloud', 'Не загрузилось', `<button class="btn btn-ghost" data-action="contrib-retry" data-handle="${escapeHtml(handle)}">Повторить</button>`, escapeHtml(record.error));
+  const report = contribReport(record, { period: contribPeriod });
+  const mine = isMine(handle);
+  const periods = `<div class="contrib-periods" role="tablist" aria-label="Период">${contribPeriods.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === contribPeriod}" data-action="contrib-period" data-period="${id}">${label}</button>`).join('')}</div>`;
+  const help = person?.help;
+  const level = help ? `<div class="contrib-level"><span class="contrib-rank">${icon('gTrophy')}</span><div><b>${escapeHtml(help.title)}</b><small>${help.next ? `${help.points} из ${help.next} очков до следующего звания` : `${help.points} очков · высшее звание`}</small><span class="contrib-progress"><i style="width:${Math.round((help.progress || 0) * 100)}%"></i></span></div></div>` : '';
+  const tiles = [
+    ['Очки помощи', report.points, 'sparkle'],
+    ['Помог', report.helped, 'check', 'комментариями, которые отметил автор'],
+    ['Исправлено', report.fixed, 'rocket', 'вышло в обновлениях'],
+    ['Принято', report.accepted, 'heart', '«Помогло» от автора'],
+    ['В работе', report.tasked, 'wand', 'автор отдал ИИ'],
+    ['Искры', report.sparks, 'coins', 'заработано помощью'],
+    ['Проекты', report.projects.length, 'grid', 'кому помог'],
+    ['Полезность', report.comments ? `${report.rate}%` : '—', 'percent', 'комментариев с пользой']
+  ].map(([label, value, iconName, hint]) => `<div class="ctile"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
+  // Each award: its medal, what it is for, the grade and when it came, the three steps of grades and how far to the next.
+  const awards = report.awards.map(award => {
+    const target = award.grade ? award.next : award.steps[0];
+    const status = award.grade
+      ? `${award.steps.length > 1 ? `${awardGrades[award.grade]} · ` : ''}${award.earnedAt ? shortDate(award.earnedAt) : award.value}`
+      : 'Ещё не получена';
+    const tiers = award.steps.length > 1
+      ? `<span class="award-tiers">${award.steps.map((step, k) => `<span class="tier t${k + 1}${award.grade > k ? ' on' : ''}" title="${awardGrades[k + 1]}: ${step}"><i></i><small>${step}</small></span>`).join('')}</span>`
+      : '';
+    const progress = target ? `<span class="contrib-progress"><i style="width:${Math.round(Math.min(1, award.value / target) * 100)}%"></i></span><small class="award-next">${award.value} из ${target}</small>` : '';
+    return `<div class="award award-g${award.grade ? (award.steps.length === 1 ? 3 : award.grade) : 0}${award.grade ? '' : ' locked'}"><span class="award-art">${medalSvg(award)}</span><b>${escapeHtml(award.title)}</b><small class="award-status">${status}</small><p class="award-hint">${escapeHtml(award.hint)}</p>${tiers}${progress}</div>`;
+  }).join('');
+  const topPoints = Math.max(1, ...report.projects.map(project => project.points));
+  const projectsHtml = report.projects.length
+    ? report.projects.slice(0, 20).map(project => `<a class="cproject" href="#/project/${encodeURIComponent(project.id)}"><span class="cproject-title">${escapeHtml(project.title)}</span><span class="cproject-bar"><i style="width:${Math.max(4, Math.round(project.points / topPoints * 100))}%"></i></span><small>${project.points} очк. · помог ${project.helped}${project.fixed ? ` · исправлено ${project.fixed}` : ''}${project.sparks ? ` · ${project.sparks} искр` : ''}</small></a>`).join('')
+    : '';
+  const eventLine = event => `<li class="cevent cevent-${event.type}"><span>${escapeHtml(contribEventText[event.type] || '')}${event.type === 'fixed' && (event.version || event.title) ? ` · ${escapeHtml([event.version, event.title ? `«${event.title}»` : ''].filter(Boolean).join(' '))}` : ''}</span><small>${shortDate(event.at)}${event.points ? ` · +${event.points}` : ''}${event.sparks ? ` · +${event.sparks} искр` : ''}</small></li>`;
+  const history = report.history.slice(0, 60).map(item => `<article class="citem"><header><span class="tag ctag-${escapeHtml(item.kind)}">${item.test ? 'Тест' : contribKindText[item.kind] || 'Комментарий'}</span><a href="#/project/${encodeURIComponent(item.project.id)}">${escapeHtml(item.project.title)}</a><b class="citem-points">+${item.points}</b></header><p translate="no">${escapeHtml(item.text || '')}</p><ul>${item.events.filter(event => event.type !== 'posted').map(eventLine).join('')}</ul></article>`).join('');
+  const empty = !report.history.length
+    ? emptyState('gTrophy', contribPeriod === 'all' ? (mine ? 'Здесь появится твоя помощь' : 'Пока без отмеченной помощи') : 'За этот период помощи нет', '', mine && contribPeriod === 'all' ? 'Пиши авторам о багах и идеях: когда автор отметит «Помогло», возьмёт в работу или выпустит исправление, это попадёт сюда' : '')
+    : '';
+  return `<section class="contrib">${level}${periods}<div class="ctiles">${tiles}</div>${report.history.length ? contribChartHtml(report) : ''}${report.streak > 1 ? `<p class="contrib-streak">${icon('flame')} Помогает ${report.streak} ${plural(report.streak, 'месяц', 'месяца', 'месяцев')} подряд</p>` : ''}<h3 class="contrib-h">Награды</h3><div class="awards">${awards}</div>${projectsHtml ? `<h3 class="contrib-h">По проектам</h3><div class="cprojects">${projectsHtml}</div>` : ''}<h3 class="contrib-h">История помощи</h3>${empty || `<div class="chistory">${history}</div>`}</section>`;
+}
+
 function reviewsHtml(handle) {
   const reviews = reviewsCache.get(handle);
   if (!reviews) return skeletonHtml('short');
@@ -4334,8 +4554,8 @@ function renderProfile(handle, tab) {
     ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
-    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
-    : online ? [['', 'grid', 'Проекты'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
+    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика'], ['contrib', 'gTrophy', 'Вклад']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
+    : online ? [['', 'grid', 'Проекты'], ['contrib', 'gTrophy', 'Вклад'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
   const activeTab = tabs.some(([id]) => id === tab) ? tab : '';
   let content;
   if (activeTab === 'desk') {
@@ -4363,6 +4583,8 @@ function renderProfile(handle, tab) {
     content = shared.length ? thumbsHtml(shared) : emptyState('repost', mine ? 'Делись чужими проектами' : 'Репостов пока нет', '', mine ? 'Кнопка «Поделиться» → «Репост»: твои подписчики увидят пост в ленте' : '');
   } else if (activeTab === 'reviews') {
     content = reviewsHtml(handle);
+  } else if (activeTab === 'contrib') {
+    content = contribHtml(mine && me ? me.handle : handle, person);
   } else if (!mine && blockedList().includes(handle)) {
     content = `<div class="blocked-note">${icon('ban')}<span>Ты заблокировал @${escapeHtml(handle)}: посты и комментарии скрыты, написать тебе нельзя</span><button class="btn btn-ghost btn-sm" data-action="block" data-handle="${escapeHtml(handle)}">Разблокировать</button></div>`;
   } else {
@@ -4372,7 +4594,7 @@ function renderProfile(handle, tab) {
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
   const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="accounts">Сменить аккаунт</button><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -4466,7 +4688,7 @@ function lookTabHtml() {
     const tiles = lookThemes.filter(item => item.group === group).map(item => `<button type="button" class="lt-tile ${on(item.id, lookDraft.bannerImage ? '' : lookDraft.banner)}" data-look="banner" data-value="${item.id}"><span class="look-swatch lt lt-${item.id}"></span><small>${item.title}</small>${lockHtml('banner', item)}</button>`).join('');
     return `<h4 class="look-h">${title}</h4><div class="lt-grid">${tiles}</div>`;
   }).join('');
-  return `<div class="lt-grid top"><button type="button" class="lt-tile ${on('', lookDraft.bannerImage ? 'x' : lookDraft.banner)}" data-look="banner" data-value=""><span class="look-swatch lt-plain"></span><small>Без темы</small></button><label class="lt-tile ${lookDraft.bannerImage ? 'on' : ''}"><span class="look-swatch lt-own">${icon('image')}</span><small>Своя картинка</small>${hasPlusNow() ? '' : `<i class="lt-lock">${icon('crown')}</i>`}<input type="file" accept="image/*" hidden data-look-file="banner"></label></div>${groups}`;
+  return `<div class="lt-grid top"><button type="button" class="lt-tile ${on('', lookDraft.bannerImage ? 'x' : lookDraft.banner)}" data-look="banner" data-value=""><span class="look-swatch lt-plain"></span><small>Без темы</small></button><label class="lt-tile ${lookDraft.bannerImage ? 'on' : ''}"><span class="look-swatch lt-own">${icon('image')}</span><small>Своя картинка или GIF</small>${hasPlusNow() ? '' : `<i class="lt-lock">${icon('crown')}</i>`}<input type="file" accept="image/*" hidden data-look-file="banner"></label></div>${groups}`;
 }
 
 function lookSaveLabel() {
@@ -4593,8 +4815,8 @@ function profileCardHtml(person, preview = false) {
     person.official ? `<span class="pcard-chip">${icon('check')}Официальный</span>` : ''
   ].join('');
   const mine = isMine(person.handle);
-  const actions = preview ? '' : `<div class="pcard-actions">${mine ? '' : followPill(person.handle, 'small', true)}${mine || person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(person.handle)}">${icon('inbox')}</a>`}<button class="btn btn-ghost btn-sm" data-action="profile" data-handle="${handle}">Профиль ${icon('chevronRight')}</button></div>`;
-  return `<div class="pcard ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'pcard-banner') || '<div class="pcard-banner lt-plain" aria-hidden="true"></div>'}<div class="pcard-body"><span class="pcard-face">${ringAvatar(person, 'pcard-ava', person)}${decoHtml(person.look)}</span><b class="pcard-name">${nameHtml(person.name || '', person)}${statusHtml(person)}${plusBadge(person)}</b><small class="pcard-handle">@${handle}</small>${chips ? `<div class="pcard-chips">${chips}</div>` : ''}${person.bio ? `<p class="pcard-bio">${escapeHtml(person.bio)}</p>` : ''}<div class="pcard-stats"><span><b>${person.projects ?? 0}</b>проектов</span><span><b>${person.followers ?? 0}</b>подписчиков</span><span><b>${person.help?.points ?? 0}</b>помощь</span></div>${actions}</div></div>`;
+  const actions = preview ? '' : `<div class="pcard-actions">${mine ? '' : followPill(person.handle, 'small', true)}${mine || person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(person.handle)}">${icon('inbox')}</a>`}<a class="btn btn-ghost btn-sm" href="${mine ? '#/me/contrib' : `#/u/${encodeURIComponent(person.handle)}/contrib`}">${icon('gTrophy')} Вклад</a><button class="btn btn-ghost btn-sm" data-action="profile" data-handle="${handle}">Профиль ${icon('chevronRight')}</button></div>`;
+  return `<div class="pcard ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'pcard-banner') || '<div class="pcard-banner lt-plain" aria-hidden="true"></div>'}<div class="pcard-body"><span class="pcard-face">${ringAvatar(person, 'pcard-ava', person)}${decoHtml(person.look)}</span><b class="pcard-name">${nameHtml(person.name || '', person)}${statusHtml(person)}${plusBadge(person)}</b><small class="pcard-handle">@${handle}</small>${accountAgeHtml(person, 'pcard-age')}${chips ? `<div class="pcard-chips">${chips}</div>` : ''}${person.bio ? `<p class="pcard-bio">${escapeHtml(person.bio)}</p>` : ''}<div class="pcard-stats"><span><b>${person.projects ?? 0}</b>проектов</span><span><b>${person.followers ?? 0}</b>подписчиков</span>${preview ? `<span><b>${person.help?.points ?? 0}</b>помощь</span>` : `<a href="${mine ? '#/me/contrib' : `#/u/${encodeURIComponent(person.handle)}/contrib`}"><b>${person.help?.points ?? 0}</b>помощь</a>`}</div>${actions}</div></div>`;
 }
 
 let cardHost = null;
@@ -10231,6 +10453,13 @@ document.addEventListener('click', async event => {
     activity.loaded = false;
     main.innerHTML = renderActivity();
     loadActivity();
+  } else if (action === 'contrib-retry') {
+    contribCache.delete(target.dataset.handle);
+    renderKeepingInput();
+    loadContrib(target.dataset.handle);
+  } else if (action === 'contrib-period') {
+    contribPeriod = contribPeriods.some(([id]) => id === target.dataset.period) ? target.dataset.period : 'all';
+    renderKeepingInput();
   } else if (action === 'reviews-retry') {
     reviewsCache.delete(target.dataset.handle);
     renderKeepingInput();
