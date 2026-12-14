@@ -370,7 +370,7 @@ test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Глав
   assert.match(top, /data-action="cloud-usage"/, 'spending is at the top of ИИ-мир now');
 
   app.navigate('#/me');
-  assert.match(app.elements.get('#topbar').innerHTML, /<span class="top-actions"><a class="top-bell top-search" href="#\/search"/, 'and in the profile');
+  assert.match(app.elements.get('#topbar').innerHTML, /<span class="top-actions">(<button class="top-bell" data-action="publish"[^>]*>.*?<\/button>)?<a class="top-bell top-search" href="#\/search"/, 'and in the profile');
   app.navigate('#/search');
   assert.match(app.elements.get('#topbar').innerHTML, /class="top-back" data-action="back"/, 'search has a way back');
 });
@@ -665,7 +665,7 @@ test('git on the «Изменения» tab: save a version, connect GitHub, a n
   assert.doesNotMatch(run(`changesHtml('w1')`), /git-sync/);
 });
 
-test('switching accounts: the device remembers who signed in, the profile has «@ник ⌄», the sign-in card lists them', () => {
+test('switching accounts: the device remembers who signed in, the bold nick on the profile opens them, the sign-in card lists them', () => {
   const app = createApp();
   runInContext(`online = true;`, app.context);
   runInContext(`rememberAccount({ handle: 'anya', name: 'Аня', initials: 'А', color: '#aabbcc' }); rememberAccount({ handle: 'borya', name: 'Боря' }); rememberAccount({ handle: 'anya', name: 'Аня К.' });`, app.context);
@@ -680,9 +680,21 @@ test('switching accounts: the device remembers who signed in, the profile has «
   assert.match(row, /нужно войти/);
   assert.match(row, /data-action="account-forget"/);
   assert.doesNotMatch(runInContext(`accountRowHtml({ handle: 'anya', name: 'Аня', current: true })`, app.context), /account-switch/);
-  runInContext(`remote = { projects: [], userMap: new Map(), myRatings: {} }; me = { handle: 'anya', name: 'Аня' };`, app.context);
+  runInContext(`me = { handle: 'anya', name: 'Аня' }; remote = { projects: [], userMap: new Map([['anya', me]]), myRatings: {} };`, app.context);
   app.navigate('#/me');
-  assert.match(app.elements.get('#topbar').innerHTML, /class="top-title top-switch" data-action="accounts"[^>]*><span>@anya<\/span>/);
+  const top = app.elements.get('#topbar').innerHTML;
+  assert.doesNotMatch(top, /top-switch|@anya/, 'the bar no longer repeats the nick');
+  assert.match(top, /<span class="top-start"><button class="spark-pill"/, 'sparks sit on the left');
+  assert.match(top, /<span class="top-actions"><button class="top-bell" data-action="publish"/, 'publishing on the right');
+  const page = app.elements.get('main').innerHTML;
+  assert.match(page, /<h1><button class="name-switch" data-action="accounts"[^>]*>(<[^>]+>)*anya/, 'the bold nick switches accounts');
+  assert.doesNotMatch(page, /class="handle"/, 'no second «@nick» line');
+  assert.doesNotMatch(page, /Аня/, 'only the nick, not the display name');
+  assert.doesNotMatch(page, /href="#\/me\/follows"|href="#\/me\/reviews"/, 'no «Подписки» or «Отзывы» tabs on your own profile');
+  assert.match(page, /data-action="profile-menu"/, 'the pencil opens a menu');
+  assert.doesNotMatch(page, /steam-apply/, 'the Steam application moved into it');
+  runInContext(`openProfileMenu()`, app.context);
+  assert.match(app.elements.get('#modal').innerHTML, /data-action="edit-profile"[\s\S]*data-action="application"/);
 });
 
 test('the tab bar hides only for a real keyboard, not for a collapsing browser bar or a zoom', () => {
