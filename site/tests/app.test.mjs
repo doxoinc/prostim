@@ -362,6 +362,7 @@ test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Глав
   assert.match(top, /<span class="top-actions"><a class="top-bell top-search" href="#\/search" aria-label="Поиск"/, 'the magnifier stands by the bell');
   assert.match(app.elements.get('#dock').innerHTML, /href="#\/ai"/);
   assert.doesNotMatch(app.elements.get('#dock').innerHTML, /href="#\/search"/);
+  assert.match(app.elements.get('#dock').innerHTML, /aria-label="Опубликовать проект"><svg[\s\S]*?<\/svg><span class="label">Пост<\/span>/, 'the «+» says in a short word what it makes');
 
   app.navigate('#/ai');
   top = app.elements.get('#topbar').innerHTML;

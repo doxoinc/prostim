@@ -916,7 +916,7 @@ function renderChrome(view, current) {
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
   dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
-    ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}<span class="label">${item.label}</span></button>`
+    ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}<span class="label">${item.short || item.label}</span></button>`
     : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
   slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
 }
@@ -954,7 +954,7 @@ function dockItems(view, current, isService) {
   return [
     { id: 'home', href: `#/${lastService}`, label: 'Главная', icon: 'home', active: isService, home: true },
     aiItem,
-    { button: 'publish', center: true, label: 'Опубликовать', aria: 'Опубликовать проект', icon: 'plus' },
+    { button: 'publish', center: true, label: 'Опубликовать', short: 'Пост', aria: 'Опубликовать проект', icon: 'plus' },
     { id: 'inbox', href: '#/inbox', label: 'Входящие', icon: 'inbox', active: view === 'inbox', badge: unreadCount() },
     { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
   ];
