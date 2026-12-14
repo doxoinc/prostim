@@ -1,7 +1,7 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
 import { brandMark, brandMarks, engineMarks, icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
-import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
+import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp, contribPeriods, contribReport, accountAge, awardGrades } from './trust.js';
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
@@ -114,6 +114,9 @@ let soundBlocked = false;
 let avatarDraft = null;
 let liveEvents = null;
 const reviewsCache = new Map();
+// A person's record of help for the «Вклад» tab, by handle, and the period it shows.
+const contribCache = new Map();
+let contribPeriod = 'all';
 // Sales: the slider walks the usual steps; the number above it takes any count typed in, up to COPIES_MAX.
 const calculator = { price: 15, copies: 5000 };
 const copySteps = [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
@@ -1178,6 +1181,8 @@ function afterRender(view, changedPage, current) {
   if (view === 'steam') countUp();
   if (view === 'u' && current.extra === 'reviews') loadReviews(current.page);
   if (view === 'me' && current.page === 'reviews' && me) loadReviews(me.handle);
+  if (view === 'u' && current.extra === 'contrib') loadContrib(current.page);
+  if (view === 'me' && current.page === 'contrib' && me) loadContrib(me.handle);
   if (view === 'activity') loadActivity();
   if (view !== 'feed') {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, 0); }
@@ -4299,6 +4304,81 @@ function profileAvatarHtml(person, handle) {
   return `<button class="${ringClass(tier, 'lvl-profile')}" style="--ring:${tier.color}" data-action="trust-info" data-handle="${escapeHtml(handle)}" aria-label="${label}">${avatar(person, 'xxl')}${decoHtml(person.look)}${gaugeSvg(person, tier, 16)}${tier.strong ? '<i class="lvl-orbit" aria-hidden="true"></i>' : ''}<span class="lvl-badge">${rated ? `★ ${ratingText(person.ratingAverage)}` : '—'}</span></button>`;
 }
 
+/* Contribution: the «Вклад» tab. The server sends a person's record of help (GET /api/users/:handle/contrib);
+   contribReport (src/trust.js) sorts it by the period chosen here. */
+
+const longDate = time => new Date(time).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+
+// «На dotop 5 лет · с 3 марта 2021»: everyone sees how long an account has been here.
+function accountAgeHtml(person, className = 'profile-age') {
+  if (!person?.createdAt || !online) return '';
+  const { count, unit } = accountAge(person.createdAt);
+  const words = { year: ['год', 'года', 'лет'], month: ['месяц', 'месяца', 'месяцев'], day: ['день', 'дня', 'дней'] }[unit];
+  const age = unit === 'day' && count < 1 ? 'Первый день на dotop' : `На dotop ${count} ${plural(count, ...words)}`;
+  return `<p class="${className}" title="Дата регистрации">${icon('clock')}<span>${age}</span><span class="age-date">с ${longDate(person.createdAt)}</span></p>`;
+}
+
+async function loadContrib(handle, force = false) {
+  if (!online || (contribCache.has(handle) && !force)) return;
+  try {
+    contribCache.set(handle, await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/contrib`));
+  } catch (error) {
+    contribCache.set(handle, { error: error.message });
+  }
+  const current = route();
+  if ((current.section === 'u' && current.page === handle) || (current.section === 'me' && isMine(handle))) renderKeepingInput();
+}
+
+const contribIcons = { first: 'star', bugs: 'bug', ideas: 'bulb', tests: 'gamepad', fixes: 'rocket', projects: 'users', streak: 'flame', sparks: 'sparkle', veteran: 'shield' };
+const contribEventText = { posted: 'Написал', pinned: 'Закреплено автором', accepted: 'Автор: «Помогло»', tasked: 'Взято в работу', fixed: 'Вышло в обновлении', bounty: 'Награда за тест' };
+const contribKindText = { bug: 'Баг', idea: 'Идея', solution: 'Решение', review: 'Отзыв', question: 'Вопрос' };
+
+// A medal: a ribbon and a disc in the colour of its grade, the award's icon in the middle; grey until earned.
+function medalSvg(award) {
+  const colors = [['#3a3f47', '#262a30', '#5b616b'], ['#f0b27a', '#a0582a', '#ffd9b8'], ['#e8edf2', '#8d99a6', '#ffffff'], ['#ffe08a', '#c8901a', '#fff6cf']][award.grade];
+  const id = `md-${award.id}`;
+  return `<svg class="medal" viewBox="0 0 64 72" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[2]}"/><stop offset=".45" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><path d="M18 2h12l6 22H24zM46 2H34l-6 22h12z" fill="${award.grade ? 'var(--look, #6cb8ff)' : '#2b2f35'}" opacity=".9"/><path d="M24 2h4l6 22h-4zM40 2h-4l-6 22h4z" fill="#fff" opacity=".18"/><circle cx="32" cy="44" r="24" fill="url(#${id})"/><circle cx="32" cy="44" r="19.5" fill="none" stroke="${colors[1]}" stroke-width="1.6" stroke-dasharray="2 2.2" opacity=".8"/><circle cx="32" cy="44" r="17" fill="${colors[1]}" opacity=".35"/>${award.grade > 1 ? `<path d="M14 30a24 24 0 0 1 14-9" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none" opacity=".7"/>` : ''}</svg>`;
+}
+
+function contribChartHtml(report) {
+  const top = Math.max(1, ...report.chart.map(bar => bar.points));
+  const label = bar => (report.period === 'month' ? bar.label : new Date(bar.year, bar.month, 1).toLocaleDateString(uiLocale(), { month: 'short' }).replace('.', ''));
+  const bars = report.chart.map(bar => `<span class="cbar${bar.points ? '' : ' empty'}" title="${escapeHtml(label(bar))}: ${bar.points}"><i style="height:${Math.round(bar.points / top * 100)}%"></i><small>${escapeHtml(report.period === 'month' && bar.key % 5 && bar.key !== 1 ? '' : label(bar))}</small></span>`).join('');
+  return `<div class="contrib-chart" role="img" aria-label="Очки помощи по ${report.period === 'month' ? 'дням' : 'месяцам'}">${bars}</div>`;
+}
+
+function contribHtml(handle, person) {
+  const record = contribCache.get(handle);
+  if (!record) return skeletonHtml('short');
+  if (record.error) return emptyState('cloud', 'Не загрузилось', `<button class="btn btn-ghost" data-action="contrib-retry" data-handle="${escapeHtml(handle)}">Повторить</button>`, escapeHtml(record.error));
+  const report = contribReport(record, { period: contribPeriod });
+  const mine = isMine(handle);
+  const periods = `<div class="contrib-periods" role="tablist" aria-label="Период">${contribPeriods.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === contribPeriod}" data-action="contrib-period" data-period="${id}">${label}</button>`).join('')}</div>`;
+  const help = person?.help;
+  const level = help ? `<div class="contrib-level"><span class="contrib-rank">${icon('gTrophy')}</span><div><b>${escapeHtml(help.title)}</b><small>${help.next ? `${help.points} из ${help.next} очков до следующего звания` : `${help.points} очков · высшее звание`}</small><span class="contrib-progress"><i style="width:${Math.round((help.progress || 0) * 100)}%"></i></span></div></div>` : '';
+  const tiles = [
+    ['Очки помощи', report.points, 'sparkle'],
+    ['Помог', report.helped, 'check', 'комментариями, которые отметил автор'],
+    ['Исправлено', report.fixed, 'rocket', 'вышло в обновлениях'],
+    ['Принято', report.accepted, 'heart', '«Помогло» от автора'],
+    ['В работе', report.tasked, 'wand', 'автор отдал ИИ'],
+    ['Искры', report.sparks, 'coins', 'заработано помощью'],
+    ['Проекты', report.projects.length, 'grid', 'кому помог'],
+    ['Полезность', report.comments ? `${report.rate}%` : '—', 'percent', 'комментариев с пользой']
+  ].map(([label, value, iconName, hint]) => `<div class="ctile"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
+  const awards = report.awards.map(award => `<div class="award${award.grade ? '' : ' locked'}" title="${escapeHtml(award.hint)}"><span class="award-art">${medalSvg(award)}${icon(contribIcons[award.id] || 'star', 'award-icon')}</span><b>${escapeHtml(award.title)}</b><small>${award.grade ? `${award.steps.length > 1 ? `${awardGrades[award.grade]} · ` : ''}${award.earnedAt ? shortDate(award.earnedAt) : award.value}` : `${award.value} из ${award.steps[0]}`}</small>${award.grade && award.next ? `<span class="contrib-progress"><i style="width:${Math.round(Math.min(1, award.value / award.next) * 100)}%"></i></span><small class="award-next">${award.value} из ${award.next}</small>` : ''}</div>`).join('');
+  const topPoints = Math.max(1, ...report.projects.map(project => project.points));
+  const projectsHtml = report.projects.length
+    ? report.projects.slice(0, 20).map(project => `<a class="cproject" href="#/project/${encodeURIComponent(project.id)}"><span class="cproject-title">${escapeHtml(project.title)}</span><span class="cproject-bar"><i style="width:${Math.max(4, Math.round(project.points / topPoints * 100))}%"></i></span><small>${project.points} очк. · помог ${project.helped}${project.fixed ? ` · исправлено ${project.fixed}` : ''}${project.sparks ? ` · ${project.sparks} искр` : ''}</small></a>`).join('')
+    : '';
+  const eventLine = event => `<li class="cevent cevent-${event.type}"><span>${escapeHtml(contribEventText[event.type] || '')}${event.type === 'fixed' && (event.version || event.title) ? ` · ${escapeHtml([event.version, event.title ? `«${event.title}»` : ''].filter(Boolean).join(' '))}` : ''}</span><small>${shortDate(event.at)}${event.points ? ` · +${event.points}` : ''}${event.sparks ? ` · +${event.sparks} искр` : ''}</small></li>`;
+  const history = report.history.slice(0, 60).map(item => `<article class="citem"><header><span class="tag ctag-${escapeHtml(item.kind)}">${item.test ? 'Тест' : contribKindText[item.kind] || 'Комментарий'}</span><a href="#/project/${encodeURIComponent(item.project.id)}">${escapeHtml(item.project.title)}</a><b class="citem-points">+${item.points}</b></header><p translate="no">${escapeHtml(item.text || '')}</p><ul>${item.events.filter(event => event.type !== 'posted').map(eventLine).join('')}</ul></article>`).join('');
+  const empty = !report.history.length
+    ? emptyState('gTrophy', contribPeriod === 'all' ? (mine ? 'Здесь появится твоя помощь' : 'Пока без отмеченной помощи') : 'За этот период помощи нет', '', mine && contribPeriod === 'all' ? 'Пиши авторам о багах и идеях: когда автор отметит «Помогло», возьмёт в работу или выпустит исправление, это попадёт сюда' : '')
+    : '';
+  return `<section class="contrib">${level}${periods}<div class="ctiles">${tiles}</div>${report.history.length ? contribChartHtml(report) : ''}${report.streak > 1 ? `<p class="contrib-streak">${icon('flame')} Помогает ${report.streak} ${plural(report.streak, 'месяц', 'месяца', 'месяцев')} подряд</p>` : ''}<h3 class="contrib-h">Награды</h3><div class="awards">${awards}</div>${projectsHtml ? `<h3 class="contrib-h">По проектам</h3><div class="cprojects">${projectsHtml}</div>` : ''}<h3 class="contrib-h">История помощи</h3>${empty || `<div class="chistory">${history}</div>`}</section>`;
+}
+
 function reviewsHtml(handle) {
   const reviews = reviewsCache.get(handle);
   if (!reviews) return skeletonHtml('short');
@@ -4334,8 +4414,8 @@ function renderProfile(handle, tab) {
     ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
-    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
-    : online ? [['', 'grid', 'Проекты'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
+    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика'], ['contrib', 'gTrophy', 'Вклад']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
+    : online ? [['', 'grid', 'Проекты'], ['contrib', 'gTrophy', 'Вклад'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
   const activeTab = tabs.some(([id]) => id === tab) ? tab : '';
   let content;
   if (activeTab === 'desk') {
@@ -4363,6 +4443,8 @@ function renderProfile(handle, tab) {
     content = shared.length ? thumbsHtml(shared) : emptyState('repost', mine ? 'Делись чужими проектами' : 'Репостов пока нет', '', mine ? 'Кнопка «Поделиться» → «Репост»: твои подписчики увидят пост в ленте' : '');
   } else if (activeTab === 'reviews') {
     content = reviewsHtml(handle);
+  } else if (activeTab === 'contrib') {
+    content = contribHtml(mine && me ? me.handle : handle, person);
   } else if (!mine && blockedList().includes(handle)) {
     content = `<div class="blocked-note">${icon('ban')}<span>Ты заблокировал @${escapeHtml(handle)}: посты и комментарии скрыты, написать тебе нельзя</span><button class="btn btn-ghost btn-sm" data-action="block" data-handle="${escapeHtml(handle)}">Разблокировать</button></div>`;
   } else {
@@ -4372,7 +4454,7 @@ function renderProfile(handle, tab) {
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
   const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="accounts">Сменить аккаунт</button><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -4593,8 +4675,8 @@ function profileCardHtml(person, preview = false) {
     person.official ? `<span class="pcard-chip">${icon('check')}Официальный</span>` : ''
   ].join('');
   const mine = isMine(person.handle);
-  const actions = preview ? '' : `<div class="pcard-actions">${mine ? '' : followPill(person.handle, 'small', true)}${mine || person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(person.handle)}">${icon('inbox')}</a>`}<button class="btn btn-ghost btn-sm" data-action="profile" data-handle="${handle}">Профиль ${icon('chevronRight')}</button></div>`;
-  return `<div class="pcard ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'pcard-banner') || '<div class="pcard-banner lt-plain" aria-hidden="true"></div>'}<div class="pcard-body"><span class="pcard-face">${ringAvatar(person, 'pcard-ava', person)}${decoHtml(person.look)}</span><b class="pcard-name">${nameHtml(person.name || '', person)}${statusHtml(person)}${plusBadge(person)}</b><small class="pcard-handle">@${handle}</small>${chips ? `<div class="pcard-chips">${chips}</div>` : ''}${person.bio ? `<p class="pcard-bio">${escapeHtml(person.bio)}</p>` : ''}<div class="pcard-stats"><span><b>${person.projects ?? 0}</b>проектов</span><span><b>${person.followers ?? 0}</b>подписчиков</span><span><b>${person.help?.points ?? 0}</b>помощь</span></div>${actions}</div></div>`;
+  const actions = preview ? '' : `<div class="pcard-actions">${mine ? '' : followPill(person.handle, 'small', true)}${mine || person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(person.handle)}">${icon('inbox')}</a>`}<a class="btn btn-ghost btn-sm" href="${mine ? '#/me/contrib' : `#/u/${encodeURIComponent(person.handle)}/contrib`}">${icon('gTrophy')} Вклад</a><button class="btn btn-ghost btn-sm" data-action="profile" data-handle="${handle}">Профиль ${icon('chevronRight')}</button></div>`;
+  return `<div class="pcard ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'pcard-banner') || '<div class="pcard-banner lt-plain" aria-hidden="true"></div>'}<div class="pcard-body"><span class="pcard-face">${ringAvatar(person, 'pcard-ava', person)}${decoHtml(person.look)}</span><b class="pcard-name">${nameHtml(person.name || '', person)}${statusHtml(person)}${plusBadge(person)}</b><small class="pcard-handle">@${handle}</small>${accountAgeHtml(person, 'pcard-age')}${chips ? `<div class="pcard-chips">${chips}</div>` : ''}${person.bio ? `<p class="pcard-bio">${escapeHtml(person.bio)}</p>` : ''}<div class="pcard-stats"><span><b>${person.projects ?? 0}</b>проектов</span><span><b>${person.followers ?? 0}</b>подписчиков</span>${preview ? `<span><b>${person.help?.points ?? 0}</b>помощь</span>` : `<a href="${mine ? '#/me/contrib' : `#/u/${encodeURIComponent(person.handle)}/contrib`}"><b>${person.help?.points ?? 0}</b>помощь</a>`}</div>${actions}</div></div>`;
 }
 
 let cardHost = null;
@@ -10231,6 +10313,13 @@ document.addEventListener('click', async event => {
     activity.loaded = false;
     main.innerHTML = renderActivity();
     loadActivity();
+  } else if (action === 'contrib-retry') {
+    contribCache.delete(target.dataset.handle);
+    renderKeepingInput();
+    loadContrib(target.dataset.handle);
+  } else if (action === 'contrib-period') {
+    contribPeriod = contribPeriods.some(([id]) => id === target.dataset.period) ? target.dataset.period : 'all';
+    renderKeepingInput();
   } else if (action === 'reviews-retry') {
     reviewsCache.delete(target.dataset.handle);
     renderKeepingInput();
