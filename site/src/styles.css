@@ -4929,6 +4929,7 @@ a.spend-row:hover { background: var(--surface-2); }
 .icon-seg button .i { flex: none; font-size: 19px; }
 .icon-seg button span { overflow: hidden; text-overflow: ellipsis; }
 .cap-seg button { flex: 1 1 0; flex-direction: column; gap: 3px; min-height: 56px; padding: 7px 4px 6px; }
+.cap-seg button .i { font-size: 22px; }
 .set-field .cap-seg small, .cap-seg small { color: var(--dim); font-size: 11.5px; font-weight: 500; line-height: 1.1; }
 .set-field .cap-seg button.on small, .cap-seg button.on small { color: var(--muted); }
 .pe-shapes button { height: 44px; min-width: 44px; padding: 4px 6px 3px; grid-template-rows: auto auto; gap: 1px; }

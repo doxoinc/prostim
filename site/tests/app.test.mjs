@@ -1215,6 +1215,17 @@ test('familiar icons instead of words: sun and moon beside a wide «Как на 
   assert.match(who, /<\/svg><small>Никто<\/small>/, 'a light caption under the icon');
 });
 
+test('the way to open the lock screen: two equal tiles, the slider and the number pad, a short word under each', () => {
+  const app = createApp();
+  const html = runInContext('lockSettingsHtml()', app.context);
+  const way = html.match(/<div class="seg icon-seg cap-seg" role="radiogroup">(?:(?!<\/div>).)*data-name="lock-way"(?:(?!<\/div>).)*<\/div>/s)?.[0] || '';
+  assert.ok(way, 'the choice is a tile switch with captions');
+  assert.match(way, /data-value="swipe" aria-label="Свайп" title="Свайп"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="5"\/><circle cx="7"/, 'the slide is drawn as the lock screen\'s own slider');
+  assert.match(way, /data-value="pin" aria-label="Код из 4 цифр" title="Код из 4 цифр"><svg[^>]*><g fill="currentColor" stroke="none">(<circle [^>]*\/>){10}<\/g><\/svg><small>Код<\/small>/, 'the code is a number pad: nine keys and the 0');
+  assert.match(way, /<\/svg><small>Свайп<\/small>/);
+  assert.doesNotMatch(way, />Код из 4 цифр</, 'the long name stays for screen readers, not on the tile');
+});
+
 test('the feed as a grid: stills of posts without ads, repeats told apart, a corner switch for each layout', () => {
   const app = createApp();
   runInContext(`online = true; remote = { projects: [{ id: 'v1', title: 'Видео', handle: 'a', category: 'games', media: [{ type: 'video', url: '/uploads/v.mp4', poster: '/uploads/p.jpg' }] }, { id: 'f1', title: 'Фото', handle: 'b', category: 'apps', media: [{ type: 'image', url: '/uploads/1.jpg' }, { type: 'image', url: '/uploads/2.jpg' }] }] };`, app.context);

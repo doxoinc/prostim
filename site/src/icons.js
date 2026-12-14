@@ -72,6 +72,10 @@ const paths = {
   cloud: '<path d="M7 18.5a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19.4 11 3.8 3.8 0 0 1 18 18.5z"/>',
   play: `<path d="M8 5.5v13l10.5-6.5z" ${filled}/>`,
   pin: '<path d="M9 4.5h6l-1 5 3 3v1.5H7v-1.5l3-3z"/><path d="M12 14v6"/>',
+  // The lock screen's own slider: a track, its round knob on the left and the way to drag it.
+  slideUnlock: `<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="7" cy="12" r="2.6" ${filled}/><path d="M12 12h5.5M15.5 9.8l2.2 2.2-2.2 2.2"/>`,
+  // A phone's number pad: three rows of three keys and the 0 under them.
+  keypad: `<g ${filled}><circle cx="6.5" cy="4.5" r="1.6"/><circle cx="12" cy="4.5" r="1.6"/><circle cx="17.5" cy="4.5" r="1.6"/><circle cx="6.5" cy="9.5" r="1.6"/><circle cx="12" cy="9.5" r="1.6"/><circle cx="17.5" cy="9.5" r="1.6"/><circle cx="6.5" cy="14.5" r="1.6"/><circle cx="12" cy="14.5" r="1.6"/><circle cx="17.5" cy="14.5" r="1.6"/><circle cx="12" cy="19.5" r="1.6"/></g>`,
   refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
