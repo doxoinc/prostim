@@ -2048,3 +2048,22 @@ test('an open chat takes an edit, a removal and a new message in place: no redra
   assert.equal(rows(), 'm1,m2:still,m4');
   assert.equal(app.elements.get('main').innerHTML, drawn);
 });
+
+test('an open question of the AI: 1–9 pick its options, not while typing an own answer or with a sheet open', () => {
+  const app = createApp();
+  const inputs = [{ type: 'radio', checked: false, focus() {} }, { type: 'radio', checked: false, focus() {} }];
+  app.context.askForm = { querySelector: selector => (selector === '.ask-q' ? { querySelectorAll: inner => (inner === '.ask-option input:not(:disabled)' ? inputs : []) } : null) };
+  runInContext(`{ const own = document.querySelector; document.querySelector = selector => selector === 'main form.tstep.ask.open[data-ask-form]' ? askForm : own(selector); }`, app.context);
+  const pick = runInContext('pickAskOption', app.context);
+  const body = { tagName: 'BODY', closest: () => null };
+  const press = (key, target = body, extra = {}) => { let prevented = false; const done = pick({ key, target, preventDefault() { prevented = true; }, ...extra }); return { done, prevented }; };
+  assert.deepEqual(press('2'), { done: true, prevented: true });
+  assert.deepEqual(inputs.map(input => input.checked), [false, true], 'the second option is chosen');
+  assert.equal(press('3').done, false, 'there is no third option');
+  assert.equal(press('a').done, false);
+  assert.equal(press('1', { tagName: 'INPUT', type: 'text', closest: () => null }).done, false, 'typing an own answer');
+  assert.equal(press('1', body, { metaKey: true }).done, false, 'a shortcut with ⌘ is not a pick');
+  assert.equal(press('1', { tagName: 'INPUT', type: 'radio', closest: () => null }).done, true, 'from an option itself the keys still pick');
+  app.elements.get('#modal').open = true;
+  assert.equal(press('2').done, false, 'a sheet over the page takes the keys');
+});

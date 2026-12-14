@@ -5,7 +5,7 @@ import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, 
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
-import { renderRun, runBlocks, runHeadHtml, runTailHtml, runMeta, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
+import { renderRun, runBlocks, runHeadHtml, runTailHtml, runState, runPillHtml, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
 import { GIFT_CUSTOM_MAX, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
@@ -7213,8 +7213,17 @@ if (typeof setInterval === 'function') setInterval(() => {
   const detail = ai.details.get(current.extra);
   for (const task of detail?.tasks || []) {
     if (!isActive(task.status)) continue;
-    const element = document.querySelector(`[data-run="${task.id}"] [data-run-meta]`);
-    if (element) element.textContent = runMeta(task);
+    const head = document.querySelector(`[data-run="${task.id}"] .run-head`);
+    if (!head) continue;
+    // The clock ticks in place; the pill is drawn anew only when the state changes, so its spinner keeps turning.
+    const state = runState(task);
+    const pill = head.querySelector('[data-run-pill]');
+    if (pill?.dataset.runPill === state.key) {
+      const clock = pill.querySelector('time');
+      if (clock) clock.textContent = state.time;
+    } else pill?.replaceWith?.(htmlElement(runPillHtml(task)));
+    const meta = head.querySelector('[data-run-meta]');
+    if (meta) meta.textContent = state.rest;
   }
 }, 1000);
 
@@ -11176,8 +11185,25 @@ document.addEventListener('pointerdown', event => {
   if (ai.tuneOpen && !event.target?.closest?.('.tune-pop, .tune-chip')) toggleTune(ai.tuneOpen, false);
 });
 
+// A question of the AI on the page: 1–9 pick its options, as the numbers on them say — in the question that
+// holds the focus, else the first one — unless one is typing or a sheet is open over the page.
+function pickAskOption(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey || !/^[1-9]$/.test(event.key) || modal.open) return false;
+  const target = event.target;
+  if (target?.closest?.('textarea, select, [contenteditable="true"]') || (target?.tagName === 'INPUT' && !['radio', 'checkbox'].includes(target.type))) return false;
+  const form = document.querySelector('main form.tstep.ask.open[data-ask-form]');
+  const set = target?.closest?.('.ask-q') || form?.querySelector('.ask-q');
+  const input = set?.querySelectorAll('.ask-option input:not(:disabled)')[Number(event.key) - 1];
+  if (!input) return false;
+  event.preventDefault();
+  input.checked = input.type === 'checkbox' ? !input.checked : true;
+  input.focus?.({ preventScroll: true });
+  return true;
+}
+
 document.addEventListener('keydown', event => {
   const target = event.target;
+  if (pickAskOption(event)) return;
   if (event.key === 'Escape') { toggleModeMenu(false); if (ai.tuneOpen) toggleTune(ai.tuneOpen, false); }
   // The terminal's arrows go through the commands typed before, as in a shell.
   if (target?.name === 'term-line' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {

@@ -263,7 +263,9 @@ function askHtml(step, key, { active = false, answer = {} } = {}) {
     const reply = step.answer ? Object.values(step.answer.answers || {}).join('; ') : '';
     if (step.answer || !active) return keyed(`<div class="tstep ask done">${icon('comment')}<div class="tstep-main"><p>${escapeHtml(step.questions?.[0]?.question || 'Вопрос')}</p>${reply ? `<small class="tstep-kind">Ответ: ${escapeHtml(reply)}</small>` : '<small class="tstep-kind">Без ответа</small>'}</div></div>`, key);
     const can = answer.question;
-    const questions = (step.questions || []).map((item, at) => `<fieldset class="ask-q" data-question="${escapeHtml(item.question)}">${item.header ? `<small class="ask-head">${escapeHtml(item.header)}</small>` : ''}<legend>${escapeHtml(item.question)}</legend>${(item.options || []).map(option => `<label class="ask-option"><input type="${item.multiSelect ? 'checkbox' : 'radio'}" name="q${at}" value="${escapeHtml(option.label)}"${can ? '' : ' disabled'}><span><b>${escapeHtml(option.label)}</b>${option.description ? `<small>${escapeHtml(option.description)}</small>` : ''}</span></label>`).join('')}<input class="ask-own" type="text" name="q${at}-own" maxlength="1000" placeholder="Или напиши свой ответ"${can ? '' : ' disabled'}></fieldset>`).join('');
+    // Each option is a row with its number — 1, 2, 3 pick it from the keyboard — and a tick when chosen; the
+    // topic sits over the question as a small label.
+    const questions = (step.questions || []).map((item, at) => `<fieldset class="ask-q" data-question="${escapeHtml(item.question)}"><legend>${item.header ? `<small class="ask-head">${escapeHtml(item.header)}</small>` : ''}<span>${escapeHtml(item.question)}</span></legend>${(item.options || []).map((option, index) => `<label class="ask-option"><input type="${item.multiSelect ? 'checkbox' : 'radio'}" name="q${at}" value="${escapeHtml(option.label)}"${can ? '' : ' disabled'}>${index < 9 ? `<kbd aria-hidden="true">${index + 1}</kbd>` : ''}<span><b>${escapeHtml(option.label)}</b>${option.description ? `<small>${escapeHtml(option.description)}</small>` : ''}</span><i class="ask-tick" aria-hidden="true">${icon('check')}</i></label>`).join('')}<input class="ask-own" type="text" name="q${at}-own" maxlength="1000" placeholder="Или напиши свой ответ"${can ? '' : ' disabled'}></fieldset>`).join('');
     return keyed(`<form class="tstep ask open" data-ask-form="${escapeHtml(step.id)}" data-task="${taskId}">${icon('comment')}<div class="tstep-main"><p class="ask-title">ИИ спрашивает</p>${questions}${can ? '<button class="btn btn-primary btn-sm" type="submit">Ответить</button>' : '<small class="tstep-kind">Ответит автор задачи или владелец</small>'}</div></form>`, key);
   }
   const what = toolAsks[step.tool] || (String(step.tool || '').startsWith('mcp__') ? `инструмент ${toolName(step.tool)}` : `инструмент ${step.tool || ''}`);
@@ -296,16 +298,31 @@ function stepHtml(step, key = '', open = false, options = {}) {
   return '';
 }
 
-export function runMeta(task, now = Date.now()) {
+/* Where a run stands, the way run lists show it: a tone (work — working; ask — waits for the person;
+   ok, fail, idle — a computer away or a stop), the status word and the clock, then the rest in grey. */
+export function runState(task, now = Date.now()) {
   const { tools, files, done } = summarizeTask(task.events);
-  const elapsed = (task.finishedAt || now) - task.createdAt;
   const waiting = isActive(task.status) && buildSteps(task.events).some(step => step.kind === 'ask' && !step.answer);
-  const meta = [waiting ? 'Ждёт твоего ответа' : statusNames[task.status] || task.status];
-  if (task.status !== 'waiting') meta.push(formatDuration(done?.durationMs || elapsed));
-  if (tools) meta.push(`${tools} ${stepPlural(tools, 'шаг', 'шага', 'шагов')}`);
-  if (files.length) meta.push(`файлов: ${files.length}`);
-  if (typeof task.costUsd === 'number' && task.costUsd > 0) meta.push(`$${task.costUsd.toFixed(task.costUsd < 0.1 ? 3 : 2)}`);
-  return meta.join(' · ');
+  const tone = waiting ? 'ask' : task.status === 'done' ? 'ok' : ['error', 'interrupted'].includes(task.status) ? 'fail' : ['waiting', 'cancelled'].includes(task.status) ? 'idle' : 'work';
+  const label = waiting ? 'Ждёт ответа' : statusNames[task.status] || task.status;
+  const time = task.status === 'waiting' ? '' : formatDuration(done?.durationMs || (task.finishedAt || now) - task.createdAt);
+  const rest = [];
+  if (tools) rest.push(`${tools} ${stepPlural(tools, 'шаг', 'шага', 'шагов')}`);
+  if (files.length) rest.push(`файлов: ${files.length}`);
+  if (typeof task.costUsd === 'number' && task.costUsd > 0) rest.push(`$${task.costUsd.toFixed(task.costUsd < 0.1 ? 3 : 2)}`);
+  return { tone, label, time, rest: rest.join(' · '), key: `${tone}:${task.status}` };
+}
+
+export function runMeta(task, now = Date.now()) {
+  const { label, time, rest } = runState(task, now);
+  return [label, time, rest].filter(Boolean).join(' · ');
+}
+
+// The status as a coloured pill with its clock; `data-run-pill` names the state, so a tick changes only the time.
+export function runPillHtml(task, now = Date.now()) {
+  const { tone, label, time, key } = runState(task, now);
+  const mark = tone === 'work' ? '<i class="spin"></i>' : tone === 'ask' ? '<i class="pulse"></i>' : tone === 'ok' ? icon('check') : task.status === 'waiting' ? icon('clock') : icon('close');
+  return `<span class="run-pill ${tone}" data-run-pill="${escapeHtml(key)}">${mark}<b>${escapeHtml(label)}</b>${time ? `<time>${escapeHtml(time)}</time>` : ''}</span>`;
 }
 
 const isRow = step => step.kind === 'tool' && step.tool !== 'plan';
@@ -354,7 +371,7 @@ export function runBlocks(task, opened = {}, options = {}) {
 export function runHeadHtml(task, { canCancel = false, now = Date.now(), mini = '' } = {}) {
   const active = isActive(task.status);
   const miniButton = mini && active ? `<button type="button" class="run-mini has-tip" data-action="mini-window" data-id="${escapeHtml(task.id)}" aria-pressed="${mini === 'on'}" aria-label="Мини-окно — задача не остановится, даже если уйти из Safari">${icon('pip')}</button>` : '';
-  return `<header class="run-head"><span class="run-status">${active ? '<i class="spin"></i>' : task.status === 'done' ? icon('check') : icon('close')}</span><span class="run-meta" data-run-meta>${escapeHtml(runMeta(task, now))}</span>${miniButton}${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header>`;
+  return `<header class="run-head">${runPillHtml(task, now)}<span class="run-meta" data-run-meta>${escapeHtml(runState(task, now).rest)}</span>${miniButton}${canCancel && active ? `<button class="btn btn-ghost btn-xs" data-action="cancel-task" data-id="${escapeHtml(task.id)}">Остановить</button>` : ''}</header>`;
 }
 
 export function runTailHtml(task) {

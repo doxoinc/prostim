@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makerMatch, trustSummary } from '../src/trust.js';
-import { buildSteps, renderRun, runBlocks, runTailHtml, answerText, inlineMarkdown, summarizeTask } from '../src/timeline.js';
+import { buildSteps, renderRun, runBlocks, runTailHtml, runState, runHeadHtml, answerText, inlineMarkdown, summarizeTask } from '../src/timeline.js';
 
 test('the author among a Steam game’s makers: a handle or name inside the studio name, not the other way round', () => {
   assert.equal(makerMatch({ handle: 'warkuda', name: 'Эдуард' }, ['Warkuda Games']), true);
@@ -171,7 +171,7 @@ test('the AI\'s questions: buttons for the one who may answer while the task wai
   const guest = runBlocks({ id: 't1', status: 'running', events: [ask] }, {}, { answer: {} })[0].html;
   assert.doesNotMatch(guest, /data-action="ask-allow"/);
   assert.match(guest, /Разрешить может только владелец/);
-  assert.match(renderRun({ id: 't1', status: 'running', createdAt: Date.now(), events: [ask] }), /Ждёт твоего ответа/);
+  assert.match(renderRun({ id: 't1', status: 'running', createdAt: Date.now(), events: [ask] }), /class="run-pill ask" data-run-pill="ask:running"><i class="pulse"><\/i><b>Ждёт ответа<\/b>/);
   const answered = runBlocks({ id: 't1', status: 'running', events: [ask, { kind: 'answer', id: 'q-1', allow: true, always: true }] })[0].html;
   assert.match(answered, /Разрешено до конца задачи: команду/);
   const question = { kind: 'ask', id: 'q-2', type: 'question', questions: [{ question: 'Какой движок?', header: 'Движок', options: [{ label: 'Phaser', description: '2D' }, { label: 'Three.js', description: '' }] }] };
@@ -179,8 +179,28 @@ test('the AI\'s questions: buttons for the one who may answer while the task wai
   assert.match(form, /<form data-key="s0" class="tstep ask open" data-ask-form="q-2" data-task="t2">/);
   assert.match(form, /type="radio" name="q0" value="Phaser"/);
   assert.match(form, /name="q0-own"/);
+  assert.match(form, /<legend><small class="ask-head">Движок<\/small><span>Какой движок\?<\/span><\/legend>/, 'the topic over the question, inside its legend');
+  assert.match(form, /value="Phaser"><kbd aria-hidden="true">1<\/kbd><span><b>Phaser<\/b><small>2D<\/small><\/span><i class="ask-tick" aria-hidden="true"><svg/, 'each option has its number and a tick');
+  assert.match(form, /value="Three\.js"><kbd aria-hidden="true">2<\/kbd>/);
   const replied = runBlocks({ id: 't2', status: 'done', events: [question, { kind: 'answer', id: 'q-2', answers: { 'Какой движок?': 'Phaser' } }] })[0].html;
   assert.match(replied, /Ответ: Phaser/);
   const added = runBlocks({ id: 't3', status: 'running', events: [{ kind: 'user', text: 'И тесты', handle: 'ann' }] }, {}, { me: 'ann' })[0].html;
   assert.match(added, /Добавлено во время работы<\/small><p>И тесты<\/p>/);
+});
+
+test('a run\'s state is a coloured pill with its clock: working, waiting for you, done, failed, a computer away', () => {
+  const now = 200000;
+  const tool = [{ kind: 'tool', id: 'a', tool: 'edit', path: 'x.js' }, { kind: 'tool_result', id: 'a', ok: true }];
+  const ask = { kind: 'ask', id: 'q', type: 'question', questions: [{ question: '?', options: [] }] };
+  assert.deepEqual(runState({ status: 'running', createdAt: 0, events: tool }, now), { tone: 'work', label: 'Выполняется', time: '3 мин 20 с', rest: '1 шаг · файлов: 1', key: 'work:running' });
+  assert.equal(runState({ status: 'running', createdAt: 0, events: [ask] }, now).tone, 'ask', 'a question waits for the person');
+  assert.equal(runState({ status: 'running', createdAt: 0, events: [ask, { kind: 'answer', id: 'q', answers: {} }] }, now).tone, 'work', 'answered, it works on');
+  assert.equal(runState({ status: 'done', createdAt: 0, finishedAt: 5000, events: [] }, now).tone, 'ok');
+  assert.equal(runState({ status: 'interrupted', createdAt: 0, finishedAt: 5000, events: [] }, now).tone, 'fail');
+  assert.deepEqual(runState({ status: 'waiting', createdAt: 0, events: [] }, now), { tone: 'idle', label: 'Ждёт компьютер', time: '', rest: '', key: 'idle:waiting' }, 'no clock while the computer is away');
+  const head = runHeadHtml({ id: 'r', status: 'running', createdAt: 0, events: tool }, { canCancel: true, now });
+  assert.match(head, /<header class="run-head"><span class="run-pill work" data-run-pill="work:running"><i class="spin"><\/i><b>Выполняется<\/b><time>3 мин 20 с<\/time><\/span><span class="run-meta" data-run-meta>1 шаг · файлов: 1<\/span>/);
+  assert.match(head, /data-action="cancel-task" data-id="r">Остановить/);
+  assert.match(runHeadHtml({ id: 'd', status: 'done', createdAt: 0, finishedAt: 65000, events: [] }, { now }), /class="run-pill ok" data-run-pill="ok:done"><svg[^>]*>.*?<\/svg><b>Готово<\/b><time>1 мин 5 с<\/time>/);
+  assert.doesNotMatch(runHeadHtml({ id: 'd', status: 'done', createdAt: 0, finishedAt: 65000, events: [] }, { now }), /class="live"/, 'not the green dot of the global .live');
 });
