@@ -2219,6 +2219,17 @@ test('ИИ-мир asks to connect once, and the picker offers own keys and model
   runInContext(`ai.details.set('w1', { id: 'w1', device: { name: 'Mac', platform: 'mac', engines: [{ id: 'claude', label: 'Claude Code', ok: true }, { id: 'cloud', label: 'Claude', ok: true }, { id: 'cloud-deepseek', label: 'DeepSeek', ok: true }] } })`, app.context);
   app.context.showDialog = html => { shown = html; };
   runInContext(`openEnginePicker('w1')`, app.context);
-  assert.match(shown, /<h3 class="set-title">Свои модели<\/h3><div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#\/ai\/connect\/pc">/);
+  assert.match(shown, /Свои модели<\/h3><div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#\/ai\/connect\/pc">/);
+  assert.match(shown, /<div class="pick-grid"><button class="pick-tile on /, 'the engines are tiles in a grid, the chosen one marked');
+  assert.match(shown, /data-engine="claude"[^>]*><span class="tile-mark"><svg[^>]*><rect width="64" height="64" fill="#F4EFE6"/, 'Claude Code wears Claude\'s mark');
+  assert.match(shown, /data-engine="cloud-deepseek"[^>]*><span class="tile-mark"><svg[^>]*><rect width="64" height="64" fill="#4D6BFE"/, 'DeepSeek wears its whale');
+  runInContext(`ai.details.get('w1').device.engines.push({ id: 'cloud-gemini', label: 'Gemini', ok: false, note: 'Нужен свой ключ Gemini' }, { id: 'codex', label: 'Codex', ok: false, note: 'Нет входа' })`, app.context);
+  runInContext(`openEnginePicker('w1')`, app.context);
+  assert.match(shown, /class="pick-tile  needs-key" data-action="own-keys-go"[^>]*>[\s\S]*?добавить ключ/, 'a cloud model without a key opens the keys');
+  assert.match(shown, /class="pick-tile  " disabled title="Codex — Нет входа"[^>]*>[\s\S]*?<small>нет входа<\/small>/, 'a program that cannot run is greyed with a short state');
+  assert.match(shown, /<small class="pick-note why"><b>Codex<\/b> — Нет входа<\/small>/, 'and its whole reason is under the grid');
+  runInContext(`ai.details.get('w1').device.engines.push({ id: 'cloud-custom', label: 'openrouter.ai · свой ключ', ok: true, models: [] })`, app.context);
+  runInContext(`openEnginePicker('w1')`, app.context);
+  assert.match(shown, /data-engine="cloud-custom"[^>]*><span class="tile-mark">[\s\S]*?<b>openrouter\.ai<\/b><small><svg[^]*?<\/svg>свой ключ<\/small>/, 'whose key it is moves to the small line');
   assert.doesNotMatch(shown, /pick-note"><a class="text-link inline"/, 'no small grey link for it any more');
 });

@@ -1,5 +1,5 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
-import { brandMark, brandMarks, icon, logoMark } from './icons.js';
+import { brandMark, brandMarks, engineMarks, icon, logoMark } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp } from './trust.js';
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
@@ -6115,6 +6115,8 @@ const effortHints = { low: 'быстро и дёшево — простые пр
 const CLOUD_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const shortModel = name => String(name || '').replace(/^Claude /, '');
 // Agents name the cloud «Облако dotop · Claude»; older ones still say «Облако про.стим · Claude».
+const engineMarkIds = { claude: 'claude', cloud: 'claude', codex: 'openai', 'cloud-gpt': 'openai', 'cloud-deepseek': 'deepseek', 'cloud-gemini': 'gemini', 'cloud-custom': 'own', api: 'own', ollama: 'ollama', lmstudio: 'lmstudio' };
+const engineMarkHtml = id => engineMarks[engineMarkIds[id]] || `<span class="tile-plain">${icon(id === 'demo' ? 'play' : 'box')}</span>`;
 const cloudEngineLabel = label => String(label || '').replace(/^Облако (dotop|про\.стим) · /, '');
 
 function moneyText(usd) {
@@ -6341,17 +6343,33 @@ function openEnginePicker(workspaceId) {
   const engine = ready.some(item => item.id === ai.engine[detail.id]) ? ai.engine[detail.id] : ready[0]?.id || 'demo';
   const choice = cloudChoiceOf(detail, 'cloud');
   const attrs = (id, extra = '') => `data-action="engine-choose" data-id="${escapeHtml(workspaceId)}" data-engine="${escapeHtml(id)}" ${extra}`;
-  const rowIcon = id => id === 'claude' ? 'sparkle' : id === 'codex' ? 'code' : id === 'demo' ? 'play' : LOCAL_API_ENGINES.includes(id) ? 'box' : id === 'cloud-deepseek' ? 'wand' : id === 'cloud-gemini' ? 'star' : id === 'cloud-custom' ? 'key' : 'cloud';
   const rowNote = item => item.id === 'demo' ? 'показывает шаги без модели' : chatProviderOf(item.id) ? `${(item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · ` : ''}через облако dotop` : isCloudEngine(item.id) ? 'через облако dotop' : LOCAL_API_ENGINES.includes(item.id) ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')} · бесплатно` : detail.device?.platform === 'phone' ? 'в Linux на этом телефоне' : 'на этом компьютере';
-  const row = item => `<button class="pick-row ${item.id === engine ? 'on' : ''}" ${item.ok ? attrs(item.id) : 'disabled'}>${icon(rowIcon(item.id))}<span><b>${escapeHtml(isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label)}</b><small>${item.ok ? escapeHtml(rowNote(item)) : escapeHtml(item.note || 'недоступен')}</small></span>${item.id === engine ? icon('check') : ''}</button>`;
+  // A tile: the service's mark, its name and a short line; the full line is the tooltip. A cloud model that waits
+  // for the person's own key opens the keys instead of standing greyed out.
+  // «DeepSeek · свой ключ»: the name stays whole on the tile, whose key it is goes to the small line.
+  const tileName = item => (isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label).split(' · ');
+  const needsKeyOf = item => !item.ok && !item.outdated && Boolean(chatProviderOf(item.id));
+  const shortState = note => /вход|войд|войти/i.test(note) ? 'нет входа' : /установ/i.test(note) ? 'не установлен' : /обнов|агент/i.test(note) ? 'обнови агент' : 'недоступен';
+  // Why the greyed tiles cannot run, whole, under their grid: a phone shows no tooltip.
+  const whyNot = items => items.filter(item => !item.ok && !needsKeyOf(item) && item.note).map(item => `<small class="pick-note why"><b>${escapeHtml(tileName(item)[0])}</b> — ${escapeHtml(item.note)}</small>`).join('');
+  const tile = item => {
+    const [name, via] = tileName(item);
+    const on = item.ok && item.id === engine;
+    const needsKey = needsKeyOf(item);
+    const note = item.ok ? tileNote(item) : needsKey ? 'добавить ключ' : shortState(item.note || '');
+    const full = item.ok ? `${via ? `${via} · ` : ''}${rowNote(item)}` : item.note || note;
+    const act = item.ok ? attrs(item.id) : needsKey ? `data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}"` : 'disabled';
+    return `<button class="pick-tile ${on ? 'on' : ''} ${needsKey ? 'needs-key' : ''}" ${act} title="${escapeHtml(`${name} — ${full}`)}" ${on ? 'aria-pressed="true"' : ''}><span class="tile-mark">${engineMarkHtml(item.id)}</span><b>${escapeHtml(name)}</b><small>${needsKey || (item.ok && via) ? icon('key') : ''}${escapeHtml(item.ok && via ? via : note)}</small>${on ? `<i class="tile-on">${icon('check')}</i>` : ''}</button>`;
+  };
+  const tileNote = item => item.id === 'demo' ? 'без модели' : LOCAL_API_ENGINES.includes(item.id) ? 'бесплатно' : (item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')}` : isCloudEngine(item.id) ? 'облако' : 'готов';
   const local = all.filter(item => !isCloudEngine(item.id));
   const claude = all.find(item => item.id === 'cloud');
   const gpt = all.find(item => item.id === 'cloud-gpt');
   let cloudPart = '';
-  if (claude) cloudPart += row(claude);
-  if (gpt) cloudPart += row(gpt);
+  if (claude) cloudPart += tile(claude);
+  if (gpt) cloudPart += tile(gpt);
   const chats = all.filter(item => chatProviderOf(item.id));
-  cloudPart += chats.map(row).join('');
+  cloudPart += chats.map(tile).join('');
   const keyLink = `<div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}">${icon('key')}<span><b>Свой ключ или своя модель</b><small>Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, Ollama — платишь провайдеру сам</small></span>${icon('plus')}</button></div>`;
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   // Claude Code and Codex of the computer: the second button holds their model too (agent 0.9.0); on a cloud
@@ -6360,7 +6378,7 @@ function openEnginePicker(workspaceId) {
   const signIn = programs.some(item => item.login && !item.ok) ? `<div class="pick-list"><a class="pick-row pick-own" href="#/ai/connect/box" data-action="close-modal">${icon('user')}<span><b>Войти своим аккаунтом Claude или ChatGPT</b><small>Задачи пойдут по твоей подписке</small></span>${icon('chevronRight')}</a></div>` : detail.device?.platform === 'phone' && !local.some(item => ['claude', 'codex'].includes(item.id) && item.ok) ? `<small class="pick-note"><button class="text-link inline" data-action="linux-open">Подключить Claude Code или Codex</button> — Linux на этом телефоне, вход своим аккаунтом</small>` : '';
   const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}<h3 class="set-title">Свои модели</h3>${keyLink}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${icon(detail.device?.platform === 'phone' ? 'phone' : 'monitor')}${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-grid">${local.map(tile).join('')}</div>${whyNot(local)}${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">${icon('cloud')}Облако dotop</h3><div class="pick-grid">${cloudPart}</div>${whyNot([claude, gpt, ...chats].filter(Boolean))}${cloudNote}` : ''}<h3 class="set-title">${icon('key')}Свои модели</h3>${keyLink}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.

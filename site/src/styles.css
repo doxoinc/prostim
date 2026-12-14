@@ -6672,3 +6672,29 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 details.own-keys[open] .own-keys-add { display: none; }
 .own-key-other summary { display: inline-flex; align-items: center; min-height: 36px; color: var(--sec, #b9a3ff); }
 .own-key-other summary::before { content: '+'; margin-right: 6px; font-size: 16px; font-weight: 700; }
+
+/* «Чем выполнить задачу»: tiles in a grid — the service's mark, its name and a short line — three across on a phone.
+   The chosen one has a violet ring and a tick in its corner; a cloud model waiting for a key says so in violet. */
+.engine-picker .set-title { display: flex; align-items: center; gap: 7px; }
+.engine-picker .set-title .i { color: var(--dim); font-size: 16px; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.pick-tile { position: relative; display: grid; justify-items: center; align-content: start; gap: 4px; min-width: 0; padding: 12px 6px 10px; border-radius: 16px; background: var(--surface-2); color: var(--text); text-align: center; transition: box-shadow .2s, background .2s, transform .15s; }
+.pick-tile:active:not(:disabled) { transform: scale(.97); }
+.pick-tile .tile-mark { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 4px; overflow: hidden; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-strong); }
+.pick-tile .tile-mark svg { display: block; width: 100%; height: 100%; }
+.pick-tile .tile-plain { display: grid; place-items: center; width: 100%; height: 100%; background: var(--surface-3); color: var(--muted); font-size: 20px; }
+.pick-tile b { max-width: 100%; overflow: hidden; font-size: 13.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.pick-tile small { display: -webkit-box; max-width: 100%; overflow: hidden; color: var(--dim); font-size: 11.5px; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pick-tile small .i { margin-right: 3px; font-size: 11px; vertical-align: -1px; }
+.pick-tile.on { background: color-mix(in srgb, var(--sec, #b9a3ff) 12%, var(--surface-2)); box-shadow: inset 0 0 0 1.5px var(--sec, #b9a3ff); }
+.pick-tile .tile-on { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 99px; background: var(--sec, #b9a3ff); color: #14112b; font-size: 12px; }
+.pick-tile.needs-key small { color: var(--sec, #b9a3ff); font-weight: 650; }
+.pick-tile.needs-key .tile-mark { opacity: .7; }
+/* Greyed as an empty slot, not at 35% like other disabled buttons: the reason has to stay readable. */
+.pick-tile:disabled { opacity: 1; cursor: not-allowed; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.pick-tile:disabled .tile-mark { filter: grayscale(1); opacity: .45; }
+.pick-tile:disabled b { color: var(--muted); }
+.engine-picker .pick-grid + .pick-note { margin-top: 8px; }
+.engine-picker :is(.pick-grid, .pick-note) + .pick-list { margin-top: 8px; }
+.engine-picker .pick-note.why + .pick-note { margin-top: 3px; }
+.engine-picker .pick-note.why b { color: var(--muted); }
