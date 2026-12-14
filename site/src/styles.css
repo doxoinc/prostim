@@ -1259,7 +1259,9 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   .dock-item > :is(.i, .lvl, .dock-avatar) { flex: none; transition: transform .35s var(--ease); }
   .dock-item .i { font-size: 24px; }
   .dock-item.active:not(.dock-publish) > :is(.i, .lvl, .dock-avatar) { transform: scale(1.06); }
-  .dock-publish { order: 0; flex: 0 0 auto; align-self: flex-start; width: 50px; height: 30px; min-height: 30px; margin: 5px 6px 0; padding: 0; justify-content: center; border-radius: 10px; }
+  /* Five equal slots: the «+» box is 50 px, and its side margins make up the rest of a fifth of the bar (a margin in
+     % counts from the bar's width), so the gaps between all five are the same. */
+  .dock-publish { order: 0; flex: 0 0 auto; align-self: flex-start; width: 50px; height: 30px; min-height: 30px; margin: 5px calc(10% - 25px) 0; padding: 0; justify-content: center; border-radius: 10px; }
   /* The «+» says what it makes here — «Пост», «Проект» or «Заявка» — under its box, in line with the other words. */
   .dock-publish .label, .dock-publish.active .label { position: absolute; top: 100%; left: 50%; display: block; margin-top: 1px; transform: translateX(-50%); color: var(--dim); }
   .dock-publish:hover { background: transparent; }
@@ -6625,7 +6627,7 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 @media (max-width: 760px) {
   /* The «+» in the bottom bar answers over the bar's whole height, like its neighbours. */
   .dock-publish { position: relative; }
-  .dock-publish::after { content: ''; position: absolute; inset: -5px -6px -23px; }
+  .dock-publish::after { content: ''; position: absolute; inset: -5px -10px -23px; }
   /* Under a comment: «Ответить» was a line of text 18 px high; the like had no height of its own. */
   .comment-actions { gap: 4px 6px; }
   .comment-actions button:not(.comment-more) { min-height: 34px; padding: 0 8px; margin-left: -8px; }
