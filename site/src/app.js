@@ -913,8 +913,12 @@ function renderChrome(view, current) {
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
-    const switcher = view === 'me' && online && me ? `<button class="top-title top-switch" data-action="accounts" aria-label="Сменить аккаунт" title="Сменить аккаунт"><span>@${escapeHtml(me.handle)}</span>${icon('chevronDown')}</button>` : '';
-    topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${switcher || `<span class="top-title">${escapeHtml(title)}</span>`}${end}`;
+    // Your own profile: the bold nick on the page switches accounts, so the bar keeps sparks on the left and
+    // publishing on the right, next to search, the bell and settings.
+    const ownBar = view === 'me' && online && me;
+    const start = ownBar ? `<span class="top-start">${sparkPillHtml()}</span>` : '';
+    const ownEnd = ownBar ? `<span class="top-actions"><button class="top-bell" data-action="publish" aria-label="Опубликовать проект" title="Опубликовать">${icon('plus')}</button>${searchButtonHtml()}${bellHtml()}${gear}</span>` : '';
+    topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${start}${ownBar ? '' : `<span class="top-title">${escapeHtml(title)}</span>`}${ownEnd || end}`;
   }
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
@@ -4484,7 +4488,9 @@ function contribHtml(handle, person) {
   const mine = isMine(handle);
   const periods = `<div class="contrib-periods" role="tablist" aria-label="Период">${contribPeriods.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === contribPeriod}" data-action="contrib-period" data-period="${id}">${label}</button>`).join('')}</div>`;
   const help = person?.help;
-  const level = help ? `<div class="contrib-level"><span class="contrib-rank">${icon('gTrophy')}</span><div><b>${escapeHtml(help.title)}</b><small>${help.next ? `${help.points} из ${help.next} очков до следующего звания` : `${help.points} очков · высшее звание`}</small><span class="contrib-progress"><i style="width:${Math.round((help.progress || 0) * 100)}%"></i></span></div></div>` : '';
+  // The rank on one line: badge, title, the bar to the next rank and the points.
+  const level = help ? `<div class="contrib-level" title="${help.next ? `${help.points} из ${help.next} очков до следующего звания` : `${help.points} очков · высшее звание`}"><span class="contrib-rank">${icon('gTrophy')}</span><b>${escapeHtml(help.title)}</b><span class="contrib-progress"><i style="width:${Math.round((help.progress || 0) * 100)}%"></i></span><small>${help.next ? `${help.points}/${help.next}` : `${help.points} · макс.`}</small></div>` : '';
+  const blank = !report.points && !report.helped && !report.fixed && !report.accepted && !report.tasked && !report.sparks && !report.projects.length && !report.comments;
   const tiles = [
     ['Очки помощи', report.points, 'sparkle'],
     ['Помог', report.helped, 'check', 'комментариями, которые отметил автор'],
@@ -4493,7 +4499,7 @@ function contribHtml(handle, person) {
     ['В работе', report.tasked, 'wand', 'автор отдал ИИ'],
     ['Искры', report.sparks, 'coins', 'заработано помощью'],
     ['Проекты', report.projects.length, 'grid', 'кому помог'],
-    ['Полезность', report.comments ? `${report.rate}%` : '—', 'percent', 'комментариев с пользой']
+    ...(report.comments ? [['Полезность', `${report.rate}%`, 'percent', 'комментариев с пользой']] : [])
   ].map(([label, value, iconName, hint]) => `<div class="ctile"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
   // Each award: its medal, what it is for, the grade and when it came, the three steps of grades and how far to the next.
   const awards = report.awards.map(award => {
@@ -4516,7 +4522,7 @@ function contribHtml(handle, person) {
   const empty = !report.history.length
     ? emptyState('gTrophy', contribPeriod === 'all' ? (mine ? 'Здесь появится твоя помощь' : 'Пока без отмеченной помощи') : 'За этот период помощи нет', '', mine && contribPeriod === 'all' ? 'Пиши авторам о багах и идеях: когда автор отметит «Помогло», возьмёт в работу или выпустит исправление, это попадёт сюда' : '')
     : '';
-  return `<section class="contrib">${level}${periods}<div class="ctiles">${tiles}</div>${report.history.length ? contribChartHtml(report) : ''}${report.streak > 1 ? `<p class="contrib-streak">${icon('flame')} Помогает ${report.streak} ${plural(report.streak, 'месяц', 'месяца', 'месяцев')} подряд</p>` : ''}<h3 class="contrib-h">Награды</h3><div class="awards">${awards}</div>${projectsHtml ? `<h3 class="contrib-h">По проектам</h3><div class="cprojects">${projectsHtml}</div>` : ''}<h3 class="contrib-h">История помощи</h3>${empty || `<div class="chistory">${history}</div>`}</section>`;
+  return `<section class="contrib">${level}${periods}${blank ? `<p class="contrib-blank">${icon('sparkle')}<span>${contribPeriod === 'all' ? (mine ? 'Помоги первому проекту, чтобы получить очки' : 'Очков помощи пока нет') : 'За этот период очков нет'}</span></p>` : `<div class="ctiles">${tiles}</div>`}${report.history.length ? contribChartHtml(report) : ''}${report.streak > 1 ? `<p class="contrib-streak">${icon('flame')} Помогает ${report.streak} ${plural(report.streak, 'месяц', 'месяца', 'месяцев')} подряд</p>` : ''}<h3 class="contrib-h">Награды</h3><div class="awards">${awards}</div>${projectsHtml ? `<h3 class="contrib-h">По проектам</h3><div class="cprojects">${projectsHtml}</div>` : ''}<h3 class="contrib-h">История помощи</h3>${empty || `<div class="chistory">${history}</div>`}</section>`;
 }
 
 function reviewsHtml(handle) {
@@ -4551,10 +4557,12 @@ function renderProfile(handle, tab) {
       ? [[owned.length, 'проектов'], [state.follows.length, 'подписок'], [state.saved.length, 'сохранено']]
       : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'нравится'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
   const actions = mine
-    ? `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>${online ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="edit-profile" aria-label="Изменить профиль">${icon('pen')}</button>` : ''}`
+    ? online
+      ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="profile-menu" aria-label="Изменить профиль и заявка в Steam" aria-haspopup="menu">${icon('pen')}</button>`
+      : `<button class="btn btn-ghost btn-sm steam-apply" data-action="application" aria-label="Заявка в Steam" title="Заявка в Steam">${icon('gamepad')}<span class="btn-label">Заявка в Steam</span></button>`
     : `${followPill(handle, 'btn-sm', 'compact')}${person.official ? '' : `<a class="btn btn-ghost btn-sm" href="#/inbox/${encodeURIComponent(handle)}">${icon('inbox')} Написать</a>`}${online && !person.official ? `<button class="btn btn-ghost btn-sm" data-action="rate" data-handle="${escapeHtml(handle)}" aria-label="${myRating ? `Твоя оценка ${myRating.score} — изменить` : 'Оценить'}">${myRating ? `★ ${myRating.score}<span class="wide-only"> · Изменить</span>` : '★ Оценить'}</button><button class="btn btn-ghost btn-sm btn-square" data-action="user-menu" data-handle="${escapeHtml(handle)}" aria-label="Ещё">${icon('more')}</button>` : ''}`;
   const tabs = mine
-    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика'], ['contrib', 'gTrophy', 'Вклад']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : []), ['follows', 'users', 'Подписки'], ['applications', 'doc', 'Заявки'], ...(online ? [['reviews', 'comment', 'Отзывы']] : [])]
+    ? [['', 'grid', 'Проекты'], ...(online && me ? [['stats', 'chart', 'Статистика'], ['contrib', 'gTrophy', 'Вклад']] : []), ...(online && owned.length ? [['desk', 'rocket', 'Пульт']] : []), ['saved', 'bookmark', 'Сохранённое'], ...(online ? [['reposts', 'repost', 'Репосты']] : [['follows', 'users', 'Подписки']]), ['applications', 'doc', 'Заявки']]
     : online ? [['', 'grid', 'Проекты'], ['contrib', 'gTrophy', 'Вклад'], ['reposts', 'repost', 'Репосты'], ['reviews', 'comment', 'Отзывы']] : [];
   const activeTab = tabs.some(([id]) => id === tab) ? tab : '';
   let content;
@@ -4593,8 +4601,13 @@ function renderProfile(handle, tab) {
   const base = mine ? '#/me' : `#/u/${encodeURIComponent(handle)}`;
   const tabBar = tabs.length ? `<nav class="ptabs" aria-label="Разделы профиля">${tabs.map(([id, iconName, label]) => `<a href="${base}${id ? `/${id}` : ''}" class="${id === activeTab ? 'active' : ''}" aria-label="${label}" title="${label}" ${id === activeTab ? 'aria-current="page"' : ''}>${icon(iconName)}</a>`).join('')}</nav>` : '<div class="ptabs-line"></div>';
   const badges = `${person.official ? trustBadge(person) : ''}${person.demo ? '<span class="tag">демо-аккаунт</span>' : ''}`;
-  const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="accounts">Сменить аккаунт</button><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}${mine && online && me ? sparkPillHtml() : ''}</p>${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  const footer = mine && online ? `<div class="profile-foot"><button class="text-link" data-action="logout">Выйти из аккаунта</button></div>` : '';
+  // Your own profile shows one name: the nick, in bold. Tapping it opens your other accounts.
+  const ownHead = mine && online && me;
+  const title = ownHead
+    ? `<h1><button class="name-switch" data-action="accounts" aria-label="@${escapeHtml(me.handle)}: сменить аккаунт" aria-haspopup="dialog">${nameHtml(me.handle, person)}${icon('chevronDown')}</button>${statusHtml(person)}${plusBadge(person, true)}</h1>`
+    : `<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}</p>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}${title}${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -4888,8 +4901,16 @@ async function openPeople(handle, list = 'followers') {
 function openTrustInfo(handle) {
   const person = userByHandle(handle);
   if (!person) return;
+  const ownReviews = online && isMine(handle);
   const level = trustLevels[person.trust] || trustLevels.new;
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">Доверие и уровень</h2><div class="trust-explain"><div class="trust-big trust-${escapeHtml(person.trust)}">${person.ratingCount ? `<b>${String(person.ratingAverage).replace('.', ',')}</b>${stars(person.ratingAverage)}` : '<b>—</b>'}<span>${level.label}</span></div><p class="lead">${escapeHtml(level.hint)}.</p></div><ul class="explain-list"><li><b>Рейтинг</b> — средняя оценка от других людей, от 1 до 5. Одна оценка от каждого, себя оценить нельзя.</li><li><b>Статус</b> учитывает число отзывов: одна случайная оценка мало что меняет.</li><li><b>Уровень</b> растёт за проекты, поддержки, подписчиков, комментарии и отзывы. Сейчас ${person.xp ?? 0} XP, уровень ${person.level || 1}. Шкала вокруг аватарки — спидометр оценки: чем выше средняя оценка, тем больше сегментов горит, а под аватаркой стоит сама оценка. Цвет шкалы — уровень. С 5-го уровня шкала светится, с 14-го по ней бежит искра.</li></ul>${levelLegendHtml(person.level || 1)}${!isMine(handle) && !person.official ? `<button class="btn btn-primary btn-block" data-action="rate" data-handle="${escapeHtml(handle)}">★ Оценить</button>` : ''}</div>`);
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Доверие и уровень</h2><div class="trust-explain"><div class="trust-big trust-${escapeHtml(person.trust)}">${person.ratingCount ? `<b>${String(person.ratingAverage).replace('.', ',')}</b>${stars(person.ratingAverage)}` : '<b>—</b>'}<span>${level.label}</span></div><p class="lead">${escapeHtml(level.hint)}.</p></div><ul class="explain-list"><li><b>Рейтинг</b> — средняя оценка от других людей, от 1 до 5. Одна оценка от каждого, себя оценить нельзя.</li><li><b>Статус</b> учитывает число отзывов: одна случайная оценка мало что меняет.</li><li><b>Уровень</b> растёт за проекты, поддержки, подписчиков, комментарии и отзывы. Сейчас ${person.xp ?? 0} XP, уровень ${person.level || 1}. Шкала вокруг аватарки — спидометр оценки: чем выше средняя оценка, тем больше сегментов горит, а под аватаркой стоит сама оценка. Цвет шкалы — уровень. С 5-го уровня шкала светится, с 14-го по ней бежит искра.</li></ul>${levelLegendHtml(person.level || 1)}${!isMine(handle) && !person.official ? `<button class="btn btn-primary btn-block" data-action="rate" data-handle="${escapeHtml(handle)}">★ Оценить</button>` : ''}${ownReviews ? `<h3 class="trust-reviews-h">Отзывы обо мне</h3><div class="trust-reviews">${reviewsHtml(handle)}</div>` : ''}</div>`);
+  // Your own profile has no «Отзывы» tab: what people wrote about you lives here, under the rating.
+  if (ownReviews && !reviewsCache.has(handle)) {
+    loadReviews(handle).then(() => {
+      const box = modal.querySelector?.('.trust-reviews');
+      if (box) box.innerHTML = reviewsHtml(handle);
+    });
+  }
 }
 
 function avatarEditInner() {
@@ -10193,6 +10214,7 @@ document.addEventListener('click', async event => {
   else if (action === 'copy-link') { copyText(projectLink(id)); trackSignal(projectById(id), 'share'); }
   else if (action === 'post-menu') openPostMenu(id);
   else if (action === 'user-menu') openUserMenu(target.dataset.handle);
+  else if (action === 'profile-menu') openProfileMenu();
   else if (action === 'watch') toggleWatch(id, target);
   else if (action === 'report') openReport(target.dataset.kind, id || target.dataset.handle, target.dataset.project || '');
   else if (action === 'note-add') openNoteForm(id);
@@ -15654,6 +15676,13 @@ function openPostMenu(id) {
 
 function menuGroups(groups) {
   return groups.filter(Boolean).map(rows => `<div class="menu-group">${rows}</div>`).join('');
+}
+
+// The pencil on your own profile: edit it, or send a game to Steam (needed now and then, so it lives here).
+function openProfileMenu() {
+  if (!me) return;
+  const rows = menuGroups([menuItem('edit-profile', 'pen', 'Изменить профиль') + menuItem('application', 'gamepad', 'Заявка в Steam')]);
+  showDialog(`<div class="sheet-body menu-sheet"><h2 id="modal-title" class="sr-only">Профиль</h2><div class="menu-list">${rows}</div></div>`, { kind: 'profile-menu' });
 }
 
 function openUserMenu(handle) {
