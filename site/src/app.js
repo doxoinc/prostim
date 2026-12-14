@@ -7117,12 +7117,17 @@ function reconcileAgentRuns(workspaces = [], askedAt = Date.now()) {
   for (const run of [...agentRuns.values()]) {
     // A list asked for before the run was first heard of knows nothing about it yet.
     if (!isActive(run.status) || run.startedAt > askedAt) continue;
-    const task = workspaces.find(item => item.id === run.workspaceId)?.lastTask;
+    const workspace = workspaces.find(item => item.id === run.workspaceId);
+    const task = workspace?.lastTask;
+    // Its project left the list (the share was taken back, the computer unlinked): no news of it will come, so it
+    // goes, or the orb would spin and the lock screen count it as working until a reload.
+    if (!workspace) { agentRuns.delete(run.id); continue; }
     if (!task) continue;
     if (task.id === run.id) { if (task.status !== run.status) noteAgentRun(run.workspaceId, task); }
     // A newer task of the folder: this one ended unheard, and how is not known — it just goes.
     else agentRuns.delete(run.id);
   }
+  lockTasksChanged();
 }
 
 let agentCheckAt = 0;
@@ -7145,6 +7150,8 @@ function seedAgentRuns(askedAt) {
     if (task?.id && isActive(task.status) && (!task.handle || isMine(task.handle)) && !agentRuns.has(task.id)) agentRuns.set(task.id, { id: task.id, workspaceId: workspace.id, name: workspace.name || '', status: task.status, startedAt: Date.now() });
   }
   updateAgentOrb();
+  // A run first found in the list (the page missed its start) counts for the lock screen too.
+  lockTasksChanged();
 }
 
 function agentRunShown() {
@@ -13468,7 +13475,7 @@ function lockTasks() {
 function lockSettingsHtml() {
   const lock = lockSettings();
   const times = [['0', 'Никогда'], ['30', '30 с'], ['60', '1 мин'], ['120', '2 мин'], ['300', '5 мин']];
-  return `${wakeLockSupported() ? settingsToggle('awake', 'phone', 'Не давать экрану гаснуть', 'Пока dotop открыт, телефон не засыпает: связь с компьютером и задачи ИИ не прерываются', lock.awake) : ''}<div class="set-field"><b>Гасить и блокировать через</b>${settingsSeg('lock-after', times, String(lock.after))}<small>Экран становится чёрным, а поверх сайта встаёт панель: в кармане или на столе ничего случайно не нажмётся. Коснись — появятся часы и что делает ИИ.</small></div><div class="set-field"><b>Как открыть</b>${iconSeg('lock-way', [['swipe', 'Свайп', 'slideUnlock', { caption: 'Свайп' }], ['pin', 'Код из 4 цифр', 'keypad', { caption: 'Код' }]], lock.way, true)}<small>${lock.way === 'pin' ? 'Код хранится только на этом устройстве. Забудешь — выйди из аккаунта, код сотрётся.' : 'Сдвинь ползунок до конца — и сайт откроется.'}</small></div>${lock.pin ? settingsRow('data-action="lock-code"', 'key', 'Сменить код', 'Новый код из 4 цифр') : ''}${settingsRow('data-action="lock-now"', 'lock', 'Заблокировать сейчас', lock.after ? '' : 'Или выбери время выше — экран заблокируется сам')}`;
+  return `${wakeLockSupported() ? settingsToggle('awake', 'phone', 'Не давать экрану гаснуть', 'Пока dotop открыт, телефон не засыпает: связь с компьютером и задачи ИИ не прерываются', lock.awake) : ''}<div class="set-field"><b>Гасить и блокировать через</b>${settingsSeg('lock-after', times, String(lock.after))}<small>Только пока ИИ выполняет задачу: экран становится чёрным, а поверх сайта встаёт панель, в кармане или на столе ничего случайно не нажмётся. Без задач, например в ленте, экран сам не блокируется. Коснись — появятся часы и что делает ИИ.</small></div><div class="set-field"><b>Как открыть</b>${iconSeg('lock-way', [['swipe', 'Свайп', 'slideUnlock', { caption: 'Свайп' }], ['pin', 'Код из 4 цифр', 'keypad', { caption: 'Код' }]], lock.way, true)}<small>${lock.way === 'pin' ? 'Код хранится только на этом устройстве. Забудешь — выйди из аккаунта, код сотрётся.' : 'Сдвинь ползунок до конца — и сайт откроется.'}</small></div>${lock.pin ? settingsRow('data-action="lock-code"', 'key', 'Сменить код', 'Новый код из 4 цифр') : ''}${settingsRow('data-action="lock-now"', 'lock', 'Заблокировать сейчас', lock.after ? '' : 'Или выбери время выше — экран заблокируется сам, пока ИИ работает')}`;
 }
 
 async function chooseLockWay(way) {

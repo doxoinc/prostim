@@ -1,6 +1,7 @@
 // The lock screen of dotop on a phone. After the quiet time chosen in the settings the page goes black (on an
 // OLED screen, as good as off) and a panel over the whole site takes every touch: a phone in a pocket or on a
-// table presses nothing while the AI works. A tap shows the clock, what the AI is doing and the way in — a
+// table presses nothing while the AI works. It locks by itself only while an AI task runs: reading the feed with
+// nothing at work, the page never locks (the person can still lock it at once from the settings). A tap shows the clock, what the AI is doing and the way in — a
 // slide or a four-digit code. The screen itself may stay awake (Screen Wake Lock), so the page keeps its
 // connection and the tasks go on; a page the system put to sleep pauses until it is opened again.
 //
@@ -34,6 +35,7 @@ let lockSetup = null;              // { first, done(saved) } while a new code is
 let lockThemeColor = '';
 let lockLitAt = 0;
 let lockHiddenAt = 0;
+let lockReturnAt = 0;              // when the page came back and locked on what it knew before it slept
 let lockHooks = { tasks: () => [], haptic: () => {}, signOut: () => {}, store: null };
 
 const lockStore = () => lockHooks.store || globalThis.localStorage;
@@ -100,7 +102,9 @@ async function lockKeepAwake() {
   } catch { lockSentinel = null; }
 }
 
-/* The quiet time: every touch, key or scroll starts it again. A video playing with sound counts as watching. */
+/* The quiet time: every touch, key or scroll starts it again. A video playing with sound counts as watching.
+   With no AI task running the quiet time that ran out waits: the lock comes only once a task starts and the
+   page stays quiet for the chosen time from then on (lockTasksChanged). */
 function lockRestart() {
   clearTimeout(lockQuiet);
   lockQuiet = null;
@@ -111,6 +115,7 @@ function lockRestart() {
 function lockIfQuiet() {
   const watching = [...document.querySelectorAll('video, audio')].some(media => !media.paused && !media.muted && !media.ended);
   if (watching) { lockRestart(); return; }
+  if (!lockBusy()) { lockQuiet = null; return; }
   lockNow();
 }
 
@@ -168,6 +173,7 @@ function lockSoon() {
 }
 
 function lockOpen() {
+  lockReturnAt = 0;
   clearTimeout(lockDarken);
   clearInterval(lockClock);
   lockStage = 'off';
@@ -199,6 +205,15 @@ function lockWork() {
   const finished = tasks.filter(task => ['done', 'error', 'cancelled'].includes(task.status) && (task.finishedAt || 0) >= lockSince);
   return { running, finished, asking: running.filter(task => task.asking) };
 }
+
+// Locking is for the time the AI works. A task that waits for a computer which is off does nothing yet: it may wait
+// for hours, and the feed stays open meanwhile (the lock screen still lists it).
+function lockBusy() {
+  return lockWork().running.some(task => task.status !== 'waiting');
+}
+
+// How long after coming back the page still trusts news that its tasks ended while it slept.
+const LOCK_STALE = 15000;
 
 function lockTaskLine(task, mark) {
   return `<li class="lock-task ${mark}"><i class="lock-dot" aria-hidden="true"></i><span><b>${escapeHtml(task.name || 'Проект')}</b><small>${escapeHtml(String(task.prompt || '').slice(0, 90))}</small></span>${mark === 'asking' ? '<em>Ждёт ответа</em>' : mark === 'done' ? '<em>Готово</em>' : mark === 'error' ? '<em>Ошибка</em>' : ''}</li>`;
@@ -265,7 +280,12 @@ function lockTick() {
 
 // The AI's tasks changed: the lock shows it at once.
 export function lockTasksChanged() {
-  if (lockStage === 'off' || lockSetup) return;
+  // Unlocked: a task that started after the quiet time ran out starts the quiet time again.
+  if (lockStage === 'off') { if (!lockQuiet && lockBusy()) lockRestart(); return; }
+  if (lockSetup) return;
+  // Back from sleep it locked on tasks it last knew running; the fresh list says they ended meanwhile: it opens.
+  // Later on a lock stays: a task that ends while the phone lies in a pocket opens nothing.
+  if (lockReturnAt && Date.now() - lockReturnAt < LOCK_STALE && !lockBusy()) { lockOpen(); return; }
   if (lockStage === 'dim') { lockDraw(); return; }
   const old = lockRoot.querySelector('.lock-work');
   const html = lockWorkHtml();
@@ -408,7 +428,7 @@ export function initLock(hooks = {}) {
   // Back after longer than the quiet time away (the phone slept, another app): it opens locked.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') lockHiddenAt = Date.now();
-    else if (lockOptions.after && lockHiddenAt && Date.now() - lockHiddenAt >= lockOptions.after * 1000) lockNow();
+    else if (lockOptions.after && lockHiddenAt && Date.now() - lockHiddenAt >= lockOptions.after * 1000 && lockBusy() && lockStage === 'off') { lockNow(); lockReturnAt = Date.now(); }
     lockKeepAwake();
     lockRestart();
   });

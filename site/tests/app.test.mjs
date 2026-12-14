@@ -1696,6 +1696,17 @@ test('while a demo plays, Space typed on the page goes to the game and the frame
   assert.equal(sent.length, 2);
 });
 
+test('a running task whose project left the list stops counting, for the orb and the lock screen alike', () => {
+  const app = createApp();
+  runInContext(`agentRuns.clear(); agentRuns.set('t1', { id: 't1', workspaceId: 'w1', name: 'Игра', status: 'running', startedAt: 1 }); agentRuns.set('t2', { id: 't2', workspaceId: 'w2', name: 'Сайт', status: 'running', startedAt: 1 })`, app.context);
+  runInContext(`reconcileAgentRuns([{ id: 'w1', lastTask: { id: 't1', status: 'running' } }], 1000)`, app.context);
+  assert.equal(runInContext(`agentRuns.has('t1')`, app.context), true, 'a project still in the list keeps its run');
+  assert.equal(runInContext(`agentRuns.has('t2')`, app.context), false, 'the share was taken back: no news of it will come');
+  assert.deepEqual(JSON.parse(runInContext(`JSON.stringify(lockTasks().map(task => task.name))`, app.context)), ['Игра']);
+  runInContext(`agentRuns.set('t3', { id: 't3', workspaceId: 'w3', status: 'running', startedAt: 5000 }); reconcileAgentRuns([], 1000)`, app.context);
+  assert.equal(runInContext(`agentRuns.has('t3')`, app.context), true, 'a list asked for before the run began knows nothing of it');
+});
+
 test('reading a task chat back folds the bars; at the top of the page they are there again', () => {
   const app = createApp();
   const scrollTo = (y, from) => JSON.parse(runInContext(`document.documentElement = { scrollHeight: 6000 }; window.innerHeight = 800; chatView.lastY = ${from}; window.scrollY = ${y}; onChatScroll(); JSON.stringify(chatView.reading)`, app.context));
