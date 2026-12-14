@@ -1979,3 +1979,47 @@ test('loading: each screen has its skeleton, pictures come blurred from the smal
   assert.match(runInContext(`mediaHtml({ type: 'image', url: '/uploads/big.webp' }, 'Игра', 'feed')`, app.context), /blur-up "><img class="full"/, 'without a small copy the place shimmers until the picture is here');
   assert.match(runInContext(`offlineHtml()`, app.context), /Нет связи.*data-action="net-retry"/);
 });
+
+test('an open chat takes an edit, a removal and a new message in place: no redraw, no blink', async () => {
+  const app = createApp();
+  assert.deepEqual(JSON.parse(runInContext(`JSON.stringify(chatPatchPlan(new Map([['a', '1'], ['b', '2'], ['c', '3']]), [['a', '1'], ['b', '2*'], ['d', '4']]))`, app.context)),
+    { remove: ['c'], update: ['b'], add: [{ id: 'd', after: 'b' }] });
+  runInContext(`online = true; me = { handle: 'fan', name: 'Фан' }; remote = { config: {}, account: {}, me: { handle: 'fan' }, projects: [], threads: [
+    { id: 'friend', handle: 'friend', name: 'Друг', unread: 0, lastAt: 3, messages: [
+      { id: 'm1', from: 'them', text: 'Привет', createdAt: 1 }, { id: 'm2', from: 'me', text: 'Првиет', createdAt: 2 }, { id: 'm3', from: 'me', text: 'Лишнее', createdAt: 3 }] }] };`, app.context);
+  app.navigate('#/inbox/friend');
+  const drawn = app.elements.get('main').innerHTML;
+  assert.match(drawn, /data-shell="friend\|Друг\|0\|0\|0"/);
+  // The page as the browser holds it: the chat log with one row per message.
+  runInContext(`
+    var fakeRow = (id, html = '') => {
+      const classes = new Set(html.match(/class="msg-row ([^"]*)"/)?.[1].split(' ') || []);
+      const row = { dataset: { msg: id }, html, isConnected: true,
+        classList: { add: (...names) => names.forEach(name => classes.add(name)), remove: name => classes.delete(name), contains: name => classes.has(name), list: classes },
+        getBoundingClientRect: () => ({ top: 100, bottom: 160 }),
+        replaceWith(next) { fakeLog.rows[fakeLog.rows.indexOf(row)] = next; row.isConnected = false; },
+        after(next) { fakeLog.rows.splice(fakeLog.rows.indexOf(row) + 1, 0, next); },
+        remove() { fakeLog.rows.splice(fakeLog.rows.indexOf(row), 1); row.isConnected = false; } };
+      return row;
+    };
+    var fakeLog = { rows: [], querySelectorAll: () => fakeLog.rows.slice(), prepend(next) { fakeLog.rows.unshift(next); } };
+    fakeLog.rows = [...chatDrawn.rows.keys()].map(id => fakeRow(id, chatDrawn.rows.get(id)));
+    var fakePage = { dataset: { shell: chatShellKey(threadById('friend')) }, querySelector: selector => selector === '.chat-log' ? fakeLog : null };
+    main.querySelector = selector => selector === '.chat-page' ? fakePage : null;
+    document.createElement = () => ({ set innerHTML(html) { this.made = fakeRow(html.match(/data-msg="([^"]+)"/)?.[1] || '', html); }, get firstElementChild() { return this.made; } });
+  `, app.context);
+  // The other person (or this page's own live event) brings: m2 changed, m3 removed, m4 new.
+  runInContext(`remote.threads[0].messages = [
+    { id: 'm1', from: 'them', text: 'Привет', createdAt: 1 }, { id: 'm2', from: 'me', text: 'Привет', edited: true, createdAt: 2 }, { id: 'm4', from: 'them', text: 'Как дела?', createdAt: 4 }];
+    redrawPage();`, app.context);
+  assert.equal(app.elements.get('main').innerHTML, drawn, 'the chat is not drawn again');
+  const rows = () => runInContext(`fakeLog.rows.map(row => row.dataset.msg + (row.classList.contains('leaving') ? ':leaving' : '') + (row.classList.contains('still') ? ':still' : '')).join(',')`, app.context);
+  assert.equal(rows(), 'm1,m2:still,m4,m3:leaving', 'the edited bubble is swapped without its entrance animation, the new one comes right after it, the removed one fades below');
+  assert.match(runInContext(`fakeLog.rows[1].html`, app.context), /msg-edited">изменено/);
+  await new Promise(resolve => setTimeout(resolve, 260));
+  assert.equal(rows(), 'm1,m2:still,m4', 'after its fade the removed message is gone');
+  // Nothing new: nothing moves.
+  runInContext('redrawPage()', app.context);
+  assert.equal(rows(), 'm1,m2:still,m4');
+  assert.equal(app.elements.get('main').innerHTML, drawn);
+});

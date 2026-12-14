@@ -478,6 +478,13 @@ function syncScreen() {
 // (while a post is open, the page behind it cannot be drawn: render() only opens the post).
 function redrawPage() {
   if (document.body.dataset.view === 'feed') return;
+  // An open chat takes the news in place (patchChat): no redraw, no blink, the reader stays where they were.
+  const current = route();
+  if (current.section === 'inbox' && current.page && patchChat(current.page)) {
+    if (document.visibilityState !== 'hidden') markRead(current.page);
+    renderChrome(document.body.dataset.section || 'inbox', current);
+    return;
+  }
   if (modal.open || layer?.open || route().section === 'project') screenStale = true;
   else renderKeepingInput();
 }
@@ -3380,12 +3387,15 @@ function renderInbox(id) {
     if (!thread) return `<div class="page">${emptyState('inbox', 'Чат не найден', '<a class="btn btn-ghost" href="#/inbox">Все чаты</a>')}</div>`;
     // An edit of a message removed since (here or by the other tab) is dropped.
     if (chatEdit && (chatEdit.threadId !== thread.id || !thread.all.some(message => message.id === chatEdit.id))) chatEdit = null;
-    const log = thread.all.map(message => bubbleHtml(message, thread)).join('');
+    const bubbles = thread.all.map(message => [message.id, bubbleHtml(message, thread)]);
+    const log = bubbles.map(([, html]) => html).join('');
+    // What patchChat later compares with: each message's bubble as drawn now.
+    chatDrawn = { threadId: thread.id, rows: bubbles.every(([id]) => id) ? new Map(bubbles) : new Map() };
     const profile = thread.handle && !thread.official ? `<button class="text-link" data-action="profile" data-handle="${escapeHtml(thread.handle)}">Профиль</button>` : '';
     const composer = thread.official ? '<p class="chat-hint">Это служебный чат: сюда приходят ответы про заявки</p>'
       : thread.blocked ? `<p class="chat-hint">Ты заблокировал этого человека. <button class="text-link inline" data-action="block" data-handle="${escapeHtml(thread.handle)}">Разблокировать</button></p>`
       : thread.blockedMe ? '<p class="chat-hint">Этот человек ограничил сообщения</p>' : chatComposerHtml(thread);
-    return `<div class="page chat-page"><h1 class="sr-only">Чат: ${escapeHtml(thread.name)}</h1><div class="chat-head">${avatar({ ...thread, look: userByHandle(thread.handle)?.look }, 'xl')}<b>${escapeHtml(thread.name)}${plusBadge(userByHandle(thread.handle))}</b>${profile}</div><div class="chat-log">${log || '<p class="chat-hint">Напиши первое сообщение 👋</p>'}</div>${composer}</div>`;
+    return `<div class="page chat-page" data-shell="${escapeHtml(chatShellKey(thread))}"><h1 class="sr-only">Чат: ${escapeHtml(thread.name)}</h1><div class="chat-head">${avatar({ ...thread, look: userByHandle(thread.handle)?.look }, 'xl')}<b>${escapeHtml(thread.name)}${plusBadge(userByHandle(thread.handle))}</b>${profile}</div><div class="chat-log">${log || '<p class="chat-hint">Напиши первое сообщение 👋</p>'}</div>${composer}</div>`;
   }
   const all = threads();
   const present = new Set(all.map(threadFolder));
@@ -3474,6 +3484,7 @@ function showChatReplyBar(thread) {
   const composer = document.querySelector?.('.chat-composer');
   if (!composer) return;
   composer.querySelector('.chat-reply-bar')?.remove?.();
+  if (composer.dataset) composer.dataset.bar = thread ? chatBarKey(thread) : '';
   const html = thread ? chatReplyBarHtml(thread) : '';
   if (html) composer.querySelector('#dm-form')?.insertAdjacentHTML('beforebegin', html);
 }
@@ -3523,8 +3534,7 @@ async function saveChatEdit(threadId, text) {
   chatEdit = null;
   const field = document.querySelector?.('#dm-form input[name="text"]');
   if (field) field.value = '';
-  render();
-  window.scrollTo?.(0, y);
+  if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
   return true;
 }
 
@@ -3552,8 +3562,7 @@ async function deleteChatMessage(threadId, messageId, scope) {
   } catch (error) { toast(error.message); return; }
   if (chatEdit?.id === messageId) stopChatEdit(true);
   if (chatReply?.id === messageId) chatReply = null;
-  render();
-  window.scrollTo?.(0, y);
+  if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
 }
 
 function showQuotedMessage(id) {
@@ -3642,7 +3651,7 @@ function chatComposerHtml(thread) {
   const stickers = chatStickers.map(sticker => `<button type="button" data-action="send-sticker" data-id="${sticker.id}" aria-label="Стикер ${escapeHtml(sticker.label)}">${stickerHtml(sticker)}</button>`).join('');
   const panel = `<div class="chat-panel" data-tab="emoji" hidden><div class="panel-tabs"><button type="button" class="on" data-action="chat-tab" data-tab="emoji">Эмодзи</button><button type="button" data-action="chat-tab" data-tab="stickers">Стикеры</button></div><div class="emoji-grid">${emoji}</div><div class="sticker-grid">${stickers}</div></div>`;
   const picture = online ? `<label class="cbtn" aria-label="Отправить скриншот" title="Скриншот или фото">${icon('image')}<input class="file-cover" type="file" accept="image/*" data-chat-image="${escapeHtml(thread.id)}"></label>` : '';
-  return `<div class="chat-composer">${panel}${chatReplyBarHtml(thread)}<form id="dm-form" class="composer chat-form" data-id="${escapeHtml(thread.id)}"><button type="button" class="cbtn" data-action="chat-panel" aria-label="Эмодзи и стикеры">${icon('smile')}</button><input name="text" placeholder="Сообщение…" aria-label="Сообщение" maxlength="2000" autocomplete="off">${picture}${chatVoiceButton(thread)}<button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`;
+  return `<div class="chat-composer" data-bar="${escapeHtml(chatBarKey(thread))}">${panel}${chatReplyBarHtml(thread)}<form id="dm-form" class="composer chat-form" data-id="${escapeHtml(thread.id)}"><button type="button" class="cbtn" data-action="chat-panel" aria-label="Эмодзи и стикеры">${icon('smile')}</button><input name="text" placeholder="Сообщение…" aria-label="Сообщение" maxlength="2000" autocomplete="off">${picture}${chatVoiceButton(thread)}<button type="submit" aria-label="Отправить">${icon('send')}</button></form></div>`;
 }
 
 // The microphone in a chat records a voice message, like in comments. Typing by voice lives in ИИ-мир.
@@ -3661,8 +3670,106 @@ async function sendChat(threadId, payload) {
     state.dms[threadId].push({ text: payload.text || '', sticker: payload.sticker || '', time: new Date().toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' }) });
     persist();
   }
-  render();
+  if (patchChat(threadId)) {
+    // Drawn in place: the field and the sticker panel are emptied and closed by hand, as a redraw used to do.
+    const field = document.querySelector?.('#dm-form input[name="text"]');
+    if (field && payload.text) field.value = '';
+    const panel = document.querySelector?.('.chat-panel');
+    if (panel && payload.sticker) panel.hidden = true;
+  } else render();
   scrollChatEnd();
+}
+
+/* The open conversation brought up to date in place: after a change here (sent, edited, deleted, a reaction) and
+   when the live «dm» event comes — to the other person and back to this page. Only what changed moves: an edited
+   bubble is swapped where it stands without its entrance animation, a removed one fades out, new ones are added at
+   the end. The rest of the page is not drawn again, so nothing blinks, and the reader stays where they were: at the
+   newest message if they were there, otherwise on the same message. A full redraw is left for what this cannot do
+   (an empty chat getting its first message, a block, another chat). */
+let chatDrawn = { threadId: '', rows: new Map() };
+
+// What a full redraw of the chat must be called for: the parts around the messages.
+const chatShellKey = thread => [thread.id, thread.name, thread.official ? 1 : 0, thread.blocked ? 1 : 0, thread.blockedMe ? 1 : 0].join('|');
+
+// Which bar is above the field: none, a reply to a message, or changing one.
+const chatBarKey = thread => chatEdit?.threadId === thread.id ? `e:${chatEdit.id}` : chatReply?.threadId === thread.id ? `r:${chatReply.id}` : '';
+
+// The steps from the drawn rows to the wanted ones: rows to remove, rows to draw again, rows to add (after which).
+function chatPatchPlan(drawn, wanted) {
+  const ids = new Set(wanted.map(([id]) => id));
+  const remove = [...drawn.keys()].filter(id => !ids.has(id));
+  const update = wanted.filter(([id, html]) => drawn.has(id) && drawn.get(id) !== html).map(([id]) => id);
+  const add = [];
+  let after = '';
+  for (const [id] of wanted) {
+    if (!drawn.has(id)) add.push({ id, after });
+    after = id;
+  }
+  return { remove, update, add };
+}
+
+function chatAtBottom() {
+  const height = document.documentElement?.scrollHeight || document.body?.scrollHeight || 0;
+  return (window.scrollY || 0) + (window.innerHeight || 0) >= height - 80;
+}
+
+function patchChat(threadId) {
+  const current = route();
+  if (current.section !== 'inbox' || current.page !== threadId) return false;
+  const page = main.querySelector?.('.chat-page');
+  const log = page?.querySelector?.('.chat-log');
+  const thread = threadById(threadId);
+  if (!log || !thread || chatDrawn.threadId !== thread.id || page.dataset?.shell !== chatShellKey(thread)) return false;
+  // A message being changed or answered that is gone now (removed in another tab or by the other person).
+  if (chatEdit?.threadId === thread.id && !thread.all.some(message => message.id === chatEdit.id)) stopChatEdit(true);
+  if (chatReply?.threadId === thread.id && !thread.all.some(message => message.id === chatReply.id)) chatReply = null;
+  const wanted = thread.all.map(message => [message.id, bubbleHtml(message, thread)]);
+  if (!wanted.length || wanted.some(([id]) => !id) || !chatDrawn.rows.size) return false;
+  const rows = new Map();
+  for (const row of log.querySelectorAll?.(':scope > .msg-row[data-msg]') || []) if (!row.classList?.contains('leaving')) rows.set(row.dataset.msg, row);
+  if (rows.size !== chatDrawn.rows.size) return false;
+  const plan = chatPatchPlan(chatDrawn.rows, wanted);
+  if (!plan.remove.length && !plan.update.length && !plan.add.length) { syncChatBar(thread); return true; }
+  // Where the reader is: at the newest message, or on a message that stays (kept in its place on screen).
+  const bottom = chatAtBottom();
+  const anchor = bottom ? null : [...rows.values()].find(row => !plan.remove.includes(row.dataset.msg) && (row.getBoundingClientRect?.().bottom ?? 0) > 70) || null;
+  const anchorTop = anchor?.getBoundingClientRect?.().top ?? 0;
+  const keepPlace = () => {
+    if (bottom) window.scrollTo?.(0, document.documentElement?.scrollHeight || document.body?.scrollHeight || 0);
+    else if (anchor?.isConnected) window.scrollBy?.(0, (anchor.getBoundingClientRect?.().top ?? 0) - anchorTop);
+  };
+  const html = new Map(wanted);
+  for (const id of plan.update) {
+    const fresh = htmlElement(html.get(id));
+    if (!fresh) return false;
+    fresh.classList.add('still');
+    rows.get(id).replaceWith(fresh);
+    rows.set(id, fresh);
+  }
+  for (const { id, after } of plan.add) {
+    const fresh = htmlElement(html.get(id));
+    if (!fresh) return false;
+    if (after && rows.get(after)) rows.get(after).after(fresh); else log.prepend(fresh);
+    rows.set(id, fresh);
+  }
+  for (const id of plan.remove) {
+    const row = rows.get(id);
+    rows.delete(id);
+    if (!row) continue;
+    row.classList.add('leaving');
+    const drop = () => { row.remove(); keepPlace(); };
+    if (motionOk()) setTimeout(drop, 200); else drop();
+  }
+  chatDrawn = { threadId: thread.id, rows: new Map(wanted) };
+  syncChatBar(thread);
+  keepPlace();
+  if (bottom && plan.add.length) scrollChatEnd();
+  return true;
+}
+
+function syncChatBar(thread) {
+  const composer = document.querySelector?.('.chat-composer');
+  if (composer && (composer.dataset.bar || '') !== chatBarKey(thread)) showChatReplyBar(thread);
 }
 
 // Keep the chat pinned to the newest message, also once pictures finish loading,
@@ -3681,8 +3788,7 @@ async function reactTo(threadId, messageId, emoji) {
   const y = window.scrollY || 0;
   try {
     remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/react`, { id: messageId, emoji })).threads;
-    render();
-    window.scrollTo?.(0, y);
+    if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
   } catch (error) { toast(error.message); }
 }
 
