@@ -343,6 +343,37 @@ test('the light around the screen is only on dotop\'s own cards; before a paid a
   assert.doesNotMatch(css.slice(css.indexOf('.tip-stage {'), css.indexOf('body.scrolling .tip-stage')), /\b10s\b/, 'no tip loop left on the old 10 s');
 });
 
+test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Главная», the feed and Steam at the top, search by the bell', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'dev3', name: 'Дев' }; remote = { projects: [], users: [], threads: [], comments: [] };`, app.context);
+  const labels = (view, page = '') => Array.from(runInContext(`dockItems('${view}', { page: '${page}' }, true)`, app.context), item => item.label);
+  assert.deepEqual(labels('feed'), ['Главная', 'ИИ-мир', 'Опубликовать', 'Входящие', 'Профиль']);
+  assert.deepEqual(labels('ai'), ['Главная', 'ИИ-мир', 'Проект', 'Подключить', 'Профиль'], 'the same two first places in ИИ-мир');
+  const ai = runInContext(`dockItems('ai', { page: '' }, true)`, app.context);
+  assert.equal(ai[0].href, '#/feed', '«Главная» in ИИ-мир leads back to the feed');
+  assert.ok(!ai[0].home && ai[1].home, 'only ИИ-мир itself goes up and refreshes when tapped again');
+  assert.ok(!runInContext(`dockItems('feed', { page: '' }, true)`, app.context)[1].home, 'from the feed ИИ-мир just opens');
+
+  app.navigate('#/feed');
+  let top = app.elements.get('#topbar').innerHTML;
+  assert.match(top, />Лента</);
+  assert.match(top, />Steam</);
+  assert.doesNotMatch(top, /href="#\/ai"/, 'ИИ-мир is no longer a tab at the top');
+  assert.match(top, /<span class="top-actions"><a class="top-bell top-search" href="#\/search" aria-label="Поиск"/, 'the magnifier stands by the bell');
+  assert.match(app.elements.get('#dock').innerHTML, /href="#\/ai"/);
+  assert.doesNotMatch(app.elements.get('#dock').innerHTML, /href="#\/search"/);
+
+  app.navigate('#/ai');
+  top = app.elements.get('#topbar').innerHTML;
+  assert.match(top, /<span class="top-title">ИИ-мир<\/span>/);
+  assert.match(top, /data-action="cloud-usage"/, 'spending is at the top of ИИ-мир now');
+
+  app.navigate('#/me');
+  assert.match(app.elements.get('#topbar').innerHTML, /<span class="top-actions"><a class="top-bell top-search" href="#\/search"/, 'and in the profile');
+  app.navigate('#/search');
+  assert.match(app.elements.get('#topbar').innerHTML, /class="top-back" data-action="back"/, 'search has a way back');
+});
+
 test('Steam\'s dock has its own «Мои игры» page instead of a second door to the profile, and notifications have a way back', () => {
   const app = createApp();
   runInContext('online = false;', app.context);

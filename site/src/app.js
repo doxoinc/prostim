@@ -152,6 +152,9 @@ const categoryNames = { games: 'Игры', apps: 'Приложения', tools: 
 const categoryIcons = { games: 'gamepad', apps: 'grid', tools: 'code' };
 // Лента and ИИ-мир come first: they are what dotop is about now; Steam publishing is the last tab.
 const services = [['feed', 'Лента'], ['ai', 'ИИ-мир'], ['steam', 'Steam']];
+// The tabs at the top, out of the thumb's reach, keep what is chosen less often: the feed and Steam. ИИ-мир, used
+// every day, has its own place in the bottom bar, next to «Главная».
+const topServices = services.filter(([id]) => id !== 'ai');
 const sectionTitles = { feed: 'Лента', steam: 'Steam', ai: 'ИИ-мир', search: 'Обзор', inbox: 'Входящие', activity: 'Уведомления', me: 'Профиль', settings: 'Настройки', u: 'Автор', sparks: 'Искры', help: 'Справка', admin: 'Админка' };
 const localMe = { handle: 'me', name: 'Вы', author: 'Вы', initials: 'Я', color: '#e5e1d8' };
 const number = new Intl.NumberFormat(uiLocale());
@@ -890,18 +893,23 @@ function markRead(id) {
 
 function renderChrome(view, current) {
   const isService = services.some(([id]) => id === view);
-  if (isService) {
-    topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${services.map(([id, label]) => id === 'feed' && view === 'feed'
+  if (view === 'ai') {
+    // ИИ-мир: its name, then the rarer things at the top right — spending and the bell. The way back to the feed
+    // is «Главная» in the bottom bar.
+    topbar.innerHTML = `<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`;
+  } else if (isService) {
+    topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed'
       ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}</a>`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}${bellHtml()}`;
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
     const title = thread ? thread.name : view === 'u' ? `@${current.page}` : view === 'me' && online && !me ? 'Вход' : sectionTitles[view];
-    const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'admin' || view === 'activity';
+    // Search left the bottom bar for the magnifier at the top: it has a way back like the other pages opened from there.
+    const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'admin' || view === 'activity' || view === 'search';
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
-      : view === 'me' && (!online || me) ? `<span class="top-actions">${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
+      : view === 'me' && (!online || me) ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
     const switcher = view === 'me' && online && me ? `<button class="top-title top-switch" data-action="accounts" aria-label="Сменить аккаунт" title="Сменить аккаунт"><span>@${escapeHtml(me.handle)}</span>${icon('chevronDown')}</button>` : '';
     topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${switcher || `<span class="top-title">${escapeHtml(title)}</span>`}${end}`;
   }
@@ -922,12 +930,15 @@ function dockItems(view, current, isService) {
   const service = isService ? view : lastService;
   const page = current?.page || '';
   const profileLabel = online && !me ? 'Войти' : 'Профиль';
+  // «Главная» (the feed) and ИИ-мир stand side by side in both bars, so the thumb finds them in one place. Spending
+  // moved to ИИ-мир's top bar: it is looked at now and then.
+  const aiItem = { id: 'ai', href: '#/ai', label: 'ИИ-мир', icon: 'sparkle', active: false };
   if (service === 'ai') {
     return [
-      { id: 'home', href: '#/ai', label: 'Главная', icon: 'home', active: view === 'ai' && (!page || page === 'w' || page === 'editor'), home: true },
-      { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
+      { id: 'feed', href: '#/feed', label: 'Главная', icon: 'home', active: false },
+      { ...aiItem, id: 'home', active: view === 'ai' && (!page || page === 'w' || page === 'editor'), home: true },
       { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
-      { button: 'cloud-usage', label: 'Расходы', aria: 'Расходы и баланс', icon: 'chart' },
+      { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
       { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
     ];
   }
@@ -942,7 +953,7 @@ function dockItems(view, current, isService) {
   }
   return [
     { id: 'home', href: `#/${lastService}`, label: 'Главная', icon: 'home', active: isService, home: true },
-    { id: 'search', href: '#/search', label: 'Обзор', icon: 'search', active: view === 'search' },
+    aiItem,
     { button: 'publish', center: true, label: 'Опубликовать', aria: 'Опубликовать проект', icon: 'plus' },
     { id: 'inbox', href: '#/inbox', label: 'Входящие', icon: 'inbox', active: view === 'inbox', badge: unreadCount() },
     { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
@@ -14245,6 +14256,12 @@ const isStandalone = () => Boolean(window.matchMedia?.('(display-mode: standalon
 
 function activityUnread() {
   return online && me ? remote?.activity?.unread || 0 : 0;
+}
+
+// The magnifier: search and the topics, next to the bell at the top right — looked for now and then, so out of the
+// way of the thumb.
+function searchButtonHtml() {
+  return `<a class="top-bell top-search" href="#/search" aria-label="Поиск" title="Поиск">${icon('search')}</a>`;
 }
 
 function bellHtml() {
