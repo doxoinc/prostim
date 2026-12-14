@@ -4664,9 +4664,15 @@ function updateCalculator() {
   if (field && field !== document.activeElement) field.value = number.format(values.copies);
 }
 
-// Advantages in accent: the 2% fee is the headline, the rest backs it up.
+// «Почему с нами» as a bento: two wide tiles show what they promise — the statement line by line for a
+// $1,000 payout, the way from the author through the publisher to Steam — and two small ones say it with an icon.
 function perksHtml() {
-  return `<section class="perks" aria-label="Почему с нами">${publisherPerks.map(perk => `<div class="perk">${icon(perk.icon)}<b>${perk.title}</b><small>${perk.text}</small></div>`).join('')}</section>`;
+  const paid = 1000;
+  const art = {
+    report: `<div class="perk-art perk-receipt" aria-hidden="true"><span><em>Выплата Steam</em><b>${money(paid)}</b></span><span><em>Издатель · ${feePercent}</em><b>−${money(paid * PUBLISHER_FEE)}</b></span><span class="total"><em>Тебе</em><b>${money(paid * (1 - PUBLISHER_FEE))}</b></span></div>`,
+    abroad: `<div class="perk-art perk-route" aria-hidden="true"><span>${icon('user')}Ты</span><i></i><span>${icon('briefcase')}Издатель</span><i></i><span>${icon('steam')}Steam</span></div>`
+  };
+  return `<section class="perks bento" aria-label="Почему с нами">${publisherPerks.map(perk => `<div class="perk perk-${perk.id}${art[perk.id] ? ' wide' : ''}">${art[perk.id] || icon(perk.icon)}<span class="perk-copy"><b>${perk.title}</b><small>${perk.text}</small></span></div>`).join('')}</section>`;
 }
 
 function readinessPercent() {
@@ -4742,11 +4748,10 @@ function publisherMineHtml() {
   return `<section class="block my-apps"><h2 class="block-title">Мои заявки и заказы</h2>${applications.slice(0, 4).map(applicationRowHtml).join('')}${orders.slice(0, 6).map(orderRowHtml).join('')}</section>`;
 }
 
-// Each service has a colour of its own, so the cards read apart at a glance.
-const offerPrice = offer => (offer.price ? `от ${usd(offer.price)}` : 'по запросу');
-
+// A service card the way price cards go: its icon with the time it takes, the name and what is done,
+// then the price large — «от $29» — over the order button.
 function offerCardHtml(offer, big = false) {
-  return `<article class="offer ${big ? 'big' : ''}"><span class="offer-ico">${icon(offer.icon)}</span><b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-foot"><em>${offerPrice(offer)}</em>${offer.days ? `<small>${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span><button class="btn btn-sm offer-order" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon('send')} Заказать</button></article>`;
+  return `<article class="offer ${big ? 'big' : ''}"><span class="offer-top"><span class="offer-ico">${icon(offer.icon)}</span>${offer.days ? `<small class="offer-days">${icon('clock')}${escapeHtml(offer.days)}</small>` : ''}</span><b>${escapeHtml(offer.title)}</b><p>${escapeHtml(offer.text)}</p><span class="offer-price">${offer.price ? `<small>от</small><em>${usd(offer.price)}</em>` : '<em class="ask">по запросу</em>'}</span><button class="btn btn-sm offer-order" data-action="offer-order" data-id="${escapeHtml(offer.id)}">${icon('send')} Заказать</button></article>`;
 }
 
 // On the Steam overview: the services in one row that scrolls sideways, high on the page.

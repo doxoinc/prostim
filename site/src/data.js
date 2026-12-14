@@ -179,8 +179,8 @@ export const steamFaq = [
 // Publisher advantages shown in accent on the Steam tab. The fee is taken from Valve's payout for the game, first.
 export const PUBLISHER_FEE = 0.02;
 export const publisherPerks = [
-  { icon: 'shield', title: 'Права у тебя', text: 'Игра остаётся твоей' },
-  { icon: 'send', title: 'Заявка бесплатно', text: 'Условия — в договоре до старта' },
-  { icon: 'users', title: 'Без компании за границей', text: 'Steam, договор и выплаты берём на себя' },
-  { icon: 'doc', title: 'Прозрачный отчёт', text: 'Видно каждую строку расчёта' }
+  { id: 'rights', icon: 'shield', title: 'Права у тебя', text: 'Игра остаётся твоей' },
+  { id: 'free', icon: 'send', title: 'Заявка бесплатно', text: 'Условия — в договоре до старта' },
+  { id: 'abroad', icon: 'users', title: 'Без компании за границей', text: 'Steam, договор и выплаты берём на себя' },
+  { id: 'report', icon: 'doc', title: 'Прозрачный отчёт', text: 'Видно каждую строку расчёта' }
 ];

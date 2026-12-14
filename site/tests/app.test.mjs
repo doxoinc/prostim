@@ -1016,6 +1016,20 @@ test('chats of a folder: a bar names the open chat, «+» starts a new one, a li
   assert.equal(joined.first.count, 1, 'a task is counted once, however often it is heard of');
 });
 
+test('«Почему с нами» on Steam is a bento: the statement and the route as wide tiles, two small ones with an icon', () => {
+  const app = createApp();
+  const html = runInContext('perksHtml()', app.context);
+  assert.match(html, /<section class="perks bento" aria-label="Почему с нами">/);
+  assert.equal((html.match(/class="perk perk-[a-z]+ wide"/g) || []).length, 2, 'two wide tiles');
+  assert.match(html, /class="perk perk-report wide"><div class="perk-art perk-receipt" aria-hidden="true"><span><em>Выплата Steam<\/em><b>\$1[   ,]?000<\/b><\/span><span><em>Издатель · 2%<\/em><b>−\$20<\/b><\/span><span class="total"><em>Тебе<\/em><b>\$980<\/b><\/span><\/div><span class="perk-copy"><b>Прозрачный отчёт<\/b>/, 'the statement of a $1,000 payout follows the 2% fee');
+  assert.match(html, /class="perk perk-abroad wide"><div class="perk-art perk-route"[^>]*><span><svg[^>]*>.*?<\/svg>Ты<\/span><i><\/i><span><svg[^>]*>.*?<\/svg>Издатель<\/span><i><\/i><span><svg[^>]*>.*?<\/svg>Steam<\/span><\/div>/, 'the author, the publisher, Steam');
+  assert.match(html, /class="perk perk-rights"><svg class="i"[^>]*>.*?<\/svg><span class="perk-copy"><b>Права у тебя<\/b><small>Игра остаётся твоей<\/small>/, 'a small tile is an icon over its words');
+  const card = runInContext(`offerCardHtml({ id: 'x', icon: 'eye', title: 'Разбор', text: 'Проверим', price: 29, days: '2 дня' })`, app.context);
+  assert.match(card, /<span class="offer-top"><span class="offer-ico">.*?<\/span><small class="offer-days"><svg[^>]*>.*?<\/svg>2 дня<\/small><\/span><b>Разбор<\/b>/, 'the time it takes beside the icon');
+  assert.match(card, /<span class="offer-price"><small>от<\/small><em>\$29<\/em><\/span><button class="btn btn-sm offer-order"/, 'the price large over the button');
+  assert.match(runInContext(`offerCardHtml({ id: 'y', icon: 'eye', title: 'Порт', text: 'Сделаем' })`, app.context), /<span class="offer-price"><em class="ask">по запросу<\/em><\/span>/);
+});
+
 test('the Steam page: my applications with their step, orders to pay, the services; the publisher’s desk', () => {
   const app = createApp();
   runInContext(`online = true; me = { handle: 'm' }; remote = { projects: [], config: { offers: offersWith({ trailer: { on: false }, review: { price: 25 } }) }, applications: [{ id: 'a1', title: 'Ровер', stage: 'Демо', state: 'changes', requests: [{ id: 'r1', text: 'Капсула', done: false }, { id: 'r2', text: 'Трейлер', done: true }], history: [] }, { title: 'Старая', status: 'Отправлена' }], orders: [{ id: 'o1', offer: 'review', title: 'Разбор страницы Steam', state: 'quoted', label: 'Ждёт оплаты', price: 25, createdAt: Date.now() }, { id: 'o2', offer: 'press', title: 'Пресс-кит и рассылка', state: 'done', label: 'Готово', price: 79, createdAt: Date.now() }] };`, app.context);
@@ -1026,7 +1040,7 @@ test('the Steam page: my applications with their step, orders to pay, the servic
   assert.doesNotMatch(mine, /Пресс-кит/, 'a finished order leaves the Steam page');
   const offers = runInContext('servicesPageHtml()', app.context);
   assert.match(runInContext('offersRailHtml()', app.context), /href="#\/steam\/services">Все 8[\s\S]*class="offer-row"/, 'a row on the overview and a page of its own');
-  assert.match(offers, /Разбор страницы Steam[\s\S]*от \$25/, 'the publisher’s price');
+  assert.match(offers, /Разбор страницы Steam[\s\S]*<span class="offer-price"><small>от<\/small><em>\$25<\/em><\/span>/, 'the publisher’s price, large under a small «от»');
   assert.match(offers, /Порт на веб и мобильные[\s\S]*по запросу/);
   assert.doesNotMatch(offers, /Трейлер/, 'a service turned off is not offered');
   const desk = runInContext(`adminPublisherHtml({ publisher: { applications: [{ id: 'a1', title: 'Ровер', state: 'sent', stage: 'Демо', createdAt: Date.now(), description: 'Нужна страница', contact: '@rover', author: { handle: 'gamedev1', plus: true }, requests: [], history: [] }, { id: 'a2', title: 'Вышла', state: 'released', author: { handle: 'x' }, requests: [], history: [] }], orders: [{ id: 'o1', offer: 'review', title: 'Разбор страницы Steam', state: 'new', label: 'Новый', price: null, createdAt: Date.now(), author: { handle: 'gamedev1' }, projectTitle: '' }], offers: offersWith({}) } })`, app.context);

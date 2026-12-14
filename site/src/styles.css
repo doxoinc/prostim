@@ -1479,6 +1479,33 @@ body.pulling #topbar .services, body.ptr-loading #topbar .services { opacity: .1
   .perk b { font-size: 15px; }
 }
 
+/* «Почему с нами» as a bento: the statement and the route are wide tiles with their picture on top,
+   the two small ones carry a large icon; words sit at the bottom of every tile. */
+.perks.bento { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.perks.bento .perk { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; min-height: 172px; padding: 20px; }
+.perks.bento .perk.wide { grid-column: span 2; }
+.perks.bento .perk-report { order: -1; }
+.perks.bento .perk > .i { width: 50px; height: 50px; padding: 12px; margin: 0; border-radius: 16px; }
+.perk-copy { display: grid; gap: 4px; }
+.perk-receipt { display: grid; gap: 8px; width: min(100%, 330px); padding: 13px 15px; border-radius: 15px; background: color-mix(in srgb, var(--text) 4%, transparent); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.perk-receipt span { display: flex; justify-content: space-between; gap: 12px; }
+.perk-receipt em { color: var(--muted); font-style: normal; }
+.perks .perk-receipt b { font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.perk-receipt .total { padding-top: 9px; border-top: 1px dashed var(--line-strong); }
+.perk-receipt .total em { color: var(--text); font-weight: 700; }
+.perks .perk-receipt .total b { color: var(--accent); font-size: 16px; }
+.perk-route { display: flex; align-items: center; gap: 6px; }
+.perk-route span { display: inline-flex; flex: none; align-items: center; gap: 7px; padding: 9px 12px; border-radius: 13px; background: color-mix(in srgb, var(--text) 4%, transparent); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.perk-route span .i { font-size: 16px; color: var(--accent); }
+.perk-route span:last-child { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.perk-route i { flex: 1 1 14px; min-width: 10px; max-width: 48px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--line-strong), var(--accent)); }
+@media (max-width: 760px) {
+  .perks.bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .perks.bento .perk { gap: 14px; min-height: 0; padding: 16px; }
+  .perks.bento .perk > .i { width: 44px; height: 44px; padding: 10px; border-radius: 14px; }
+}
+@media (max-width: 380px) { .perk-route span { padding: 8px 9px; } .perk-route span .i { display: none; } }
+
 /* Post page: fonts, blocks and theme */
 .pf-sans { --page-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --font-k: 1; }
 .pf-display { --page-font: "Unbounded", Inter, sans-serif; --font-k: .9; }
@@ -5629,9 +5656,6 @@ details.own-keys > .fine { margin: 10px 14px 0; padding-bottom: 14px; }
 .offer > .i { font-size: 22px; color: var(--brand); }
 .offer b { font-size: 15px; }
 .offer p { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
-.offer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
-.offer-foot em { font-style: normal; font-weight: 800; font-size: 14px; }
-.offer-foot small { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; }
 @media (max-width: 900px) { .offer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .offer-grid { grid-template-columns: 1fr; } }
 button.app-row { width: 100%; text-align: left; }
@@ -5834,10 +5858,13 @@ body.ws-reading .ws-page.tasks .chat-bar { top: calc(var(--top-h) + 4px); }
 .offer-ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--surface-2); color: var(--accent); font-size: 19px; box-shadow: inset 0 0 0 1px var(--line); }
 .offer b { margin-top: 4px; font-size: 15.5px; letter-spacing: -.01em; }
 .offer p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
-.offer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
-.offer-foot em { color: var(--text); font-size: 15px; font-style: normal; font-weight: 800; }
-.offer-foot small { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12px; font-weight: 700; }
 .offer-order { justify-self: stretch; margin-top: 4px; border-radius: 10px; background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.offer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.offer-days { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 99px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line); }
+.offer-price { display: flex; align-items: baseline; gap: 5px; margin-top: 8px; }
+.offer-price small { color: var(--dim); font-size: 13px; font-weight: 700; }
+.offer-price em { color: var(--text); font-size: 26px; font-style: normal; font-weight: 850; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.offer-price em.ask { font-size: 17px; letter-spacing: -.01em; }
 .offer-order:hover { background: var(--surface-3); }
 .offers-rail .block-lead { margin-bottom: 10px; }
 .offer-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 30%); gap: 10px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
