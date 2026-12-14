@@ -3253,7 +3253,9 @@ function railInner(project, pop = '') {
   const voted = state.votes.includes(project.id);
   const saved = state.saved.includes(project.id);
   const followed = state.follows.includes(project.handle);
-  const follow = isMine(project.handle) ? '' : `<button class="rail-follow ${followed ? 'on' : ''}" data-action="follow" data-handle="${handle}" aria-pressed="${followed}" aria-label="${followed ? 'Отписаться' : 'Подписаться'}">${icon(followed ? 'check' : 'plus')}</button>`;
+  // The «+» is for following only, as in TikTok and Instagram: once followed it goes, so a tap on the avatar's corner
+  // never unfollows by chance. Unfollowing is the profile's «Подписаны».
+  const follow = isMine(project.handle) || followed ? '' : `<button class="rail-follow ${followed ? 'on' : ''}" data-action="follow" data-handle="${handle}" aria-pressed="${followed}" aria-label="${followed ? 'Отписаться' : 'Подписаться'}">${icon(followed ? 'check' : 'plus')}</button>`;
   return `<div class="rail-author"><button class="rail-avatar" data-action="profile" data-handle="${handle}" aria-label="Автор: ${escapeHtml(project.author)}">${ringAvatar(project, '', userByHandle(project.handle), true)}</button>${follow}</div>${railButton('vote', id, 'up', voteCount(project), voted, voted ? 'Убрать «Нравится»' : 'Нравится', pop === 'vote')}${railButton('comments', id, 'comment', commentCount(project), false, 'Комментарии')}${railButton('save', id, 'bookmark', '', saved, saved ? 'Убрать из сохранённого' : 'Сохранить', pop === 'save')}${railButton('share', id, 'share', '', false, 'Поделиться')}${railButton('post-menu', id, 'more', '', false, 'Ещё')}`;
 }
 
@@ -3447,6 +3449,22 @@ let inboxFolder = 'all';
 const inboxFolders = [['all', 'Все'], ['personal', 'Личные'], ['funding', 'Финансирование'], ['service', 'dotop']];
 const threadFolder = thread => thread.folder || (thread.official ? 'service' : 'personal');
 
+// A message has no buttons of its own: what can be done with it comes from a press or a swipe, as in messengers.
+// The first three chats opened say so once, under the messages.
+const MSG_HINT_KEY = 'dotop-msg-hint';
+let msgHintFor = '';
+function msgHintHtml(thread, log) {
+  if (!log || thread.official || thread.blocked || thread.blockedMe) return '';
+  if (msgHintFor !== thread.id) {
+    let seen = 0;
+    try { seen = Number(storage.getItem(MSG_HINT_KEY)) || 0; } catch {}
+    if (seen >= 3) return '';
+    msgHintFor = thread.id;
+    try { storage.setItem(MSG_HINT_KEY, String(seen + 1)); } catch {}
+  }
+  return '<p class="fine msg-hint">Удерживай сообщение — ответить, изменить или удалить. Смахни влево — быстрые действия, вправо — ответ</p>';
+}
+
 function renderInbox(id) {
   if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы переписываться с авторами и получать ответы издателя')}</div>`;
   if (id) {
@@ -3462,7 +3480,7 @@ function renderInbox(id) {
     const composer = thread.official ? '<p class="chat-hint">Это служебный чат: сюда приходят ответы про заявки</p>'
       : thread.blocked ? `<p class="chat-hint">Ты заблокировал этого человека. <button class="text-link inline" data-action="block" data-handle="${escapeHtml(thread.handle)}">Разблокировать</button></p>`
       : thread.blockedMe ? '<p class="chat-hint">Этот человек ограничил сообщения</p>' : chatComposerHtml(thread);
-    return `<div class="page chat-page" data-shell="${escapeHtml(chatShellKey(thread))}"><h1 class="sr-only">Чат: ${escapeHtml(thread.name)}</h1><div class="chat-head">${avatar({ ...thread, look: userByHandle(thread.handle)?.look }, 'xl')}<b>${escapeHtml(thread.name)}${plusBadge(userByHandle(thread.handle))}</b>${profile}</div><div class="chat-log">${log || '<p class="chat-hint">Напиши первое сообщение 👋</p>'}</div>${composer}</div>`;
+    return `<div class="page chat-page" data-shell="${escapeHtml(chatShellKey(thread))}"><h1 class="sr-only">Чат: ${escapeHtml(thread.name)}</h1><div class="chat-head">${avatar({ ...thread, look: userByHandle(thread.handle)?.look }, 'xl')}<b>${escapeHtml(thread.name)}${plusBadge(userByHandle(thread.handle))}</b>${profile}</div><div class="chat-log">${log || '<p class="chat-hint">Напиши первое сообщение 👋</p>'}</div>${msgHintHtml(thread, log)}${composer}</div>`;
   }
   const all = threads();
   const present = new Set(all.map(threadFolder));
@@ -6411,7 +6429,8 @@ function turnActionsHtml(task, detail) {
   const retry = canRetry(task, detail) ? `<button type="button" class="turn-act has-tip" data-action="retry-task" data-id="${id}" aria-label="Повторить — отправить эту задачу ещё раз">${icon('refresh')}</button>` : '';
   // «Новый чат отсюда»: an icon with a hint (on hover, or a long press on a phone, see holdTip).
   const fork = canRun(detail) ? `<button type="button" class="turn-act has-tip" data-action="chat-fork" data-workspace="${escapeHtml(detail.id)}" data-id="${id}" aria-label="Новый чат отсюда — ИИ получит разговор до этого ответа">${icon('fork')}</button>` : '';
-  const buttons = `${copy}${retry}${revertHtml(task, detail)}${fork}`;
+  // «Повторить» sends the task again at once: it stands last, away from «Скопировать», the one tapped most.
+  const buttons = `${copy}${revertHtml(task, detail)}${fork}${retry}`;
   return buttons ? `<div class="turn-actions">${buttons}</div>` : '';
 }
 
@@ -9694,7 +9713,7 @@ document.addEventListener('click', async event => {
   if (hapticActions[action]) haptic(hapticActions[action]);
   const adItem = ['open-project', 'media'].includes(action) ? target.closest?.('.feed-item.is-boosted') : null;
   if (adItem) reportAd(adItem.dataset.boost, 'click');
-  if (action === 'close-modal') closeAnimated();
+  if (action === 'close-modal') { if (!sheetDraftMayGo()) return; closeAnimated(); }
   else if (action.startsWith('job-')) publishJobAction(action, target.dataset.job);
   else if (action === 'boost-skip') skipAd(target);
   else if (action === 'boost-info') openAdInfo(target.dataset.id);
@@ -10110,7 +10129,7 @@ document.addEventListener('click', async event => {
   else if (action === 'lock-code') {
     if (await chooseLockCode()) toast('Код сохранён');
     rerenderSettings();
-  } else if (action === 'logout') signOutHere();
+  } else if (action === 'logout') { if (askConfirm('Выйти из аккаунта на этом устройстве?')) signOutHere(); }
   else if (action === 'agent-orb') {
     const run = agentRuns.get(target.dataset.task);
     if (run && !isActive(run.status)) run.seen = true;
@@ -11396,8 +11415,15 @@ function releaseSheet(distance, fast = false) {
 }
 
 function dismissSheet() {
-  if (sheetHasDraft()) { setSheetOffset(0, true); toast(dialogContext?.kind === 'publish' ? 'Черновик не сохранится — закрой крестиком' : 'Сначала отправь или сотри текст'); return; }
+  if (!sheetDraftMayGo()) { setSheetOffset(0, true); return; }
   closeAnimated();
+}
+
+// A sheet with something typed or picked in it asks before it closes, whether by the X or a swipe: before, the X
+// threw a new post's text and photos away at once, and a swipe only said to use the X.
+function sheetDraftMayGo() {
+  if (!sheetHasDraft()) return true;
+  return askConfirm(dialogContext?.kind === 'publish' ? 'Закрыть публикацию? Текст и фото не сохранятся.' : 'Закрыть? Набранный текст не сохранится.');
 }
 
 // The X, the backdrop and swipes close with motion: the sheet slides down on phones, the card fades on computers.
@@ -14062,11 +14088,57 @@ function openLayer(html, kind) {
     layer.className = 'layer';
     layer.setAttribute('aria-labelledby', 'layer-title');
     document.body.appendChild(layer);
+    layer.addEventListener('touchstart', layerDragStart, { passive: true });
+    layer.addEventListener('touchmove', layerDragMove, { passive: false });
+    layer.addEventListener('touchend', () => layerDragEnd());
+    layer.addEventListener('touchcancel', () => layerDragEnd(true));
   }
   layer.dataset.kind = kind;
-  layer.innerHTML = html;
+  layer.innerHTML = `<div class="grabber" aria-hidden="true"></div>${html}`;
+  layer.style.transform = '';
   if (!layer.open) layer.showModal();
   return layer;
+}
+
+/* A second layer is a sheet from the bottom on a phone too, so it goes the same way: pulled down from the top of
+   its content it follows the finger and closes; short of that it springs back. Typed text asks first. The photo
+   being framed and the zoom slider keep their own drags. */
+let layerDrag = null;
+const layerDragExcluded = `${sheetDragExcluded}, .crop-stage, .focus-canvas, input[type="range"]`;
+function layerDragStart(event) {
+  const touch = event.touches[0];
+  layerDrag = event.touches.length === 1 && layer.scrollTop <= 0 && !event.target.closest?.(layerDragExcluded)
+    ? { x: touch.clientX, y: touch.clientY, lastY: touch.clientY, lastTime: event.timeStamp, distance: 0, speed: 0, active: false } : null;
+}
+function layerDragMove(event) {
+  if (!layerDrag) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1) { layerDragEnd(true); return; }
+  const dy = touch.clientY - layerDrag.y;
+  if (!layerDrag.active) {
+    const side = Math.abs(touch.clientX - layerDrag.x);
+    if (Math.abs(dy) < 6 && side < 6) return;
+    if (side > Math.abs(dy) || dy <= 0 || layer.scrollTop > 0) { layerDrag = null; return; }
+    layerDrag.active = true;
+  }
+  if (event.cancelable) event.preventDefault();
+  layerDrag.speed = (touch.clientY - layerDrag.lastY) / Math.max(1, event.timeStamp - layerDrag.lastTime);
+  layerDrag.lastY = touch.clientY;
+  layerDrag.lastTime = event.timeStamp;
+  layerDrag.distance = Math.max(0, dy);
+  layer.style.transition = 'none';
+  layer.style.transform = `translateY(${layerDrag.distance}px)`;
+}
+function layerDragEnd(cancel = false) {
+  const drag = layerDrag;
+  layerDrag = null;
+  if (!drag?.active) return;
+  const back = () => { layer.style.transition = 'transform .28s var(--ease)'; layer.style.transform = ''; };
+  const typed = Array.from(layer.querySelectorAll('textarea, input:not([type]), input[type="text"]')).some(field => field.value.trim() && field.value !== field.defaultValue);
+  if (cancel === true || !(drag.distance > 110 || drag.speed > 0.6) || (typed && !askConfirm('Закрыть? Набранный текст не сохранится.'))) { back(); return; }
+  layer.style.transition = 'transform .22s var(--ease)';
+  layer.style.transform = 'translateY(100%)';
+  setTimeout(() => { closeLayer(); layer.style.transition = ''; layer.style.transform = ''; }, 220);
 }
 
 function closeLayer() {
@@ -14087,7 +14159,7 @@ async function openCropper({ file, aspect = 1, round = false, size = 640, title 
   const url = URL.createObjectURL(file);
   let image;
   try { image = await loadPicture(url); } catch (error) { URL.revokeObjectURL(url); toast(error.message); return; }
-  const dialog = openLayer(`<div class="crop"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${escapeHtml(title)}</b><button class="btn btn-grad btn-sm crop-done">Готово</button></div><div class="crop-stage ${round ? 'round' : ''}" style="aspect-ratio:${aspect}"><img class="crop-image" src="${url}" alt="" draggable="false"><i class="crop-grid" aria-hidden="true"></i></div><label class="crop-zoom">${icon('minus')}<input type="range" min="1" max="4" step="0.01" value="1" aria-label="Масштаб">${icon('plus')}</label><p class="fine">Двигай фото пальцем или мышью. Масштаб — ползунком, колёсиком или двумя пальцами.</p></div>`, 'crop');
+  const dialog = openLayer(`<div class="crop"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${escapeHtml(title)}</b><button class="btn btn-grad btn-sm crop-done">Готово</button></div><div class="crop-stage ${round ? 'round' : ''}" style="aspect-ratio:${aspect}"><img class="crop-image" src="${url}" alt="" draggable="false"><i class="crop-grid" aria-hidden="true"></i></div><label class="crop-zoom">${icon('minus')}<input type="range" min="1" max="4" step="0.01" value="1" aria-label="Масштаб">${icon('plus')}</label><p class="fine">Двигай фото пальцем или мышью. Масштаб — ползунком, колёсиком или двумя пальцами.</p><button class="btn btn-grad btn-block crop-done crop-foot-done">Готово</button></div>`, 'crop');
   const stage = dialog.querySelector('.crop-stage');
   const picture = dialog.querySelector('.crop-image');
   const slider = dialog.querySelector('input[type="range"]');
@@ -14155,7 +14227,8 @@ async function openCropper({ file, aspect = 1, round = false, size = 640, title 
   }, { passive: false });
   slider.addEventListener('input', () => { const frame = box(); zoomAt(Number(slider.value), frame.width / 2, frame.height / 2); });
   dialog.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
-  dialog.querySelector('.crop-done').addEventListener('click', () => {
+  // «Готово» is twice: in the header on a computer, under the controls on a phone, where the thumb is.
+  for (const done of dialog.querySelectorAll('.crop-done')) done.addEventListener('click', () => {
     const frame = box();
     const scale = base() * view.zoom;
     const canvas = document.createElement('canvas');
@@ -14194,7 +14267,7 @@ async function openFocusEditor({ items, index = 0, frames = feedFrames, onChange
     const item = list[at];
     const isVideo = item.type === 'video';
     const media = isVideo ? `<video src="${escapeHtml(item.src)}#t=0.1" muted playsinline preload="metadata"></video>` : `<img src="${escapeHtml(item.src)}" alt="" draggable="false">`;
-    const dialog = openLayer(`<div class="crop focus-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Что попадёт в кадр</b><button class="btn btn-grad btn-sm focus-done">Готово</button></div><div class="focus-canvas">${media}${frames.map(frame => `<i class="focus-frame ${frame.kind}"><em>${frame.label}</em></i>`).join('')}<i class="focus-dot" aria-hidden="true"></i></div><div class="focus-previews">${frames.map(frame => `<figure class="${frame.kind}"><div class="focus-preview" style="aspect-ratio:${frame.ratio}">${isVideo ? `<video src="${escapeHtml(item.src)}#t=0.1" muted playsinline preload="metadata"></video>` : `<img src="${escapeHtml(item.src)}" alt="">`}</div><figcaption>${frame.label}</figcaption></figure>`).join('')}</div><p class="fine">Нажми или веди по фото — эта точка всегда останется в кадре.</p>${list.length > 1 ? `<div class="focus-nav"><button class="btn btn-ghost btn-sm focus-prev" ${at ? '' : 'disabled'}>${icon('chevronLeft')}</button><span>${at + 1} из ${list.length}</span><button class="btn btn-ghost btn-sm focus-next" ${at < list.length - 1 ? '' : 'disabled'}>${icon('chevronRight')}</button></div>` : ''}</div>`, 'focus');
+    const dialog = openLayer(`<div class="crop focus-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Что попадёт в кадр</b><button class="btn btn-grad btn-sm focus-done">Готово</button></div><div class="focus-canvas">${media}${frames.map(frame => `<i class="focus-frame ${frame.kind}"><em>${frame.label}</em></i>`).join('')}<i class="focus-dot" aria-hidden="true"></i></div><div class="focus-previews">${frames.map(frame => `<figure class="${frame.kind}"><div class="focus-preview" style="aspect-ratio:${frame.ratio}">${isVideo ? `<video src="${escapeHtml(item.src)}#t=0.1" muted playsinline preload="metadata"></video>` : `<img src="${escapeHtml(item.src)}" alt="">`}</div><figcaption>${frame.label}</figcaption></figure>`).join('')}</div><p class="fine">Нажми или веди по фото — эта точка всегда останется в кадре.</p>${list.length > 1 ? `<div class="focus-nav"><button class="btn btn-ghost btn-sm focus-prev" ${at ? '' : 'disabled'}>${icon('chevronLeft')}</button><span>${at + 1} из ${list.length}</span><button class="btn btn-ghost btn-sm focus-next" ${at < list.length - 1 ? '' : 'disabled'}>${icon('chevronRight')}</button></div>` : ''}<button class="btn btn-grad btn-block focus-done crop-foot-done">Готово</button></div>`, 'focus');
     const canvas = dialog.querySelector('.focus-canvas');
     const element = canvas.querySelector('img, video');
     const size = await new Promise(resolve => {
@@ -14223,7 +14296,7 @@ async function openFocusEditor({ items, index = 0, frames = feedFrames, onChange
     canvas.addEventListener('pointerdown', event => { dragging = true; canvas.setPointerCapture?.(event.pointerId); place(event); });
     canvas.addEventListener('pointermove', event => { if (dragging) place(event); });
     canvas.addEventListener('pointerup', () => { dragging = false; onChange?.(); });
-    dialog.querySelector('.focus-done').addEventListener('click', () => { closeLayer(); onChange?.(); });
+    for (const done of dialog.querySelectorAll('.focus-done')) done.addEventListener('click', () => { closeLayer(); onChange?.(); });
     dialog.querySelector('.focus-prev')?.addEventListener('click', () => { at -= 1; draw(); });
     dialog.querySelector('.focus-next')?.addEventListener('click', () => { at += 1; draw(); });
   };

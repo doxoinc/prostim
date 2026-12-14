@@ -6616,3 +6616,39 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
   .scene.video.buffering::after { animation-duration: 2.4s; }
   #net-strip { animation: none; }
 }
+
+/* Within a thumb's reach on a phone: small things keep their look, but a finger finds them. Hit areas grow outward
+   (invisible), and the few rows where that would overlap get a little more room. */
+@media (max-width: 760px) {
+  /* The «+» in the bottom bar answers over the bar's whole height, like its neighbours. */
+  .dock-publish { position: relative; }
+  .dock-publish::after { content: ''; position: absolute; inset: -12px -6px; }
+  /* Under a comment: «Ответить» was a line of text 18 px high; the like had no height of its own. */
+  .comment-actions { gap: 4px 6px; }
+  .comment-actions button:not(.comment-more) { min-height: 34px; padding: 0 8px; margin-left: -8px; }
+  .comment-actions button:not(.comment-more) + button:not(.comment-more) { margin-left: 0; }
+  .comment-more { height: 32px; }
+  .comment-like { min-width: 40px; min-height: 40px; }
+  /* Under the AI's answer: room between copy and the rest, so a slip does not start a task again. */
+  .turn-actions { gap: 8px; }
+  .turn-act { width: 40px; height: 40px; }
+  /* ИИ-мир's chats: the switch, «все чаты» and a new chat at 40 px. */
+  .chat-chip { min-height: 40px; }
+  .chat-bar .chat-all { height: 40px; }
+  .chat-bar .chat-new { width: 40px; height: 40px; }
+  /* Small crosses and reactions: a wider ring around them. */
+  .task-file > button, .reaction { position: relative; }
+  .task-file > button::after { content: ''; position: absolute; inset: -10px; }
+  .reaction::after { content: ''; position: absolute; inset: -8px -2px; }
+  .reply-bar button { width: 40px; height: 40px; margin: -5px -5px -5px 0; }
+}
+/* «+ подписаться» in the feed sits on the avatar's corner: its wider ring grows outward, not over the avatar that
+   opens the profile. */
+.rail-author .rail-follow::before { inset: -11px -11px -3px -3px; }
+/* The crop and focus editors: «Готово» in the header on a computer, under the controls on a phone. */
+.crop-foot-done { display: none; }
+@media (max-width: 760px) {
+  .crop-foot-done { display: flex; margin-top: 4px; }
+  .crop-head :is(.crop-done, .focus-done) { visibility: hidden; pointer-events: none; }
+}
+.msg-hint { margin: 6px 12px 0; text-align: center; }

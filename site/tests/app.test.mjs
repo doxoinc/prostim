@@ -374,6 +374,44 @@ test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Глав
   assert.match(app.elements.get('#topbar').innerHTML, /class="top-back" data-action="back"/, 'search has a way back');
 });
 
+test('nothing is lost by one slip: a draft asks before closing, signing out asks, the follow «+» goes once followed', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'dev3', name: 'Дев' }; remote = { projects: [], users: [], threads: [], comments: [] }; var asked = []; confirm = message => { asked.push(message); return false; };`, app.context);
+  const click = (action, data = {}) => app.dispatch('click', { closest: selector => selector === '[data-action]' ? { dataset: { action, ...data }, closest: () => null } : null });
+
+  // A new post with text in it: the X asks, and «no» keeps it open.
+  runInContext(`sheetHasDraft = () => true; dialogContext = { kind: 'publish' }; modal.open = true;`, app.context);
+  click('close-modal');
+  assert.deepEqual(JSON.parse(runInContext('JSON.stringify(asked)', app.context)), ['Закрыть публикацию? Текст и фото не сохранятся.']);
+  assert.equal(app.elements.get('#modal').open, true, 'the draft stays');
+
+  let signedOut = 0;
+  runInContext('signOutHere = () => { signedOut += 1; }; var signedOut = 0;', app.context);
+  click('logout');
+  assert.equal(runInContext('signedOut', app.context), 0, 'signing out asks first');
+  assert.match(runInContext('asked.at(-1)', app.context), /Выйти из аккаунта/);
+  runInContext('confirm = () => true', app.context);
+  click('logout');
+  assert.equal(runInContext('signedOut', app.context), 1);
+  signedOut = 1;
+
+  const rail = followed => runInContext(`state.follows = ${followed ? "['ann']" : '[]'}; railInner({ id: 'p1', handle: 'ann', author: 'Анна', title: 'Игра', comments: [], likes: 0 })`, app.context);
+  assert.match(rail(false), /class="rail-follow /, 'the «+» to follow');
+  assert.doesNotMatch(rail(true), /rail-follow/, 'once followed it goes: a tap on the avatar never unfollows by chance');
+});
+
+test('a chat says once how its messages are used: under the messages of the first three chats opened', () => {
+  const app = createApp();
+  const hint = id => runInContext(`msgHintHtml({ id: '${id}' }, 'log')`, app.context);
+  assert.match(hint('a'), /Удерживай сообщение/);
+  assert.match(hint('a'), /Удерживай сообщение/, 'the same chat drawn again keeps it');
+  assert.match(hint('b'), /Удерживай/);
+  assert.match(hint('c'), /Удерживай/);
+  assert.equal(hint('d'), '', 'the fourth chat no longer says it');
+  assert.equal(runInContext(`msgHintHtml({ id: 'e', official: true }, 'log')`, app.context), '');
+  assert.equal(runInContext(`msgHintHtml({ id: 'f' }, '')`, app.context), '', 'an empty chat has its own line');
+});
+
 test('Steam\'s dock has its own «Мои игры» page instead of a second door to the profile, and notifications have a way back', () => {
   const app = createApp();
   runInContext('online = false;', app.context);
@@ -1153,7 +1191,7 @@ test('under the answer: «Скопировать», «Повторить» on th
   const doneLast = JSON.stringify({ id: 'w1', role: 'owner', tasks: [tasks[0]] });
   assert.doesNotMatch(runInContext(`turnActionsHtml(${doneLast}.tasks[0], ${doneLast})`, app.context), /retry-task/, 'a task that changed files is undone first, not repeated');
   const reverted = JSON.stringify({ id: 'w1', role: 'owner', tasks: [{ ...tasks[0], reverted: { at: 1, files: 1 } }] });
-  assert.match(runInContext(`turnActionsHtml(${reverted}.tasks[0], ${reverted})`, app.context), /retry-task[\s\S]*data-undo="1" aria-label="Вернуть изменения — [^"]+"><svg/, 'after «Откатить» it can be tried again');
+  assert.match(runInContext(`turnActionsHtml(${reverted}.tasks[0], ${reverted})`, app.context), /copy-answer[\s\S]*data-undo="1" aria-label="Вернуть изменения — [^"]+"><svg[\s\S]*chat-fork[\s\S]*retry-task/, 'after «Откатить» it can be tried again; «Повторить» stands last, away from «Скопировать»');
   const extras = runInContext(`turnExtrasHtml(${detail('owner')}.tasks[0], ${detail('owner')})`, app.context);
   assert.match(extras, /^<div class="turn-extras" data-turn-extras="t1"><div class="turn-actions">/, 'the row comes first, right under the answer');
   const turns = runInContext(`runsHtml(${detail('owner')})`, app.context);
