@@ -1249,7 +1249,7 @@ test('the feed as a grid: stills of posts without ads, repeats told apart, a cor
   assert.match(tiles, /data-key="v1:1"/, 'the second round of a post is its own tile');
   assert.match(tiles, /data-key="f1:0"/, 'a promoted copy does not count');
   assert.doesNotMatch(tiles, /data-feed-video|autoplay|<video[^>]*loop/, 'nothing plays in the grid');
-  assert.match(tiles, /thumb-kind video/);
+  assert.match(tiles, /<i class="tile-count" aria-hidden="true"><svg[^>]*><path d="M8 5\.5v13/, 'a video tile says so in its corner');
   assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Лента сеткой"[^>]*><svg[^>]*><rect x="4" y="4"/, 'the feed offers the four squares');
   runInContext('feedLayout = 3;', app.context);
   assert.match(runInContext('layoutButtonHtml()', app.context), /aria-label="Обычная лента"[^>]*><svg[^>]*><path d="M4\.5 6\.5h15/, 'the grid offers the three lines');
@@ -2066,4 +2066,62 @@ test('an open question of the AI: 1–9 pick its options, not while typing an ow
   assert.equal(press('1', { tagName: 'INPUT', type: 'radio', closest: () => null }).done, true, 'from an option itself the keys still pick');
   app.elements.get('#modal').open = true;
   assert.equal(press('2').done, false, 'a sheet over the page takes the keys');
+});
+
+test('grid tiles: why to look and what is inside in their corners, one «Сохранить» moved onto the tile under the mouse', () => {
+  const app = createApp();
+  const now = Date.now();
+  const old = now - 30 * 864e5;
+  runInContext(`online = true; remote = { projects: [
+    { id: 'n1', title: 'Новый', handle: 'a', category: 'games', createdAt: ${now - 3600e3}, media: [{ type: 'image', url: '/uploads/1.jpg' }, { type: 'image', url: '/uploads/2.jpg' }, { type: 'image', url: '/uploads/3.jpg' }] },
+    { id: 'u1', title: 'Обновлённый', handle: 'a', category: 'apps', createdAt: ${old}, lastUpdateAt: ${now - 864e5}, media: [{ type: 'image', url: '/uploads/4.jpg' }] },
+    { id: 't1', title: 'С тестом', handle: 'b', category: 'games', createdAt: ${now - 3600e3}, playtest: { open: true, bounty: 20 }, media: [{ type: 'video', url: '/uploads/v.mp4' }] },
+    { id: 'o1', title: 'Старый', handle: 'a', category: 'tools', createdAt: ${old}, lastUpdateAt: ${old}, media: [] }
+  ] };`, app.context);
+  const tile = id => runInContext(`gridTilesHtml([{ id: '${id}' }])`, app.context);
+  assert.match(tile('n1'), /<i class="tile-badge new">Новое<\/i><i class="tile-count" aria-hidden="true"><svg[^>]*><rect x="7\.5"[^>]*\/><path[^>]*\/><\/svg><b>3<\/b><\/i>/, 'a post of the last two days, with three photos');
+  assert.match(tile('u1'), /<i class="tile-badge">Обновление<\/i>/, 'an old post with a fresh update');
+  assert.doesNotMatch(tile('u1'), /tile-count/, 'one photo needs no count');
+  const reward = runInContext('playtestReward({ bounty: 20 })', app.context);
+  assert.match(tile('t1'), new RegExp(`<i class="tile-badge test"><svg[^>]*>.*?<\\/svg>Тест \\+${reward}<\\/i>`), 'a test task that pays sparks comes before «Новое»');
+  assert.doesNotMatch(tile('o1'), /tile-badge|tile-count/, 'an old post without photos has clean corners');
+  assert.doesNotMatch(tile('o1'), /thumb-kind/, 'the kind left the line under the title for the corner');
+  runInContext(`feedLayout = 2; feedOrder = { key: feedKey(), rounds: 1, done: true, adState: {}, entries: [{ id: 'n1' }] };`, app.context);
+  assert.match(runInContext('renderFeed()', app.context), /<\/div><button class="grid-save" data-action="save" data-id="" tabindex="-1" hidden><svg/, 'one button for the whole grid, outside the tiles');
+  runInContext(`state.saved = ['n1'];
+    globalThis.save = { dataset: {}, style: {}, hidden: true, attrs: {}, on: false, classList: { toggle(name, on) { save.on = on; } }, setAttribute(name, value) { save.attrs[name] = value; } };
+    globalThis.hovered = { dataset: { id: 'n1' }, offsetTop: 120, offsetLeft: 16, offsetWidth: 300, added: [], classList: { add(name) { hovered.added.push(name); } } };
+    showGridSave({ querySelector: () => save }, hovered);`, app.context);
+  const save = runInContext('save', app.context);
+  assert.equal(save.dataset.id, 'n1');
+  assert.deepEqual([save.style.top, save.style.left, save.hidden], ['120px', '316px', false], 'at the tile\'s top right corner, shown');
+  assert.deepEqual([save.on, save.attrs['aria-pressed'], save.attrs['aria-label']], [true, 'true', 'Убрать из сохранённых'], 'a saved post shows it');
+  assert.equal(runInContext("hovered.added.join(',')", app.context), 'hovered', 'the tile hides its count under the button');
+  runInContext(`state.saved = []; paintGridSave(save);`, app.context);
+  assert.deepEqual([save.on, save.attrs['aria-label']], [false, 'Сохранить']);
+});
+
+test('search: found in several topics, a switch with how many each holds narrows the list', () => {
+  const app = createApp();
+  runInContext(`online = true; remote = { projects: [
+    { id: 'a1', title: 'Лесной путь', handle: 'a', category: 'games', media: [] },
+    { id: 'a2', title: 'Лесной дом', handle: 'a', category: 'games', media: [] },
+    { id: 'b1', title: 'Лесной учёт', handle: 'b', category: 'apps', media: [] },
+    { id: 'c1', title: 'Звезда', handle: 'c', category: 'games', media: [] }
+  ] }; search = 'Лесной';`, app.context);
+  let html = runInContext('searchResults()', app.context);
+  assert.match(html, /<div class="seg search-cats" role="group" aria-label="Темы"><button class="on" data-action="search-cat" data-cat="all" aria-pressed="true"><span>Все<\/span><small>3<\/small><\/button>/);
+  assert.match(html, /data-cat="games" aria-pressed="false"><svg[^>]*>.*?<\/svg><span>Игры<\/span><small>2<\/small>/);
+  assert.match(html, /data-cat="apps" aria-pressed="false"><svg[^>]*>.*?<\/svg><span>Приложения<\/span><small>1<\/small>/);
+  assert.doesNotMatch(html, /data-cat="tools"/, 'a topic with nothing found is not offered');
+  runInContext(`searchCategory = 'apps';`, app.context);
+  html = runInContext('searchResults()', app.context);
+  assert.match(html, /data-cat="apps" aria-pressed="true"/);
+  assert.equal((html.match(/class="search-hit"/g) || []).length, 1, 'only what is in the chosen topic');
+  assert.match(html, /data-id="b1"/);
+  runInContext(`search = 'Звезда';`, app.context);
+  html = runInContext('searchResults()', app.context);
+  assert.doesNotMatch(html, /search-cats/, 'one topic needs no switch');
+  assert.match(html, /data-id="c1"/, 'a topic with nothing left lets go');
+  assert.equal(runInContext('searchCategory', app.context), 'all');
 });

@@ -65,6 +65,7 @@ let online = false;
 let remote = null;
 let me = null;
 let search = '';
+let searchCategory = 'all';
 let feedCategory = 'all';
 let dialogContext = null;
 let toastTimer;
@@ -1879,8 +1880,28 @@ function gridTilesHtml(entries, counts = new Map()) {
     const still = gridStillHtml(project);
     // A tile with a picture is grey with a soft sheen until the picture arrives, then the picture fades in.
     // The kind and the title are there at once, so the grid reads before it has loaded.
-    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}<span class="grid-meta"><b>${ownText(project.title)}</b><small>${thumbKindHtml(project)}${escapeHtml(categoryNames[project.category] || '')}${isAiPost(project) ? '<i class="ai-badge mini" aria-label="Сделано с ИИ">ИИ</i>' : ''}</small></span></button>`;
+    return `<button class="grid-tile ${still.includes('<img') ? '' : 'loaded'}" data-action="grid-open" data-id="${id}" data-nth="${nth}" data-key="${id}:${nth}" aria-label="${escapeHtml(project.title)}">${still}${tileBadgeHtml(project)}${tileCountHtml(project)}<span class="grid-meta"><b>${ownText(project.title)}</b><small>${escapeHtml(categoryNames[project.category] || '')}${isAiPost(project) ? '<i class="ai-badge mini" aria-label="Сделано с ИИ">ИИ</i>' : ''}</small></span></button>`;
   }).join('');
+}
+
+// A tile's corners, as on a gallery of covers: on the left one word on why to look now — a test task that
+// pays sparks, a post of the last two days, or a fresh update; on the right what is inside — a video, or how
+// many photos.
+const TILE_FRESH_MS = 2 * 864e5;
+function tileBadgeHtml(project, now = Date.now()) {
+  if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}Тест +${playtestReward(project.playtest)}</i>`;
+  const created = Number(project.createdAt) || 0;
+  if (created && now - created < TILE_FRESH_MS) return '<i class="tile-badge new">Новое</i>';
+  const updated = Number(project.lastUpdateAt) || 0;
+  if (updated && now - updated < TILE_FRESH_MS) return '<i class="tile-badge">Обновление</i>';
+  return '';
+}
+
+function tileCountHtml(project) {
+  const kind = thumbKind(project);
+  if (kind === 'video') return `<i class="tile-count" aria-hidden="true">${icon('play')}</i>`;
+  const photos = projectMedia(project).filter(item => item.type === 'image').length;
+  return kind === 'photos' && photos > 1 ? `<i class="tile-count" aria-hidden="true">${icon('photos')}<b>${photos}</b></i>` : '';
 }
 
 // The picture of a tile: the small copy of the cover when the post has one, else the cover itself (a
@@ -1911,7 +1932,7 @@ document.addEventListener('error', event => { if (event.target?.tagName === 'IMG
 function renderFeedGrid() {
   const tiles = gridTilesHtml(feedOrder.entries) || emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`);
   const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
-  return `<h1 class="sr-only">Лента проектов сеткой</h1><div class="feed-grid cols-${feedLayout}" id="feed-grid"><div class="grid-inner">${tiles}</div></div>${chip}`;
+  return `<h1 class="sr-only">Лента проектов сеткой</h1><div class="feed-grid cols-${feedLayout}" id="feed-grid"><div class="grid-inner">${tiles}</div><button class="grid-save" data-action="save" data-id="" tabindex="-1" hidden>${icon('bookmark')}</button></div>${chip}`;
 }
 
 // A pinch from the feed lays the grid out behind it before the step is taken (feedToGridMorph); the grid
@@ -1953,7 +1974,9 @@ function setupFeedGrid() {
 }
 
 // On a computer the grid's videos stand still; a tile the mouse rests on plays its video, silent, until the
-// mouse leaves. Not with «Экономия трафика», not for touch.
+// mouse leaves. Not with «Экономия трафика», not for touch. Any tile under the mouse also gets «Сохранить» in
+// its corner: one button for the whole grid, moved onto the tile (a button inside the tile's button would be
+// no button at all).
 const TILE_HOVER_MS = 350;
 let hoveredTile = null;
 let tileHoverTimer = 0;
@@ -1961,19 +1984,24 @@ function stopTileVideo() {
   clearTimeout(tileHoverTimer);
   if (hoveredTile) {
     hoveredTile.querySelector?.('video[data-tile-video]')?.remove();
-    hoveredTile.classList?.remove('playing');
+    hoveredTile.classList?.remove('playing', 'hovered');
+    const save = hoveredTile.closest?.('.feed-grid')?.querySelector?.('.grid-save');
+    if (save) save.hidden = true;
   }
   hoveredTile = null;
 }
 function hoverTile(grid, event) {
   if (event.pointerType && event.pointerType !== 'mouse') return;
+  // From the tile onto its «Сохранить» the tile stays the one under the mouse.
+  if (event.target?.closest?.('.grid-save')) return;
   const tile = event.target?.closest?.('.grid-tile');
   if (tile === hoveredTile) return;
   stopTileVideo();
-  if (!tile || dataSaver || grid.classList?.contains('morphing')) return;
-  const first = projectMedia(projectById(tile.dataset.id) || {})[0];
-  if (first?.type !== 'video') return;
+  if (!tile || grid.classList?.contains('morphing')) return;
   hoveredTile = tile;
+  showGridSave(grid, tile);
+  const first = projectMedia(projectById(tile.dataset.id) || {})[0];
+  if (dataSaver || first?.type !== 'video') return;
   tileHoverTimer = setTimeout(() => {
     const scene = tile.querySelector?.('.scene');
     if (hoveredTile !== tile || !scene) return;
@@ -1984,6 +2012,27 @@ function hoverTile(grid, event) {
     video.addEventListener('playing', () => { if (hoveredTile === tile) tile.classList.add('playing'); }, { once: true });
     video.play?.()?.catch?.(() => {});
   }, TILE_HOVER_MS);
+}
+
+function showGridSave(grid, tile) {
+  const save = grid.querySelector?.('.grid-save');
+  if (!save) return;
+  save.dataset.id = tile.dataset.id;
+  // The grid scrolls the button along with the tiles: it sits in the grid at the tile's top right corner.
+  save.style.top = `${tile.offsetTop}px`;
+  save.style.left = `${tile.offsetLeft + tile.offsetWidth}px`;
+  paintGridSave(save);
+  save.hidden = false;
+  tile.classList.add('hovered');
+}
+
+function paintGridSave(save) {
+  const on = state.saved.includes(save.dataset.id);
+  const label = on ? 'Убрать из сохранённых' : 'Сохранить';
+  save.classList.toggle('on', on);
+  save.setAttribute('aria-pressed', String(on));
+  save.setAttribute('aria-label', label);
+  save.title = label;
 }
 
 // The grid keeps a couple of screens ahead, round after round, like the feed. With only a few posts a round
@@ -3208,6 +3257,7 @@ function refresh(pop = {}) {
   if (document.body.dataset.view === 'feed') syncRails(pop);
   else render();
   syncPostActions();
+  document.querySelectorAll?.('#feed-grid .grid-save:not([hidden])').forEach(paintGridSave);
 }
 
 function changeSlide(id, direction) {
@@ -3335,7 +3385,13 @@ function searchResults() {
   }
   const found = searchProjects(projects().filter(visibleInFeed), query);
   if (!found.length) return emptyState('search', 'Ничего не нашли', '', 'Ищем по названиям, тегам, авторам, описаниям, страницам и обновлениям');
-  return `<div class="search-hits">${found.slice(0, 40).map(({ project, snippet }) => `<button class="search-hit" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span class="search-text"><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)} · ${escapeHtml(categoryNames[project.category] || '')}</small><em>${snippet || escapeHtml(project.summary)}</em></span></button>`).join('')}</div>`;
+  // Found in more than one topic: a row of topics with how many each holds narrows the list, as a gallery's
+  // filter does; the topic stays chosen while the words change, until it has nothing left.
+  const counts = Object.keys(categoryNames).map(id => [id, found.filter(({ project }) => project.category === id).length]).filter(([, count]) => count);
+  if (!counts.some(([id]) => id === searchCategory)) searchCategory = 'all';
+  const chips = counts.length > 1 ? `<div class="seg search-cats" role="group" aria-label="Темы">${[['all', 'Все', found.length], ...counts.map(([id, count]) => [id, categoryNames[id], count])].map(([id, label, count]) => `<button class="${searchCategory === id ? 'on' : ''}" data-action="search-cat" data-cat="${id}" aria-pressed="${searchCategory === id}">${id === 'all' ? '' : icon(categoryIcons[id])}<span>${label}</span><small>${count}</small></button>`).join('')}</div>` : '';
+  const shown = searchCategory === 'all' ? found : found.filter(({ project }) => project.category === searchCategory);
+  return `${chips}<div class="search-hits">${shown.slice(0, 40).map(({ project, snippet }) => `<button class="search-hit" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span class="search-text"><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)} · ${escapeHtml(categoryNames[project.category] || '')}</small><em>${snippet || escapeHtml(project.summary)}</em></span></button>`).join('')}</div>`;
 }
 
 function followPill(handle, className = '', short = false) {
@@ -9913,6 +9969,11 @@ document.addEventListener('click', async event => {
     if (following && online && me) maybeAskPush('Сообщать о новых проектах автора?');
   }
   else if (action === 'slide') changeSlide(id, Number(target.dataset.direction));
+  else if (action === 'search-cat') {
+    searchCategory = target.dataset.cat || 'all';
+    const results = document.querySelector('#search-results');
+    if (results) results.innerHTML = searchResults();
+  }
   else if (action === 'feed-step') stepFeed(Number(target.dataset.direction));
   else if (action === 'feed-layout') setFeedLayout(feedLayout > 1 ? 1 : gridColumns);
   else if (action === 'feed-reels') setFeedLayout(1);
