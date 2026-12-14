@@ -914,10 +914,10 @@ function renderChrome(view, current) {
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
     // Your own profile: the bold nick on the page switches accounts, so the bar keeps sparks on the left and
-    // publishing on the right, next to search, the bell and settings.
+    // search, the bell and settings on the right. Publishing is the «+» in the bottom bar / left rail.
     const ownBar = view === 'me' && online && me;
     const start = ownBar ? `<span class="top-start">${sparkPillHtml()}</span>` : '';
-    const ownEnd = ownBar ? `<span class="top-actions"><button class="top-bell" data-action="publish" aria-label="Опубликовать проект" title="Опубликовать">${icon('plus')}</button>${searchButtonHtml()}${bellHtml()}${gear}</span>` : '';
+    const ownEnd = ownBar ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : '';
     topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${start}${ownBar ? '' : `<span class="top-title">${escapeHtml(title)}</span>`}${ownEnd || end}`;
   }
   const items = dockItems(view, current, isService);

@@ -370,7 +370,7 @@ test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Глав
   assert.match(top, /data-action="cloud-usage"/, 'spending is at the top of ИИ-мир now');
 
   app.navigate('#/me');
-  assert.match(app.elements.get('#topbar').innerHTML, /<span class="top-actions">(<button class="top-bell" data-action="publish"[^>]*>.*?<\/button>)?<a class="top-bell top-search" href="#\/search"/, 'and in the profile');
+  assert.match(app.elements.get('#topbar').innerHTML, /<span class="top-actions"><a class="top-bell top-search" href="#\/search"/, 'and in the profile');
   app.navigate('#/search');
   assert.match(app.elements.get('#topbar').innerHTML, /class="top-back" data-action="back"/, 'search has a way back');
 });
@@ -685,7 +685,7 @@ test('switching accounts: the device remembers who signed in, the bold nick on t
   const top = app.elements.get('#topbar').innerHTML;
   assert.doesNotMatch(top, /top-switch|@anya/, 'the bar no longer repeats the nick');
   assert.match(top, /<span class="top-start"><button class="spark-pill"/, 'sparks sit on the left');
-  assert.match(top, /<span class="top-actions"><button class="top-bell" data-action="publish"/, 'publishing on the right');
+  assert.doesNotMatch(top, /data-action="publish"/, 'publishing stays in the bottom bar, not twice');
   const page = app.elements.get('main').innerHTML;
   assert.match(page, /<h1><button class="name-switch" data-action="accounts"[^>]*>(<[^>]+>)*anya/, 'the bold nick switches accounts');
   assert.doesNotMatch(page, /class="handle"/, 'no second «@nick» line');
