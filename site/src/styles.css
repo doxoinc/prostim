@@ -6654,3 +6654,21 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
   .crop-head :is(.crop-done, .focus-done) { visibility: hidden; pointer-events: none; }
 }
 .msg-hint { margin: 6px 12px 0; text-align: center; }
+
+/* Inbox folders: icons only, the word is the tooltip and the screen reader's label. */
+.inbox-folders button { min-width: 56px; }
+.inbox-folders .i { font-size: 19px; }
+/* AI World: the hero's «Подключить» is the only one, and on a phone it is as wide as its words. */
+@media (max-width: 760px) {
+  .ai-hero .hero-actions { display: flex; flex-wrap: wrap; }
+  .ai-hero .hero-actions .btn { width: auto; padding-inline: 22px; }
+}
+.section-head > .btn { margin-bottom: 12px; }
+/* Own keys and models: a row of the engine picker and a block that says «Добавить», not small grey text. */
+.pick-row.pick-own { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sec, #b9a3ff) 45%, transparent); background: color-mix(in srgb, var(--sec, #b9a3ff) 9%, var(--surface-2)); }
+.pick-row.pick-own > .i:first-child, .pick-row.pick-own > .i:last-child { color: var(--sec, #b9a3ff); }
+.own-keys-mark { background: color-mix(in srgb, var(--sec, #b9a3ff) 16%, transparent); color: var(--sec, #b9a3ff); }
+.own-keys-add { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 99px; background: color-mix(in srgb, var(--sec, #b9a3ff) 16%, transparent); color: var(--sec, #b9a3ff); font-size: 13px; font-weight: 700; }
+details.own-keys[open] .own-keys-add { display: none; }
+.own-key-other summary { display: inline-flex; align-items: center; min-height: 36px; color: var(--sec, #b9a3ff); }
+.own-key-other summary::before { content: '+'; margin-right: 6px; font-size: 16px; font-weight: 700; }

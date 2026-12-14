@@ -828,7 +828,8 @@ test('own API keys on the connect page: an add button, then only the end of a sa
     remote = { cloud: { available: true, claude: true, gpt: true, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, needsPay: true, balanceUsd: 0, includedUsd: 6, prices: [], own: { claude: { hint: 'abcd', at: Date.now(), readable: true }, gpt: null }, ownRequests: 3, ownUsd: 0.42 } };`, app.context);
   app.navigate('#/ai/connect');
   const page = app.elements.get('main').innerHTML;
-  assert.match(page, /Свой ключ API/);
+  assert.match(page, /Свои ключи и модели/);
+  assert.match(page, /class="own-keys-add">/, 'the closed block says «Добавить» where the eye finds it');
   assert.match(page, /ключ …abcd/);
   assert.match(page, /data-action="own-key-remove" data-provider="claude"/);
   assert.match(page, /data-action="own-key-add" data-provider="gpt"/);
@@ -910,7 +911,7 @@ test('«Подключить» has no balance (it is in «Расходы»), onl
   const base = { available: true, claude: true, gpt: false, region: 'ok', usedUsd: 0, limitUsd: 0, requests: 0, plus: false, includedUsd: 6, paidUsd: 0, prices: [], own: {}, needsPay: false, balanceUsd: 0.6 };
   const open = note(base);
   assert.doesNotMatch(open, /cloud-topup|\$0\.60/, 'no balance or top-up on the connect page');
-  assert.match(open, /Свой ключ API/);
+  assert.match(open, /Свои ключи и модели/);
   assert.match(note({ ...base, region: 'blocked' }), /Модели через dotop недоступны в твоём регионе[^]*href="#\/help\/ai-engines"/);
 });
 
@@ -1605,7 +1606,8 @@ test('the inbox has folders: personal chats, financing requests with their card,
     { id: 'dotop', handle: 'dotop', name: 'dotop', official: true, folder: 'service', unread: 0, lastAt: 1, messages: [{ id: 'm3', from: 'them', text: 'Добро пожаловать', createdAt: 1 }] }] };`, app.context);
   const all = runInContext(`inboxFolder = 'all'; renderInbox('')`, app.context);
   assert.match(all, /class="seg inbox-folders"/);
-  for (const label of ['Все', 'Личные', 'Финансирование', 'dotop']) assert.match(all, new RegExp(`<span>${label}</span>`));
+  for (const label of ['Все', 'Личные', 'Финансирование', 'dotop']) assert.match(all, new RegExp(`aria-label="${label}" title="${label}"><svg`), 'each folder is an icon, its word the label');
+  assert.doesNotMatch(all, /<span>Личные<\/span>/);
   assert.match(all, /data-folder="funding"[^>]*>.*?<i class="tab-count">1<\/i>/, 'unread requests are counted on their folder');
   const funding = runInContext(`inboxFolder = 'funding'; renderInbox('')`, app.context);
   assert.match(funding, /Автор/);
@@ -2205,4 +2207,18 @@ test('search: found in several topics, a switch with how many each holds narrows
   assert.doesNotMatch(html, /search-cats/, 'one topic needs no switch');
   assert.match(html, /data-id="c1"/, 'a topic with nothing left lets go');
   assert.equal(runInContext('searchCategory', app.context), 'all');
+});
+
+test('ИИ-мир asks to connect once, and the picker offers own keys and models as a row of its own', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { handle: 'one', name: 'Один' }; remote = { config: {}, cloud: null }; ai.workspaces = []; ai.devices = [];`, app.context);
+  const hub = runInContext('renderAiHub()', app.context);
+  assert.equal((hub.match(/href="#\/ai\/connect"/g) || []).length, 1, 'one «Подключить» on an empty ИИ-мир');
+  assert.match(hub, /class="ws-steps"/, 'the steps still say what comes next');
+  let shown = '';
+  runInContext(`ai.details.set('w1', { id: 'w1', device: { name: 'Mac', platform: 'mac', engines: [{ id: 'claude', label: 'Claude Code', ok: true }, { id: 'cloud', label: 'Claude', ok: true }, { id: 'cloud-deepseek', label: 'DeepSeek', ok: true }] } })`, app.context);
+  app.context.showDialog = html => { shown = html; };
+  runInContext(`openEnginePicker('w1')`, app.context);
+  assert.match(shown, /<h3 class="set-title">Свои модели<\/h3><div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#\/ai\/connect\/pc">/);
+  assert.doesNotMatch(shown, /pick-note"><a class="text-link inline"/, 'no small grey link for it any more');
 });

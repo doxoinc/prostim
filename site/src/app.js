@@ -3446,7 +3446,7 @@ function creatorsHtml() {
 
 // Folders of the inbox: everything, personal chats, financing requests, and dotop's own chat.
 let inboxFolder = 'all';
-const inboxFolders = [['all', 'Все'], ['personal', 'Личные'], ['funding', 'Финансирование'], ['service', 'dotop']];
+const inboxFolders = [['all', 'Все', 'inbox'], ['personal', 'Личные', 'user'], ['funding', 'Финансирование', 'briefcase'], ['service', 'dotop', 'bell']];
 const threadFolder = thread => thread.folder || (thread.official ? 'service' : 'personal');
 
 // A message has no buttons of its own: what can be done with it comes from a press or a swipe, as in messengers.
@@ -3486,7 +3486,7 @@ function renderInbox(id) {
   const present = new Set(all.map(threadFolder));
   if (inboxFolder !== 'all' && !present.has(inboxFolder)) inboxFolder = 'all';
   const shownFolders = inboxFolders.filter(([key]) => key === 'all' || present.has(key));
-  const folderBar = shownFolders.length > 2 ? `<div class="seg inbox-folders" role="tablist" aria-label="Папки">${shownFolders.map(([key, label]) => { const unread = all.filter(thread => (key === 'all' || threadFolder(thread) === key) && threadUnread(thread)).length; return `<button role="tab" aria-selected="${inboxFolder === key}" class="${inboxFolder === key ? 'on' : ''}" data-action="inbox-folder" data-folder="${key}">${key === 'funding' ? icon('briefcase') : ''}<span>${label}</span>${unread ? `<i class="tab-count">${unread}</i>` : ''}</button>`; }).join('')}</div>` : '';
+  const folderBar = shownFolders.length > 2 ? `<div class="seg inbox-folders" role="tablist" aria-label="Папки">${shownFolders.map(([key, label, iconName]) => { const unread = all.filter(thread => (key === 'all' || threadFolder(thread) === key) && threadUnread(thread)).length; return `<button role="tab" aria-selected="${inboxFolder === key}" class="${inboxFolder === key ? 'on' : ''}" data-action="inbox-folder" data-folder="${key}" aria-label="${label}" title="${label}">${icon(iconName)}${unread ? `<i class="tab-count">${unread}</i>` : ''}</button>`; }).join('')}</div>` : '';
   const list = all.filter(thread => inboxFolder === 'all' || threadFolder(thread) === inboxFolder);
   const rows = list.map(thread => {
     const last = thread.all[thread.all.length - 1];
@@ -5320,7 +5320,7 @@ function renderAiHub() {
   // A running computer wears the green tick of the cloud PC page: it is up, not still on its way.
   const bootMark = boxNow?.status === 'running' ? `<i class="boot-ok">${icon('check')}</i>` : icon('cloud');
   const devices = myDevices().length;
-  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : devices ? `<div class="ws-empty"><div class="ws-steps"><span class="done"><b>${icon('check')}</b>Устройство подключено</span><span><b>${icon('folder')}</b>Создай проект</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost" href="#/ai/connect">${icon('plus')} Подключить ещё</a></div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a></div>`;
+  const list = mine.length ? `<div class="ws-list">${mine.map(workspaceCard).join('')}</div>` : boxEmpty ? `<div class="ws-boot-empty"><a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>Облачный ПК запущен</b><small>Проектов на нём пока нет — создай первый</small></span>${icon('chevronRight')}</a><button class="btn btn-grad btn-block" data-action="guide" data-device="${escapeHtml(boxNow.device.id)}">${icon('plus')} Новый проект на облачном ПК</button></div>` : boxWaiting ? `<a class="ws-post-link ws-boot" href="#/ai/connect/box">${bootMark}<span><b>${boxNow.status === 'starting' ? 'Облачный ПК запускается' : 'Облачный ПК запущен'}</b><small>${boxNow.status === 'starting' ? `${escapeHtml(boxStatusFor(boxNow))} — его проекты появятся здесь` : 'Его проекты появятся здесь через несколько секунд'}</small></span>${icon('chevronRight')}</a>` : devices ? `<div class="ws-empty"><div class="ws-steps"><span class="done"><b>${icon('check')}</b>Устройство подключено</span><span><b>${icon('folder')}</b>Создай проект</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div><button class="btn btn-grad" data-action="guide">${icon('sparkle')} Новый проект</button><a class="btn btn-ghost" href="#/ai/connect">${icon('plus')} Подключить ещё</a></div>` : `<div class="ws-empty"><div class="ws-steps"><span><b>${icon('link')}</b>Подключи устройство</span><span><b>${icon('folder')}</b>Выбери папку</span><span><b>${icon('sparkle')}</b>Пиши задачи</span></div></div>`;
   return `<div class="page">${aiNav('')}${mine.length || boxWaiting || devices ? '' : hero}<div class="section-head"><h2 class="row-title">Мои проекты</h2>${mine.length ? `<span class="section-actions phone-only"><button class="btn btn-grad btn-sm" data-action="guide">${icon('sparkle')} Новый проект</button></span>` : ''}</div>${list}${shared.length ? `<h2 class="row-title">Доступные мне</h2><div class="ws-list">${shared.map(workspaceCard).join('')}</div>` : ''}${myDevicesHtml()}${mine.length || shared.length || devices ? '' : aiHowHtml()}</div>`;
 }
 
@@ -5375,7 +5375,8 @@ function myDevicesHtml(manage = false) {
   const rows = list.map(({ device, projects }) => manage
     ? `<div class="device-row ${device.online ? 'online' : ''}">${icon(deviceIcon(device))}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${deviceNoteHtml(device)}</small>${projects.length ? `<span class="device-projects">${projects.map(project => `<a class="link-pill" href="#/ai/w/${encodeURIComponent(project.id)}">${icon('folder')}${escapeHtml(project.name)}</a>`).join('')}</span>` : ''}${old(device) ? `<em class="agent-old">${icon('refresh')} есть ${escapeHtml(latestAgent())} — <button class="text-link inline" data-action="copy" data-copy="${escapeHtml(agentUpdateCommand())}">скопировать команду обновления</button></em>` : ''}</span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(device.id)}">Отвязать</button></div>`
     : `<a class="device-row ${device.online ? 'online' : ''}" href="${deviceHref(device)}">${icon(deviceIcon(device))}<span><b>${escapeHtml(device.name || 'Компьютер')}</b><small>${deviceNoteHtml(device)}${projects.length ? ` · ${escapeHtml(projects.map(project => project.name).join(', '))}` : ''}</small>${old(device) ? `<em class="agent-old">${icon('refresh')} есть агент ${escapeHtml(latestAgent())}</em>` : ''}</span>${icon('chevronRight')}</a>`).join('');
-  return `<h2 class="row-title">Мои устройства</h2><div class="device-list ${manage ? 'manage' : ''}">${rows}</div>`;
+  const more = manage ? '' : `<a class="btn btn-ghost btn-sm" href="#/ai/connect">${icon('plus')} Подключить</a>`;
+  return `<div class="section-head"><h2 class="row-title">Мои устройства</h2>${more}</div><div class="device-list ${manage ? 'manage' : ''}">${rows}</div>`;
 }
 
 /* «Подключить»: where the agent runs — a computer, an Android phone (Termux) or the cloud PC. Each page keeps
@@ -6351,15 +6352,15 @@ function openEnginePicker(workspaceId) {
   if (gpt) cloudPart += row(gpt);
   const chats = all.filter(item => chatProviderOf(item.id));
   cloudPart += chats.map(row).join('');
-  const keyLink = chats.some(item => !item.ok && !item.outdated) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}" data-action="close-modal">Добавить свой ключ DeepSeek, Gemini или своей модели</a> — платишь провайдеру сам</small>` : '';
+  const keyLink = `<div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}">${icon('key')}<span><b>Свой ключ или своя модель</b><small>Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, Ollama — платишь провайдеру сам</small></span>${icon('plus')}</button></div>`;
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   // Claude Code and Codex of the computer: the second button holds their model too (agent 0.9.0); on a cloud
   // computer a program without a sign-in leads to «Свои аккаунты».
   const programs = local.filter(item => isLocalTunable(item.id));
-  const signIn = programs.some(item => item.login && !item.ok) ? `<small class="pick-note"><a class="text-link inline" href="#/ai/connect/box" data-action="close-modal">Войти своим аккаунтом Claude или ChatGPT</a> — задачи пойдут по твоей подписке</small>` : detail.device?.platform === 'phone' && !local.some(item => ['claude', 'codex'].includes(item.id) && item.ok) ? `<small class="pick-note"><button class="text-link inline" data-action="linux-open">Подключить Claude Code или Codex</button> — Linux на этом телефоне, вход своим аккаунтом</small>` : '';
+  const signIn = programs.some(item => item.login && !item.ok) ? `<div class="pick-list"><a class="pick-row pick-own" href="#/ai/connect/box" data-action="close-modal">${icon('user')}<span><b>Войти своим аккаунтом Claude или ChatGPT</b><small>Задачи пойдут по твоей подписке</small></span>${icon('chevronRight')}</a></div>` : detail.device?.platform === 'phone' && !local.some(item => ['claude', 'codex'].includes(item.id) && item.ok) ? `<small class="pick-note"><button class="text-link inline" data-action="linux-open">Подключить Claude Code или Codex</button> — Linux на этом телефоне, вход своим аккаунтом</small>` : '';
   const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}${keyLink}` : ''}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-list">${local.map(row).join('')}</div>${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">Облако dotop</h3><div class="pick-list">${cloudPart}</div>${cloudNote}` : ''}<h3 class="set-title">Свои модели</h3>${keyLink}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
@@ -7383,7 +7384,7 @@ function ownKeysHtml() {
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
   const saved = Object.values(cloud.own || {}).some(Boolean);
-  return `<details class="own-keys" ${ai.ownKeyOpen ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('lock')}</span><div><b>Свой ключ API</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
+  return `<details class="own-keys" id="own-keys" ${ai.ownKeyOpen || ai.ownKeysShow ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('key')}</span><div><b>Свои ключи и модели</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div><span class="own-keys-add">${icon('plus')} Добавить</span>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
 }
 
 // The balance and Plus live in «Расходы»; «Подключить» only says when the dotop cloud is closed to this region.
@@ -9775,6 +9776,12 @@ document.addEventListener('click', async event => {
   else if (action === 'supporters') openSupporters(id);
   else if (action === 'funding-edit') openFunding(id);
   else if (action === 'funding-request') openFundingRequest(id);
+  else if (action === 'own-keys-go') {
+    ai.ownKeysShow = true;
+    closeAnimated();
+    location.hash = target.dataset.href || '#/ai/connect';
+    setTimeout(() => document.getElementById('own-keys')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 400);
+  }
   else if (action === 'inbox-folder') { inboxFolder = target.dataset.folder || 'all'; render(); }
   else if (action === 'guide') openGuide(target.dataset.device || '');
   else if (action === 'folder-publish') publishFromFolder(id);
