@@ -4329,15 +4329,144 @@ async function loadContrib(handle, force = false) {
   if ((current.section === 'u' && current.page === handle) || (current.section === 'me' && isMine(handle))) renderKeepingInput();
 }
 
-const contribIcons = { first: 'star', bugs: 'bug', ideas: 'bulb', tests: 'gamepad', fixes: 'rocket', projects: 'users', streak: 'flame', sparks: 'sparkle', veteran: 'shield' };
 const contribEventText = { posted: 'Написал', pinned: 'Закреплено автором', accepted: 'Автор: «Помогло»', tasked: 'Взято в работу', fixed: 'Вышло в обновлении', bounty: 'Награда за тест' };
 const contribKindText = { bug: 'Баг', idea: 'Идея', solution: 'Решение', review: 'Отзыв', question: 'Вопрос' };
 
-// A medal: a ribbon and a disc in the colour of its grade, the award's icon in the middle; grey until earned.
-function medalSvg(award) {
-  const colors = [['#3a3f47', '#262a30', '#5b616b'], ['#f0b27a', '#a0582a', '#ffd9b8'], ['#e8edf2', '#8d99a6', '#ffffff'], ['#ffe08a', '#c8901a', '#fff6cf']][award.grade];
-  const id = `md-${award.id}`;
-  return `<svg class="medal" viewBox="0 0 64 72" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${colors[2]}"/><stop offset=".45" stop-color="${colors[0]}"/><stop offset="1" stop-color="${colors[1]}"/></linearGradient></defs><path d="M18 2h12l6 22H24zM46 2H34l-6 22h12z" fill="${award.grade ? 'var(--look, #6cb8ff)' : '#2b2f35'}" opacity=".9"/><path d="M24 2h4l6 22h-4zM40 2h-4l-6 22h4z" fill="#fff" opacity=".18"/><circle cx="32" cy="44" r="24" fill="url(#${id})"/><circle cx="32" cy="44" r="19.5" fill="none" stroke="${colors[1]}" stroke-width="1.6" stroke-dasharray="2 2.2" opacity=".8"/><circle cx="32" cy="44" r="17" fill="${colors[1]}" opacity=".35"/>${award.grade > 1 ? `<path d="M14 30a24 24 0 0 1 14-9" stroke="#fff" stroke-width="2.4" stroke-linecap="round" fill="none" opacity=".7"/>` : ''}</svg>`;
+// Medals for «Вклад»: each award has its own emblem, struck into a disc whose shape and metal show the grade.
+// Bronze is a round disc with a milled edge, silver a rosette, gold a star-burst with laurel sprigs and a gem.
+// Locked medals are dark and unpolished, the emblem only engraved.
+const medalMetals = [
+  { hi: '#6b717b', mid: '#3d424a', lo: '#23262b', edge: '#17191c', field: ['#2f3339', '#40454d'], emb: ['#5a606a', '#3a3f46'] },
+  { hi: '#ffd2a8', mid: '#cd7f43', lo: '#7a3c14', edge: '#4f230a', field: ['#a35a26', '#d68a50'], emb: ['#ffe0c2', '#e0995e'] },
+  { hi: '#ffffff', mid: '#c4ccd6', lo: '#6d7886', edge: '#434c58', field: ['#8f9aa8', '#d5dce5'], emb: ['#ffffff', '#dfe5ec'] },
+  { hi: '#fff6c8', mid: '#f2c03a', lo: '#9a6400', edge: '#5e3c00', field: ['#c78c10', '#f4cb52'], emb: ['#fffbe0', '#ffd860'] }
+];
+// Each emblem is drawn on a 24-unit box centred at 0 0: shapes to fill and lines to stroke.
+const medalEmblems = {
+  first: { fill: 'M0 -11L3.2 -3.6L11 -3.4L4.9 1.6L7 9.4L0 4.9L-7 9.4L-4.9 1.6L-11 -3.4L-3.2 -3.6Z' },
+  bugs: {
+    fill: 'M0 -5.5C4.6 -5.5 6.4 -1.4 6.4 2.6C6.4 7.6 3.4 10.4 0 10.4C-3.4 10.4 -6.4 7.6 -6.4 2.6C-6.4 -1.4 -4.6 -5.5 0 -5.5ZM0 -11C2.6 -11 3.8 -9.2 3.8 -7.4C3.8 -6.6 2.4 -6 0 -6C-2.4 -6 -3.8 -6.6 -3.8 -7.4C-3.8 -9.2 -2.6 -11 0 -11Z',
+    line: 'M0 -5.2V10M-6.2 0L-10.6 -2.4M6.2 0L10.6 -2.4M-6.4 4L-11 4.6M6.4 4L11 4.6M-5.2 7.6L-9 10.6M5.2 7.6L9 10.6M-1.8 -10.6L-4.4 -13.6M1.8 -10.6L4.4 -13.6'
+  },
+  ideas: {
+    fill: 'M0 -10.6C5 -10.6 8 -7 8 -3C8 0.6 5.4 2.6 4.4 5.4H-4.4C-5.4 2.6 -8 0.6 -8 -3C-8 -7 -5 -10.6 0 -10.6ZM-4 6.8H4V8.6H-4ZM-3 10H3C3 11.4 1.8 12 0 12C-1.8 12 -3 11.4 -3 10Z',
+    line: 'M-2.4 4.6L-1.4 -2.2L0 0L1.4 -2.2L2.4 4.6'
+  },
+  tests: {
+    fill: 'M-7.6 -6H7.6C10.6 -6 12 -3.4 12.6 0.4L13.2 4.6C13.6 7.8 11.4 9.4 9.4 9.4C7.8 9.4 6.8 8.4 5.8 6.8L4.4 4.6H-4.4L-5.8 6.8C-6.8 8.4 -7.8 9.4 -9.4 9.4C-11.4 9.4 -13.6 7.8 -13.2 4.6L-12.6 0.4C-12 -3.4 -10.6 -6 -7.6 -6Z',
+    holes: 'M-9.8 -1.2H-8.2V-2.8H-6.6V-1.2H-5V0.4H-6.6V2H-8.2V0.4H-9.8ZM6.6 -2.4A1.3 1.3 0 1 0 6.61 -2.4ZM9.4 0.4A1.3 1.3 0 1 0 9.41 0.4Z'
+  },
+  fixes: {
+    fill: 'M0 -12.6C4.4 -9 6 -4.6 6 0.4V5.4H-6V0.4C-6 -4.6 -4.4 -9 0 -12.6ZM-6 0.6L-10 4.8V9L-6 7ZM6 0.6L10 4.8V9L6 7ZM-3.4 6.6H3.4L2.2 9.6H-2.2Z',
+    holes: 'M0 -5.6A2.4 2.4 0 1 0 0.01 -5.6Z',
+    line: 'M-1.4 11.4L0 13.6L1.4 11.4'
+  },
+  projects: {
+    fill: 'M0 -9.4A3.4 3.4 0 1 1 -0.01 -9.4ZM-6.2 6.6C-6.2 1.6 -3.6 -1 0 -1C3.6 -1 6.2 1.6 6.2 6.6ZM-8.4 -5.8A2.6 2.6 0 1 1 -8.41 -5.8ZM8.4 -5.8A2.6 2.6 0 1 1 8.39 -5.8ZM-12.4 5.2C-12.4 1.4 -10.6 -0.6 -8.4 -0.6C-7.4 -0.6 -6.6 -0.2 -6 0.4C-7 1.8 -7.6 3.6 -7.6 5.2ZM12.4 5.2C12.4 1.4 10.6 -0.6 8.4 -0.6C7.4 -0.6 6.6 -0.2 6 0.4C7 1.8 7.6 3.6 7.6 5.2Z',
+    line: 'M-11 9.6H11'
+  },
+  streak: {
+    fill: 'M0.6 -12.4C1.8 -7.6 7.8 -5 7.8 2C7.8 7.4 4.2 11 0 11C-4.2 11 -7.8 7.8 -7.8 3C-7.8 -0.6 -5.8 -3 -4 -4.4C-4 -1.8 -3 0 -1.4 0.6C-2.4 -4.4 -1.4 -9.2 0.6 -12.4Z',
+    holes: 'M0.4 0.4C1.4 2.6 4 3.8 4 6.6C4 8.8 2.2 10.2 0 10.2C-2.2 10.2 -3.8 8.8 -3.8 6.8C-3.8 4.8 -2.4 3.6 -1.2 3C-1 4.2 -0.4 4.8 0.4 5C0 3.4 -0.2 1.8 0.4 0.4Z'
+  },
+  sparks: {
+    fill: 'M-2 -12L0.4 -3.6L8 -1L0.4 1.6L-2 10L-4.4 1.6L-12 -1L-4.4 -3.6ZM7.4 -11L8.4 -8.2L11.2 -7.2L8.4 -6.2L7.4 -3.4L6.4 -6.2L3.6 -7.2L6.4 -8.2ZM8.2 4.4L9 6.4L11 7.2L9 8L8.2 10L7.4 8L5.4 7.2L7.4 6.4Z'
+  },
+  veteran: {
+    fill: 'M0 -12L9.6 -8.4V-1.4C9.6 5 5.4 9.8 0 12C-5.4 9.8 -9.6 5 -9.6 -1.4V-8.4Z',
+    holes: 'M0 -5.4L1.6 -2.2L5 -1.8L2.5 0.6L3.1 4L0 2.4L-3.1 4L-2.5 0.6L-5 -1.8L-1.6 -2.2Z'
+  }
+};
+const medalN = value => Math.round(value * 100) / 100;
+// A ring of points: `count` spikes between radius r1 and r2 around (cx, cy).
+const medalRing = (cx, cy, count, r1, r2, turn = 0) => `M${Array.from({ length: count * 2 }, (_, i) => {
+  const a = turn + (i * Math.PI) / count - Math.PI / 2;
+  const r = i % 2 ? r2 : r1;
+  return `${medalN(cx + Math.cos(a) * r)} ${medalN(cy + Math.sin(a) * r)}`;
+}).join('L')}Z`;
+// A rosette edge made of round scallops.
+const medalScallop = (cx, cy, count, r, bump) => {
+  let d = '';
+  for (let i = 0; i < count; i++) {
+    const a0 = (i / count) * Math.PI * 2 - Math.PI / 2;
+    const a1 = ((i + 1) / count) * Math.PI * 2 - Math.PI / 2;
+    const am = (a0 + a1) / 2;
+    const p0 = [cx + Math.cos(a0) * r, cy + Math.sin(a0) * r];
+    const pm = [cx + Math.cos(am) * (r + bump * 2), cy + Math.sin(am) * (r + bump * 2)];
+    const p1 = [cx + Math.cos(a1) * r, cy + Math.sin(a1) * r];
+    d += `${i ? '' : `M${medalN(p0[0])} ${medalN(p0[1])}`}Q${medalN(pm[0])} ${medalN(pm[1])} ${medalN(p1[0])} ${medalN(p1[1])}`;
+  }
+  return `${d}Z`;
+};
+// A laurel sprig curving from the bottom up one side of the medal: a stem with pairs of leaves along it.
+const medalSprig = (side, color, dark, cx, cy) => {
+  const R = 24.5;
+  const point = deg => {
+    const a = (deg * Math.PI) / 180;
+    return [cx - side * Math.cos(a) * R, cy + Math.sin(a) * R];
+  };
+  let stem = '';
+  let leaves = '';
+  for (let i = 0; i <= 6; i++) {
+    const deg = 96 + i * 17;
+    const [x, y] = point(deg);
+    stem += `${i ? 'L' : 'M'}${medalN(x)} ${medalN(y)}`;
+    if (!i) continue;
+    const a = (deg * Math.PI) / 180;
+    const along = (Math.atan2(Math.cos(a), side * Math.sin(a)) * 180) / Math.PI + 180;
+    for (const tilt of [-38, 38]) {
+      const rot = along + tilt;
+      const r = (rot * Math.PI) / 180;
+      const lx = x + Math.cos(r) * 3.4;
+      const ly = y + Math.sin(r) * 3.4;
+      leaves += `<ellipse cx="${medalN(lx)}" cy="${medalN(ly)}" rx="3.7" ry="1.6" transform="rotate(${medalN(rot)} ${medalN(lx)} ${medalN(ly)})" fill="${color}" stroke="${dark}" stroke-width=".5"/>`;
+    }
+  }
+  return `<path d="${stem}" fill="none" stroke="${dark}" stroke-width="1"/>${leaves}`;
+};
+
+function medalSvg(award, ribbon = 'var(--look, #6cb8ff)') {
+  // A one-step award is a single honour: it shows in gold.
+  const grade = award.grade ? (award.steps?.length === 1 ? 3 : award.grade) : 0;
+  const metal = medalMetals[grade];
+  const emblem = medalEmblems[award.id] || medalEmblems.first;
+  const id = `md-${award.id}-${grade}`;
+  const cx = 32;
+  const cy = 47;
+  let back = '';
+  let rim = '';
+  if (grade === 3) {
+    back += `<path d="${medalRing(cx, cy, 16, 25.5, 21)}" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".6"/>`;
+    back += medalSprig(-1, metal.hi, metal.edge, cx, cy) + medalSprig(1, metal.hi, metal.edge, cx, cy);
+    rim = `<circle cx="${cx}" cy="${cy}" r="20" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+  } else if (grade === 2) {
+    rim = `<path d="${medalScallop(cx, cy, 14, 19.6, 1.3)}" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+  } else {
+    rim = `<circle cx="${cx}" cy="${cy}" r="21" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".8"/>`;
+    if (grade === 1) rim += `<circle cx="${cx}" cy="${cy}" r="19.9" fill="none" stroke="${metal.edge}" stroke-width="1.6" stroke-dasharray=".8 1.1" opacity=".55"/>`;
+  }
+  const field = `<circle cx="${cx}" cy="${cy}" r="15.6" fill="url(#${id}-field)" stroke="${metal.edge}" stroke-width=".7"/><circle cx="${cx}" cy="${cy}" r="14.2" fill="none" stroke="${metal.hi}" stroke-width=".5" opacity=".5"/>`;
+  // The emblem, raised from the field: a dark shadow under it, the metal, then its holes and lines cut in.
+  const at = `translate(${cx} ${cy}) scale(.92)`;
+  const shapes = (color, lineColor) => `${emblem.fill ? `<path d="${emblem.fill}" fill="${color}"/>` : ''}${emblem.line ? `<path d="${emblem.line}" fill="none" stroke="${lineColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}`;
+  let mark = `<g transform="translate(.7 1) ${at.replace('translate(', 'translate(').trim()}" opacity="${grade ? 0.55 : 0.35}">${shapes(metal.edge, metal.edge)}</g>`;
+  mark += `<g transform="${at}">${shapes(`url(#${id}-emb)`, grade ? metal.emb[0] : metal.emb[0])}`;
+  if (emblem.holes) mark += `<path d="${emblem.holes}" fill="${grade ? metal.lo : '#24272c'}"/>`;
+  if (emblem.fill && grade) mark += `<path d="${emblem.fill}" fill="none" stroke="${metal.edge}" stroke-width=".55" opacity=".7"/>`;
+  mark += '</g>';
+  // Ribbon: two tails in the profile's colour with a light stripe, folded under the medal.
+  const tails = `<path d="M17 0H29L37 28H25Z" fill="${grade ? ribbon : '#2b2f35'}"/><path d="M47 0H35L27 28H39Z" fill="${grade ? ribbon : '#2b2f35'}"/>`
+    + `<path d="M17 0H29L37 28H25Z" fill="url(#${id}-fold)"/><path d="M47 0H35L27 28H39Z" fill="url(#${id}-fold2)"/>`
+    + `<path d="M21.6 0H24.4L32.4 28H29.6ZM42.4 0H39.6L31.6 28H34.4Z" fill="#fff" opacity="${grade ? 0.38 : 0.08}"/>`;
+  const clasp = `<rect x="22" y="23" width="20" height="6" rx="2" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".6"/>`;
+  const gem = grade === 3 ? `<path d="M32 22.6L35 26L32 29.4L29 26Z" fill="${ribbon}" stroke="${metal.edge}" stroke-width=".6"/><path d="M32 22.6L33.4 26H30.6Z" fill="#fff" opacity=".6"/>` : '';
+  const shine = grade ? `<path d="M${cx - 15} ${cy - 6}A16 16 0 0 1 ${cx + 6} ${cy - 15}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".75"/><ellipse cx="${cx - 7}" cy="${cy - 9}" rx="7" ry="3" transform="rotate(-35 ${cx - 7} ${cy - 9})" fill="#fff" opacity=".22"/>` : '';
+  const defs = `<linearGradient id="${id}-rim" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="${metal.hi}"/><stop offset=".45" stop-color="${metal.mid}"/><stop offset="1" stop-color="${metal.lo}"/></linearGradient>`
+    + `<radialGradient id="${id}-field" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="${metal.field[1]}"/><stop offset="1" stop-color="${metal.field[0]}"/></radialGradient>`
+    + `<linearGradient id="${id}-emb" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${metal.emb[0]}"/><stop offset="1" stop-color="${metal.emb[1]}"/></linearGradient>`
+    + `<linearGradient id="${id}-fold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>`
+    + `<linearGradient id="${id}-fold2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>`;
+  return `<svg class="medal medal-g${grade}" viewBox="0 0 64 78" aria-hidden="true"><defs>${defs}</defs>${tails}${back}${clasp}${rim}${field}${mark}${shine}${gem}</svg>`;
 }
 
 function contribChartHtml(report) {
@@ -4366,7 +4495,18 @@ function contribHtml(handle, person) {
     ['Проекты', report.projects.length, 'grid', 'кому помог'],
     ['Полезность', report.comments ? `${report.rate}%` : '—', 'percent', 'комментариев с пользой']
   ].map(([label, value, iconName, hint]) => `<div class="ctile"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
-  const awards = report.awards.map(award => `<div class="award${award.grade ? '' : ' locked'}" title="${escapeHtml(award.hint)}"><span class="award-art">${medalSvg(award)}${icon(contribIcons[award.id] || 'star', 'award-icon')}</span><b>${escapeHtml(award.title)}</b><small>${award.grade ? `${award.steps.length > 1 ? `${awardGrades[award.grade]} · ` : ''}${award.earnedAt ? shortDate(award.earnedAt) : award.value}` : `${award.value} из ${award.steps[0]}`}</small>${award.grade && award.next ? `<span class="contrib-progress"><i style="width:${Math.round(Math.min(1, award.value / award.next) * 100)}%"></i></span><small class="award-next">${award.value} из ${award.next}</small>` : ''}</div>`).join('');
+  // Each award: its medal, what it is for, the grade and when it came, the three steps of grades and how far to the next.
+  const awards = report.awards.map(award => {
+    const target = award.grade ? award.next : award.steps[0];
+    const status = award.grade
+      ? `${award.steps.length > 1 ? `${awardGrades[award.grade]} · ` : ''}${award.earnedAt ? shortDate(award.earnedAt) : award.value}`
+      : 'Ещё не получена';
+    const tiers = award.steps.length > 1
+      ? `<span class="award-tiers">${award.steps.map((step, k) => `<span class="tier t${k + 1}${award.grade > k ? ' on' : ''}" title="${awardGrades[k + 1]}: ${step}"><i></i><small>${step}</small></span>`).join('')}</span>`
+      : '';
+    const progress = target ? `<span class="contrib-progress"><i style="width:${Math.round(Math.min(1, award.value / target) * 100)}%"></i></span><small class="award-next">${award.value} из ${target}</small>` : '';
+    return `<div class="award award-g${award.grade ? (award.steps.length === 1 ? 3 : award.grade) : 0}${award.grade ? '' : ' locked'}"><span class="award-art">${medalSvg(award)}</span><b>${escapeHtml(award.title)}</b><small class="award-status">${status}</small><p class="award-hint">${escapeHtml(award.hint)}</p>${tiers}${progress}</div>`;
+  }).join('');
   const topPoints = Math.max(1, ...report.projects.map(project => project.points));
   const projectsHtml = report.projects.length
     ? report.projects.slice(0, 20).map(project => `<a class="cproject" href="#/project/${encodeURIComponent(project.id)}"><span class="cproject-title">${escapeHtml(project.title)}</span><span class="cproject-bar"><i style="width:${Math.max(4, Math.round(project.points / topPoints * 100))}%"></i></span><small>${project.points} очк. · помог ${project.helped}${project.fixed ? ` · исправлено ${project.fixed}` : ''}${project.sparks ? ` · ${project.sparks} искр` : ''}</small></a>`).join('')
@@ -4548,7 +4688,7 @@ function lookTabHtml() {
     const tiles = lookThemes.filter(item => item.group === group).map(item => `<button type="button" class="lt-tile ${on(item.id, lookDraft.bannerImage ? '' : lookDraft.banner)}" data-look="banner" data-value="${item.id}"><span class="look-swatch lt lt-${item.id}"></span><small>${item.title}</small>${lockHtml('banner', item)}</button>`).join('');
     return `<h4 class="look-h">${title}</h4><div class="lt-grid">${tiles}</div>`;
   }).join('');
-  return `<div class="lt-grid top"><button type="button" class="lt-tile ${on('', lookDraft.bannerImage ? 'x' : lookDraft.banner)}" data-look="banner" data-value=""><span class="look-swatch lt-plain"></span><small>Без темы</small></button><label class="lt-tile ${lookDraft.bannerImage ? 'on' : ''}"><span class="look-swatch lt-own">${icon('image')}</span><small>Своя картинка</small>${hasPlusNow() ? '' : `<i class="lt-lock">${icon('crown')}</i>`}<input type="file" accept="image/*" hidden data-look-file="banner"></label></div>${groups}`;
+  return `<div class="lt-grid top"><button type="button" class="lt-tile ${on('', lookDraft.bannerImage ? 'x' : lookDraft.banner)}" data-look="banner" data-value=""><span class="look-swatch lt-plain"></span><small>Без темы</small></button><label class="lt-tile ${lookDraft.bannerImage ? 'on' : ''}"><span class="look-swatch lt-own">${icon('image')}</span><small>Своя картинка или GIF</small>${hasPlusNow() ? '' : `<i class="lt-lock">${icon('crown')}</i>`}<input type="file" accept="image/*" hidden data-look-file="banner"></label></div>${groups}`;
 }
 
 function lookSaveLabel() {

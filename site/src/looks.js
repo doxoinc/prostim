@@ -40,6 +40,9 @@ export const lookDecos = [
   { id: 'hearts', title: 'Сердечки' },
   { id: 'snow', title: 'Снегопад' },
   { id: 'pixels', title: 'Пиксели' },
+  { id: 'laurel', title: 'Лавровый венок' },
+  { id: 'wings', title: 'Крылья' },
+  { id: 'neonring', title: 'Неоновое кольцо' },
   { id: 'sparks', title: 'Искры', price: 250 },
   { id: 'lightning', title: 'Молнии', price: 300 }
 ];

@@ -71,162 +71,6 @@ const art = {};
 
 /* Banner themes */
 
-art.sunset = () => {
-  const random = rng(11);
-  const horizon = 104;
-  let body = '<rect width="600" height="160" fill="url(#sky)"/>';
-  for (let i = 0; i < 40; i++) body += `<circle cx="${n(random() * 600)}" cy="${n(random() * 38)}" r="${n(0.4 + random() * 0.7)}" fill="#fff" opacity="${n(0.25 + random() * 0.5)}"/>`;
-  body += '<circle cx="410" cy="96" r="120" fill="url(#halo)"/>';
-  // Clouds: long bands of puffs, lit from below by the sun, purple on top.
-  const cloud = (cx, cy, length, height, seed) => {
-    const r = rng(seed);
-    let puffs = '';
-    for (let i = 0; i < 14; i++) {
-      const t = i / 13;
-      const x = cx - length / 2 + t * length + gauss(r) * 6;
-      const ry = height * (0.5 + Math.sin(t * Math.PI) * 0.6) * (0.8 + r() * 0.4);
-      puffs += `<ellipse cx="${n(x)}" cy="${n(cy - ry * 0.3)}" rx="${n(length / 9 + r() * 8)}" ry="${n(ry)}"/>`;
-    }
-    return `<g fill="url(#cloudLit)">${puffs}</g><g fill="#3b1650" opacity=".55" transform="translate(0 -${n(height * 0.55)})">${puffs}</g>`;
-  };
-  body += `<g opacity=".9">${cloud(120, 40, 170, 7, 3)}${cloud(300, 26, 120, 5, 4)}${cloud(520, 52, 150, 6, 5)}${cloud(250, 70, 90, 4, 6)}<animateTransform attributeName="transform" type="translate" values="0 0;14 0;0 0" dur="40s" repeatCount="indefinite"/></g>`;
-  // The sun sinking into the sea: rings of light, then the disc cut by the horizon with thin dark bands.
-  body += `<g clip-path="url(#aboveSea)"><circle cx="410" cy="${horizon - 6}" r="34" fill="url(#sun)"/>${[0, 1, 2, 3].map(i => `<rect x="370" y="${horizon - 16 + i * 4.2}" width="80" height="${n(0.8 + i * 0.5)}" fill="#ff7a59" opacity=".8"/>`).join('')}</g>`;
-  // Mountains in three layers, lighter with distance.
-  const layers = [[horizon - 22, 14, '#8a3d7a', 0.55, 21], [horizon - 12, 10, '#5a2363', 0.8, 22], [horizon - 4, 6, '#2c0f3d', 1, 23]];
-  for (const [y, rough, color, opacity, seed] of layers) {
-    const r = rng(seed);
-    const settle = (list, edge) => list.map(([x, py]) => [x, horizon - (horizon - py) * Math.min(1, Math.abs(edge - x) / 70) ** 0.7]);
-    const left = settle(ridge(r, -10, 300, y, rough), 300);
-    const right = settle(ridge(r, 470, 610, y + 4, rough), 470);
-    body += `<path d="${pathOf([...left, [300, horizon], [-10, horizon]])}" fill="${color}" opacity="${opacity}"/>`;
-    body += `<path d="${pathOf([...right, [610, horizon], [470, horizon]])}" fill="${color}" opacity="${opacity}"/>`;
-  }
-  // Sea and the sun's path on the water: short strokes, wider and denser near the sun.
-  body += `<rect y="${horizon}" width="600" height="${160 - horizon}" fill="url(#sea)"/>`;
-  let path = '';
-  let glints = '';
-  for (let i = 0; i < 160; i++) {
-    const depth = random();
-    const y = horizon + 2 + depth * depth * 54;
-    const spread = 14 + depth * 70;
-    const x = 410 + gauss(random) * spread;
-    const len = 4 + depth * 18 * random();
-    const near = Math.max(0, 1 - Math.abs(x - 410) / (spread * 1.4));
-    path += `<rect x="${n(x - len / 2)}" y="${n(y)}" width="${n(len)}" height="${n(0.6 + depth * 1.3)}" rx=".6" fill="${near > 0.5 ? '#ffe3a1' : '#ff9a5c'}" opacity="${n(0.25 + near * 0.7)}"/>`;
-  }
-  for (let i = 0; i < 70; i++) {
-    const depth = random();
-    glints += `<rect x="${n(random() * 600)}" y="${n(horizon + 3 + depth * depth * 52)}" width="${n(3 + depth * 12)}" height=".7" fill="#c9a2ff" opacity="${n(0.12 + random() * 0.2)}"/>`;
-  }
-  body += `<g>${path}${blink(3.2, '.75;1;.8;.95;.75')}</g><g>${glints}${blink(4.6, '1;.5;1', 1)}</g>`;
-  // A sailboat on the horizon and birds on their way home.
-  body += '<g fill="#1d0a2b"><path d="M176 101h26l-4 4h-19z"/><path d="M188 100V74l11 26z"/><path d="M186.5 100V80l-9 20z" opacity=".85"/><animateTransform attributeName="transform" type="translate" values="0 0;10 .4;0 0" dur="30s" repeatCount="indefinite"/></g>';
-  const birds = [[230, 52, 1], [244, 46, 0.8], [256, 56, 0.7], [520, 28, 0.9], [536, 34, 0.6]];
-  body += `<g fill="none" stroke="#24102f" stroke-width="1.3" stroke-linecap="round">${birds.map(([x, y, s]) => `<path d="M${x - 6 * s} ${y}q${3 * s} ${-4 * s} ${6 * s} 0q${3 * s} ${-4 * s} ${6 * s} 0"><animate attributeName="d" values="M${x - 6 * s} ${y}q${3 * s} ${-4 * s} ${6 * s} 0q${3 * s} ${-4 * s} ${6 * s} 0;M${x - 6 * s} ${y - 1}q${3 * s} ${2 * s} ${6 * s} 1q${3 * s} ${2 * s} ${6 * s} -1;M${x - 6 * s} ${y}q${3 * s} ${-4 * s} ${6 * s} 0q${3 * s} ${-4 * s} ${6 * s} 0" dur="${n(0.9 + s * 0.4)}s" repeatCount="indefinite"/></path>`).join('')}<animateTransform attributeName="transform" type="translate" values="0 0;-30 -6" dur="26s" repeatCount="indefinite"/></g>`;
-  // A palm on the right edge, leaf by leaf.
-  const palm = [];
-  palm.push('<path d="M566 160c2-30 4-52 12-74" fill="none" stroke="#14061d" stroke-width="5" stroke-linecap="round"/>');
-  for (let i = 0; i < 9; i++) palm.push(`<path d="M${562 + i * 2.2} ${150 - i * 7.6}l7 -1" stroke="#2b1236" stroke-width="1"/>`);
-  const leaves = [[-150, 46], [-120, 52], [-80, 40], [-35, 44], [-5, 38], [-180, 36], [30, 30]];
-  for (const [angle, length] of leaves) {
-    const a = angle * Math.PI / 180;
-    const ex = 578 + Math.cos(a) * length;
-    const ey = 86 + Math.sin(a) * length + length * 0.35;
-    const mx = 578 + Math.cos(a) * length * 0.5;
-    const my = 86 + Math.sin(a) * length * 0.5 - 8;
-    let fronds = '';
-    for (let k = 1; k < 9; k++) {
-      const t = k / 9;
-      const px = (1 - t) * (1 - t) * 578 + 2 * (1 - t) * t * mx + t * t * ex;
-      const py = (1 - t) * (1 - t) * 86 + 2 * (1 - t) * t * my + t * t * ey;
-      const side = 9 * (1 - t * 0.7);
-      fronds += `M${n(px)} ${n(py)}l${n(Math.cos(a + 1.2) * side)} ${n(Math.sin(a + 1.2) * side + 4)}M${n(px)} ${n(py)}l${n(Math.cos(a - 1.2) * side)} ${n(Math.sin(a - 1.2) * side + 4)}`;
-    }
-    palm.push(`<path d="M578 86Q${n(mx)} ${n(my)} ${n(ex)} ${n(ey)}${fronds}" fill="none" stroke="#14061d" stroke-width="2" stroke-linecap="round"/>`);
-  }
-  body += `<g>${palm.join('')}<animateTransform attributeName="transform" type="rotate" values="0 566 160;1.2 566 160;0 566 160" dur="7s" repeatCount="indefinite"/></g>`;
-  const defs = linear('sky', [[0, '#170a3a'], [0.32, '#4c1d75'], [0.55, '#b03a76'], [0.74, '#f06a5a'], [0.9, '#ffb36b'], [1, '#ffd89a']], [0, 0, 0, horizon / 160])
-    + radial('halo', [[0, '#ffe7b0', 0.85], [0.25, '#ffb070', 0.4], [1, '#ff6a6a', 0]])
-    + radial('sun', [[0, '#fffbe6'], [0.5, '#ffe08a'], [0.85, '#ffab52'], [1, '#ff7a45']])
-    + linear('cloudLit', [[0, '#a24d8f'], [0.6, '#ff8a70'], [1, '#ffc98f']])
-    + linear('sea', [[0, '#5a2a6e'], [0.4, '#2f1a55'], [1, '#0c0b28']])
-    + `<clipPath id="aboveSea"><rect width="600" height="${horizon}"/></clipPath>`;
-  return svg(body, { defs });
-};
-
-// Neon tubes are drawn letter by letter as single strokes, so the sign reads as bent glass, not type.
-const neonLetters = {
-  G: 'M18 4C10 1 2 6 2 15s5 14 11 14c5 0 8-3 8-8v-3h-8',
-  A: 'M2 29L11 3l9 26M6 19h11',
-  M: 'M2 29V4l10 14 10-14v25',
-  E: 'M18 4H3v25h15M3 16h11',
-  O: 'M12 3C5 3 2 9 2 16s3 13 10 13 10-6 10-13S19 3 12 3z',
-  N: 'M2 29V4l17 25V4',
-  P: 'M3 29V4h9c5 0 8 3 8 7s-3 7-8 7H3',
-  L: 'M3 3v26h14',
-  Y: 'M2 3l9 13 9-13M11 16v13'
-};
-const letterWidth = { G: 22, A: 22, M: 24, E: 20, O: 24, N: 21, P: 21, L: 18, Y: 22 };
-
-function neonWord(word, x, y, scale, color, id) {
-  let cursor = x;
-  let d = '';
-  for (const char of word) {
-    if (char === ' ') { cursor += 12 * scale; continue; }
-    d += `<path d="${neonLetters[char]}" transform="translate(${n(cursor)} ${n(y)}) scale(${scale})"/>`;
-    cursor += (letterWidth[char] + 6) * scale;
-  }
-  const tube = (width, stroke, extra = '') => `<g fill="none" stroke="${stroke}" stroke-width="${n(width / scale)}" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</g>`;
-  return `<g id="${id}">${tube(9 * scale, color, `opacity=".55" filter="url(#wide)"`)}${tube(3.4 * scale, color)}${tube(1.2 * scale, '#fff', 'opacity=".9"')}</g>`;
-}
-
-art.neon = () => {
-  const random = rng(7);
-  // A brick wall: every brick its own shade, worn corners, a lit top edge, dark mortar.
-  // Bricks of one shade share a path, so hundreds of them stay a small file.
-  const shades = Array.from({ length: 7 }, () => '');
-  let lit = '';
-  let pits = '';
-  let cracks = '';
-  const bw = 26;
-  const bh = 11;
-  for (let row = 0; row < 15; row++) {
-    const offset = row % 2 ? -bw / 2 : 0;
-    for (let col = -1; col < 25; col++) {
-      const x = col * bw + offset;
-      const y = row * bh;
-      shades[Math.floor(random() * shades.length)] += `M${n(x + 1.5)} ${y + 1}h${bw - 3}q1 0 1 1v${bh - 4}q0 1-1 1h-${bw - 3}q-1 0-1-1v-${bh - 4}q0-1 1-1z`;
-      lit += `M${n(x + 2)} ${n(y + 1.6)}h${n(bw - 5 - random() * 6)}`;
-      if (random() < 0.25) pits += `M${n(x + 3 + random() * (bw - 6))} ${n(y + 3 + random() * 5)}h.1`;
-      if (random() < 0.12) cracks += `M${n(x + 4 + random() * 14)} ${y + 2}l${n(random() * 4 - 2)} 3l${n(random() * 4 - 2)} 3`;
-    }
-  }
-  let bricks = shades.map((d, i) => `<path d="${d}" fill="${mix('2a1424', '45202f', i / (shades.length - 1))}"/>`).join('');
-  bricks += `<path d="${lit}" stroke="#6a3446" stroke-width=".8" opacity=".55"/><path d="${pits}" stroke="#160a12" stroke-width="2" stroke-linecap="round" opacity=".8"/><path d="${cracks}" stroke="#120810" stroke-width=".6" fill="none"/>`;
-  let body = `<rect width="600" height="160" fill="#120910"/>${bricks}`;
-  // Light the tubes throw on the bricks.
-  body += '<ellipse cx="200" cy="80" rx="190" ry="70" fill="url(#pinkCast)"/><ellipse cx="470" cy="80" rx="110" ry="70" fill="url(#cyanCast)"/>';
-  // Mounting: a steel rail with clips, cables to a transformer box.
-  body += '<g><path d="M70 120C80 140 130 150 160 160M470 128c-6 14 2 24 10 32" fill="none" stroke="#0a0508" stroke-width="2.4"/><rect x="86" y="113" width="230" height="3" rx="1.5" fill="#3a3540"/><rect x="86" y="113" width="230" height="1" fill="#7a7480"/>';
-  for (let x = 96; x < 316; x += 36) body += `<rect x="${x}" y="108" width="4" height="11" rx="1" fill="#55505c"/><rect x="${x}" y="108" width="1.2" height="11" fill="#9a94a0"/>`;
-  body += '<rect x="40" y="126" width="34" height="20" rx="2" fill="#26222b"/><rect x="40" y="126" width="34" height="2" fill="#4a4552"/><circle cx="48" cy="136" r="2.2" fill="#ff3df0"><animate attributeName="opacity" values="1;.2;1" dur="1.4s" repeatCount="indefinite"/></circle><path d="M56 133h12M56 137h12M56 141h12" stroke="#3a3540"/></g>';
-  // The sign itself.
-  body += `<g transform="rotate(-4 200 74)">${neonWord('GAME ON', 92, 52, 1.35, '#ff3df0', 'word')}<animate attributeName="opacity" values="1;1;.35;1;1;.5;1;1" keyTimes="0;.3;.31;.33;.7;.71;.73;1" dur="5s" repeatCount="indefinite"/></g>`;
-  // A controller in cyan tube, with an arrow that runs.
-  const pad = 'M440 64h56c14 0 22 12 22 26 0 10-6 16-13 16-6 0-9-4-13-9h-48c-4 5-7 9-13 9-7 0-13-6-13-16 0-14 8-26 22-26z';
-  const marks = 'M446 82v14M439 89h14M494 84h.1M504 90h.1M494 96h.1M484 90h.1';
-  const tube = (width, stroke, extra = '') => `<path d="${pad}${marks}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
-  body += `<g>${tube(10, '#3df5ff', 'opacity=".5" filter="url(#wide)"')}${tube(3.6, '#3df5ff')}${tube(1.3, '#effeff')}<animate attributeName="opacity" values="1;1;.4;1;1" keyTimes="0;.55;.56;.58;1" dur="7s" repeatCount="indefinite"/></g>`;
-  const arrow = 'M352 112h52l-10-8M404 112l-10 8';
-  body += `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${arrow}" stroke="#ffe14d" stroke-width="9" opacity=".45" filter="url(#wide)"/><path d="${arrow}" stroke="#ffe14d" stroke-width="3"/><path d="${arrow}" stroke="#fffbe0" stroke-width="1.1"/><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.15;.85;1" dur="2.2s" repeatCount="indefinite"/></g>`;
-  // A wet pavement line under the wall picks up the glow.
-  body += '<rect y="146" width="600" height="14" fill="url(#floor)"/><use href="#word" transform="translate(0 300) scale(1 -1) rotate(-4 200 74)" opacity=".12"/>';
-  const defs = blur('wide', 4) + radial('pinkCast', [[0, '#ff3df0', 0.28], [1, '#ff3df0', 0]]) + radial('cyanCast', [[0, '#3df5ff', 0.22], [1, '#3df5ff', 0]])
-    + linear('floor', [[0, '#1b0c18'], [1, '#07040a']]);
-  return svg(body, { defs });
-};
-
 art.comic = () => {
   const random = rng(5);
   let body = '<rect width="600" height="160" fill="#fdf6e3"/>';
@@ -347,110 +191,6 @@ art.ember = () => {
   return svg(body, { defs });
 };
 
-// The forge, bought for sparks: a stone wall, tools on hooks, an anvil with a glowing bar and a hammer that hits it.
-art.forge = () => {
-  const random = rng(41);
-  let stones = '';
-  for (let row = 0; row < 9; row++) {
-    let x = -random() * 30;
-    while (x < 600) {
-      const w = 26 + random() * 30;
-      const y = row * 17;
-      const shade = mix('1d1714', '3a2c22', random());
-      stones += `<rect x="${n(x + 1.2)}" y="${n(y + 1.2)}" width="${n(w - 2.4)}" height="14.6" rx="${n(2 + random() * 3)}" fill="${shade}"/>`;
-      x += w;
-    }
-  }
-  let body = `<rect width="600" height="160" fill="#0e0a08"/>${stones}`;
-  body += '<rect width="600" height="160" fill="url(#fireLight)"/><rect width="600" height="160" fill="url(#dark)"/>';
-  // Tools on hooks, left: tongs, a hammer, a file; their edges catch the fire.
-  body += `<g stroke-linecap="round" stroke-linejoin="round">
-<path d="M60 22v6M100 22v6M138 22v6" stroke="#6b5a4a" stroke-width="2"/>
-<path d="M56 30l-6 70M64 30l6 70M60 30v-4" fill="none" stroke="#2a2420" stroke-width="3.4"/><path d="M56 30l-6 70" stroke="#a4683c" stroke-width=".8" opacity=".7"/><circle cx="60" cy="34" r="3" fill="#3a322c" stroke="#a4683c" stroke-width=".6"/><path d="M50 100l-3 8M70 100l3 8" stroke="#2a2420" stroke-width="4"/>
-<path d="M100 30v58" stroke="#5a3a22" stroke-width="5"/><path d="M98.6 30v58" stroke="#8a5a32" stroke-width="1.2"/><path d="M88 86h24v12H88z" fill="#2d2824"/><path d="M88 86h24v2H88z" fill="#c07a44" opacity=".8"/>
-<path d="M138 30l2 66" stroke="#2c2723" stroke-width="5"/><path d="M137 32l2 60" stroke="#77675a" stroke-width=".8" stroke-dasharray="1.4 1.4"/><path d="M136 96l5 12" stroke="#5a3a22" stroke-width="6"/>
-</g>`;
-  // The forge mouth on the right: brick arch, coals inside, flames licking up.
-  body += '<path d="M470 160V96c0-30 22-48 52-48s52 18 52 48v64z" fill="#2a1d16"/><path d="M484 160V100c0-22 16-36 38-36s38 14 38 36v60z" fill="url(#mouth)"/>';
-  for (let i = 0; i < 9; i++) {
-    const a = Math.PI + (i / 8) * Math.PI;
-    body += `<rect x="${n(522 + Math.cos(a) * 45 - 6)}" y="${n(96 + Math.sin(a) * 45 - 4)}" width="12" height="8" rx="1.5" fill="#3a2a20" stroke="#140d09" transform="rotate(${n(a * 180 / Math.PI + 90)} ${n(522 + Math.cos(a) * 45)} ${n(96 + Math.sin(a) * 45)})"/>`;
-  }
-  for (let i = 0; i < 16; i++) body += `<circle cx="${n(492 + random() * 60)}" cy="${n(136 + random() * 20)}" r="${n(4 + random() * 6)}" fill="url(#coal)"/>`;
-  for (let i = 0; i < 5; i++) {
-    const x = 500 + i * 11;
-    const h = 22 + random() * 18;
-    body += `<path d="M${x - 6} 140q${n(2 + random() * 3)} -${n(h * 0.6)} 6 -${n(h)}q4 ${n(h * 0.5)} 6 ${n(h)}z" fill="url(#flame)"><animateTransform attributeName="transform" type="scale" values="1 1;1 1.12;1 .92;1 1" dur="${n(0.8 + random() * 0.6)}s" repeatCount="indefinite" additive="sum"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -16.8;0 11.2;0 0" dur="${n(0.8 + random() * 0.6)}s" repeatCount="indefinite" additive="sum"/></path>`;
-  }
-  // The anvil, lit from the bar on it.
-  body += '<path d="M232 112h126c-8 0-14 8-14 14v8c0 4 4 6 10 6v14H256v-14c6 0 10-2 10-6v-8c0-6-6-14-14-14h-46c4-6 14-8 26-8z" fill="url(#iron)"/><path d="M206 112c4-6 14-8 26-8h126" fill="none" stroke="#d89a5c" stroke-width="1.6" opacity=".85"/><path d="M262 140h84" stroke="#000" stroke-width="2" opacity=".4"/><path d="M226 154h150v6H226z" fill="#1a1411"/>';
-  body += '<rect x="262" y="100" width="64" height="6" rx="3" fill="url(#hotBar)" filter="url(#barGlow)"><animate attributeName="opacity" values="1;.85;1" dur="1.6s" repeatCount="indefinite"/></rect>';
-  // The hammer swings down and the sparks fly on each hit.
-  body += '<g><path d="M312 44l40 -30" stroke="#5a3a22" stroke-width="5" stroke-linecap="round"/><path d="M300 34h22v22h-22z" fill="#2d2824" transform="rotate(-36 311 45)"/><path d="M300 34h22v3h-22z" fill="#d89a5c" opacity=".8" transform="rotate(-36 311 45)"/><animateTransform attributeName="transform" type="rotate" values="-26 352 14;8 352 14;-26 352 14" keyTimes="0;.18;1" dur="1.6s" repeatCount="indefinite"/></g>';
-  let sparks = '';
-  for (let i = 0; i < 22; i++) {
-    const a = -Math.PI * (0.08 + random() * 0.84);
-    const d = 30 + random() * 70;
-    const ex = 300 + Math.cos(a) * d * 1.5;
-    const ey = 100 + Math.sin(a) * d;
-    sparks += `<path d="M300 100l${n(Math.cos(a) * 4)} ${n(Math.sin(a) * 4)}" stroke="${random() < 0.5 ? '#fff3c0' : '#ffb347'}" stroke-width="${n(0.8 + random() * 0.9)}" stroke-linecap="round"><animateTransform attributeName="transform" type="translate" values="0 0;${n(ex - 300)} ${n(ey - 100 + 30)}" keyTimes="0;1" dur="1.6s" repeatCount="indefinite" begin="${n(0.29 + random() * 0.05)}s"/><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.02;.5;1" dur="1.6s" repeatCount="indefinite" begin="${n(0.29)}s"/></path>`;
-  }
-  body += `<g filter="url(#spark)">${sparks}</g>`;
-  const defs = radial('fireLight', [[0, '#ff8a2a', 0.5], [0.45, '#ff5a1f', 0.18], [1, '#000', 0]], 'cx=".75" cy=".8" r=".7"')
-    + linear('dark', [[0, '#000', 0.55], [0.5, '#000', 0.1], [1, '#000', 0.35]])
-    + radial('mouth', [[0, '#ffe08a'], [0.4, '#ff7a2a'], [0.8, '#7a1e08'], [1, '#2a0d06']], 'cy=".95" r=".9"')
-    + radial('coal', [[0, '#fff0b0'], [0.4, '#ff8a2a'], [1, '#5a1206']])
-    + linear('flame', [[0, '#ffd27a', 0.2], [0.4, '#ff9a3c'], [1, '#fff4c2']], [0, 0, 0, 1])
-    + linear('iron', [[0, '#3c332e'], [0.3, '#26201c'], [1, '#100c0a']])
-    + linear('hotBar', [[0, '#ff6a1f'], [0.5, '#fff0b0'], [1, '#ff6a1f']], [0, 0, 1, 0])
-    + glow('barGlow', 3) + glow('spark', 1);
-  return svg(body, { defs });
-};
-
-// Points along a log spiral arm, scattered more toward the rim: the galaxy and its dust.
-function spiralArms(random, count, arms, spread) {
-  const list = [];
-  for (let i = 0; i < count; i++) {
-    const arm = i % arms;
-    const t = Math.pow(random(), 0.8);
-    const angle = arm * (Math.PI * 2 / arms) + t * 3.6;
-    const radius = 6 + t * 120;
-    const scatter = spread * (0.3 + t) * gauss(random);
-    list.push({ x: Math.cos(angle) * radius + Math.cos(angle + 1.57) * scatter, y: Math.sin(angle) * radius + Math.sin(angle + 1.57) * scatter, t });
-  }
-  return list;
-}
-
-art.galaxy = () => {
-  const random = rng(53);
-  let body = '<rect width="600" height="160" fill="url(#deep)"/>';
-  for (let i = 0; i < 140; i++) body += `<circle cx="${n(random() * 600)}" cy="${n(random() * 160)}" r="${n(0.3 + random() * 0.6)}" fill="${['#fff', '#cfe0ff', '#ffe6c0'][i % 3]}" opacity="${n(0.3 + random() * 0.6)}"/>`;
-  body += '<ellipse cx="300" cy="80" rx="250" ry="70" fill="url(#nebula)"/>';
-  // The galaxy: stars by colour, dust lanes along the arms, the bright core; the whole disc turns slowly.
-  const stars = spiralArms(random, 900, 2, 14);
-  const byColor = { '#9ec8ff': '', '#d8c4ff': '', '#ffd9a8': '', '#ffffff': '' };
-  for (const star of stars) {
-    const color = star.t < 0.2 ? '#ffd9a8' : random() < 0.5 ? '#9ec8ff' : random() < 0.5 ? '#d8c4ff' : '#ffffff';
-    byColor[color] += `M${n(star.x)} ${n(star.y)}h.1`;
-  }
-  let disc = '<circle r="130" fill="url(#discGlow)"/>';
-  disc += Object.entries(byColor).map(([color, d]) => `<path d="${d}" stroke="${color}" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>`).join('');
-  const dust = spiralArms(random, 260, 2, 6).map(star => `M${n(star.x + 4)} ${n(star.y + 3)}h.1`).join('');
-  disc += `<path d="${dust}" stroke="#1a0b2a" stroke-width="3" stroke-linecap="round" opacity=".45" filter="url(#haze)"/>`;
-  disc += '<circle r="26" fill="url(#core)"/>';
-  body += `<g transform="translate(300 80) rotate(-18) scale(1 .38)"><g>${disc}${spin(160)}</g></g>`;
-  // A few near stars with lens spikes, twinkling.
-  for (const [x, y, s, d] of [[80, 36, 1, 3.1], [520, 30, 1.3, 4.2], [470, 128, 0.8, 2.6], [150, 124, 0.7, 3.6]]) {
-    body += `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-9 0H9M0 -9V9" stroke="#e9f0ff" stroke-width=".6" opacity=".8"/><path d="M-4 -4L4 4M-4 4L4 -4" stroke="#e9f0ff" stroke-width=".4" opacity=".5"/><circle r="1.6" fill="#fff"/>${blink(d, '1;.4;1')}</g>`;
-  }
-  const defs = linear('deep', [[0, '#05030f'], [1, '#0c0720']])
-    + radial('nebula', [[0, '#7a4cff', 0.35], [0.5, '#ff5fb0', 0.12], [1, '#05030f', 0]])
-    + radial('discGlow', [[0, '#ffe7c4', 0.55], [0.25, '#b98cff', 0.25], [0.7, '#4a6cff', 0.08], [1, '#05030f', 0]])
-    + radial('core', [[0, '#fff'], [0.3, '#fff2d6'], [0.7, '#ffcf9a', 0.6], [1, '#ffcf9a', 0]])
-    + blur('haze', 2);
-  return svg(body, { defs });
-};
-
 // Space with a ringed planet: noise nebula, a moon with craters, a comet now and then.
 art.cosmos = () => {
   const random = rng(61);
@@ -487,35 +227,6 @@ art.cosmos = () => {
   return svg(body, { defs });
 };
 
-
-// Carbon fibre: a 2x2 twill of tows, each tow lit along its length; a clearcoat sheen on top. The accent stripe stays in CSS.
-art.carbon = () => {
-  const size = 8;
-  let tows = '';
-  // One tile of the twill holds 4x4 tow crossings; every crossing shows either the warp or the weft on top.
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      const x = col * size;
-      const y = row * size;
-      const warp = (col - row + 8) % 4 < 2;
-      tows += warp
-        ? `<rect x="${x + 0.4}" y="${y}" width="${size - 0.8}" height="${size}" rx="1.4" fill="url(#warp)"/><path d="M${x + 1.6} ${y + 1}v${size - 2}M${x + 4} ${y + 1}v${size - 2}M${x + 6.4} ${y + 1}v${size - 2}" stroke="#000" stroke-width=".35" opacity=".35"/>`
-        : `<rect x="${x}" y="${y + 0.4}" width="${size}" height="${size - 0.8}" rx="1.4" fill="url(#weft)"/><path d="M${x + 1} ${y + 1.6}h${size - 2}M${x + 1} ${y + 4}h${size - 2}M${x + 1} ${y + 6.4}h${size - 2}" stroke="#000" stroke-width=".35" opacity=".35"/>`;
-    }
-  }
-  let body = '<rect width="600" height="160" fill="#0b0b0c"/><rect width="600" height="160" fill="url(#twill)"/>';
-  body += '<rect width="600" height="160" fill="url(#coatShade)"/><rect width="600" height="160" fill="url(#coat)"/>';
-  // Machined bolts in the corners and a thin chamfer along the edges, like a car part.
-  for (const [x, y] of [[14, 14], [586, 14], [14, 146], [586, 146]]) body += `<g transform="translate(${x} ${y})"><circle r="5.5" fill="url(#bolt)" stroke="#000" stroke-width=".6"/><path d="M-2.6 -1.5L0 -3L2.6 -1.5V1.5L0 3L-2.6 1.5Z" fill="#1a1a1c" stroke="#777" stroke-width=".3"/></g>`;
-  body += '<rect x=".5" y=".5" width="599" height="159" fill="none" stroke="#fff" stroke-opacity=".12"/>';
-  const defs = `<pattern id="twill" width="${size * 4}" height="${size * 4}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">${tows}</pattern>`
-    + linear('warp', [[0, '#141416'], [0.45, '#3a3b40'], [0.55, '#46474d'], [1, '#141416']], [0, 0, 1, 0])
-    + linear('weft', [[0, '#0e0e10'], [0.5, '#26272b'], [1, '#0e0e10']])
-    + linear('coatShade', [[0, '#000', 0], [1, '#000', 0.45]])
-    + linear('coat', [[0, '#fff', 0], [0.32, '#fff', 0.02], [0.4, '#fff', 0.16], [0.46, '#fff', 0.03], [1, '#fff', 0]], [0, 0, 1, 1])
-    + radial('bolt', [[0, '#cfd2d8'], [0.6, '#7d8088'], [1, '#33353a']], 'cx=".35" cy=".3"');
-  return svg(body, { defs });
-};
 
 // Out-of-focus city lights at night: six-bladed aperture shapes of several sizes, soft rims, slow drift.
 art.bokeh = () => {
@@ -629,6 +340,175 @@ art['deco-halo'] = () => {
   return deco(body, defs);
 };
 
+// A golden laurel wreath: two branches of leaf pairs meet under the chin at a ribbon bow; berries, and glints that come and go.
+art['deco-laurel'] = () => {
+  const R = 116;
+  const leaf = (x, y, a, len, wide, id) => {
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const tip = [x + c * len, y + sn * len];
+    const nx = -sn * wide;
+    const ny = c * wide;
+    const m1 = [x + c * len * 0.45 + nx, y + sn * len * 0.45 + ny];
+    const m2 = [x + c * len * 0.45 - nx, y + sn * len * 0.45 - ny];
+    const shape = `M${n(x)} ${n(y)}Q${n(m1[0])} ${n(m1[1])} ${n(tip[0])} ${n(tip[1])}Q${n(m2[0])} ${n(m2[1])} ${n(x)} ${n(y)}Z`;
+    return `<path d="${shape}" fill="url(#${id})" stroke="#6b3d00" stroke-width=".7"/>`
+      + `<path d="M${n(x)} ${n(y)}L${n(x + c * len * 0.85)} ${n(y + sn * len * 0.85)}" stroke="#fff3c0" stroke-opacity=".55" stroke-width=".8" stroke-linecap="round"/>`;
+  };
+  let branches = '';
+  for (const side of [-1, 1]) {
+    // From the bottom (90°) up the side to about 20° from the top.
+    const start = Math.PI / 2 + side * 0.12;
+    const end = Math.PI / 2 + side * (Math.PI - 0.42);
+    const steps = 11;
+    let stem = '';
+    let leaves = '';
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = lerp(start, end, t);
+      const x = 100 + Math.cos(a) * R;
+      const y = 100 + Math.sin(a) * R;
+      stem += `${i ? 'L' : 'M'}${n(x)} ${n(y)}`;
+      if (i === 0) continue;
+      const along = a + side * Math.PI / 2; // direction the branch grows
+      const len = lerp(24, 15, t);
+      const wide = lerp(7.5, 5, t);
+      leaves += leaf(x, y, along - side * 0.6 + Math.PI * 0, len, wide, 'leafA');
+      leaves += leaf(x, y, along + side * 0.62, len * 0.92, wide * 0.95, 'leafB');
+      if (i % 3 === 1) {
+        const bx = x + Math.cos(a) * 9;
+        const by = y + Math.sin(a) * 9;
+        leaves += `<circle cx="${n(bx)}" cy="${n(by)}" r="3.4" fill="url(#berry)"/><circle cx="${n(bx - 1)}" cy="${n(by - 1.2)}" r="1" fill="#fff"/>`;
+      }
+    }
+    // the last leaf at the very tip
+    const ea = end;
+    const ex = 100 + Math.cos(ea) * R;
+    const ey = 100 + Math.sin(ea) * R;
+    leaves += leaf(ex, ey, ea + side * Math.PI / 2, 17, 5.4, 'leafA');
+    branches += `<path d="${stem}" fill="none" stroke="#7a4a00" stroke-width="3" stroke-linecap="round"/><path d="${stem}" fill="none" stroke="#e7b44a" stroke-width="1.2" stroke-linecap="round"/>${leaves}`;
+  }
+  let body = '<circle cx="100" cy="100" r="118" fill="none" stroke="#ffd36b" stroke-width="18" opacity=".12" filter="url(#wide)"/>';
+  body += `<g filter="url(#shadow)">${branches}</g>`;
+  // A ribbon bow where the branches cross.
+  body += '<g transform="translate(100 214)">'
+    + '<path d="M-4 2L-22 30L-12 28L-8 38L4 6Z" fill="url(#ribbonDark)"/><path d="M4 2L22 30L12 28L8 38L-4 6Z" fill="url(#ribbonDark)"/>'
+    + '<path d="M0 0C-10 -14 -30 -16 -30 -4C-30 8 -10 6 0 0Z" fill="url(#ribbon)" stroke="#5e0d16" stroke-width=".8"/>'
+    + '<path d="M0 0C10 -14 30 -16 30 -4C30 8 10 6 0 0Z" fill="url(#ribbon)" stroke="#5e0d16" stroke-width=".8"/>'
+    + '<path d="M-24 -6C-18 -10 -10 -8 -4 -2" fill="none" stroke="#ff9aa8" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>'
+    + '<rect x="-6" y="-6" width="12" height="12" rx="4" fill="url(#ribbon)" stroke="#5e0d16" stroke-width=".8"/>'
+    + '<path d="M-3 -3h4" stroke="#ffc2cb" stroke-width="1.4" stroke-linecap="round"/></g>';
+  // Glints.
+  for (const [x, y, r, d, b] of [[-10, 52, 6, 2.6, 0], [212, 36, 7, 3.2, 0.8], [22, -6, 5, 2.4, 1.4], [184, 182, 5, 2.9, 0.4], [6, 170, 4, 3.4, 1.9]]) {
+    body += at(x, y, `<path d="${star4(r)}" fill="#fff6cc" filter="url(#twinkle)" opacity="0">${blink(d, '0;1;0', b)}${twinkle(d, b)}</path>`);
+  }
+  const defs = linear('leafA', [[0, '#fff0a8'], [0.35, '#ffd24a'], [0.7, '#d99400'], [1, '#8a5600']], [0, 0, 1, 1])
+    + linear('leafB', [[0, '#ffe58a'], [0.5, '#e8a816'], [1, '#7a4a00']], [1, 0, 0, 1])
+    + radial('berry', [[0, '#ff8a8a'], [0.6, '#d0182e'], [1, '#6a0010']], 'cx=".35" cy=".35"')
+    + linear('ribbon', [[0, '#ff5a6e'], [0.55, '#c8102e'], [1, '#7a0a1a']])
+    + linear('ribbonDark', [[0, '#b00d26'], [1, '#5e0612']])
+    + blur('wide', 6)
+    + '<filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.6" flood-color="#2a1400" flood-opacity=".55"/></filter>'
+    + glow('twinkle', 1.6);
+  return deco(body, defs);
+};
+
+// Feathered wings folded behind the head, rising into the top corners and hanging down the sides. The avatar's
+// circle is cut out of them, so they never cover the picture; they beat gently from the shoulders.
+art['deco-wings'] = () => {
+  const quad = (p0, p1, p2, t) => [0, 1].map((k) => (1 - t) ** 2 * p0[k] + 2 * (1 - t) * t * p1[k] + t * t * p2[k]);
+  const wing = (s) => {
+    const random = rng(s > 0 ? 401 : 402);
+    const X = (x) => 100 + s * (x - 100);
+    // The arm of the wing: from behind the avatar up into the corner.
+    const P0 = [X(30), 70];
+    const P1 = [X(-2), -14];
+    const P2 = [X(-30), -38];
+    const feather = (base, ang, len, w, fill, edge) => {
+      const dx = Math.sin(ang) * -s;
+      const dy = Math.cos(ang);
+      const [bx, by] = base;
+      const tx = bx + dx * len;
+      const ty = by + dy * len;
+      const nx = -dy * w * -s;
+      const ny = dx * w * -s;
+      let d = `<path d="M${n(bx)} ${n(by)}C${n(bx + nx)} ${n(by + ny)} ${n(tx + nx * 0.9 - dx * 10)} ${n(ty + ny * 0.9 - dy * 10)} ${n(tx)} ${n(ty)}C${n(tx - nx * 0.5 - dx * 12)} ${n(ty - ny * 0.5 - dy * 12)} ${n(bx - nx * 0.5)} ${n(by - ny * 0.5)} ${n(bx)} ${n(by)}Z" fill="url(#${fill})" stroke="${edge}" stroke-width=".8"/>`;
+      d += `<path d="M${n(bx)} ${n(by)}Q${n((bx + tx) / 2 + nx * 0.2)} ${n((by + ty) / 2 + ny * 0.2)} ${n(tx - dx * 3)} ${n(ty - dy * 3)}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".8"/>`;
+      return d;
+    };
+    let back = '';
+    let mid = '';
+    let front = '';
+    // Long flight feathers, fanning from the arm down the side.
+    for (let i = 0; i < 12; i++) {
+      const t = i / 11;
+      const base = quad(P0, P1, P2, t);
+      const ang = lerp(0.62, 0.08, t) + (random() - 0.5) * 0.05;
+      const len = lerp(64, 148, t ** 0.8) * (0.96 + random() * 0.08);
+      back = feather(base, ang, len, lerp(11, 8, t), 'featherA', '#7d8db0') + back;
+    }
+    // Coverts over their roots.
+    for (let i = 0; i < 10; i++) {
+      const t = 0.05 + (i / 9) * 0.9;
+      const base = quad(P0, P1, P2, t);
+      const ang = lerp(0.55, 0.15, t);
+      mid = feather([base[0] + s * 2, base[1] + 3], ang, lerp(40, 70, t), 10, 'featherB', '#93a3c4') + mid;
+    }
+    // Small scalloped down along the arm.
+    for (let i = 0; i < 12; i++) {
+      const t = 0.02 + (i / 11) * 0.96;
+      const base = quad(P0, P1, P2, t);
+      front = feather([base[0], base[1] - 2], lerp(0.5, 0.2, t), lerp(18, 26, t), 8, 'featherC', '#a9b7d4') + front;
+    }
+    // The bone of the wing, a soft rounded top edge.
+    const arm = `M${n(P0[0])} ${n(P0[1])}Q${n(P1[0])} ${n(P1[1])} ${n(P2[0])} ${n(P2[1])}`;
+    const top = `<path d="${arm}" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="${arm}" fill="none" stroke="#c9d6f0" stroke-width="9" stroke-linecap="round" stroke-dasharray="1 9" opacity=".7"/>`;
+    const pivot = `${n(P0[0])} ${n(P0[1])}`;
+    return `<g data-still="rotate(0 ${pivot})">${back}${mid}${front}${top}<animateTransform attributeName="transform" type="rotate" values="0 ${pivot};${s * -7} ${pivot};0 ${pivot}" dur="3s" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1" repeatCount="indefinite"/></g>`;
+  };
+  let body = '<ellipse cx="100" cy="60" rx="160" ry="110" fill="url(#wingGlow)"/>';
+  body += `<g filter="url(#wingShadow)">${wing(-1)}${wing(1)}</g>`;
+  body = `<g mask="url(#face)">${body}</g>`;
+  for (const [x, y, r, d, b] of [[-30, 150, 4, 2.6, 0], [232, 160, 5, 3.1, 1], [100, -34, 4, 2.2, 0.6], [210, 190, 3, 2.8, 1.6]]) {
+    body += at(x, y, `<path d="${star4(r)}" fill="#fff" filter="url(#sparkle)" opacity="0">${blink(d, '0;1;0', b)}</path>`);
+  }
+  const defs = linear('featherA', [[0, '#ffffff'], [0.55, '#e6edfb'], [1, '#aebfe2']])
+    + linear('featherB', [[0, '#ffffff'], [1, '#d6e0f4']])
+    + linear('featherC', [[0, '#ffffff'], [1, '#edf2fc']])
+    + radial('wingGlow', [[0.5, '#cfe0ff', 0.3], [1, '#cfe0ff', 0]])
+    + '<mask id="face" maskUnits="userSpaceOnUse" x="-50" y="-50" width="300" height="300"><rect x="-50" y="-50" width="300" height="300" fill="#fff"/><circle cx="100" cy="100" r="101" fill="#000"/></mask>'
+    + '<filter id="wingShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#1a2440" flood-opacity=".5"/></filter>'
+    + glow('sparkle', 1.4);
+  return deco(body, defs);
+};
+
+// A neon tube around the avatar: a colour sweep turning slowly, a bright spark running along it and soft light on the wall.
+art['deco-neonring'] = () => {
+  let body = '<circle cx="100" cy="100" r="110" fill="none" stroke="url(#neonSweep)" stroke-width="22" opacity=".35" filter="url(#bloom)"/>';
+  body += '<g>';
+  body += '<circle cx="100" cy="100" r="110" fill="none" stroke="url(#neonSweep)" stroke-width="9" filter="url(#tubeGlow)"/>';
+  body += '<circle cx="100" cy="100" r="110" fill="none" stroke="#fff" stroke-width="2.4" opacity=".85"/>';
+  body += spin(9, 0, 360, 100, 100);
+  body += '</g>';
+  // little holders that keep the tube on the wall
+  for (const a of [-60, 60, 180]) {
+    const r = (a * Math.PI) / 180;
+    const x = 100 + Math.cos(r) * 110;
+    const y = 100 + Math.sin(r) * 110;
+    body += `<rect x="${n(x - 4)}" y="${n(y - 7)}" width="8" height="14" rx="2" fill="#2a2a38" stroke="#555" stroke-width=".8" transform="rotate(${a + 90} ${n(x)} ${n(y)})"/>`;
+  }
+  // the spark and its tail
+  const path = 'M210 100a110 110 0 1 1 -220 0a110 110 0 1 1 220 0';
+  body += `<circle r="9" fill="#fff" opacity=".6" filter="url(#bloom)" data-still="translate(210 100)"><animateMotion dur="3s" repeatCount="indefinite" path="${path}"/></circle>`;
+  body += `<circle r="3.6" fill="#fff" data-still="translate(210 100)"><animateMotion dur="3s" repeatCount="indefinite" path="${path}"/></circle>`;
+  // a faint flicker for the whole tube
+  body = `<g>${body}<animate attributeName="opacity" values="1;1;.82;1;1;.9;1" keyTimes="0;.6;.62;.64;.8;.81;1" dur="5s" repeatCount="indefinite"/></g>`;
+  const defs = '<linearGradient id="neonSweep" x1="0" y1="0" x2="1" y2="1">'
+    + '<stop offset="0" stop-color="#ff3fd0"/><stop offset=".35" stop-color="#7a5cff"/><stop offset=".65" stop-color="#2ee6ff"/><stop offset="1" stop-color="#ff3fd0"/></linearGradient>'
+    + blur('bloom', 8) + glow('tubeGlow', 3);
+  return deco(body, defs);
+};
+
 // Two tilted orbits around the head. Their far halves hide behind the avatar; planets travel along them.
 art['deco-orbit'] = () => {
   const ring = (rx, ry, tilt, id, dur, planets) => {
@@ -685,19 +565,23 @@ art['deco-flame'] = () => {
     }
     return group;
   };
-  let body = '<ellipse cx="100" cy="196" rx="96" ry="26" fill="url(#heatGlow)"/>';
-  body += `<g filter="url(#soft)">${layer('outer', 1.2, 11, 3)}</g><g filter="url(#softer)">${layer('mid', 0.9, 12, 5)}</g>${layer('core', 0.55, 12, 7)}`;
+  let body = '<ellipse cx="100" cy="190" rx="112" ry="40" fill="url(#heatGlow)"/>';
+  body += '<path d="M-4 100A104 104 0 0 0 204 100" fill="none" stroke="#ff5a1f" stroke-width="10" opacity=".35" filter="url(#wide)"/>';
+  body += `<g filter="url(#wide)" opacity=".7">${layer('back', 1.45, 14, 2)}</g>`;
+  body += `<g filter="url(#soft)">${layer('outer', 1.2, 16, 3)}</g><g filter="url(#softer)">${layer('mid', 0.92, 18, 5)}</g><g filter="url(#softer)">${layer('core', 0.5, 15, 7)}</g>`;
+  body += '<path d="M2 120A100 100 0 0 0 198 120" fill="none" stroke="#ffd27a" stroke-width="2.4" opacity=".55" filter="url(#softer)"/>';
   for (let i = 0; i < 14; i++) {
     const x = 10 + random() * 180;
     const dur = 1.8 + random() * 1.6;
     const top = -10 + random() * 60;
     body += `<circle cx="${n(x)}" cy="${n(top + random() * (200 - top))}" r="${n(1 + random() * 1.4)}" fill="#ffe39a" filter="url(#ember)" opacity=".8"><animate attributeName="cy" values="200;${n(top)}" dur="${n(dur)}s" begin="${n(random() * dur)}s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;1;0" dur="${n(dur)}s" begin="${n(random() * dur)}s" repeatCount="indefinite"/></circle>`;
   }
-  const defs = linear('outer', [[0, '#ff3d00', 0], [0.3, '#ff5a1f', 0.75], [1, '#c81e00', 0.9]])
-    + linear('mid', [[0, '#ff9a3c', 0], [0.35, '#ff9a3c'], [1, '#ff5a1f']])
-    + linear('core', [[0, '#fff3b0', 0], [0.3, '#ffe08a'], [1, '#fff8d8']])
-    + radial('heatGlow', [[0, '#ff7a2a', 0.55], [1, '#ff7a2a', 0]])
-    + blur('soft', 1.8) + blur('softer', 0.7) + glow('ember', 1.2);
+  const defs = linear('back', [[0, '#b01000', 0], [0.4, '#c81e00', 0.6], [1, '#7a0a00', 0.8]])
+    + linear('outer', [[0, '#ff3d00', 0], [0.3, '#ff4a12', 0.8], [1, '#d42000', 0.95]])
+    + linear('mid', [[0, '#ff9a3c', 0], [0.35, '#ff8a2a'], [1, '#ff5a1f']])
+    + linear('core', [[0, '#ffe27a', 0], [0.35, '#ffd25a', 0.9], [1, '#fff0b0']])
+    + radial('heatGlow', [[0, '#ff7a2a', 0.6], [1, '#ff7a2a', 0]])
+    + blur('soft', 1.6) + blur('softer', 0.6) + blur('wide', 4) + glow('ember', 1.2);
   return deco(body, defs);
 };
 
@@ -721,39 +605,108 @@ art['deco-crown'] = () => {
   return deco(body, defs);
 };
 
-// Cat ears: the outer fur is drawn in the person's accent colour by CSS through a mask; this layer adds the inner
-// ear, tufts, fur strokes and shading on top.
-const earShape = (side) => {
-  const s = side;
-  const cx = 100 + s * 62;
-  return `M${n(cx - s * 44)} 30C${n(cx - s * 40)} -2 ${n(cx - s * 14)} -42 ${n(cx + s * 10)} -54C${n(cx + s * 22)} -36 ${n(cx + s * 30)} -4 ${n(cx + s * 28)} 26C${n(cx + s * 6)} 12 ${n(cx - s * 24)} 14 ${n(cx - s * 44)} 30Z`;
+// Cat ears: the outer fur is drawn in the person's accent colour by CSS through a mask; this layer adds the shading,
+// fur, the pink inner ear with its fold, the long white tufts and a rim of light on top.
+// The ear's three corners: two on the rim of the head (so its base follows the round of the avatar) and a soft tip.
+const earFrame = (s) => {
+  const rim = (deg) => [100 + Math.cos((deg * Math.PI) / 180) * 97, 100 + Math.sin((deg * Math.PI) / 180) * 97];
+  const O = rim(s > 0 ? -32 : -148);
+  const I = rim(s > 0 ? -74 : -106);
+  const T = [100 + s * 74, -58];
+  const outerC = [100 + s * 104, -6];
+  const innerC = [100 + s * 34, -26];
+  return { O, I, T, outerC, innerC };
+};
+const qpt = (a, c, b, t) => [0, 1].map((k) => (1 - t) ** 2 * a[k] + 2 * (1 - t) * t * c[k] + t * t * b[k]);
+const earShape = (s) => {
+  const { O, I, T, outerC, innerC } = earFrame(s);
+  const random = rng(s > 0 ? 301 : 302);
+  const list = [];
+  // outer edge: little tufts of fur sticking out
+  for (let i = 0; i <= 22; i++) {
+    const t = i / 22;
+    const [x, y] = qpt(O, outerC, T, t);
+    const out = i % 2 && i < 21 ? 1.4 + random() * 2.2 : 0;
+    list.push([x + s * out * 0.8, y - out * 0.6]);
+  }
+  // inner edge, with a few tufts near the tip
+  for (let i = 1; i <= 16; i++) {
+    const t = i / 16;
+    const [x, y] = qpt(T, innerC, I, t);
+    const out = i % 2 && i < 8 ? 1 + random() * 1.6 : 0;
+    list.push([x - s * out * 0.7, y - out * 0.7]);
+  }
+  // back along the rim of the head
+  return `${pathOf(list, false)}A97 97 0 0 ${s > 0 ? 1 : 0} ${n(O[0])} ${n(O[1])}Z`;
 };
 art['deco-ears-mask'] = () => deco(`<path d="${earShape(-1)}" fill="#fff"/><path d="${earShape(1)}" fill="#fff"/>`);
 art['deco-ears'] = () => {
-  const random = rng(103);
   const ear = (s) => {
-    const cx = 100 + s * 62;
-    let g = `<path d="${earShape(s)}" fill="url(#earShade)"/>`;
-    g += `<path d="M${n(cx - s * 30)} 24C${n(cx - s * 26)} 0 ${n(cx - s * 8)} -26 ${n(cx + s * 8)} -36C${n(cx + s * 16)} -20 ${n(cx + s * 20)} 4 ${n(cx + s * 18)} 20C${n(cx + s * 2)} 12 ${n(cx - s * 18)} 14 ${n(cx - s * 30)} 24Z" fill="url(#inner)"/>`;
-    let fur = '';
-    for (let i = 0; i < 16; i++) {
-      const t = random();
-      const x = cx - s * 26 + s * t * 40;
-      const y = 22 - t * 20 - random() * 10;
-      fur += `M${n(x)} ${n(y)}q${n(s * (2 + random() * 3))} ${n(-6 - random() * 6)} ${n(s * (-1 + random() * 4))} ${n(-12 - random() * 8)}`;
+    const random = rng(s > 0 ? 311 : 312);
+    const { O, I, T, outerC, innerC } = earFrame(s);
+    const shape = earShape(s);
+    const side = s > 0 ? 'R' : 'L';
+    let g = `<path d="${shape}" fill="url(#earShade${side})"/>`;
+    // Fine fur on the back of the ear: short strokes leaning to the tip.
+    let light = '';
+    let dark = '';
+    for (let i = 0; i < 90; i++) {
+      let a = random();
+      let b = random();
+      if (a + b > 1) { a = 1 - a; b = 1 - b; }
+      const x = O[0] + (I[0] - O[0]) * a + (T[0] - O[0]) * b;
+      const y = O[1] + (I[1] - O[1]) * a + (T[1] - O[1]) * b;
+      const len = 4 + random() * 4;
+      const dx = T[0] - x;
+      const dy = T[1] - y;
+      const k = len / (Math.hypot(dx, dy) || 1);
+      const d = `M${n(x)} ${n(y)}l${n(dx * k + (random() - 0.5) * 1.5)} ${n(dy * k)}`;
+      if (i % 3) light += d; else dark += d;
     }
-    g += `<path d="${fur}" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".75"/>`;
-    g += `<path d="${earShape(s)}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="2"/>`;
-    g += `<path d="M${n(cx + s * 10)} -54l${n(s * 3)} -8M${n(cx + s * 6)} -50l${n(-s * 1)} -9M${n(cx + s * 13)} -50l${n(s * 6)} -5" stroke="url(#tuft)" stroke-width="2" stroke-linecap="round"/>`;
+    g += `<path d="${light}" stroke="#fff" stroke-opacity=".2" stroke-width=".8" stroke-linecap="round"/>`;
+    g += `<path d="${dark}" stroke="#000" stroke-opacity=".2" stroke-width=".8" stroke-linecap="round"/>`;
+    // Inner ear: a soft pink hollow, set in from the edges, with a deeper fold along it.
+    const toward = (p, k) => [lerp(p[0], (O[0] + I[0] + T[0]) / 3, k), lerp(p[1], (O[1] + I[1] + T[1]) / 3 + 6, k)];
+    const iO = toward(O, 0.32);
+    const iI = toward(I, 0.3);
+    const iT = toward(T, 0.24);
+    const iOC = toward(outerC, 0.36);
+    const iIC = toward(innerC, 0.3);
+    const inner = `M${n(iO[0])} ${n(iO[1])}Q${n(iOC[0])} ${n(iOC[1])} ${n(iT[0])} ${n(iT[1])}Q${n(iIC[0])} ${n(iIC[1])} ${n(iI[0])} ${n(iI[1])}Q${n((iO[0] + iI[0]) / 2)} ${n((iO[1] + iI[1]) / 2 + 10)} ${n(iO[0])} ${n(iO[1])}Z`;
+    g += `<path d="${inner}" fill="url(#inner)" filter="url(#earSoft)"/>`;
+    const fold = qpt(iI, iIC, iT, 0.15);
+    const mid = [(iO[0] + iI[0]) / 2, (iO[1] + iI[1]) / 2 + 4];
+    g += `<path d="M${n(mid[0])} ${n(mid[1])}Q${n(lerp(mid[0], iT[0], 0.4) - s * 5)} ${n(lerp(mid[1], iT[1], 0.5))} ${n(lerp(iT[0], mid[0], 0.18))} ${n(lerp(iT[1], mid[1], 0.18))}" fill="none" stroke="#b8336c" stroke-opacity=".5" stroke-width="5" stroke-linecap="round" filter="url(#earSoft)"/>`;
+    g += `<path d="M${n(fold[0])} ${n(fold[1])}Q${n(lerp(fold[0], mid[0], 0.5) + s * 2)} ${n(lerp(fold[1], mid[1], 0.5))} ${n(lerp(iI[0], mid[0], 0.3))} ${n(lerp(iI[1], mid[1], 0.3))}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round" filter="url(#earSoft)"/>`;
+    // Long white tufts curling up out of the ear.
+    let tufts = '';
+    for (let i = 0; i < 11; i++) {
+      const t = 0.12 + (i / 10) * 0.76;
+      const bx = lerp(iO[0], iI[0], t) + (random() - 0.5) * 3;
+      const by = lerp(iO[1], iI[1], t) + 4 - random() * 4;
+      const len = 22 + random() * 18;
+      const dx = iT[0] - bx;
+      const dy = iT[1] - by;
+      const k = len / Math.hypot(dx, dy);
+      const lean = (t - 0.5) * 10 * s;
+      tufts += `<path d="M${n(bx)} ${n(by)}C${n(bx + dx * k * 0.3)} ${n(by + dy * k * 0.4)} ${n(bx + dx * k * 0.7 + lean)} ${n(by + dy * k * 0.7)} ${n(bx + dx * k + lean * 1.6)} ${n(by + dy * k)}" fill="none" stroke="url(#tuft)" stroke-width="${n(1.2 + random() * 1.4)}" stroke-linecap="round"/>`;
+    }
+    g += `<g filter="url(#tuftGlow)">${tufts}</g>`;
+    // Outline, a rim of light along the outer edge and a soft shadow on the head under the ear.
+    g += `<path d="${shape}" fill="none" stroke="#000" stroke-opacity=".32" stroke-width="1.3"/>`;
+    const r0 = qpt(O, outerC, T, 0.1);
+    const r1 = qpt(O, outerC, T, 0.85);
+    const rc = qpt(O, outerC, T, 0.5);
+    g += `<path d="M${n(r0[0] - s * 2)} ${n(r0[1])}Q${n(rc[0] + s * 4 - s * 4)} ${n(rc[1] - 2)} ${n(r1[0] - s * 2)} ${n(r1[1] + 1)}" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" stroke-linecap="round" filter="url(#earSoft)"/>`;
     return g;
   };
-  const left = ear(-1);
-  const right = ear(1);
-  // They twitch from CSS, both layers together, so the colour under them stays in place.
-  let body = left + right;
-  const defs = linear('earShade', [[0, '#fff', 0.35], [0.5, '#fff', 0.05], [1, '#000', 0.35]])
-    + linear('inner', [[0, '#ffd6e4'], [0.6, '#ff9ec0'], [1, '#e86a9a']])
-    + linear('tuft', [[0, '#fff'], [1, '#fff', 0.3]]);
+  // Shadow the ears cast on the head; kept out of the twitch so it stays put.
+  const body = ear(-1) + ear(1);
+  const defs = linear('earShadeL', [[0, '#fff', 0.4], [0.5, '#fff', 0.05], [1, '#000', 0.38]], [1, 0, 0.3, 1])
+    + linear('earShadeR', [[0, '#fff', 0.4], [0.5, '#fff', 0.05], [1, '#000', 0.38]], [0, 0, 0.7, 1])
+    + linear('inner', [[0, '#ffe4ee'], [0.5, '#ffa9c8'], [1, '#e56f9c']])
+    + linear('tuft', [[0, '#fff', 0.95], [1, '#fff', 0.2]], [0, 1, 0, 0])
+    + blur('earSoft', 0.9) + glow('tuftGlow', 0.6);
   return deco(body, defs);
 };
 
@@ -904,6 +857,129 @@ art['deco-lightning'] = () => {
   return deco(body, defs);
 };
 
+
+/* Motion over the painted themes. The pictures themselves are painted by scripts/looks-paint/*.py into
+   src/looks/<id>.webp; these transparent layers sit on top of them (same 600x160 frame, cropped the same way)
+   and carry what moves: glitter, birds, petals, embers, twinkles. */
+
+const fx = (body, defs = '') => svg(body, { defs });
+
+// Sunset: glitter flashing in the sun's path on the water, and a few birds crossing the sky.
+art['sunset-fx'] = () => {
+  const random = rng(201);
+  let body = '';
+  for (let i = 0; i < 46; i++) {
+    const y = 105 + Math.pow(random(), 1.4) * 54;
+    const spread = 7 + (y - 103) * 0.55;
+    const x = 270 + gauss(random) * spread;
+    const w = 1 + random() * 2.6 * (1 + (y - 103) / 40);
+    const dur = 0.8 + random() * 1.6;
+    body += `<ellipse cx="${n(x)}" cy="${n(y)}" rx="${n(w)}" ry=".55" fill="#fff4cf" opacity="0">${blink(dur, '0;1;0;0', -random() * dur)}</ellipse>`;
+  }
+  const bird = '<path d="M-4 0Q-2 -2.4 0 0Q2 -2.4 4 0" fill="none" stroke="#1b0d24" stroke-width="1.1" stroke-linecap="round"><animateTransform attributeName="transform" type="scale" values="1 1;1 .2;1 1" dur=".7s" repeatCount="indefinite"/></path>';
+  [[0, 32, 0], [9, 38, 0.3], [-7, 40, 0.5]].forEach(([dx, y, delay]) => {
+    body += `<g transform="translate(0 ${y})"><g>${bird}<animateTransform attributeName="transform" type="translate" values="${-30 + dx} 0;${640 + dx} -14" dur="38s" begin="${-12 + delay}s" repeatCount="indefinite"/></g></g>`;
+  });
+  return fx(body);
+};
+
+// Galaxy: a dozen stars that pulse and a shooting star now and then.
+art['galaxy-fx'] = () => {
+  const random = rng(202);
+  let body = '';
+  for (let i = 0; i < 14; i++) {
+    let x, y;
+    do { x = random() * 600; y = random() * 160; } while (Math.hypot((x - 370) / 2.2, y - 75) < 70);
+    const r = 2 + random() * 2.5;
+    const dur = 2 + random() * 3;
+    body += at(x, y, `<path d="${star4(r, 0.18)}" fill="#eef3ff" opacity=".5">${blink(dur, '.2;1;.2', -random() * dur)}</path>`);
+  }
+  body += '<g opacity="0"><line x1="0" y1="0" x2="-46" y2="-14" stroke="url(#trail)" stroke-width="1.4" stroke-linecap="round"/><circle r="1.3" fill="#fff"/>'
+    + '<animateTransform attributeName="transform" type="translate" values="120 18;260 60" dur="9s" keyTimes="0;1" calcMode="spline" keySplines=".2 .6 .4 1" repeatCount="indefinite"/>'
+    + '<animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.03;.09;1" dur="9s" repeatCount="indefinite"/></g>';
+  const defs = '<linearGradient id="trail" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient>';
+  return fx(body, defs);
+};
+
+// Sakura: petals drifting down and across, turning as they fall.
+art['sakura-fx'] = () => {
+  const random = rng(203);
+  const petal = 'M0 0C2 -3.4 6 -2.6 5.6 .8C5.2 3.6 1.8 4 0 2.8C-.6 2 -.6 .8 0 0Z';
+  const colours = ['#ffd5e4', '#f7aac8', '#ffeef4'];
+  let body = '';
+  for (let i = 0; i < 24; i++) {
+    const x0 = -40 + random() * 600;
+    const dur = 9 + random() * 9;
+    const sway = 10 + random() * 20;
+    const s = 0.8 + random() * 0.9;
+    const path = `M${n(x0)} -10C${n(x0 + 40 + sway)} 40 ${n(x0 + 20 - sway)} 100 ${n(x0 + 90)} 172`;
+    body += `<g><g transform="scale(${n(s)})"><path d="${petal}" fill="${colours[i % 3]}" opacity=".9">${spin(2 + random() * 3, 0, 360 * (random() < 0.5 ? 1 : -1))}</path></g>`
+      + `<animateMotion path="${path}" dur="${n(dur)}s" begin="${n(-random() * dur)}s" repeatCount="indefinite"/></g>`;
+  }
+  return fx(body);
+};
+
+// Forge: the fire breathes, embers rise from it, and every so often the hammer's blow throws a fan of sparks.
+art['forge-fx'] = () => {
+  const random = rng(204);
+  let body = `<ellipse cx="150" cy="112" rx="90" ry="62" fill="url(#fireGlow)" opacity=".35"><animate attributeName="opacity" values=".25;.45;.3;.5;.28;.4;.25" dur="2.3s" repeatCount="indefinite"/></ellipse>`;
+  body += `<ellipse cx="384" cy="96" rx="40" ry="20" fill="url(#barGlow)" opacity=".3"><animate attributeName="opacity" values=".2;.9;.3;.2" keyTimes="0;.06;.3;1" dur="2.4s" repeatCount="indefinite"/></ellipse>`;
+  for (let i = 0; i < 16; i++) {
+    const x = 150 + gauss(random) * 40;
+    const dur = 3 + random() * 3;
+    const drift = gauss(random) * 30;
+    body += `<circle cx="${n(x)}" cy="118" r="${n(0.5 + random() * 0.8)}" fill="#ffc46a" opacity="0">`
+      + `<animateTransform attributeName="transform" type="translate" values="0 0;${n(drift)} -130" dur="${n(dur)}s" begin="${n(-random() * dur)}s" repeatCount="indefinite"/>`
+      + `${blink(dur, '0;1;.8;0', -random() * dur)}</circle>`;
+  }
+  // The burst: short streaks that fly out of the bar and fall, all at once, every 2.4 seconds.
+  for (let i = 0; i < 18; i++) {
+    const side = random() < 0.6 ? 1 : -1;
+    const a = -Math.PI / 2 + side * (0.2 + random() * 1.2);
+    const v = 40 + random() * 90;
+    const dx = Math.cos(a) * v;
+    const dy = Math.sin(a) * v;
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+    body += `<g opacity="0"><line x1="0" y1="0" x2="${n(Math.cos(a) * 5)}" y2="${n(Math.sin(a) * 5)}" stroke="#ffe7a0" stroke-width=".9" stroke-linecap="round"/>`
+      + `<animateTransform attributeName="transform" type="translate" values="384 92;${n(384 + dx * 0.6)} ${n(92 + dy * 0.6)};${n(384 + dx)} ${n(92 + dy * 0.6 + 26)}" keyTimes="0;.18;.4" dur="2.4s" repeatCount="indefinite" calcMode="linear" fill="freeze"/>`
+      + '<animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.02;.4;1" dur="2.4s" repeatCount="indefinite"/></g>';
+    void ang;
+  }
+  const defs = radial('fireGlow', [[0, '#ff9a3a', 0.9], [1, '#ff6a10', 0]]) + radial('barGlow', [[0, '#ffd27a', 1], [1, '#ff8a2a', 0]]);
+  return fx(body, defs);
+};
+
+// 8-bit: coins glint, the waterfall runs and the pool ripples. Everything snaps to the 2-unit pixel grid.
+art['pixel-fx'] = () => {
+  let body = '<g shape-rendering="crispEdges">';
+  const glint = (x, y, begin) => `<g opacity="0"><rect x="${x}" y="${y - 2}" width="2" height="6" fill="#fff"/><rect x="${x - 2}" y="${y}" width="6" height="2" fill="#fff"/><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.05;.1;1" dur="2.4s" begin="${begin}s" repeatCount="indefinite" calcMode="discrete"/></g>`;
+  [[130, 82, 0], [142, 82, 0.2], [154, 82, 0.4], [382, 78, 1.2], [394, 78, 1.4], [406, 78, 1.6]].forEach(([x, y, b]) => { body += glint(x, y, b); });
+  // Falling water: bright dashes moving down the fall.
+  for (let k = 0; k < 6; k++) {
+    const x = 314 + k * 3 + (k % 2) * 2;
+    body += `<rect x="${x}" y="76" width="2" height="6" fill="#e6f8ff"><animate attributeName="y" values="76;134" dur="${n(0.9 + k * 0.13)}s" begin="${n(-k * 0.17)}s" repeatCount="indefinite"/></rect>`;
+  }
+  // Ripples on the pool.
+  for (let k = 0; k < 3; k++) {
+    body += `<rect x="${304 + k * 14}" y="146" width="6" height="2" fill="#bfeaff"><animate attributeName="x" values="${304 + k * 14};${310 + k * 14};${304 + k * 14}" dur="1.2s" begin="${-k * 0.4}s" repeatCount="indefinite" calcMode="discrete"/></rect>`;
+  }
+  body += '</g>';
+  return fx(body);
+};
+
+// Relief: a trail that draws itself up to the summit, a pin that pings there, a compass and a scale bar.
+art['topo-fx'] = () => {
+  const trail = 'M18 152C70 134 104 146 150 124S236 116 270 98S330 80 361 58';
+  let body = `<path d="${trail}" fill="none" stroke="#ffd36b" stroke-width="1.4" stroke-dasharray="4 3" stroke-linecap="round" opacity=".9"><animate attributeName="stroke-dashoffset" values="14;0" dur="1.2s" repeatCount="indefinite"/></path>`;
+  body += '<circle cx="361" cy="57" r="3" fill="none" stroke="#ffd36b" stroke-width="1.2" opacity="0"><animate attributeName="r" values="3;14" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur="2s" repeatCount="indefinite"/></circle>';
+  body += '<g transform="translate(361 57)"><path d="M0 0C-5 -6 -6 -9 -6 -12A6 6 0 0 1 6 -12C6 -9 5 -6 0 0Z" fill="#ff5a4a" stroke="#2a0a08" stroke-width=".8"/><circle cy="-12" r="2.2" fill="#fff"/></g>';
+  body += '<g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="700" fill="#e9f5dc"><text x="370" y="50" font-size="8" paint-order="stroke" stroke="#06231a" stroke-width="2.4">2417</text>'
+    + '<text x="530" y="136" font-size="6" text-anchor="middle" paint-order="stroke" stroke="#06231a" stroke-width="2">0</text><text x="570" y="136" font-size="6" text-anchor="middle" paint-order="stroke" stroke="#06231a" stroke-width="2">1 km</text></g>';
+  body += '<g stroke="#e9f5dc" stroke-width="1"><path d="M530 142H570M530 139V145M550 141V143M570 139V145" fill="none"/><rect x="530" y="141" width="20" height="2" fill="#e9f5dc"/></g>';
+  body += '<g transform="translate(565 28)" opacity=".9"><circle r="13" fill="#06231a" fill-opacity=".5" stroke="#e9f5dc" stroke-width=".8"/><path d="M0 -10L3 0L0 10L-3 0Z" fill="#e9f5dc"/><path d="M0 -10L3 0H-3Z" fill="#ff5a4a"/><text y="-15" font-size="6" text-anchor="middle" fill="#e9f5dc" font-family="ui-monospace, monospace" font-weight="700">N</text></g>';
+  return fx(body);
+};
+
 /* Write */
 
 const only = process.argv.slice(2);
@@ -913,6 +989,6 @@ for (const [name, draw] of Object.entries(art)) {
   const text = draw();
   await writeFile(path.join(out, `${name}.svg`), text);
   // The same picture without its motion, for people who ask their system for less motion.
-  if (/<animate/.test(text)) await writeFile(path.join(out, `${name}-still.svg`), text.replace(/<animate(Transform|Motion)?\b[^>]*\/>/g, '').replaceAll(' data-still="', ' transform="'));
+  if (/<animate/.test(text) && (!name.endsWith('-fx') || name === 'topo-fx')) await writeFile(path.join(out, `${name}-still.svg`), text.replace(/<animate(Transform|Motion)?\b[^>]*\/>/g, '').replaceAll(' data-still="', ' transform="'));
   console.log(`${name}.svg ${(text.length / 1024).toFixed(1)} KB`);
 }
