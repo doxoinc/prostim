@@ -1,0 +1,13 @@
+{
+  "name": "dotop-promo",
+  "private": true,
+  "type": "module",
+  "description": "dotop promo film to a ready Russian voiceover: 3D scenes (three.js) and UI motion in one HTML stage, rendered frame by frame in headless Chrome and encoded with ffmpeg",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0",
+    "three": "^0.180.0"
+  }
+}

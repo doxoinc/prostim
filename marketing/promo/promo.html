@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- The dotop promo, one stage for both formats: ?format=wide (1920×1080) or ?format=tall (1080×1920).
+     window.renderAt(t) puts every layer where it is at the time t (render.mjs steps it frame by frame);
+     ?t=12.4 shows one moment, ?play plays it in real time with the voice. Scenes and words: timeline.js. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>dotop — промо</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&display=block" rel="stylesheet">
+<script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
+<style>
+  :root { --brand-a: #ff3a6b; --brand-b: #ffa63a; --brand: linear-gradient(90deg, #ff3a6b, #ff6a4a 45%, #ffa63a); --violet: #a68bff; --violet-soft: #c9b6ff; --gold: #ffc94a; --pearl: #f2f1ee; --ink: #060607; --mono: "JetBrains Mono", ui-monospace, monospace; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; overflow: hidden; }
+  #stage { position: relative; overflow: hidden; background: var(--ink); font-family: Inter, system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11"; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .layer { position: absolute; inset: 0; pointer-events: none; }
+  .abs { position: absolute; }
+  .center { position: absolute; left: 50%; top: 50%; }
+  svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: inline-block; vertical-align: middle; }
+
+  /* Kinetic type */
+  .kt { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 850; letter-spacing: -0.045em; line-height: 0.95; will-change: transform, opacity; }
+  .kt .wd { display: inline-block; will-change: transform, opacity, filter; }
+  .kt-sm { font-weight: 650; letter-spacing: -0.02em; }
+  .grad { background: var(--brand); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grad-v { background: linear-gradient(90deg, #8f73ff, #c9b6ff 55%, #f0e8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grad-g { background: linear-gradient(90deg, #ffb43a, #ffe08a 60%, #fff3c8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Chips that follow 3D points */
+  .chip { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 16px; border-radius: 999px; background: rgba(20, 21, 24, .72); border: 1.5px solid rgba(255, 255, 255, .12); backdrop-filter: blur(14px); font-size: 26px; font-weight: 650; color: rgba(255, 255, 255, .86); white-space: nowrap; }
+  .chip svg.i { font-size: 28px; }
+  .label3d { position: absolute; left: 0; top: 0; font-size: 40px; font-weight: 800; letter-spacing: -0.03em; white-space: nowrap; }
+
+  /* Film finish */
+  #grain { position: absolute; inset: -50%; width: 200%; height: 200%; opacity: .085; mix-blend-mode: overlay; background-repeat: repeat; pointer-events: none; }
+  #vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(0, 0, 0, .55) 100%); }
+  #flash { position: absolute; inset: 0; pointer-events: none; background: #fff; opacity: 0; mix-blend-mode: screen; }
+  #fade { position: absolute; inset: 0; pointer-events: none; background: #000; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div id="ui" class="layer"></div>
+  <div id="type" class="layer"></div>
+  <div id="fx" class="layer"><div id="grain"></div><div id="vignette"></div><div id="flash"></div><div id="fade"></div></div>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
