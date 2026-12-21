@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash, createHmac } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -144,6 +144,8 @@ test('Creem takes $1 and up: the first month of Plus ($0.99) is refused in plain
 test('Telegram Stars: the invoice in stars, the check before paying, Plus after successful_payment', async () => {
   const buyer = await person('paystars');
   const { payment } = (await buyer('POST', '/api/plus', { method: 'stars' })).body;
+  const snapshot = async () => JSON.parse(await readFile(path.join(dataDir, 'db.json'), 'utf8'));
+  assert.equal((await snapshot()).payments[payment.id].status, 'pending');
   assert.equal(payment.method, 'stars');
   assert.equal(payment.amount, 0.99);
   assert.equal(payment.stars, 76);
@@ -159,10 +161,18 @@ test('Telegram Stars: the invoice in stars, the check before paying, Plus after 
   assert.equal(seen.telegram.at(-1).body.ok, false, 'a wrong sum is turned down before the money moves');
   await hook('/api/payments/telegram', { pre_checkout_query: { id: 'q2', currency: 'XTR', total_amount: 76, invoice_payload: payment.id } }, secret);
   assert.deepEqual([seen.telegram.at(-1).method, seen.telegram.at(-1).body.ok], ['answerPreCheckoutQuery', true]);
-  await hook('/api/payments/telegram', { message: { successful_payment: { currency: 'XTR', total_amount: 76, invoice_payload: payment.id, telegram_payment_charge_id: 'ch-1' } } }, secret);
+  const paid = { message: { successful_payment: { currency: 'XTR', total_amount: 76, invoice_payload: payment.id, telegram_payment_charge_id: 'ch-1' } } };
+  const responses = await Promise.all([hook('/api/payments/telegram', paid, secret), hook('/api/payments/telegram', paid, secret)]);
+  for (const response of responses) assert.equal(response.status, 200);
+  const stored = await snapshot();
+  const saved = stored.payments[payment.id];
+  assert.equal(saved.status, 'succeeded');
+  const until = stored.users[saved.userId].plus.until;
+  assert.equal((await hook('/api/payments/telegram', paid, secret)).status, 200);
   const after = (await buyer('GET', `/api/payments/${payment.id}`)).body.payment;
   assert.equal(after.status, 'succeeded');
   const boot = (await buyer('GET', '/api/bootstrap')).body;
+  assert.equal(boot.account.plusUntil, until);
   assert.ok(boot.account.plusUntil > Date.now());
   assert.equal(boot.cloud.plusPaid, true, 'real money: the cloud of paid Plus');
 });

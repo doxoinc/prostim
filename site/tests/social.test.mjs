@@ -803,3 +803,34 @@ test('reader notes: written anonymously, rated by people independent of the writ
   assert.equal((await raters[0]('DELETE', `${url}/${note.id}`)).status, 403);
   assert.deepEqual((await writer('DELETE', `${url}/${note.id}`)).body.project.notes, []);
 });
+
+test('a manual release asks only selected reviewers to retest, once per version and without extra rewards', async () => {
+  const owner = await person('rcowner');
+  const player = await person('rcplayer');
+  const other = await person('rcother');
+  const post = await project(owner, 'Повторная проверка');
+  const path = `/api/projects/${post.id}`;
+  const bug = (await player('POST', path + '/comments', { text: 'Прыжок не работает' })).body.comment;
+  const idea = (await other('POST', path + '/comments', { text: 'Добавьте игру вдвоём' })).body.comment;
+  const publish = async title => (await owner('POST', path + '/updates', { title, feedbackIds: [bug] })).body.project;
+  const report = project => project.comments.find(item => item.id === bug);
+  const check = (client, updateId, state) => client('POST', path + '/comments/' + bug + '/retest', { updateId, state });
+  const first = await publish('Прыжок');
+  const version = report(first).resolved;
+  assert.ok(version);
+  assert.equal(first.comments.find(item => item.id === idea).resolved, '');
+  assert.equal((await check(other, version, 'verified')).status, 403);
+  assert.equal((await check(owner, version, 'verified')).status, 403);
+  assert.equal((await check(player, version, 'invalid')).status, 400);
+  assert.equal((await check(player, version, 'repeated')).status, 200);
+  assert.equal((await check(player, version, 'repeated')).status, 200);
+  assert.equal((await check(player, version, 'verified')).status, 409);
+  assert.equal((await owner('GET', '/api/notifications')).body.items.filter(item => item.type === 'retest').length, 1);
+  const next = report(await publish('Прыжок с клавиатуры'));
+  assert.notEqual(next.resolved, version);
+  assert.equal(next.retest, undefined);
+  assert.equal((await check(player, version, 'verified')).status, 409);
+  const done = await check(player, next.resolved, 'verified');
+  assert.equal(report(done.body.project).retest, 'verified');
+  assert.equal((await player('GET', '/api/bootstrap')).body.account.sparks, 0);
+});

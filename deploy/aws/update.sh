@@ -14,6 +14,11 @@ target=$(git -c safe.directory=/opt/prostim ls-remote --quiet origin refs/heads/
 deployed=$(cat "$state/deployed" 2>/dev/null || true)
 [ "$target" = "$deployed" ] && exit 0
 [ "$target" = "$(cat "$state/failed" 2>/dev/null || true)" ] && exit 0
+# Enable after the first successful Actions run and the installation of check-ci.mjs.
+if [ -f "$state/require-ci" ] && ! as_app node deploy/check-ci.mjs "$target"; then
+  echo "update: waiting for successful CI on ${target:0:7}" >&2
+  exit 0
+fi
 echo "update: deploying ${target:0:7} (was ${deployed:0:7})"
 as_app git fetch --quiet origin main
 as_app git checkout --quiet --force "$target"

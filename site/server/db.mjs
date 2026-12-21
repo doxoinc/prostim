@@ -38,6 +38,28 @@ export async function openDatabase({ directory, url }) {
   return url ? openPostgres(url) : openFile(directory);
 }
 
+// Background saves may retry, but an explicit flush must reject on failure.
+// Recover the queue (not the caller's promise) so a failed write never poisons later ones.
+function snapshotWriter(data, delay, write) {
+  let timer = null;
+  let writing = Promise.resolve();
+  function schedule(ms) {
+    if (!timer) timer = setTimeout(flush, ms).unref();
+  }
+  function flush() {
+    clearTimeout(timer);
+    timer = null;
+    const snapshot = JSON.stringify(data);
+    const pending = writing.then(() => write(snapshot));
+    writing = pending.catch(error => {
+      console.error('db write failed:', error.message);
+      schedule(5000);
+    });
+    return pending;
+  }
+  return { save: () => schedule(delay), flush };
+}
+
 async function openFile(directory) {
   const file = path.join(directory, 'db.json');
   const uploadsDir = path.join(directory, 'uploads');
@@ -64,24 +86,15 @@ async function openFile(directory) {
     }
     data = { ...empty(), ...parsed };
   }
-  let timer = null;
-  let writing = Promise.resolve();
-  function flush() {
-    clearTimeout(timer);
-    timer = null;
-    const snapshot = JSON.stringify(data);
-    writing = writing.then(async () => {
-      const temporary = `${file}.${process.pid}.tmp`;
-      await writeFile(temporary, snapshot);
-      await rename(temporary, file);
-    }).catch(error => console.error('db write failed:', error.message));
-    return writing;
-  }
+  const writer = snapshotWriter(data, 250, async snapshot => {
+    const temporary = `${file}.${process.pid}.tmp`;
+    await writeFile(temporary, snapshot, { flush: true });
+    await rename(temporary, file);
+  });
   return {
     kind: 'file',
     data,
-    save() { if (!timer) timer = setTimeout(flush, 250); },
-    flush,
+    ...writer,
     async putUpload(name, bytes) { await writeFile(path.join(uploadsDir, name), bytes); },
     // A video uploaded in parts sits in a file next to the uploads: it is moved in, never read into memory.
     async adoptUpload(name, file) { await rename(file, path.join(uploadsDir, path.basename(name))); },
@@ -142,20 +155,7 @@ async function openPostgres(url) {
   await pool.query('alter table prostim_file_parts alter column data set storage external').catch(() => {});
   const result = await pool.query('select data from prostim_state where id = 1');
   const data = { ...empty(), ...(result.rows[0]?.data || {}) };
-  let timer = null;
-  let writing = Promise.resolve();
-  function flush() {
-    clearTimeout(timer);
-    timer = null;
-    const snapshot = JSON.stringify(data);
-    writing = writing.then(() => pool.query('insert into prostim_state (id, data, updated_at) values (1, $1, now()) on conflict (id) do update set data = excluded.data, updated_at = now()', [snapshot]))
-      .catch(error => {
-        console.error('db write failed:', error.message);
-        // Try again a little later: the state is written whole, so the next save catches up on everything.
-        if (!timer) timer = setTimeout(flush, 5000);
-      });
-    return writing;
-  }
+  const writer = snapshotWriter(data, 800, snapshot => pool.query('insert into prostim_state (id, data, updated_at) values (1, $1, now()) on conflict (id) do update set data = excluded.data, updated_at = now()', [snapshot]));
   const typeOf = name => uploadTypes[name.split('.').pop()] || 'application/octet-stream';
   // Uploads written before the parts table: one row each. Big ones are read in slices too.
   async function legacyRange(name, start, length) {
@@ -187,8 +187,7 @@ async function openPostgres(url) {
   return {
     kind: 'postgres',
     data,
-    save() { if (!timer) timer = setTimeout(flush, 800); },
-    flush,
+    ...writer,
     async putUpload(name, bytes) {
       const client = await pool.connect();
       try {

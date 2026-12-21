@@ -11,7 +11,7 @@ import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordSta
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
-import { applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
+import { steamEstimate, applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
@@ -243,9 +243,10 @@ function applyBootstrap(data) {
   seedAgentRuns(0);
 }
 
-async function loadBootstrap() {
+const plainFeed = () => route().section === 'feed' && !route().page;
+async function loadBootstrap(first = false) {
   const asked = workspacesAsked;
-  const data = await apiCall('GET', '/api/bootstrap');
+  const data = await apiCall('GET', first && plainFeed() ? '/api/bootstrap?view=feed' : '/api/bootstrap');
   applyBootstrap({ ...data, workspacesStale: workspacesAsked !== asked });
   watchPlusEnd();
 }
@@ -793,8 +794,38 @@ function unreadCount() {
 
 /* Rendering */
 
+// Search, profiles and topic lists still use the full catalogue. Never silently
+// search a partial page. An obsolete request must not overwrite a new login.
+let catalogueRequest = null;
+function loadCatalogue() {
+  if (catalogueRequest) return;
+  const start = remote;
+  const asked = workspacesAsked;
+  // Keep the feed mounted while the catalogue loads. A quick Back should restore it.
+  if (!renderedView) main.innerHTML = routeSkeleton(route());
+  catalogueRequest = apiCall('GET', '/api/bootstrap').then(data => {
+    if (start !== remote) return;
+    applyBootstrap({ ...data, workspacesStale: workspacesAsked !== asked });
+    watchPlusEnd();
+    connectEvents();
+  }).catch(() => {
+    if (start === remote && !plainFeed()) {
+      main.innerHTML = offlineHtml();
+      netWake = () => { netWake = null; render(); };
+    }
+  }).finally(() => {
+    catalogueRequest = null;
+    if (start !== remote || plainFeed()) render();
+  });
+}
+
 function render(force = true) {
   const current = route();
+  if (online && remote?.feedCursor !== undefined && !plainFeed() &&
+      !(current.section === 'project' && projectById(current.page))) {
+    loadCatalogue();
+    return;
+  }
   // Leaving a chat ends changing a message in it.
   if (chatEdit && !(current.section === 'inbox' && current.page === chatEdit.threadId)) chatEdit = null;
   const landing = !renderedView;
@@ -1147,31 +1178,6 @@ function animateRoute(before, after) {
   target.addEventListener('animationend', () => target.classList.remove(name), { once: true });
 }
 
-// Big numbers count up the first time they scroll into view.
-function countUp(root = main) {
-  if (typeof IntersectionObserver !== 'function') return;
-  const numbers = root.querySelectorAll?.('[data-count]:not([data-counted])') || [];
-  const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      observer.unobserve(entry.target);
-      const element = entry.target;
-      // Hold the final width so nothing around the number jumps while it counts.
-      element.style.minWidth = `${element.offsetWidth}px`;
-      const end = Number(element.dataset.count) || 0;
-      const suffix = element.textContent.replace(/[\d\s]/g, '');
-      const start = performance.now();
-      const step = now => {
-        const t = Math.min(1, (now - start) / 1100);
-        element.textContent = `${Math.round(end * (1 - (1 - t) ** 3))}${suffix}`;
-        if (t < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    }
-  }, { threshold: 0.4 });
-  numbers.forEach(element => { element.dataset.counted = '1'; observer.observe(element); });
-}
-
 function afterRender(view, changedPage, current) {
   endView();
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
@@ -1182,7 +1188,6 @@ function afterRender(view, changedPage, current) {
   adObserver?.disconnect();
   adObserver = null;
   if (view === 'ai') afterAiRender(current, changedPage);
-  if (view === 'steam') countUp();
   if (view === 'u' && current.extra === 'reviews') loadReviews(current.page);
   if (view === 'me' && current.page === 'reviews' && me) loadReviews(me.handle);
   if (view === 'u' && current.extra === 'contrib') loadContrib(current.page);
@@ -1415,6 +1420,7 @@ function pictureHtml(item, title, mode) {
 
 // The full picture has arrived: it fades in, the shimmer stops.
 function markFullImage(image) {
+  if (image.matches?.('.scene.photo img:not(.low)')) image.parentElement?.classList?.remove('image-unavailable');
   if (!image?.classList?.contains?.('full')) return;
   image.classList.add('ready');
   image.parentElement?.classList?.add('loaded');
@@ -1479,7 +1485,7 @@ function scene(project, slide = 0, mode = 'feed') {
     return `<div class="scene feature ${type}"><div class="feature-inner"><span class="feature-icon">${icon(categoryIcons[project.category] || 'sparkle')}</span>${(project.tags || []).slice(0, 4).map(tag => `<span class="feature-chip">${escapeHtml(tag)}</span>`).join('')}</div></div>`;
   }
   if (type === 'forest' || type === 'coast') {
-    return `<div class="scene photo ${type} ${kind === 'alt' ? 'alt' : ''}"><img src="${photos[type]}" alt="${type === 'forest' ? 'Лес в тумане' : 'Горное побережье'}" ${project.id === 'forest-light' ? '' : 'loading="lazy"'} referrerpolicy="no-referrer" draggable="false"></div>`;
+    return `<div class="scene photo image-unavailable ${type} ${kind === 'alt' ? 'alt' : ''}"><img src="${photos[type]}" alt="${type === 'forest' ? 'Лес в тумане' : 'Горное побережье'}" ${project.id === 'forest-light' ? '' : 'loading="lazy"'} referrerpolicy="no-referrer" draggable="false"></div>`;
   }
   if (type === 'analytics') {
     const bars = [18, 28, 22, 45, 32, 50, 41, 61, 55, 76, 68, 89, 73, 98];
@@ -1779,6 +1785,51 @@ function openAdInfo(id) {
 
 // The feed never ends: after the new posts a card says so, and then round after round of what is there,
 // with what was just seen pushed back. Ads keep their rhythm across rounds.
+// Both layouts share one request. Only extend the order still on screen.
+async function loadGuestPage(order) {
+  if (order.loading) return;
+  const start = remote;
+  const cursor = start.feedCursor;
+  order.loading = true;
+  try {
+    const page = await apiCall('GET', `/api/bootstrap?view=feed&after=${encodeURIComponent(cursor)}`);
+    order.loading = false;
+    if (remote !== start || order !== feedOrder || start.feedCursor !== cursor) return;
+    if (page.me || page.feedCursor === undefined) {
+      feedOrder = null;
+      applyBootstrap(page);
+      watchPlusEnd();
+      connectEvents();
+      render();
+      return;
+    }
+    const seen = new Set(start.projects.map(project => project.id));
+    const fresh = page.projects.filter(project => !seen.has(project.id));
+    start.projects.push(...fresh);
+    for (const person of page.users) {
+      if (!start.userMap.has(person.handle)) start.users.push(person);
+      start.userMap.set(person.handle, person);
+    }
+    start.ads.push(...page.ads);
+    start.feedCursor = page.feedCursor;
+    const ranked = rankFeed(fresh.filter(visibleInFeed), { ...rankOptions(feedSeed), mode: feedMode });
+    const before = order.entries.length;
+    const added = placeAds(ranked.map(feedEntry), feedAds(), order.adState, houseAds());
+    order.entries.push(...added);
+    const grid = document.querySelector('#feed-grid');
+    const feed = document.querySelector('#feed');
+    if (grid) {
+      appendGridEntries(grid, before, added);
+      fillGrid(grid);
+    } else if (feed) {
+      extendFeedNear(feed.querySelector('.feed-item.in-view') || feed.lastElementChild);
+    }
+  } catch (error) {
+    order.loading = false;
+    if (start === remote && order === feedOrder) toast(error.message);
+  }
+}
+
 function extendFeedNear(item) {
   const feed = document.querySelector('#feed');
   const items = feed?.querySelectorAll?.('.feed-item');
@@ -1799,6 +1850,10 @@ function extendFeedNear(item) {
 // The next round of the feed, added to its order; the feed and the grid both draw from it.
 function growFeedOrder() {
   if (!feedOrder || feedOrder.done) return [];
+  if (remote?.feedCursor) {
+    loadGuestPage(feedOrder);
+    return [];
+  }
   const { list } = feedPool();
   let added;
   if (!list.length) {
@@ -1909,7 +1964,7 @@ function gridTilesHtml(entries, counts = new Map()) {
 // many photos.
 const TILE_FRESH_MS = 2 * 864e5;
 function tileBadgeHtml(project, now = Date.now()) {
-  if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}Тест +${playtestReward(project.playtest)}</i>`;
+  if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}Тест до ${playtestReward(project.playtest)}</i>`;
   const created = Number(project.createdAt) || 0;
   if (created && now - created < TILE_FRESH_MS) return '<i class="tile-badge new">Новое</i>';
   const updated = Number(project.lastUpdateAt) || 0;
@@ -2063,6 +2118,7 @@ function fillGrid(grid) {
     const tiles = grid.querySelectorAll?.('.grid-tile').length || 0;
     if (tiles >= enough && grid.scrollHeight >= grid.clientHeight * 2.5) break;
     growGrid(grid);
+    if (feedOrder.loading) break;
   }
 }
 
@@ -2070,8 +2126,12 @@ function growGrid(grid) {
   const inner = grid.querySelector?.('.grid-inner');
   if (!inner || !feedOrder || feedOrder.done) return;
   const before = feedOrder.entries.length;
-  const added = growFeedOrder();
-  if (!added.length) return;
+  appendGridEntries(grid, before, growFeedOrder());
+}
+
+function appendGridEntries(grid, before, added) {
+  const inner = grid.querySelector?.('.grid-inner');
+  if (!inner || !added.length) return;
   const counts = new Map();
   feedOrder.entries.slice(0, before).forEach(entry => { if (entry.id && !entry.ad) counts.set(entry.id, (counts.get(entry.id) || 0) + 1); });
   inner.insertAdjacentHTML?.('beforeend', gridTilesHtml(added, counts));
@@ -3432,10 +3492,17 @@ function authorsList() {
   return [...new Map(demoProjects.map(project => [project.handle, project])).values()];
 }
 
+function playableGamesHtml(all) {
+  const games = all.filter(project => project.category === 'games' && project.demo && !project.demoBlocked && visibleInFeed(project));
+  if (!games.length) return '';
+  return `<section class="play-now"><h2 class="row-title">Играть в браузере</h2><div>${games.slice(0, 12).map(game =>
+    `<button class="btn btn-ghost" data-action="play-demo" data-id="${escapeHtml(game.id)}">${icon('gamepad')}<span>${ownText(game.title)}</span></button>`).join('')}</div></section>`;
+}
+
 function renderSearch() {
   const all = projects();
   const tiles = Object.entries(categoryNames).map(([id, label]) => `<a class="cat-tile cat-${id}" href="#/feed/${id}">${icon(categoryIcons[id])}<span>${label}<small>${all.filter(project => project.category === id).length}</small></span></a>`).join('');
-  return `<div class="page"><h1 class="sr-only">Обзор</h1><label class="search-box">${icon('search')}<input type="search" name="search" placeholder="Игры, приложения, авторы" aria-label="Поиск" value="${escapeHtml(search)}" autocomplete="off"></label><div class="cat-tiles">${tiles}</div>${playtestsRowHtml()}<h2 class="row-title">Авторы</h2><div class="creators" id="search-authors">${creatorsHtml()}</div><h2 class="row-title">Проекты</h2><div id="search-results">${searchResults()}</div></div>`;
+  return `<div class="page"><h1 class="sr-only">Обзор</h1><label class="search-box">${icon('search')}<input type="search" name="search" placeholder="Игры, приложения, авторы" aria-label="Поиск" value="${escapeHtml(search)}" autocomplete="off"></label><div class="cat-tiles">${tiles}</div>${playableGamesHtml(all)}${playtestsRowHtml()}<h2 class="row-title">Авторы</h2><div class="creators" id="search-authors">${creatorsHtml()}</div><h2 class="row-title">Проекты</h2><div id="search-results">${searchResults()}</div></div>`;
 }
 
 function playtestsRowHtml() {
@@ -4947,14 +5014,21 @@ function openEditProfile() {
 
 /* Steam */
 
-// Steam keeps 30% and pays the rest for the game; the publisher's 2% comes out of that payout first.
 function calcValues() {
-  const copies = calculator.copies;
-  const gross = calculator.price * copies;
-  const steam = gross * 0.3;
-  const payout = gross - steam;
-  const publisher = payout * PUBLISHER_FEE;
-  return { copies, gross, steam, payout, publisher, author: payout - publisher };
+  const { copies, price } = calculator;
+  return { copies, ...steamEstimate(price * copies, PUBLISHER_FEE) };
+}
+
+const calcMoney = value => `$${value.toLocaleString(uiLocale(), { maximumFractionDigits: 2 })}`;
+const calcRows = [
+  ['steam', 'Комиссия Steam'],
+  ['payout', 'Выплата Steam'],
+  ['publisher', `Издатель · ${Math.round(PUBLISHER_FEE * 100)}% от выплаты`],
+  ['author-net', 'Автор до налогов и комиссий банка']
+];
+
+function calcBreakdown(values) {
+  return calcRows.map(([key, label]) => `<div><dt>${label}</dt><dd data-calc="${key}">${calcMoney(key === 'author-net' ? values.author : values[key])}</dd></div>`).join('');
 }
 
 const feePercent = `${Math.round(PUBLISHER_FEE * 100)}%`;
@@ -4976,13 +5050,13 @@ function copiesField(copies) {
 
 function calculatorHtml() {
   const values = calcValues();
-  const publisherShare = 70 * PUBLISHER_FEE;
-  return `<section class="block calc"><h2 class="block-title">Сколько получит автор</h2><div class="calc-result"><strong data-calc="author">${money(values.author)}</strong><small>из <span data-calc="gross">${money(values.gross)}</span> продаж</small></div><div class="split-bar" aria-hidden="true"><i class="seg-steam" style="flex-grow:30"></i><i class="seg-pub" style="flex-grow:${publisherShare}"></i><i class="seg-author" style="flex-grow:${70 - publisherShare}"></i></div><div class="split-legend"><span><i class="dot seg-steam"></i>Steam 30%</span><span><i class="dot seg-pub"></i>Издатель ${feePercent} · <b data-calc="publisher">${money(values.publisher)}</b></span><span><i class="dot seg-author"></i>Автор 98%</span></div>${slider('price', 'Цена', `$${calculator.price}`, 1, 60, 1, calculator.price)}${slider('copies', 'Продажи', '', 0, copySteps.length - 1, 1, copiesStep(values.copies), copiesField(values.copies))}<p class="fine">${feePercent} берутся с выплаты Steam первыми. Банковские комиссии, конвертация и налоги — после, с твоей части.</p></section>`;
+  return `<section class="block calc"><h2 class="block-title">Сколько получит автор</h2><div class="calc-result"><strong data-calc="author">${calcMoney(values.author)}</strong><small>из <span data-calc="gross">${calcMoney(values.gross)}</span> продаж</small></div><dl class="calc-breakdown">${calcBreakdown(values)}</dl>${slider('price', 'Цена', `$${calculator.price}`, 1, 60, 1, calculator.price)}${slider('copies', 'Продажи', '', 0, copySteps.length - 1, 1, copiesStep(values.copies), copiesField(values.copies))}<p class="fine">Пример для одной игры. С первых $10 млн продаж Steam удерживает 30%, со следующих $40 млн — 25%, с суммы выше $50 млн — 20%. Расчёт не учитывает возвраты, налоги и расходы банка.</p></section>`;
 }
 
 function updateCalculator() {
   const values = calcValues();
-  const text = { author: money(values.author), gross: money(values.gross), publisher: money(values.publisher), 'price-out': `$${calculator.price}` };
+  const text = { author: calcMoney(values.author), 'author-net': calcMoney(values.author), gross: calcMoney(values.gross),
+    steam: calcMoney(values.steam), payout: calcMoney(values.payout), publisher: calcMoney(values.publisher), 'price-out': `$${calculator.price}` };
   for (const [key, value] of Object.entries(text)) {
     const element = document.querySelector(`[data-calc="${key}"]`);
     if (element) element.textContent = value;
@@ -5323,7 +5397,7 @@ let netWake = null;
 async function loadFirst() {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await loadBootstrap();
+      await loadBootstrap(true);
       return true;
     } catch (error) {
       if (error.status && error.status < 500) return false;
@@ -5353,7 +5427,7 @@ function setNetDown(down) {
 function moneySplitHtml() {
   const ours = Math.round(PUBLISHER_FEE * 100);
   const yours = 100 - ours;
-  return `<section class="money-split"><div class="split-glow">${liquidHtml('small')}</div><p class="split-kicker">${icon('coins')} С каждой выплаты Steam за игру</p><div class="split-nums"><div class="split-num yours"><b class="chrome-text" data-count="${yours}">${yours}%</b><span>получаешь <em>ты</em></span></div><div class="split-num ours"><b class="iri-text">${ours}%</b><span>берём <em>мы</em></span></div></div><div class="split-bar" aria-hidden="true"><i style="--w:${yours}%"></i><i style="--w:${ours}%"></i></div><ul class="split-facts"><li><b>$0</b>за заявку</li><li><b>1</b>прозрачный договор</li><li><b>${ours}%</b>и больше ничего</li></ul>${wavesSvg('split-waves')}</section>`;
+  return `<section class="money-split"><div class="split-glow">${liquidHtml('small')}</div><p class="split-kicker">${icon('coins')} С каждой выплаты Steam за игру</p><div class="split-nums"><div class="split-num yours"><b class="chrome-text">${yours}%</b><span>получаешь <em>ты</em></span></div><div class="split-num ours"><b class="iri-text">${ours}%</b><span>берём <em>мы</em></span></div></div><div class="split-bar" aria-hidden="true"><i style="--w:${yours}%"></i><i style="--w:${ours}%"></i></div><ul class="split-facts"><li><b>$0</b>за заявку</li><li><b>1</b>прозрачный договор</li><li><b>${ours}%</b>и больше ничего</li></ul>${wavesSvg('split-waves')}</section>`;
 }
 
 function gamesHtml() {
@@ -10124,7 +10198,7 @@ document.addEventListener('click', async event => {
   else if (action === 'playtest-edit') openPlaytestEditor(id);
   else if (action === 'playtest-run') runPlaytestPrompt(id);
   else if (action === 'playtests') openPlaytestsList();
-  else if (action === 'playtest-close') { if (askConfirm('Закрыть набор тестеров? Отчёты останутся в «Отзывах», доступ к папке у тестеров пропадёт.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
+  else if (action === 'playtest-close') { if (askConfirm('Сначала прими нужные отчёты. Закрыть набор и вернуть остаток резерва? Отчёты сохранятся, доступ к папке прекратится.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
   else if (action === 'playtest-leave') { closeLayer(); playtestCall(id, 'playtest/leave', {}, 'Ты больше не тестер этого проекта'); }
   else if (action === 'playtest-invite') {
     const project = projectById(target.dataset.project);
@@ -10171,6 +10245,7 @@ document.addEventListener('click', async event => {
     hubCall(id, 'steam', { checklist });
   }
   else if (action === 'hub-steam-texts') hubSteamTexts(id, target);
+  else if (action === 'retest') commentAction('POST', target.dataset.project, id, 'retest', { updateId: target.dataset.update, state: target.dataset.state });
   else if (action === 'comment-accept') commentAction('POST', target.dataset.project, id, 'accept');
   else if (action === 'comment-task') openCommentTask(target.dataset.project, id);
   else if (action === 'task-to-update') taskToUpdate(id, target.dataset.project, target);
@@ -11037,6 +11112,8 @@ document.addEventListener('submit', async event => {
   } else if (form.id === 'update-form') {
     if (!value('title')) { formError(form, 'Напиши, что нового'); return; }
     if (postDraft?.blocks.some(block => block.uploading) || updateCapsule?.uploading) { formError(form, 'Подожди, картинки ещё загружаются'); return; }
+    const feedbackIds = new FormData(form).getAll('feedback-id');
+    if (feedbackIds.length > 40) { formError(form, 'Выбери до 40 отзывов'); return; }
     const capsuleOn = Boolean(form.querySelector('[name="capsule-on"]')?.checked);
     if (capsuleOn && !updateCapsule?.url) { formError(form, 'Выбери картинку для капсулы или выключи её'); return; }
     if (submit) submit.disabled = true;
@@ -11051,7 +11128,7 @@ document.addEventListener('submit', async event => {
         if (payload.kind === 'major') navigateToUpdate(project.id, updateId); else openProject(project.id);
         toast('Обновление сохранено');
       } else {
-        const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/updates`, { ...payload, taskId: form.dataset.task || '' });
+        const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/updates`, { ...payload, feedbackIds, taskId: form.dataset.task || '' });
         postDraft = null;
         replaceProject(project);
         openProject(project.id);
@@ -12042,18 +12119,21 @@ window.addEventListener('hashchange', event => {
 document.addEventListener('error', event => {
   const image = event.target;
   if (!image.matches?.('.scene.photo img')) return;
+  if (image.classList.contains('low')) {
+    image.hidden = true;
+    return;
+  }
+  image.parentElement.classList.add('image-unavailable');
   if (!image.dataset.retried && globalThis.navigator?.onLine !== false) {
     image.dataset.retried = '1';
     setTimeout(() => retryImage(image), 1500);
     return;
   }
-  image.parentElement.classList.add('image-unavailable');
 }, true);
 
 function retryImage(image) {
   const src = image?.getAttribute?.('src');
   if (!src || !image.isConnected) return;
-  image.parentElement?.classList?.remove('image-unavailable');
   image.removeAttribute('src');
   image.setAttribute('src', src);
 }
@@ -12213,7 +12293,7 @@ function hubSteamHtml(project) {
 
 function projectHubHtml(project) {
   if (!online || !me || !isMine(project.handle)) return '';
-  const fresh = playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked).length;
+  const fresh = playerFeedback(project).filter(comment => comment.retest === 'repeated' || (!comment.resolved && !comment.tasked)).length;
   const newReports = testReports(project).filter(comment => comment.test?.current && !comment.accepted && !comment.tasked && !comment.resolved).length;
   const game = project.category === 'games';
   const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ...(game ? [['steam', 'gamepad', 'Steam']] : [])];
@@ -12268,7 +12348,7 @@ function projectHelpers(project) {
 }
 
 function openFeedbackOf(project, kind) {
-  const open = playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked);
+  const open = playerFeedback(project).filter(comment => comment.retest === 'repeated' || (!comment.resolved && !comment.tasked));
   // By the AI's tags: what a developer can act on (no noise, no bare praise), important first, up to 40.
   if (kind.startsWith('ai:')) return aiShown(open, kind).filter(comment => comment.ai && !comment.ai.noise && comment.ai.tags.some(tag => workTags.includes(tag))).sort(byPriority).slice(0, 40);
   return open.filter(comment => comment.kind === kind);
@@ -12411,7 +12491,7 @@ function hubFeedbackHtml(project) {
   const pid = escapeHtml(project.id);
   const all = playerFeedback(project);
   if (!all.length) return `<p class="hub-hint">${project.demo ? 'Отзывов пока нет. Игроки оценят демо прямо из ленты — звёзды, отметки и пара слов появятся здесь.' : 'Отзывов пока нет. Добавь веб-демо — в него сыграют прямо с телефона и оставят отзыв. Собрать его может ИИ во вкладке «Код и ИИ».'}</p>`;
-  const pool = feedbackOpenOnly ? all.filter(comment => !comment.resolved) : all;
+  const pool = feedbackOpenOnly ? all.filter(comment => !comment.resolved || comment.retest === 'repeated') : all;
   const count = key => pool.filter(comment => comment.kind === key).length;
   const aiMode = all.some(comment => comment.ai);
   if (aiMode && !feedbackFilter.startsWith('ai:')) feedbackFilter = 'ai:all';
@@ -12441,7 +12521,7 @@ function hubFeedbackHtml(project) {
   const filters = aiMode ? aiFilters : `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
   const rows = shown.length ? shown.map(comment => {
     const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? 'Без текста' : '');
-    const flag = comment.resolved ? `<span class="comment-flag ok">${icon('check')}Учтено</span>` : comment.tasked ? `<span class="comment-flag ai">${icon('sparkle')}У ИИ</span>` : comment.accepted ? `<span class="comment-flag ok">${icon('check')}Помог</span>` : '';
+    const flag = comment.resolved ? `<span class="comment-flag ${comment.retest === 'verified' ? 'ok' : ''}">${retestLabel(comment)}</span>` : comment.tasked ? `<span class="comment-flag ai">${icon('sparkle')}У ИИ</span>` : comment.accepted ? `<span class="comment-flag ok">${icon('check')}Помог</span>` : '';
     const marks = aiMode ? (comment.ai ? '' : '<span class="ai-tag fresh">Не разобран</span>') : kindLabels[comment.kind] ? `<span class="kind-chip ${comment.label ? '' : 'auto'} ${escapeHtml(comment.kind)}">${kindLabels[comment.kind]}</span>` : '';
     return `<button class="fb-row ${comment.ai?.noise ? 'noise' : ''}" data-action="comment-menu" data-id="${escapeHtml(comment.id)}" data-project="${pid}"><span class="fb-main"><span class="fb-top"><b>${escapeHtml(comment.name)}</b>${comment.review ? starsHtml(comment.review.stars, 'small') : ''}${marks}${flag}<small>${escapeHtml(timeAgo(comment.createdAt) || '')}</small></span>${comment.ai && !comment.ai.noise ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>${comment.ai.summary && !sameWords(comment.ai.summary, comment.text) ? `<span class="fb-gist">${escapeHtml(comment.ai.summary)}</span>` : ''}` : comment.ai ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>` : ''}<span class="fb-text">${escapeHtml(text)}</span>${comment.review?.tags?.length ? `<span class="fb-marks">${comment.review.tags.map(tag => escapeHtml(reviewTagNames[tag] || tag)).join(' · ')}</span>` : ''}</span>${icon('more')}</button>`;
   }).join('') : '<p class="hub-hint">Здесь пусто — попробуй другой фильтр.</p>';
@@ -12545,17 +12625,17 @@ function playtestCardHtml(project) {
   const pid = escapeHtml(project.id);
   const left = Math.max(0, test.slots - test.taken);
   const state = test.reported ? 'отчёт отправлен' : test.joined ? 'ты тестер' : left ? 'нужны тестеры' : 'места закончились';
-  const button = test.joined
+  const button = test.locked ? '' : test.joined
     ? `<button class="btn btn-grad btn-block" data-action="playtest-open" data-id="${pid}">${icon(test.reported ? 'refresh' : 'check')} ${test.reported ? 'Изменить отчёт' : 'Открыть задание и отчитаться'}</button>`
     : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} Стать тестером</button>` : '';
   const steps = test.steps.slice(0, 4).map(step => `<li>${escapeHtml(step)}</li>`).join('') + (test.steps.length > 4 ? `<li class="more">и ещё ${test.steps.length - 4}</li>` : '');
-  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span><em class="pt-reward" title="За отчёт, который выйдет в обновлении">${icon('sparkle')}+${playtestReward(test)}</em></div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${button}<p class="pt-note">Автор получит отчёт по шагам${test.access !== 'none' ? ' и откроет тебе папку проекта в ИИ-мире' : ''}. ${test.bounty ? `Примет — +${test.bounty} искр от автора, выйдет в обновлении — ещё +${sparkRules.fixed.amount} от dotop.` : `Выйдет в обновлении — +${sparkRules.fixed.amount} искр от dotop.`}</p></section>`;
+  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span><em class="pt-reward" title="За отчёт, который выйдет в обновлении">${icon('sparkle')}до ${playtestReward(test)}</em></div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${button}<p class="pt-note">Автор получит отчёт по шагам${test.access !== 'none' ? ' и откроет тебе папку проекта в ИИ-мире' : ''}. ${test.bounty ? `За принятие отчёта — ${test.bounty} искр автора. За выпуск исправления возможен бонус dotop — ${sparkRules.fixed.amount} искр.` : `За выпуск исправления возможен бонус dotop — ${sparkRules.fixed.amount} искр.`}</p></section>`;
 }
 
 function playtestChipHtml(project) {
   const test = project.playtest;
   if (!test?.open || isMine(project.handle) || (test.taken >= test.slots && !test.joined)) return '';
-  return `<button class="test-chip" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('users')}<span>${test.joined ? 'Ты тестер' : 'Ищут тестеров'}</span><b>${icon('sparkle')}+${playtestReward(test)}</b></button>`;
+  return `<button class="test-chip" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('users')}<span>${test.joined ? 'Ты тестер' : 'Ищут тестеров'}</span><b>${icon('sparkle')}до ${playtestReward(test)}</b></button>`;
 }
 
 async function joinPlaytest(projectId, button) {
@@ -12639,7 +12719,7 @@ function openPlaytest(projectId) {
       replaceProject(result.project);
       closeLayer();
       rerenderOpenProject(projectId);
-      toast(`Отчёт у автора. Выйдет в обновлении — получишь ${sparkRules.fixed.amount} искр`);
+      toast(`Отчёт у автора. За выпуск исправления можно получить ${sparkRules.fixed.amount} искр`);
       haptic('success');
     } catch (failure) {
       button.disabled = false;
@@ -12656,13 +12736,23 @@ function openPlaytestEditor(projectId) {
   const draft = current || playtestDraft(project);
   const linked = Boolean(project.workspaceId);
   const access = linked ? draft.access || 'none' : 'none';
-  const balance = sparksBalance();
+  const balance = sparksBalance() + (current?.reserved || 0);
   const maxSlots = playtestSlots[hasPlusNow() ? 'plus' : 'free'];
   const accessRows = linked
     ? `<div class="pt-access" role="radiogroup">${playtestAccess.map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><p class="pt-note">Доступ получают только те, кто взял задание, и он пропадает, когда ты закрываешь набор.</p>`
     : '<p class="pt-note">Свяжи пост с папкой во вкладке «Код и ИИ» — тогда тестерам можно будет открыть папку проекта.</p>';
-  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form"><label class="pt-label">Что проверить<input class="field" name="title" maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Папка проекта в ИИ-мире</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${value > balance && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Сверх обычных ${sparkRules.accepted.amount} искр тестер получит выбранную награду от тебя за каждый принятый отчёт. Она спишется с твоих искр (сейчас ${balance}). Задания с наградой стоят выше в списке.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="1" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
-  dialog.querySelector('.pt-form').addEventListener('submit', async event => {
+  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form"><label class="pt-label">Что проверить<input class="field" name="title" maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Папка проекта в ИИ-мире</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. После первого участника размер награды изменить нельзя. При закрытии остаток вернётся на баланс.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
+  const editor = dialog.querySelector('.pt-form');
+  const budget = editor.querySelector('.pt-budget');
+  const updateBudget = () => {
+    const seats = Math.max(0, Number(editor.elements.slots.value) - (current?.paidSeats || 0));
+    const required = seats * Number(editor.elements.bounty.value);
+    budget.textContent = `В резерв нужно ${required} искр. Доступно ${balance}.`;
+    budget.classList.toggle('short', required > balance);
+  };
+  editor.addEventListener('input', updateBudget);
+  updateBudget();
+  editor.addEventListener('submit', async event => {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
@@ -12671,6 +12761,7 @@ function openPlaytestEditor(projectId) {
     try {
       const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest`, { title: data.get('title'), steps: data.get('steps'), build: data.get('build'), platform: data.get('platform'), version: data.get('version'), notes: data.get('notes'), prompt: data.get('prompt'), access: data.get('access') || 'none', slots: Number(data.get('slots')) || 10, bounty: Number(data.get('bounty')) || 0 });
       replaceProject(result.project);
+      applySparkBalance(result);
       closeLayer();
       hubTab = 'testers';
       rerenderHub(projectId);
@@ -12697,13 +12788,14 @@ function hubTestersHtml(project) {
     return `<button class="helper-row" ${open}>${avatar(person)}<span><b>${escapeHtml(person.name)}</b><small>${person.reportId ? `отчёт ${escapeHtml(timeAgo(person.reportedAt) || '')}${person.accepted ? ' · принят' : ''}` : `взял ${escapeHtml(timeAgo(person.joinedAt) || 'только что')}`}</small></span>${status}</button>`;
   }).join('');
   const access = test.access !== 'none' ? ` · ${test.access === 'run' ? 'тестеры ставят задачи ИИ' : 'тестеры видят папку'}` : '';
-  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="btn btn-ghost btn-sm" data-action="playtest-edit" data-id="${pid}">${icon('pen')} Изменить</button></div><div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял задание. Пост помечен в ленте «Ищут тестеров». Позови тех, кто уже комментирует: удерживай комментарий → «Позвать в тестеры».</p>'}</div>${rows ? `<p class="hub-hint">${icon('more')} Нажми на отчёт: «Помогло» даст тестеру ${sparkRules.accepted.amount} искр, «В задачу ИИ» отправит его агенту.</p>` : ''}<button class="btn btn-ghost btn-block" data-action="playtest-close" data-id="${pid}">${icon('close')} Закрыть набор</button>`;
+  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="btn btn-ghost btn-sm" data-action="playtest-edit" data-id="${pid}">${icon('pen')} Изменить</button></div><div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял задание. Пост помечен в ленте «Ищут тестеров». Позови тех, кто уже комментирует: удерживай комментарий → «Позвать в тестеры».</p>'}</div>${rows ? `<p class="hub-hint">${icon('more')} «Помогло» принимает отчёт и выплачивает твою награду, если она назначена. Бонус dotop возможен после выхода исправления.</p>` : ''}<button class="btn btn-ghost btn-block" data-action="playtest-close" data-id="${pid}">${icon('close')} Закрыть набор</button>`;
 }
 
 async function playtestCall(projectId, path, body, done) {
   try {
     const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/${path}`, body);
     if (result.project) replaceProject(result.project);
+    applySparkBalance(result);
     rerenderHub(projectId);
     rerenderOpenProject(projectId);
     if (done) toast(typeof done === 'function' ? done(result) : done);
@@ -12739,7 +12831,7 @@ function openPlaytestsList() {
   // Tasks you took first, then the ones with Plus authors, then the biggest reward, then the freshest.
   const list = projects().filter(project => project.playtest?.open && !isMine(project.handle) && visibleInFeed(project))
     .sort((a, b) => Number(b.playtest.joined) - Number(a.playtest.joined) || Number(b.playtest.boosted) - Number(a.playtest.boosted) || playtestReward(b.playtest) - playtestReward(a.playtest) || (b.playtest.updatedAt || 0) - (a.playtest.updatedAt || 0));
-  const rows = list.map(project => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(project.playtest.joined ? 'check' : 'users')}</span><span><b>${escapeHtml(project.playtest.title)}</b><small>«${ownText(project.title)}» · ${playtestFactsHtml(project.playtest)}</small></span><em class="pt-reward">${icon('sparkle')}+${playtestReward(project.playtest)}</em></button>`).join('');
+  const rows = list.map(project => `<button class="set-row" data-action="open-project" data-id="${escapeHtml(project.id)}"><span class="row-mark">${icon(project.playtest.joined ? 'check' : 'users')}</span><span><b>${escapeHtml(project.playtest.title)}</b><small>«${ownText(project.title)}» · ${playtestFactsHtml(project.playtest)}</small></span><em class="pt-reward">${icon('sparkle')}до ${playtestReward(project.playtest)}</em></button>`).join('');
   showDialog(`<div class="sheet-body"><h2 id="modal-title">Тест-задания</h2><p class="hub-hint">Авторы просят проверить игры и приложения по шагам. Отчёт, по которому выйдет обновление, приносит ${sparkRules.fixed.amount} искр, а принятый — ещё и награду автора, если он её назначил.</p>${rows ? `<div class="hub-list">${rows}</div>` : emptyState('users', 'Сейчас открытых заданий нет', '', 'Загляни позже или подпишись на авторов — новые задания придут в уведомлениях')}</div>`, { kind: 'playtests' });
 }
 
@@ -13179,6 +13271,12 @@ function steamBadgeHtml(project) {
 
 /* Sparks and Plus across the three parts */
 
+function applySparkBalance(result) {
+  if (!remote?.account || !Number.isFinite(result.sparks)) return;
+  remote.account.sparks = result.sparks;
+  remote.account.reserved = result.reserved || 0;
+}
+
 function sparksBalance() {
   return online && me ? Number(remote?.account?.sparks) || 0 : 0;
 }
@@ -13229,7 +13327,7 @@ function openSparks() {
   const log = sparkLogHtml();
   const cheapest = Math.min(sparkPrices.boostDay, ...sparkItems.map(item => item.price));
   const shopHint = balance >= cheapest ? 'Хватает на покупку — загляни' : `Самое доступное — от ${cheapest} искр`;
-  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p><p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
+  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p>${remote?.account?.reserved ? `<p class="hub-hint">В резерве для тестеров ещё ${remote.account.reserved} искр.</p>` : ''}<p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
 }
 
 /* The spark shop: Plus for a week, a day of promotion and looks that stay for good */
@@ -13331,7 +13429,7 @@ async function plusForSparks(button) {
    for the author first. Each part opens the same place as in the project block on the post page. */
 
 function deskProject(project) {
-  const fresh = playerFeedback(project).filter(comment => !comment.resolved && !comment.tasked).length;
+  const fresh = playerFeedback(project).filter(comment => comment.retest === 'repeated' || (!comment.resolved && !comment.tasked)).length;
   const reports = testReports(project).filter(comment => comment.test?.current && !comment.accepted && !comment.tasked && !comment.resolved).length;
   const linked = linkedWorkspaceFor(project);
   const task = linked?.lastTask;
@@ -15542,6 +15640,15 @@ async function toggleWatch(id, button) {
 
 // The author's update: its kind, version and title, and the body in the same blocks as the page of the post —
 // headings, text, pictures, lists, quotes, buttons — in the post's colours, so it reads like the AI's.
+function releaseFeedbackHtml(project, taskId) {
+  const options = playerFeedback(project).filter(c => !c.resolved || c.retest === 'repeated');
+  if (!options.length) return '';
+  const linked = c => Boolean(taskId && taskId === c.taskId);
+  const rows = options.sort((a, b) => Number(linked(b)) - Number(linked(a))).map(c =>
+    `<label><input type="checkbox" name="feedback-id" value="${escapeHtml(c.id)}" ${linked(c) ? 'checked' : ''}><span><b>${escapeHtml(c.name)}</b> ${escapeHtml((c.text || c.test?.title || 'Отзыв').slice(0, 110))}</span></label>`).join('');
+  return `<details class="release-feedback"><summary>Что исправлено по отзывам?</summary><p class="fine">Отметь до 40 отзывов. Попросим их авторов проверить новую версию.</p>${rows}</details>`;
+}
+
 function openUpdateForm(id, draft = null) {
   const project = projectById(id);
   if (!project) return;
@@ -15555,7 +15662,7 @@ function openUpdateForm(id, draft = null) {
   const kinds = Object.entries(updateKinds).map(([key, item]) => `<label class="kind-pick" style="--kind:${item.color}"><input type="radio" name="kind" value="${key}" ${key === kind ? 'checked' : ''}><span>${icon(item.icon)}${item.label}</span></label>`).join('');
   updateCapsule = { url: uploadUrl(draft?.capsule) ? draft.capsule : '', uploading: false };
   const capsuleField = `<div class="capsule-field"><label class="toggle-row capsule-toggle"><input type="checkbox" name="capsule-on" ${updateCapsule.url ? 'checked' : ''}><span>${icon('image')}<b>Капсула</b><small>Своя картинка над обновлением, ${CAPSULE_WIDTH}×${CAPSULE_HEIGHT} — как в Steam</small></span><i class="toggle" aria-hidden="true"></i></label><div class="capsule-pick" ${updateCapsule.url ? '' : 'hidden'}>${capsuleBoxHtml()}<input type="file" class="capsule-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div></div>`;
-  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${ownText(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление открывается своей страницей — как в Steam.</p>${capsuleField}<div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
+  showDialog(`<div class="sheet-body update-editor"><h2 id="modal-title">${edit ? 'Правка обновления' : 'Обновление'} «${ownText(project.title)}»</h2>${draft?.taskId && !edit ? `<p class="hub-hint">${icon('sparkle')} Черновик из задачи ИИ: проверь и поправь перед публикацией.</p>` : ''}<form id="update-form" class="form" data-id="${escapeHtml(id)}" data-update-id="${edit ? escapeHtml(draft.id) : ''}" data-task="${escapeHtml(edit ? '' : draft?.taskId || '')}"><div class="kind-picks" role="radiogroup" aria-label="Вид обновления">${kinds}</div><p class="fine kind-hint">Крупное обновление открывается своей страницей — как в Steam.</p>${capsuleField}${edit ? '' : releaseFeedbackHtml(project, draft?.taskId)}<div class="update-fields"><input class="field" name="version" maxlength="24" placeholder="Версия" aria-label="Версия" value="${escapeHtml(draft?.version || '')}"><input class="field" name="title" maxlength="100" placeholder="Что нового — коротко" aria-label="Что нового" required value="${escapeHtml(draft?.title || '')}"></div><div class="pe-host"></div><p class="form-error" role="alert"></p><button class="btn btn-primary btn-block" type="submit">${icon(edit ? 'check' : 'send')} ${edit ? 'Сохранить' : 'Опубликовать обновление'}</button><p class="fine">${edit ? 'Изменения увидят все, кто откроет пост.' : `Уведомление получат все, кто следит за проектом${project.watchers ? ` — сейчас их ${project.watchers}` : ''}.`} Можно попросить и ИИ в чате проекта: он соберёт обновление с картинками сам.</p></form></div>`, { kind: 'update', id });
   renderPageEditor();
   const field = modal.querySelector('.capsule-field');
   field.querySelector('[name="capsule-on"]').addEventListener('change', event => {
@@ -16290,6 +16397,19 @@ async function importLink(button) {
 
 /* Comments: replies, likes, pins, voice and a summary of the thread */
 
+function retestLabel(comment) {
+  return comment.retest === 'verified' ? 'Проверено' : comment.retest === 'repeated' ? 'Повторяется' : 'Выпущено';
+}
+
+function retestHtml(project, comment) {
+  if (!online || !comment.mine || !comment.resolved || comment.retest || comment.byAuthor) return '';
+  const update = project.updates?.find(item => item.id === comment.resolved);
+  if (!update) return '';
+  const data = `data-action="retest" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}" data-update="${escapeHtml(update.id)}"`;
+  const play = project.demo && !project.demoBlocked ? `<button class="text-link" data-action="play-demo" data-id="${escapeHtml(project.id)}">Открыть демо</button>` : '';
+  return `<div class="retest"><strong>Проверь исправление</strong><span>${escapeHtml(update.version || update.title)}</span>${play}<button class="btn btn-ghost btn-sm" ${data} data-state="verified">Исправлено</button><button class="btn btn-ghost btn-sm" ${data} data-state="repeated">Повторяется</button></div>`;
+}
+
 function commentHtml(project, comment, reply = false) {
   const ownProject = isMine(project.handle);
   const person = comment.handle ? userByHandle(comment.handle) : null;
@@ -16306,8 +16426,8 @@ function commentHtml(project, comment, reply = false) {
     ? commentTagHtml(comment.label)
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
-    ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? '<small>учтено в обновлении</small>' : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${helped}${actions}</div>${like}</div>`;
+    ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? `<small>${retestLabel(comment)}</small>` : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.
@@ -16790,12 +16910,12 @@ async function likeComment(projectId, id, button) {
   }
 }
 
-async function commentAction(method, projectId, id, path) {
+async function commentAction(method, projectId, id, path, body) {
   try {
-    const result = await apiCall(method, `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(id)}${path ? `/${path}` : ''}`);
+    const result = await apiCall(method, `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(id)}${path ? `/${path}` : ''}`, body);
     replaceProject(result.project);
-    if (result.bounty === 'paid') { toast('Тестер получил искры и твою награду'); reloadAll({ rerender: false }); }
-    else if (result.bounty === 'short') toast('Отчёт принят, но на твою награду не хватило искр');
+    applySparkBalance(result);
+    if (result.bounty === 'paid') { toast('Тестер получил твою награду'); reloadAll({ rerender: false }); }
     refresh();
     rerenderComments(projectId);
     rerenderHub(projectId);

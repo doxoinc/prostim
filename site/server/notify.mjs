@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -72,6 +72,8 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'views': return `«${title}» набрал ${bigNumber(item.snippet)} просмотров — посмотри статистику поста`;
     case 'followers': return `У тебя уже ${bigNumber(item.snippet)} подписчиков — посмотри статистику аккаунта`;
     case 'steam': return item.snippet ? `«${title}»: ${item.snippet}` : `«${title}» в Steam`;
+    case 'retest': return `${who} проверяет исправление в «${title}»${quote}`;
+    case 'check-fix': return `Проверь исправление по своему отзыву в «${title}»${quote}`;
     case 'fixed': return `«${title}»: твой отзыв вышел в обновлении — +50 искр${quote}`;
     case 'review': return more ? `${who} и ещё ${more} оценили демо «${title}»` : `${who} оценивает демо «${title}»${quote}`;
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;

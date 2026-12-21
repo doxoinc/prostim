@@ -80,3 +80,17 @@ export const orderOpen = order => ['new', 'quoted', 'paid', 'working'].includes(
 export function taskFromRequest(application, request) {
   return `Издатель просит доработать «${application.title}» перед выпуском в Steam: ${request.text}\n\nСделай это в проекте. Если нужно решение автора или материалы, которых нет в папке (картинки, тексты, ссылки), — перечисли их. В конце коротко опиши, что изменилось.`;
 }
+
+// Illustrative progressive tiers for one game's gross USD sales. Round only the
+// publisher's share to cents, then give the author the remaining payout.
+export function steamEstimate(gross, fee) {
+  const first = Math.min(gross, 10_000_000);
+  const second = Math.max(0, Math.min(gross, 50_000_000) - first);
+  const steamCents = first * 30 + second * 25 + (gross - first - second) * 20;
+  const payoutCents = gross * 100 - steamCents;
+  const publisherCents = Math.round(payoutCents * fee);
+  return {
+    gross, steam: steamCents / 100, payout: payoutCents / 100,
+    publisher: publisherCents / 100, author: (payoutCents - publisherCents) / 100
+  };
+}

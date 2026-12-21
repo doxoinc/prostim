@@ -38,3 +38,17 @@ for (const [name, content] of [['broken JSON', '{"users": {"a": '], ['an empty f
     assert.equal(await readFile(file, 'utf8'), content, 'the file is untouched');
   });
 }
+
+test('explicit writes report a failure and later snapshots still persist', async t => {
+  const dir = await tempDir(t);
+  const db = await openDatabase({ directory: dir });
+  const file = path.join(dir, 'db.json');
+  const { mkdir, rmdir } = await import('node:fs/promises');
+  await mkdir(file);
+  db.data.users.one = { sparks: 25 };
+  await assert.rejects(db.flush());
+  await rmdir(file);
+  db.data.users.one.sparks = 15;
+  await db.flush();
+  assert.equal((await openDatabase({ directory: dir })).data.users.one.sparks, 15);
+});

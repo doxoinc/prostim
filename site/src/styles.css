@@ -380,6 +380,13 @@ body[data-view="page"] main { padding-top: var(--top-h); }
 .split-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; }
 .split-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .split-legend b { color: var(--text); }
+.calc-breakdown { margin: 0; }
+.calc-breakdown div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.calc-breakdown dt { color: var(--muted); font-size: 14px; }
+.calc-breakdown dd { margin: 0 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pt-budget { display: block; }
+.pt-budget.short { color: var(--danger, #d7494f); font-weight: 600; }
+.scene.photo.upload img.low[hidden] { display: none; }
 .dot { width: 9px; height: 9px; border-radius: 50%; }
 .slider { display: grid; gap: 6px; margin-top: 18px; }
 .slider > span { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
@@ -1257,10 +1264,10 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   .dock-item > :is(.i, .lvl, .dock-avatar) { flex: none; transition: transform .35s var(--ease); }
   .dock-item .i { font-size: 24px; }
   .dock-item.active:not(.dock-publish) > :is(.i, .lvl, .dock-avatar) { transform: scale(1.14); }
-  /* Five equal slots: the «+» box is 50 px, and its side margins make up the rest of a fifth of the bar (a margin in
-     % counts from the bar's width), so the gaps between all five are the same. */
-  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 50px; height: 34px; min-height: 34px; margin: 0 calc(10% - 25px); border-radius: 11px; }
-  .dock-publish .label, .dock-publish.active .label { display: none; }
+  /* Keep five equal slots. Name the one action whose meaning changes with the service. */
+  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 58px; height: 44px; min-height: 44px; margin: 0 calc(10% - 29px); border-radius: 12px; }
+  .dock-publish .i { font-size: 19px; }
+  .dock-publish .label, .dock-publish.active .label { display: block; position: static; width: auto; height: auto; clip-path: none; font-size: 11px; line-height: 14px; }
   .dock-publish:hover { background: transparent; }
   .badge { top: 9px; left: calc(50% + 4px); }
   #topbar { left: 0; height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) 56px 0; }
@@ -6661,7 +6668,7 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 @media (max-width: 760px) {
   /* The «+» in the bottom bar answers over the bar's whole height, like its neighbours. */
   .dock-publish { position: relative; }
-  .dock-publish::after { content: ''; position: absolute; inset: -12px -10px; }
+  .dock-publish::after { content: ''; position: absolute; inset: -7px 0; }
   /* Under a comment: «Ответить» was a line of text 18 px high; the like had no height of its own. */
   .comment-actions { gap: 4px 6px; }
   .comment-actions button:not(.comment-more) { min-height: 34px; padding: 0 8px; margin-left: -8px; }
@@ -6684,6 +6691,17 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 /* «+ подписаться» in the feed sits on the avatar's corner: its wider ring grows outward, not over the avatar that
    opens the profile. */
 .rail-author .rail-follow::before { inset: -11px -11px -3px -3px; }
+@media (max-width: 760px) {
+  /* The control occupies its own row above the avatar. Only the coloured disc is small. */
+  .rail-author:has(.rail-follow) { padding-top: 44px; }
+  .rail-author .rail-follow { top: 11px; left: 50%; margin-left: -11px; }
+  .rail-author .rail-follow::before { inset: -11px; }
+  .help-q { position: relative; }
+  .help-q:not(.big)::after { content: ""; position: absolute; inset: -9px; }
+}
+@media (max-width: 480px) {
+  .ai-hero .neural { display: none; }
+}
 /* The crop and focus editors: «Готово» in the header on a computer, under the controls on a phone. */
 .crop-foot-done { display: none; }
 @media (max-width: 760px) {
@@ -6697,6 +6715,7 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 .inbox-folders .i { font-size: 19px; }
 /* AI World: the hero's «Подключить» is the only one, and on a phone it is as wide as its words. */
 @media (max-width: 760px) {
+  .ai-hero .neural { top: -57px; right: -32px; width: 176px; opacity: .55; }
   .ai-hero .hero-actions { display: flex; flex-wrap: wrap; }
   .ai-hero .hero-actions .btn { width: auto; padding-inline: 22px; }
 }
@@ -6754,3 +6773,16 @@ details.own-keys[open] .own-keys-add { display: none; }
 .contrib-blank { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
 .contrib-blank .i { flex: none; color: var(--look, #9fcaff); font-size: 18px; }
 .trust-reviews-h { margin: 22px 0 0; font-size: 16px; }
+
+/* Playable games in Explore, release notes and verification by the original player. */
+.play-now > div { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+.play-now button { flex: none; max-width: 85%; min-height: 44px; }
+.play-now button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.release-feedback { padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; }
+.release-feedback[open] { max-height: 270px; overflow: auto; }
+.release-feedback summary { font-weight: 700; cursor: pointer; }
+.release-feedback label { display: flex; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
+.release-feedback input { flex: none; width: 18px; height: 18px; }
+.retest { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.retest strong, .retest span { width: 100%; }
+.retest button { min-height: 44px; }

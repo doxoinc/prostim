@@ -21,6 +21,8 @@ import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
+import { guestFeedPage } from './feed-page.mjs';
+import { heldFor, paidSeats, sparkWallet } from './bounties.mjs';
 import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
@@ -331,6 +333,7 @@ function projectView(project, meId) {
       byAuthor: comment.userId ? comment.userId === project.ownerId : comment.name === owner.name, mention: D.users[comment.mentionId]?.handle || '',
       accepted: Boolean(comment.accepted), taskId: project.ownerId === meId ? comment.taskId || '' : '', tasked: Boolean(comment.taskId),
       kind: commentKind(comment), label: comment.label || '', review: comment.review || null, resolved: comment.resolved || '',
+      ...(comment.retest ? { retest: comment.retest.state } : {}),
       test: comment.test ? { title: comment.test.title, current: comment.test.id === project.playtest?.id, results: comment.test.results, note: comment.test.note || '', platform: comment.test.platform || '', ...testTally(comment.test.results) } : null, images: comment.images || [],
       ...(project.ownerId === meId && comment.ai ? { ai: { tags: comment.ai.tags, noise: comment.ai.noise, priority: comment.ai.priority, summary: comment.ai.summary } } : {})
     })),
@@ -1439,8 +1442,27 @@ function paymentView(payment) {
 }
 
 // Money arrived: the post starts showing, or Plus is extended by a month on top of what is left.
+// A repeated webhook must wait for the same write. If the write failed, retry only
+// the snapshot: the in-memory credit has already been applied.
+const confirming = new WeakMap();
+const unconfirmed = new WeakSet();
 function activatePayment(payment) {
-  if (payment.status === 'succeeded') return;
+  if (confirming.has(payment)) return confirming.get(payment);
+  if (payment.status === 'pending') {
+    applyPayment(payment);
+    unconfirmed.add(payment);
+  }
+  if (!unconfirmed.has(payment)) return Promise.resolve(payment);
+  const pending = db.flush().then(() => {
+    unconfirmed.delete(payment);
+    pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
+    return payment;
+  }).finally(() => confirming.delete(payment));
+  confirming.set(payment, pending);
+  return pending;
+}
+
+function applyPayment(payment) {
   payment.status = 'succeeded';
   payment.paidAt = Date.now();
   const now = Date.now();
@@ -1477,8 +1499,7 @@ function activatePayment(payment) {
     }
   }
   if (payment.mode === 'live') rewardInviter(payment);
-  db.save();
-  pushTo([payment.userId], 'payment', { id: payment.id, status: payment.status });
+
 }
 
 /* Rewards: bonus codes, invitations and the admin give dollars on the balance, sparks or days of Plus */
@@ -1536,8 +1557,7 @@ async function startPayment(request, user, { kind, amount, description, title = 
     user.cloudUsd = Math.round((have - amount) * 1e4) / 1e4;
     const payment = { id: `pay-${randomUUID().slice(0, 13)}`, userId: user.id, kind, amount, currency: 'USD', description, title, ref, mode: 'balance', method: 'balance', status: 'pending', createdAt: Date.now() };
     D.payments[payment.id] = payment;
-    activatePayment(payment);
-    return payment;
+    return activatePayment(payment);
   }
   const mode = paymentsMode();
   if (!mode) fail(503, 'Оплата пока не подключена');
@@ -1557,7 +1577,7 @@ async function startPayment(request, user, { kind, amount, description, title = 
     }
   }
   D.payments[payment.id] = payment;
-  db.save();
+  await db.flush();
   return payment;
 }
 
@@ -1565,6 +1585,7 @@ async function startPayment(request, user, { kind, amount, description, title = 
 // question per payment at a time: the page, a webhook and the sweep below may ask at once.
 const asking = new Map();
 function refreshPayment(payment) {
+  if (unconfirmed.has(payment)) return activatePayment(payment);
   if (payment.mode !== 'live' || payment.status !== 'pending' || !payment.providerId) return Promise.resolve(payment);
   if (!asking.has(payment.id)) asking.set(payment.id, askProvider(payment).finally(() => asking.delete(payment.id)));
   return asking.get(payment.id);
@@ -1572,7 +1593,7 @@ function refreshPayment(payment) {
 
 async function askProvider(payment) {
   const remote = await providerStatus(payment).catch(error => { console.error(`payment ${payment.method} status:`, error.message); return null; });
-  if (remote?.paid) activatePayment(payment);
+  if (remote?.paid) await activatePayment(payment);
   else if (remote?.canceled) {
     payment.status = 'canceled';
     const promotion = payment.kind === 'promotion' ? D.promotions.find(item => item.id === payment.ref) : null;
@@ -1619,7 +1640,7 @@ on('POST', '/api/promotions', async ({ request, user, body }) => {
       if (!plusCreditLeft(user)) fail(403, hasPlus(user) ? 'Бесплатный день в этом месяце уже использован' : 'Бесплатный день — часть Плюса');
       user.plus.credit = monthKey();
     } else {
-      if ((user.sparks || 0) < sparkPrices.boostDay) fail(403, `Нужно ${sparkPrices.boostDay} искр`);
+      if (wallet(user).sparks < sparkPrices.boostDay) fail(403, `Нужно ${sparkPrices.boostDay} искр`);
       spendSparks(user, sparkPrices.boostDay, 'Продвижение за искры');
     }
     const now = Date.now();
@@ -1640,12 +1661,12 @@ const plusCreditLeft = user => hasPlus(user) && user.plus.credit !== monthKey();
 
 on('POST', '/api/plus/sparks', async ({ user }) => {
   needUser(user);
-  if ((user.sparks || 0) < sparkPrices.plusWeek) fail(403, `Нужно ${sparkPrices.plusWeek} искр`);
+  if (wallet(user).sparks < sparkPrices.plusWeek) fail(403, `Нужно ${sparkPrices.plusWeek} искр`);
   spendSparks(user, sparkPrices.plusWeek, 'Неделя Плюса за искры');
   const now = Date.now();
   user.plus = { until: Math.max(now, user.plus?.until || 0) + 7 * 864e5, since: user.plus?.since || now, ...(user.plus?.paidUntil ? { paidUntil: user.plus.paidUntil } : {}) };
   db.save();
-  return { plusUntil: user.plus.until, sparks: user.sparks };
+  return { plusUntil: user.plus.until, ...wallet(user) };
 });
 
 // Plus ends at a known moment and never renews by itself: people hear about it before (3 days before a
@@ -1748,7 +1769,7 @@ on('POST', '/api/payments/:id/test', async ({ user, params }) => {
   const payment = D.payments[params.id];
   if (!payment || payment.userId !== user.id) fail(404, 'Платёж не найден');
   if (payment.mode !== 'test') fail(400, 'Это настоящий платёж — оплати его на странице банка');
-  if (payment.status === 'pending') activatePayment(payment);
+  await activatePayment(payment);
   return { payment: paymentView(payment) };
 });
 
@@ -1821,9 +1842,9 @@ on('POST', '/api/payments/telegram', async ({ request }) => {
   const paid = update.message?.successful_payment;
   if (paid) {
     const payment = D.payments[String(paid.invoice_payload || '')];
-    if (payment?.method === 'stars' && payment.status === 'pending' && paid.currency === 'XTR' && Number(paid.total_amount) >= payment.stars) {
-      payment.chargeId = String(paid.telegram_payment_charge_id || '');
-      activatePayment(payment);
+    if (payment?.method === 'stars' && paid.currency === 'XTR' && Number(paid.total_amount) >= payment.stars) {
+      if (payment.status === 'pending') payment.chargeId = String(paid.telegram_payment_charge_id || '');
+      await activatePayment(payment);
     }
   }
   return { ok: true };
@@ -2174,7 +2195,7 @@ on('POST', '/api/codes/redeem', async ({ request, user, body }) => {
   if (!cleanCode(body.code)) fail(400, 'Введи код');
   let reward;
   try { reward = admin.redeem(user, body.code); } catch (error) { adminFail(error); }
-  return { reward, text: rewardText(reward), plusUntil: hasPlus(user) ? user.plus.until : 0, sparks: user.sparks || 0, sparkLog: user.sparkLog || [] };
+  return { reward, text: rewardText(reward), plusUntil: hasPlus(user) ? user.plus.until : 0, ...wallet(user), sparkLog: user.sparkLog || [] };
 });
 
 on('GET', '/api/referrals', async ({ request, user }) => {
@@ -2277,21 +2298,27 @@ on('POST', '/api/shop/buy', async ({ user, body }) => {
   const item = sparkItem(String(body.item || ''));
   if (!item) fail(404, 'Такого в магазине нет');
   if ((user.owned || []).includes(item.key)) fail(409, 'Это уже твоё');
-  if ((user.sparks || 0) < item.price) fail(403, `Нужно ${item.price} искр, у тебя ${user.sparks || 0}`);
+  if (wallet(user).sparks < item.price) fail(403, `Нужно ${item.price} искр, у тебя ${wallet(user).sparks}`);
   spendSparks(user, item.price, `«${item.title}» за искры`);
   user.owned = [...(user.owned || []), item.key];
   db.save();
-  return { me: publicUser(user), sparks: user.sparks, owned: user.owned, sparkLog: user.sparkLog };
+  return { me: publicUser(user), ...wallet(user), owned: user.owned, sparkLog: user.sparkLog };
 });
 
-on('GET', '/api/bootstrap', async ({ request, user }) => {
+on('GET', '/api/bootstrap', async ({ request, user, query }) => {
   const stats = userStats();
   const meId = user?.id;
+  const visible = D.projects.filter(project => visibleTo(project, meId));
+  const page = !user && query.get('view') === 'feed' ? guestFeedPage(visible, query.get('after') || '') : null;
+  const selected = page ? page.projects : visible;
+  const owners = page ? new Set(['prostim', ...selected.map(item => item.ownerId)]) : null;
+  const users = owners ? [...owners].map(id => D.users[id]).filter(Boolean) : Object.values(D.users);
   return {
+    ...(page ? { feedCursor: page.next } : {}),
     me: publicUser(user, stats),
-    users: Object.values(D.users).map(item => publicUser(item, stats)),
-    projects: D.projects.filter(project => visibleTo(project, meId)).map(project => projectView(project, meId)),
-    topics: D.topics.map(topicView),
+    users: users.map(item => publicUser(item, stats)),
+    projects: selected.map(project => projectView(project, meId)),
+    topics: page ? [] : D.topics.map(topicView),
     threads: meId ? threadsFor(meId) : [],
     applications: meId ? D.applications.filter(item => item.userId === meId).map(item => applicationView(item)) : [],
     orders: meId ? D.orders.filter(order => order.userId === meId).map(order => orderView(order)) : [],
@@ -2301,14 +2328,14 @@ on('GET', '/api/bootstrap', async ({ request, user }) => {
     taste: meId ? D.tastes[meId] || null : null,
     myRatings: meId ? Object.fromEntries(D.ratings.filter(rating => rating.raterId === meId).map(rating => [D.users[rating.targetId]?.handle, { score: rating.score, text: rating.text }])) : {},
     workspaces: meId ? Object.values(D.workspaces).filter(workspace => roleFor(workspace, meId)).map(workspace => workspaceView(workspace, meId)) : [],
-    account: user ? { id: user.id, email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, sparks: user.sparks || 0, sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user), github: githubView(user) } : null,
+    account: user ? { id: user.id, email: user.email || '', providers: Object.keys(user.oauth || {}), hasPassword: Boolean(user.passwordHash), passwordReset: Boolean(user.passwordHash && freshSignIn(request)), plusUntil: hasPlus(user) ? user.plus.until : 0, notify: notifyPrefs(user), pushDevices: notifier.devices(user.id), privacy: privacyOf(user), onboarding: user.onboarding === true, ...wallet(user), sparkLog: user.sparkLog || [], owned: user.owned || [], plusCredit: plusCreditLeft(user), limits: aiLimits[hasPlus(user) ? 'plus' : 'free'], plusTrial: plusTrialOpen(user), plusPrice: plusPriceFor(user), plusTrialNow: Boolean(hasPlus(user) && user.plus?.trial), balanceUsd: Math.max(0, Math.floor((Number(user.cloudUsd) || 0) * 100) / 100), admin: admin.isAdmin(user), github: githubView(user) } : null,
     activity: meId ? { unread: notifier.unread(meId) } : { unread: 0 },
     watching: meId ? D.projects.filter(project => (project.watchers || []).includes(meId)).map(project => project.id) : [],
     reposted: meId ? D.projects.filter(project => (project.reposts || []).includes(meId)).map(project => project.id) : [],
     blocked: meId ? (D.blocks[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
     feedPrefs: meId ? cleanFeedPrefs(D.feedPrefs[meId]) : null,
     aiPrefs: meId ? cleanAiPrefs(D.aiPrefs[meId]) : null,
-    ads: adsFor(user),
+    ads: page ? adsFor(user).filter(ad => selected.some(item => item.id === ad.projectId)) : adsFor(user),
     cloud: meId ? { ...cloud.view(user, clientIp(request)), topup: cloudTopupOpen(), pcs: boxes.enabled ? boxes.sizes() : [] } : null,
     promotions: meId ? D.promotions.filter(item => item.ownerId === meId && item.status !== 'canceled').map(promotionView) : [],
     config: { agent: AGENT_LATEST, email: mailer.configured, requireEmail: REQUIRE_EMAIL, providers: oauthProviders().map(id => ({ id, label: oauthLabel(id) })), payments: paymentsMode(), payMethods: payMethods(), offers: offersWith(D.offerSettings), sparksBuy: cloudTopupOpen(), codes: admin.featureOn('codes'), referrals: admin.featureOn('referrals'), push: vapidKeys(process.env, D.secrets).publicKey, ai: aiAvailable(process.env) }
@@ -3444,6 +3471,8 @@ function awardSparks(userId, rule, ref, giverId) {
   return true;
 }
 
+const wallet = user => sparkWallet(user, D.projects);
+
 function spendSparks(user, amount, label) {
   user.sparks = (user.sparks || 0) - amount;
   user.sparkLog = [{ amount: -amount, label, at: Date.now() }, ...(user.sparkLog || [])].slice(0, 30);
@@ -3454,11 +3483,14 @@ function payBounty(project, comment, owner) {
   // Only a report on the current test task carries a reward (an ordinary comment has no test at all).
   const amount = comment.test?.id && comment.test.id === project.playtest?.id ? project.playtest.bounty || 0 : 0;
   const tester = D.users[comment.userId];
-  if (!amount || !tester) return '';
+  const seat = project.playtest?.testers?.find(item => item.userId === comment.userId);
+  if (!amount || !tester || comment.bountyPaid || seat?.paid) return '';
   tester.sparkRefs ||= [];
   const key = `bounty:${comment.id}`;
   if (tester.sparkRefs.includes(key)) return '';
-  if ((owner.sparks || 0) < amount) return 'short';
+  const held = seat && heldFor(project) >= amount;
+  if ((owner.sparks || 0) < amount || (!held && wallet(owner).sparks < amount)) return 'short';
+  if (seat) seat.paid = true;
   spendSparks(owner, amount, `Награда тестеру · «${project.title}»`);
   tester.sparkRefs = [...tester.sparkRefs, key].slice(-300);
   tester.sparks = (tester.sparks || 0) + amount;
@@ -3480,13 +3512,18 @@ on('POST', '/api/projects/:id/comments/:cid/accept', async ({ user, params }) =>
   if (project.ownerId !== user.id && !(root && root.userId === user.id)) fail(403, 'Отметить «Помогло» может автор проекта или тот, кто спрашивал');
   if (comment.userId === user.id) fail(400, 'Свой комментарий принимать не нужно');
   comment.accepted = !comment.accepted;
+  const bounty = comment.accepted && project.ownerId === user.id ? payBounty(project, comment, user) : '';
+  if (bounty === 'short') {
+    comment.accepted = false;
+    fail(409, 'Для принятия отчёта не хватает свободных искр');
+  }
   if (comment.accepted && comment.userId && !(comment.acceptedAt > 0)) {
     comment.acceptedAt = Date.now();
     notifier.notify(comment.userId, { type: 'accepted', actorId: user.id, projectId: project.id, snippet: comment.test ? comment.test.title : comment.text || '', url: `/#/project/${project.id}` });
   }
-  const bounty = comment.accepted && project.ownerId === user.id ? payBounty(project, comment, user) : '';
-  db.save();
-  return { project: projectView(project, user.id), bounty };
+  if (bounty === 'paid') await db.flush();
+  else db.save();
+  return { project: projectView(project, user.id), bounty, ...wallet(user) };
 });
 
 /* Playtests: the author gives players a task, a build, a prompt and maybe the project folder; reports come
@@ -3504,9 +3541,15 @@ function playtestView(project, meId) {
     bounty: test.bounty || 0, boosted: hasPlus(D.users[project.ownerId]),
     access: test.access, joined: Boolean(mine), reported: Boolean(mine?.reportId)
   };
+  if (mine?.reportId) {
+    const report = reports.find(item => item.id === mine.reportId);
+    view.locked = Boolean(mine.paid || report?.accepted || report?.bountyPaid || report?.resolved);
+  }
   // The environment is for the people who took the task, and the author.
   if (owner || mine) Object.assign(view, { build: test.build || project.demo || '', notes: test.notes, prompt: test.prompt, workspaceId: test.access !== 'none' ? project.workspaceId || '' : '' });
   if (owner) {
+    view.reserved = heldFor(project);
+    view.paidSeats = paidSeats(project);
     view.testers = (test.testers || []).map(item => {
       const report = reports.find(comment => comment.id === item.reportId);
       return { ...personRef(item.userId), joinedAt: item.joinedAt, reportId: item.reportId || '', reportedAt: item.reportedAt || 0, accepted: Boolean(report?.accepted), ...(report?.test ? testTally(report.test.results) : {}) };
@@ -3558,7 +3601,7 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
       syncPlaytestShares(project);
     }
     db.save();
-    return { project: projectView(project, user.id) };
+    return { project: projectView(project, user.id), ...wallet(user) };
   }
   const fields = cleanPlaytest(body, project.playtest || {}, value => safeHttpUrl(normalizeUrl(value)));
   if (!fields.title) fail(400, 'Назови задание: что проверить');
@@ -3566,15 +3609,20 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   if (fields.access !== 'none' && !project.workspaceId) fail(400, 'Доступ к папке — когда пост связан с папкой в ИИ-мире');
   const maxSlots = playtestSlots[hasPlus(user) ? 'plus' : 'free'];
   if (fields.slots > maxSlots) fail(402, `Больше ${playtestSlots.free} тестеров — с Плюсом`);
-  if (fields.bounty && (user.sparks || 0) < fields.bounty) fail(400, `На награду нужно хотя бы ${fields.bounty} искр, у тебя ${user.sparks || 0}`);
   const current = project.playtest?.open !== false && project.playtest;
+  if (current?.testers.length && (current.bounty || 0) !== fields.bounty) fail(409, 'Награду нельзя менять после начала тестирования');
+  if (current?.testers.length > fields.slots) fail(409, 'Мест не может быть меньше числа участников');
+  const required = fields.bounty * (fields.slots - (current ? paidSeats(project) : 0));
+  const available = wallet(user).sparks + heldFor(project);
+  if (required > available) fail(400, `Для всех мест нужно ${required} искр, доступно ${available}`);
+  fields.funded = true;
   const now = Date.now();
   // Editing keeps the testers; a closed playtest starts over.
   project.playtest = current ? { ...current, ...fields, updatedAt: now } : { id: `pt-${randomUUID().slice(0, 8)}`, ...fields, open: true, createdAt: now, testers: [] };
   syncPlaytestShares(project);
   if (!project.seeking?.includes('testers')) project.seeking = [...(project.seeking || []), 'testers'];
   db.save();
-  return { project: projectView(project, user.id) };
+  return { project: projectView(project, user.id), ...wallet(user) };
 });
 
 on('POST', '/api/projects/:id/playtest/join', async ({ user, params }) => {
@@ -3624,10 +3672,13 @@ on('POST', '/api/projects/:id/playtest/report', async ({ user, params, body }) =
   const text = testReportText(test, results, note, { platform });
   const tally = testTally(results);
   const previous = project.comments.find(comment => comment.id === tester.reportId);
-  // A second report replaces the first: the author sees the latest state, not two threads.
-  if (previous) project.comments = project.comments.filter(comment => comment.id !== previous.id && comment.replyTo !== previous.id);
+  // Keep the report id, its replies, and any task referring to it. A paid seat cannot earn twice.
+  if (tester.paid || previous?.bountyPaid || previous?.accepted || previous?.resolved) fail(409, 'Принятый отчёт уже нельзя изменить');
   const comment = { id: randomUUID(), userId: user.id, text, createdAt: Date.now(), likes: [], label: tally.failed ? 'bug' : 'review', test: { id: test.id, title: test.title, results, note, platform }, ...(images.length ? { images } : {}) };
-  project.comments.push(comment);
+  if (previous) {
+    Object.assign(previous, { text, label: comment.label, test: comment.test, images, editedAt: comment.createdAt });
+    comment.id = previous.id;
+  } else project.comments.push(comment);
   Object.assign(tester, { reportId: comment.id, reportedAt: comment.createdAt });
   db.save();
   notifier.notify(project.ownerId, { type: 'test-report', actorId: user.id, projectId: project.id, snippet: tally.failed ? `не прошло ${tally.failed} из ${tally.total}` : `всё прошло: ${tally.passed} из ${tally.total}`, url: `/#/project/${project.id}` });
@@ -3650,7 +3701,27 @@ on('POST', '/api/projects/:id/playtest/invite', async ({ user, params, body }) =
   return { ok: true };
 });
 
-// The person who wrote a comment says what it is: a bug, an idea, a review, a question or a solution.
+// One verification by the original reporter per release. No sparks change hands here.
+on('POST', '/api/projects/:id/comments/:cid/retest', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  const comment = requireComment(project, params.cid);
+  if (comment.userId !== user.id || user.id === project.ownerId) fail(403, 'Только автор отзыва может проверить исправление');
+  if (!comment.resolved || body.updateId !== comment.resolved || !project.updates?.some(item => item.id === comment.resolved)) {
+    fail(409, 'Обновление изменилось. Открой проект ещё раз');
+  }
+  if (!['verified', 'repeated'].includes(body.state)) fail(400, 'Выбери результат проверки');
+  if (!comment.retest) {
+    comment.retest = { updateId: comment.resolved, state: body.state, at: Date.now() };
+    db.save();
+    notifier.notify(project.ownerId, { type: 'retest', actorId: user.id, projectId: project.id,
+      snippet: body.state === 'verified' ? 'Исправлено' : 'Повторяется', url: `/#/project/${project.id}` });
+  } else if (comment.retest.state !== body.state) fail(409, 'Проверка этой версии уже записана');
+  return { project: projectView(project, user.id) };
+});
+
+// The person who wrote a comment says what it is.
 on('POST', '/api/projects/:id/comments/:cid/label', async ({ user, params, body }) => {
   needUser(user);
   const project = requireProject(params.id);
@@ -3906,7 +3977,8 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   const image = body.image ? ownedUpload(body.image, user, 'image').url : '';
   const capsule = body.capsule ? ownedUpload(body.capsule, user, 'image').url : '';
   const taskId = typeof body.taskId === 'string' && D.tasks[body.taskId]?.workspaceId === project.workspaceId ? body.taskId : '';
-  addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, capsule, taskId, blocks: body.blocks });
+  addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, capsule, taskId, blocks: body.blocks,
+    feedbackIds: Array.isArray(body.feedbackIds) ? body.feedbackIds.slice(0, 40) : null });
   return { project: projectView(project, user.id) };
 });
 
@@ -3959,9 +4031,9 @@ function agentCapsule(value, owner) {
 }
 
 // One update of a post: from the author's form or from a finished AI task. Feedback the task worked on is
-// closed (+15 sparks to its authors) and everyone who follows the project hears about it. The AI writes an
+// marked as shipped and everyone who follows the project hears about it. The AI writes an
 // update in blocks — headings, text, pictures, lists, quotes, buttons — cleaned exactly like the page.
-function addProjectUpdate(project, user, { title, text = '', version = '', kind = '', image = '', capsule = '', taskId = '', blocks = [], fromAi = false }) {
+function addProjectUpdate(project, user, { title, feedbackIds = null, text = '', version = '', kind = '', image = '', capsule = '', taskId = '', blocks = [], fromAi = false }) {
   const clean = cleanUpdateBlocks(blocks, block => { try { return ownedUpload(block.url, user, 'image'); } catch { return null; } });
   const plain = cleanText(text, 2000) || (clean.length ? updateTextFromBlocks(clean) : '');
   // The capsule is only the one the author picked; a picture inside the update never becomes it.
@@ -3970,16 +4042,30 @@ function addProjectUpdate(project, user, { title, text = '', version = '', kind 
   project.lastUpdateAt = update.createdAt;
   // A version shows in the feed once it has something of its own.
   if (project.forkPending) delete project.forkPending;
-  if (taskId && D.tasks[taskId]) {
-    const fromTask = new Set(D.tasks[taskId].feedback || []);
+  const selected = feedbackIds && new Set(feedbackIds);
+  const task = taskId && D.tasks[taskId];
+  if (task || selected?.size) {
+    const fromTask = new Set(task?.feedback || []);
     for (const comment of project.comments) {
-      if (comment.resolved || !(comment.taskId === taskId || fromTask.has(comment.id))) continue;
-      comment.resolved = update.id;
-      if (comment.userId && comment.userId !== user.id && awardSparks(comment.userId, 'fixed', comment.id, user.id)) {
-        comment.fixSparks = sparkRules.fixed.amount;
-        notifier.notify(comment.userId, { type: 'fixed', actorId: user.id, projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
+      if (comment.hidden || !comment.userId || comment.userId === user.id || blockedEither(user.id, comment.userId)) continue;
+      const linked = task && (comment.taskId === taskId || fromTask.has(comment.id));
+      if (selected ? !selected.has(comment.id) : !linked) continue;
+      if (comment.resolved) {
+        if (comment.retest?.state !== 'repeated') continue;
+        comment.retestHistory = [...(comment.retestHistory || []), comment.retest].slice(-50);
+        delete comment.retest;
       }
+      comment.resolved = update.id;
+      // Only work already linked to this task can earn the AI bonus. A manual
+      // release or a retest must never mint an additional reward.
+      const earned = linked && !comment.fixSparks && !comment.retestHistory &&
+        awardSparks(comment.userId, 'fixed', comment.id, user.id);
+      if (earned) comment.fixSparks = sparkRules.fixed.amount;
+      notifier.notify(comment.userId, { type: earned ? 'fixed' : 'check-fix', actorId: user.id,
+        projectId: project.id, snippet: update.title, url: `/#/project/${project.id}` });
     }
+  }
+  if (task) {
     // Direct messages the task was made from count the same as comments.
     const fromMessages = new Set(D.tasks[taskId].messages || []);
     for (const message of D.messages) {
@@ -4051,7 +4137,7 @@ on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
   const gift = body.gift === 'custom'
     ? (amount >= 1 && amount <= GIFT_CUSTOM_MAX ? { id: 'custom', label: 'Подарок', price: amount } : fail(400, `Своя сумма — от 1 до ${GIFT_CUSTOM_MAX} искр`))
     : postGifts.find(item => item.id === body.gift) || fail(400, 'Такого подарка нет');
-  if ((user.sparks || 0) < gift.price) fail(403, `Нужно ${gift.price} искр, у тебя ${user.sparks || 0}`);
+  if (wallet(user).sparks < gift.price) fail(403, `Нужно ${gift.price} искр, у тебя ${wallet(user).sparks}`);
   const rewards = cleanFunding(project.funding).rewards;
   const reward = body.reward ? rewards.find(item => item.id === String(body.reward)) || fail(400, 'Такой награды нет') : null;
   const contact = cleanText(body.contact, 400);
@@ -4078,7 +4164,7 @@ on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
   }
   db.save();
   notifier.notify(owner.id, { type: 'gift', actorId: user.id, projectId: project.id, snippet: `${gift.label} +${gift.price} искр${reward ? ` · награда «${reward.title}»` : ''}${text ? ` — ${text}` : ''}`, url: `/#/project/${project.id}` });
-  return { project: projectView(project, user.id), sparks: user.sparks, sparkLog: user.sparkLog };
+  return { project: projectView(project, user.id), ...wallet(user), sparkLog: user.sparkLog };
 });
 
 // The author's settings: a goal, what it is for, a page for money, and whether investors may write.
@@ -6042,7 +6128,7 @@ server.listen(PORT, HOST, () => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
-    await db.flush();
+    try { await db.flush(); } catch { process.exit(1); }
     process.exit(0);
   });
 }

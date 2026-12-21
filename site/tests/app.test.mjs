@@ -131,7 +131,8 @@ test('steam calculator: 30% to Steam, then 2% of the payout to the publisher', (
   app.navigate('#/steam');
   assert.match(app.elements.get('main').innerHTML, /Сколько получит автор/);
   assert.match(app.elements.get('main').innerHTML, /class="iri-text">2%/);
-  assert.match(app.elements.get('main').innerHTML, /data-count="98">98%/);
+  assert.match(app.elements.get('main').innerHTML, /class="chrome-text">98%/);
+  assert.doesNotMatch(app.elements.get('main').innerHTML, /data-count=/);
   assert.match(app.elements.get('main').innerHTML, /Bullet Head[\s\S]*The Last of RAM/);
   const values = runInContext('calcValues()', app.context);
   assert.equal(values.gross, 75000);
@@ -2178,7 +2179,7 @@ test('grid tiles: why to look and what is inside in their corners, one «Сох�
   assert.match(tile('u1'), /<i class="tile-badge">Обновление<\/i>/, 'an old post with a fresh update');
   assert.doesNotMatch(tile('u1'), /tile-count/, 'one photo needs no count');
   const reward = runInContext('playtestReward({ bounty: 20 })', app.context);
-  assert.match(tile('t1'), new RegExp(`<i class="tile-badge test"><svg[^>]*>.*?<\\/svg>Тест \\+${reward}<\\/i>`), 'a test task that pays sparks comes before «Новое»');
+  assert.match(tile('t1'), new RegExp(`<i class="tile-badge test"><svg[^>]*>.*?<\\/svg>Тест до ${reward}<\\/i>`), 'a test task that pays sparks comes before «Новое»');
   assert.doesNotMatch(tile('o1'), /tile-badge|tile-count/, 'an old post without photos has clean corners');
   assert.doesNotMatch(tile('o1'), /thumb-kind/, 'the kind left the line under the title for the corner');
   runInContext(`feedLayout = 2; feedOrder = { key: feedKey(), rounds: 1, done: true, adState: {}, entries: [{ id: 'n1' }] };`, app.context);
@@ -2244,4 +2245,49 @@ test('ИИ-мир asks to connect once, and the picker offers own keys and model
   runInContext(`openEnginePicker('w1')`, app.context);
   assert.match(shown, /data-engine="cloud-custom"[^>]*><span class="tile-mark">[\s\S]*?<b>openrouter\.ai<\/b><small><svg[^]*?<\/svg>свой ключ<\/small>/, 'whose key it is moves to the small line');
   assert.doesNotMatch(shown, /pick-note"><a class="text-link inline"/, 'no small grey link for it any more');
+});
+
+test('Steam estimate is progressive and reconciles to the cent', () => {
+  const { context } = createApp();
+  for (const [gross, steam] of [[1, 0.3], [1000, 300], [10e6, 3e6], [10e6 + 1, 3000000.25], [50e6, 13e6], [50e6 + 1, 13000000.2]]) {
+    const result = runInContext(`steamEstimate(${gross}, .02)`, context);
+    assert.equal(result.steam, steam);
+    assert.equal(Math.round((result.author + result.publisher + result.steam) * 100), gross * 100);
+  }
+});
+
+test('the playtest editor and a hub with a tester use the current reward rules', () => {
+  const { context } = createApp();
+  const html = runInContext(`
+    globalThis.sample = { id: 'pt', title: 'Игра', comments: [], playtest: { open: true, steps: ['A'], title: 'Тест', slots: 2, bounty: 10, reserved: 20, testers: [{ name: 'Тестер', handle: 'test1', reportId: 'c' }] } };
+    projectById = () => sample;
+    globalThis.budget = { classList: { toggle() {} } };
+    openLayer = markup => {
+      globalThis.markup = markup;
+      return { querySelector: () => ({ elements: { slots: { value: '2' }, bounty: { value: '10' } }, querySelector: () => budget, addEventListener() {} }) };
+    };
+    openPlaytestEditor('pt');
+    markup + hubTestersHtml(sample);
+  `, context);
+  assert.match(html, /pt-budget/);
+  assert.match(html, /Тестер/);
+  assert.match(context.budget.textContent, /20 искр.*20/);
+});
+
+test('a player can check a shipped change and Explore offers only playable games', () => {
+  const { context } = createApp();
+  runInContext(`
+    online = true; remote = { projects: [], blocked: [] };
+    globalThis.game = { id: 'playable', handle: 'author', demo: 'https://example.org', category: 'games', title: 'Маяк', updates: [{ id: 'r1', version: '1.2' }] };
+    globalThis.review = { id: 'c1', mine: true, resolved: 'r1' };
+  `, context);
+  const actions = runInContext('retestHtml(game, review)', context);
+  assert.match(actions, /data-state="verified"/);
+  assert.match(actions, /data-state="repeated"/);
+  assert.match(actions, /1\.2/);
+  assert.equal(runInContext("retestHtml(game, { ...review, retest: 'verified' })", context), '');
+  assert.equal(runInContext('retestHtml(game, { ...review, mine: false })', context), '');
+  const row = runInContext("playableGamesHtml([game, { ...game, id: 'hidden', demoBlocked: true }, { ...game, id: 'tool', category: 'tools' }])", context);
+  assert.match(row, /data-id="playable"/);
+  assert.doesNotMatch(row, /data-id="(hidden|tool)"/);
 });
