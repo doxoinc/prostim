@@ -533,6 +533,10 @@ dialog[data-kind="project"] .sheet-body h2 { padding-right: 0; }
 .form textarea { resize: vertical; }
 .form > input:focus, .form > textarea:focus, .form .more textarea:focus { border-color: var(--brand); }
 .form .btn-block { margin-top: 6px; }
+#application-form { margin-top: 10px; gap: 7px; grid-template-columns: minmax(0, 1fr); }
+#application-form .field-label { justify-content: space-between; flex-wrap: wrap; }
+#application-form .chip-radio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+#application-form .chip-radio span { width: 100%; justify-content: center; padding: 0 2px; font-size: 13px; min-height: 44px; }
 .chip-radio { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-radio label { position: relative; }
 .chip-radio input { position: absolute; opacity: 0; pointer-events: none; }
@@ -680,7 +684,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 
 /* AI world: hub */
 .ai-hero { padding: 26px; border-radius: 28px; background: radial-gradient(120% 140% at 100% 0%, rgba(185, 163, 255, .2), transparent 55%), radial-gradient(70% 90% at 0% 100%, rgba(103, 232, 249, .08), transparent 60%), radial-gradient(rgba(185, 163, 255, .14) 1px, transparent 1.5px) 0 0 / 18px 18px, var(--surface); border: 1px solid rgba(185, 163, 255, .18); }
-.ai-hero h1 { max-width: 16em; margin-top: 14px; font-size: clamp(26px, 3.6vw, 40px); font-weight: 800; letter-spacing: -.05em; line-height: 1.05; }
+.ai-hero h1 { text-wrap: balance; max-width: 16em; margin-top: 14px; font-size: clamp(26px, 3.6vw, 40px); font-weight: 800; letter-spacing: -.05em; line-height: 1.05; }
 .ai-hero .lead { max-width: 34em; }
 .ai-hero .hero-kicker { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .ws-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
@@ -718,13 +722,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color
 .ws-steps span { display: inline-flex; align-items: center; gap: 8px; }
 .ws-steps b { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); color: var(--text); font-size: 13px; }
 .how { margin-top: 8px; }
-.how-flow { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: center; gap: 8px; }
-.how-node { display: grid; justify-items: center; gap: 6px; padding: 16px 10px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
-.how-node > .i, .how-node > svg { width: 44px; height: 44px; padding: 11px; border-radius: 14px; background: var(--surface-3); color: var(--text); }
-.how-node.accent > svg { background: var(--accent); color: var(--accent-ink); padding: 8px; }
-.how-node b { font-size: 14px; }
-.how-node small { color: var(--dim); font-size: 12px; line-height: 1.4; }
-.how-line { height: 2px; background: repeating-linear-gradient(90deg, var(--dim) 0 6px, transparent 6px 12px); background-size: 24px 2px; animation: dash 1s linear infinite; }
+.how .way-mark { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 /* AI world: connect */
 .method-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -1265,9 +1263,7 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   .dock-item .i { font-size: 24px; }
   .dock-item.active:not(.dock-publish) > :is(.i, .lvl, .dock-avatar) { transform: scale(1.14); }
   /* Keep five equal slots. Name the one action whose meaning changes with the service. */
-  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 58px; height: 44px; min-height: 44px; margin: 0 calc(10% - 29px); border-radius: 12px; }
-  .dock-publish .i { font-size: 19px; }
-  .dock-publish .label, .dock-publish.active .label { display: block; position: static; width: auto; height: auto; clip-path: none; font-size: 11px; line-height: 14px; }
+  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 50px; height: 34px; min-height: 34px; margin: 0 calc(10% - 25px); border-radius: 11px; }
   .dock-publish:hover { background: transparent; }
   .badge { top: 9px; left: calc(50% + 4px); }
   #topbar { left: 0; height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) 56px 0; }
@@ -1385,10 +1381,6 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   .page-title { font-size: 22px; }
   .ai-hero { padding: 20px 18px; border-radius: 24px; }
   .ws-list { grid-template-columns: 1fr; }
-  .how-flow { grid-template-columns: 1fr; gap: 0; }
-  .how-line { width: 2px; height: 18px; margin: 0 auto; background: repeating-linear-gradient(180deg, var(--dim) 0 5px, transparent 5px 10px); background-size: 2px 20px; }
-  .how-node { grid-template-columns: 44px 1fr; justify-items: start; text-align: left; column-gap: 12px; }
-  .how-node > .i, .how-node > svg { grid-row: span 2; }
   .storage-grid { grid-template-columns: 1fr; }
   .setup > li { padding: 16px 14px 16px 52px; }
   .setup > li::before { left: 12px; top: 14px; width: 28px; height: 28px; }
@@ -2011,7 +2003,7 @@ body.scrolling .lvl::before, body.scrolling .lvl-orbit { animation-play-state: p
 body[data-section="ai"] { background: radial-gradient(rgba(185, 163, 255, .07) 1px, transparent 1.5px) 0 0 / 22px 22px, radial-gradient(80% 50% at 100% 0%, rgba(185, 163, 255, .07), transparent 60%), var(--bg); }
 body[data-section="ai"] main :is(.hero-kicker, .subnav a, .mini-chip, .tag, .run-meta, .pane-head b, .ws-card small) { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: -.02em; }
 body[data-section="ai"] main .ws-card:hover { border-color: rgba(185, 163, 255, .45); box-shadow: 0 0 0 1px rgba(185, 163, 255, .12), 0 12px 30px rgba(91, 63, 214, .18); }
-body[data-section="ai"] main .block, body[data-section="ai"] main .how-node { border-color: rgba(185, 163, 255, .14); }
+body[data-section="ai"] main .block, body[data-section="ai"] main .how .way { border-color: rgba(185, 163, 255, .14); }
 /* Steam surfaces carry a cool blue tint so the section reads as one piece */
 body[data-section="steam"] main .block, body[data-section="steam"] main .perk, body[data-section="steam"] main .game-card { border-color: rgba(159, 202, 255, .12); background: linear-gradient(180deg, rgba(159, 202, 255, .045), rgba(159, 202, 255, 0) 120px), var(--surface); }
 /* The feed's AI badge and the publish toggle use the AI world colour */
@@ -2822,7 +2814,7 @@ dialog[data-kind="player"] { width: min(1180px, calc(100% - 32px)); height: calc
 :root[data-theme="light"] body[data-section="steam"] .services-bar { background: #1f56b4; }
 :root[data-theme="light"] body[data-section="ai"] .services-bar { background: #6a4ce2; }
 :root[data-theme="light"] body[data-section="steam"] main :is(.block, .perk, .game-card) { border-color: rgba(37, 99, 201, .14); background: linear-gradient(180deg, rgba(37, 99, 201, .05), rgba(37, 99, 201, 0) 120px), var(--surface); }
-:root[data-theme="light"] body[data-section="ai"] main :is(.block, .how-node) { border-color: rgba(106, 76, 226, .16); }
+:root[data-theme="light"] body[data-section="ai"] main :is(.block, .how .way) { border-color: rgba(106, 76, 226, .16); }
 :root[data-theme="light"] body[data-section="ai"] { background: radial-gradient(rgba(106, 76, 226, .08) 1px, transparent 1.5px) 0 0 / 22px 22px, radial-gradient(80% 50% at 100% 0%, rgba(106, 76, 226, .06), transparent 60%), var(--bg); }
 @media (prefers-color-scheme: light) {
   :root[data-theme="auto"] body { --blue: #2563c9; --blue-ink: #fff; --amber: #b87300; }
@@ -2835,7 +2827,7 @@ dialog[data-kind="player"] { width: min(1180px, calc(100% - 32px)); height: calc
   :root[data-theme="auto"] body[data-section="steam"] .services-bar { background: #1f56b4; }
   :root[data-theme="auto"] body[data-section="ai"] .services-bar { background: #6a4ce2; }
   :root[data-theme="auto"] body[data-section="steam"] main :is(.block, .perk, .game-card) { border-color: rgba(37, 99, 201, .14); background: linear-gradient(180deg, rgba(37, 99, 201, .05), rgba(37, 99, 201, 0) 120px), var(--surface); }
-  :root[data-theme="auto"] body[data-section="ai"] main :is(.block, .how-node) { border-color: rgba(106, 76, 226, .16); }
+  :root[data-theme="auto"] body[data-section="ai"] main :is(.block, .how .way) { border-color: rgba(106, 76, 226, .16); }
   :root[data-theme="auto"] body[data-section="ai"] { background: radial-gradient(rgba(106, 76, 226, .08) 1px, transparent 1.5px) 0 0 / 22px 22px, radial-gradient(80% 50% at 100% 0%, rgba(106, 76, 226, .06), transparent 60%), var(--bg); }
 }
 :root[data-theme="light"] .search-text mark { color: inherit; }
@@ -5281,7 +5273,6 @@ button.support-open:active { transform: scale(.96); }
 .way.on .way-mark { background: var(--accent); color: var(--accent-ink); }
 .way b { color: var(--text); font-size: 15px; }
 .way small { font-size: 12px; }
-.way em { position: absolute; top: 10px; right: 10px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 10px; font-style: normal; font-weight: 750; }
 .way-extras { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .way-extras .link-pill { min-height: 34px; padding: 0 12px; font-size: 13px; color: var(--muted); }
 .way-extras .link-pill.on { border-color: var(--accent); color: var(--text); }
@@ -5380,10 +5371,6 @@ details.own-keys > :not(summary) { margin-left: 14px; margin-right: 14px; }
 details.own-keys > .fine { margin: 10px 14px 0; padding-bottom: 14px; }
 
 /* ИИ-мир «Как это устроено»: you → dotop → computer, Android or the cloud PC */
-.how-where { gap: 6px; padding: 10px; }
-.how-way { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 12px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 700; transition: background-color .15s; }
-.how-way:hover { background: var(--surface-3); }
-.how-way .i { color: var(--accent); font-size: 16px; }
 .how .connect-sub { margin: 28px 0 12px; }
 .how .connect-sub .row-title { margin: 0; }
 .ws-steps b .i { font-size: 14px; }
@@ -5448,22 +5435,16 @@ details.own-keys > .fine { margin: 10px 14px 0; padding-bottom: 14px; }
 .kb-next b { flex-basis: 100%; color: var(--dim); font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 
 @media (max-width: 760px) {
-  .way-grid { gap: 8px; }
+  .way-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .way { justify-items: center; padding: 16px 8px 14px; text-align: center; }
   .way-mark { width: 38px; height: 38px; margin-bottom: 6px; font-size: 19px; }
   .way b { font-size: 13.5px; }
-  .way small { font-size: 10.5px; }
-  .way em { top: -9px; right: auto; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--accent); color: var(--accent-ink); }
+  .way small { font-size: 12px; line-height: 1.35; }
   .csteps { padding: 14px; }
   .kb-layout { grid-template-columns: minmax(0, 1fr); }
   .kb-nav { display: none; }
 }
 .kb-link[hidden], .kb-sec[hidden], .kb-empty[hidden] { display: none; }
-@media (max-width: 760px) {
-  .how-node.how-where { grid-template-columns: repeat(3, minmax(0, 1fr)); justify-items: stretch; padding: 8px; }
-  .how-way { flex-direction: column; justify-content: center; gap: 4px; padding: 10px 4px; text-align: center; font-size: 12px; }
-  .how-way .i { font-size: 20px; }
-}
 
 /* «Админка» (#/admin) and the invite / bonus code sheets */
 .adm-page { max-width: 880px; }
@@ -6451,9 +6432,6 @@ html.linux-open, html.linux-open body { overflow: hidden; }
 .linux-paste-card textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .06); color: inherit; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
 .linux-paste-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .linux-paste-actions .linux-chip, .linux-paste-actions .linux-go { height: 42px; min-height: 42px; }
-@media (max-width: 520px) {
-  .way-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 /* Chat: replies, the swipe to answer and a message's actions */
 .chat-log { overflow-x: clip; }
@@ -6668,7 +6646,7 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 @media (max-width: 760px) {
   /* The «+» in the bottom bar answers over the bar's whole height, like its neighbours. */
   .dock-publish { position: relative; }
-  .dock-publish::after { content: ''; position: absolute; inset: -7px 0; }
+  .dock-publish::after { content: ''; position: absolute; inset: -12px -5px; }
   /* Under a comment: «Ответить» was a line of text 18 px high; the like had no height of its own. */
   .comment-actions { gap: 4px 6px; }
   .comment-actions button:not(.comment-more) { min-height: 34px; padding: 0 8px; margin-left: -8px; }
@@ -6713,11 +6691,9 @@ dialog:is([data-kind="post-menu"], [data-kind="user-menu"]) .modal-close { margi
 /* Inbox folders: icons only, the word is the tooltip and the screen reader's label. */
 .inbox-folders button { min-width: 56px; }
 .inbox-folders .i { font-size: 19px; }
-/* AI World: the hero's «Подключить» is the only one, and on a phone it is as wide as its words. */
 @media (max-width: 760px) {
   .ai-hero .neural { top: -57px; right: -32px; width: 176px; opacity: .55; }
-  .ai-hero .hero-actions { display: flex; flex-wrap: wrap; }
-  .ai-hero .hero-actions .btn { width: auto; padding-inline: 22px; }
+  .ai-hero .hero-actions .btn { padding-inline: 8px; white-space: normal; }
 }
 .section-head > .btn { margin-bottom: 12px; }
 /* Own keys and models: a row of the engine picker and a block that says «Добавить», not small grey text. */

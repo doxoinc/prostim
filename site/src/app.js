@@ -243,10 +243,21 @@ function applyBootstrap(data) {
   seedAgentRuns(0);
 }
 
-const plainFeed = () => route().section === 'feed' && !route().page;
+// Bootstrap and inbox mutations need only the newest message outside the open chat.
+function inboxCall(method, path, body) {
+  const { section, page } = route();
+  const chat = section === 'inbox' && page ? `&chat=${encodeURIComponent(page)}` : '';
+  return apiCall(method, `${path}${path.includes('?') ? '&' : '?'}inbox=preview${chat}`, body);
+}
+
+// Guests can move between the feed, AI and the Steam overview without fetching every post.
+function acceptsGuestPage({ section, page } = route()) {
+  return (section === 'feed' && !page) || (section === 'ai' && (!page || page === 'connect')) ||
+    (section === 'steam' && !page);
+}
 async function loadBootstrap(first = false) {
   const asked = workspacesAsked;
-  const data = await apiCall('GET', first && plainFeed() ? '/api/bootstrap?view=feed' : '/api/bootstrap');
+  const data = await inboxCall('GET', first && acceptsGuestPage() ? '/api/bootstrap?view=feed' : '/api/bootstrap');
   applyBootstrap({ ...data, workspacesStale: workspacesAsked !== asked });
   watchPlusEnd();
 }
@@ -803,25 +814,25 @@ function loadCatalogue() {
   const asked = workspacesAsked;
   // Keep the feed mounted while the catalogue loads. A quick Back should restore it.
   if (!renderedView) main.innerHTML = routeSkeleton(route());
-  catalogueRequest = apiCall('GET', '/api/bootstrap').then(data => {
+  catalogueRequest = inboxCall('GET', '/api/bootstrap').then(data => {
     if (start !== remote) return;
     applyBootstrap({ ...data, workspacesStale: workspacesAsked !== asked });
     watchPlusEnd();
     connectEvents();
   }).catch(() => {
-    if (start === remote && !plainFeed()) {
+    if (start === remote && !acceptsGuestPage()) {
       main.innerHTML = offlineHtml();
       netWake = () => { netWake = null; render(); };
     }
   }).finally(() => {
     catalogueRequest = null;
-    if (start !== remote || plainFeed()) render();
+    if (start !== remote || acceptsGuestPage()) render();
   });
 }
 
 function render(force = true) {
   const current = route();
-  if (online && remote?.feedCursor !== undefined && !plainFeed() &&
+  if (online && remote?.feedCursor !== undefined && !acceptsGuestPage(current) &&
       !(current.section === 'project' && projectById(current.page))) {
     loadCatalogue();
     return;
@@ -915,7 +926,7 @@ async function fetchMissingPost(id) {
 function markRead(id) {
   if (online) {
     const thread = remote?.threads?.find(item => item.id === id);
-    if (thread?.unread) {
+    if (thread?.unread && !thread.preview) {
       thread.unread = 0;
       apiCall('POST', `/api/messages/${encodeURIComponent(id)}/read`).catch(() => {});
     }
@@ -954,7 +965,7 @@ function renderChrome(view, current) {
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
   dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
-    ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}<span class="label">${item.short || item.label}</span></button>`
+    ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}</button>`
     : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
   slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
 }
@@ -992,7 +1003,7 @@ function dockItems(view, current, isService) {
   return [
     { id: 'home', href: `#/${lastService}`, label: 'Главная', icon: 'home', active: isService, home: true },
     aiItem,
-    { button: 'publish', center: true, label: 'Опубликовать', short: 'Пост', aria: 'Опубликовать проект', icon: 'plus' },
+    { button: 'publish', center: true, label: 'Опубликовать', aria: 'Опубликовать проект', icon: 'plus' },
     { id: 'inbox', href: '#/inbox', label: 'Входящие', icon: 'inbox', active: view === 'inbox', badge: unreadCount() },
     { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
   ];
@@ -1792,7 +1803,7 @@ async function loadGuestPage(order) {
   const cursor = start.feedCursor;
   order.loading = true;
   try {
-    const page = await apiCall('GET', `/api/bootstrap?view=feed&after=${encodeURIComponent(cursor)}`);
+    const page = await inboxCall('GET', `/api/bootstrap?view=feed&after=${encodeURIComponent(cursor)}`);
     order.loading = false;
     if (remote !== start || order !== feedOrder || start.feedCursor !== cursor) return;
     if (page.me || page.feedCursor === undefined) {
@@ -3541,9 +3552,40 @@ function msgHintHtml(thread, log) {
   return '<p class="fine msg-hint">Удерживай сообщение — ответить, изменить или удалить. Смахни влево — быстрые действия, вправо — ответ</p>';
 }
 
+const chatRequests = new WeakMap();
+
+async function loadChatHistory(preview) {
+  chatRequests.set(preview, 'loading');
+  const id = preview.id;
+  const viewer = me.handle;
+  const current = () => me?.handle === viewer && remote?.threads?.includes(preview) &&
+    route().section === 'inbox' && route().page === id;
+  try {
+    const result = await apiCall('GET', `/api/messages/${encodeURIComponent(id)}`);
+    if (!current()) { chatRequests.delete(preview); return; }
+    if (result.viewer !== viewer || (result.thread && result.thread.id !== id)) throw new Error();
+    const index = remote.threads.indexOf(preview);
+    if (result.thread) remote.threads[index] = result.thread;
+    else remote.threads.splice(index, 1);
+  } catch {
+    if (!current()) { chatRequests.delete(preview); return; }
+    chatRequests.set(preview, 'failed');
+  }
+  render();
+  if (chatRequests.get(preview) !== 'failed') scrollChatEnd();
+}
+
 function renderInbox(id) {
   if (online && !me) return `<div class="page narrow">${loginCard('Войди, чтобы переписываться с авторами и получать ответы издателя')}</div>`;
   if (id) {
+    const preview = online && remote?.threads?.find(item => item.id === id && item.preview);
+    if (preview) {
+      if (chatRequests.get(preview) === 'failed') {
+        return `<div class="page narrow">${emptyState('inbox', 'Не удалось загрузить переписку', '<button class="btn btn-primary" data-action="chat-retry">Повторить</button>')}</div>`;
+      }
+      if (!chatRequests.has(preview)) loadChatHistory(preview);
+      return routeSkeleton();
+    }
     const thread = threadById(id);
     if (!thread) return `<div class="page">${emptyState('inbox', 'Чат не найден', '<a class="btn btn-ghost" href="#/inbox">Все чаты</a>')}</div>`;
     // An edit of a message removed since (here or by the other tab) is dropped.
@@ -3685,7 +3727,7 @@ async function saveChatEdit(threadId, text) {
   if (text === editing.text) { stopChatEdit(true); return true; }
   const y = window.scrollY || 0;
   try {
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/edit`, { id: editing.id, text })).threads;
+    remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/edit`, { id: editing.id, text })).threads;
   } catch (error) {
     toast(error.message);
     // The hour has passed or the message is gone: there is nothing left to change.
@@ -3719,7 +3761,7 @@ async function deleteChatMessage(threadId, messageId, scope) {
   if (!online || !threadId || !messageId) return;
   const y = window.scrollY || 0;
   try {
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/delete`, { id: messageId, for: scope === 'all' ? 'all' : 'me' })).threads;
+    remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/delete`, { id: messageId, for: scope === 'all' ? 'all' : 'me' })).threads;
   } catch (error) { toast(error.message); return; }
   if (chatEdit?.id === messageId) stopChatEdit(true);
   if (chatReply?.id === messageId) chatReply = null;
@@ -3794,7 +3836,7 @@ async function openMessagePrompt(threadId, messageId) {
   send.addEventListener('click', async () => {
     send.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/task`, { id: messageId, projectId, prompt: field.value, mode });
+      const result = await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/task`, { id: messageId, projectId, prompt: field.value, mode });
       remote.threads = result.threads;
       closeLayer();
       toast(`Задача ушла агенту. Когда исправление выйдет в обновлении, ${thread.name} получит искры`);
@@ -3823,7 +3865,7 @@ function chatVoiceButton(thread) {
 async function sendChat(threadId, payload) {
   if (online) {
     const replying = chatReply?.threadId === threadId ? chatReply.id : '';
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}`, { ...payload, ...(replying ? { replyTo: replying } : {}) })).threads;
+    remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}`, { ...payload, ...(replying ? { replyTo: replying } : {}) })).threads;
     if (replying && chatReply?.id === replying) chatReply = null;
     maybeAskPush('Сообщать о новых сообщениях?');
   } else {
@@ -3880,7 +3922,7 @@ function patchChat(threadId) {
   const page = main.querySelector?.('.chat-page');
   const log = page?.querySelector?.('.chat-log');
   const thread = threadById(threadId);
-  if (!log || !thread || chatDrawn.threadId !== thread.id || page.dataset?.shell !== chatShellKey(thread)) return false;
+  if (!log || !thread || thread.preview || chatDrawn.threadId !== thread.id || page.dataset?.shell !== chatShellKey(thread)) return false;
   // A message being changed or answered that is gone now (removed in another tab or by the other person).
   if (chatEdit?.threadId === thread.id && !thread.all.some(message => message.id === chatEdit.id)) stopChatEdit(true);
   if (chatReply?.threadId === thread.id && !thread.all.some(message => message.id === chatReply.id)) chatReply = null;
@@ -3948,7 +3990,7 @@ async function reactTo(threadId, messageId, emoji) {
   if (!online || !messageId) return;
   const y = window.scrollY || 0;
   try {
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(threadId)}/react`, { id: messageId, emoji })).threads;
+    remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/react`, { id: messageId, emoji })).threads;
     if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
   } catch (error) { toast(error.message); }
 }
@@ -4265,6 +4307,9 @@ let linuxModule = null;
 
 // Another account is signed in now: what the page knew about the old one goes, everything loads for the new one.
 function resetAccountState() {
+  clearApplicationDraft();
+  onboard = null;
+  offerOnboarding.done = false;
   me = null;
   ai.details.clear();
   ai.workspaces = [];
@@ -4305,13 +4350,16 @@ function renderAuthPage() {
   return `<div class="page narrow">${loginCard('Публикуй проекты, получай оценки доверия и подключай свой компьютер к ИИ-миру')}</div>`;
 }
 
-function openAuth(mode = 'register', reason = '') {
+function openAuth(mode = 'register', reason = '', application = false) {
   authMode = mode;
-  showDialog(`<div class="sheet-body"><h2 id="modal-title">${mode === 'register' ? 'Создай аккаунт' : 'Вход'}</h2>${reason ? `<p class="lead">${escapeHtml(reason)}</p>` : ''}<div class="auth-body">${authFormHtml(mode)}</div></div>`, { kind: 'auth' });
+  const back = application ? '<button type="button" class="text-link inline" data-action="application-back">Вернуться к заявке</button>' : '';
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">${mode === 'register' ? 'Создай аккаунт' : 'Вход'}</h2>${reason ? `<p class="lead">${escapeHtml(reason)}</p>` : ''}${back}<div class="auth-body">${authFormHtml(mode)}</div></div>`, { kind: 'auth' });
 }
 
 // Redraws only the sign-in block, wherever it is: the page or the sheet.
 function refreshAuth() {
+  const title = dialogContext?.kind === 'auth' && modal.querySelector?.('#modal-title');
+  if (title) title.textContent = authMode === 'register' ? 'Создай аккаунт' : 'Вход';
   const bodies = document.querySelectorAll?.('.auth-body') || [];
   bodies.forEach(body => { body.innerHTML = authFormHtml(authMode); });
   if (!bodies.length) render();
@@ -4341,7 +4389,10 @@ async function finishAuth(created) {
   // Signing in to one more account: the one before stays on the device (the server keeps it), the page starts over.
   if (me) resetAccountState();
   await reloadAll({ rerender: false });
+  // If the session changed but bootstrap failed, retry with the usual connection screen.
+  if (!me) { location.reload?.(); return; }
   if (modal.open && dialogContext?.kind === 'auth') { modal.close(); dialogContext = null; }
+  resumeApplication();
   render();
   window.scrollTo?.(0, 0);
   toast(created ? `Добро пожаловать, ${me?.name || ''}!` : 'С возвращением!');
@@ -5617,12 +5668,11 @@ function workspaceCard(workspace) {
 }
 
 function aiHowHtml() {
-  const where = connectWays.map(([id, iconName, title]) => `<a class="how-way" href="#/ai/connect/${id}">${icon(iconName)}<span>${title}</span></a>`).join('');
-  return `<section class="how"><div class="connect-sub"><h2 class="row-title">Как это устроено</h2>${helpLink('ai-how')}</div><div class="how-flow"><div class="how-node">${icon('phone')}<b>Ты</b><small>пишешь задачу</small></div><i class="how-line"></i><div class="how-node accent">${logoMark}<b>dotop</b><small>передаёт шаги</small></div><i class="how-line"></i><div class="how-node how-where">${where}</div></div><p class="privacy">${icon('lock')} Файлы остаются на устройстве</p></section>`;
+  return `<section class="how"><div class="connect-sub"><h2 class="row-title">Где запускать задачи</h2>${helpLink('ai-how')}</div>${connectionWaysHtml()}</section>`;
 }
 
 function renderAiHub() {
-  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} ИИ-мир</span><h1>Claude Code и Codex в твоём проекте — с любого устройства</h1><p class="lead">Компьютер, Android или облачный ПК — задачи ставишь с телефона.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('plus')} Подключить</a>${typeof window.showDirectoryPicker === 'function' ? `<a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Папка в браузере</a>` : ''}</div></section>`;
+  const hero = `<section class="ai-hero">${neuralHtml()}<span class="hero-kicker">${icon('sparkle')} Claude Code и Codex</span><h1>Запускай задачи с телефона</h1><p class="lead">Подключи устройство, опиши задачу и проверь изменения в коде.</p><div class="hero-actions"><a class="btn btn-primary" href="#/ai/connect">${icon('link')} ${deviceKind() === 'desktop' ? 'Подключить компьютер' : 'Начать в браузере'}</a>${typeof window.showDirectoryPicker === 'function' ? `<a class="btn btn-ghost" href="#/ai/editor">${icon('folder')} Открыть папку без ИИ</a>` : ''}</div></section>`;
   if (!online) return `<div class="page">${aiNav('')}${hero}<div class="note">${icon('lock')}<p>Это локальная копия сайта. Подключение компьютера работает на сервере dotop — запусти <code>npm start</code> или открой опубликованный сайт.</p></div>${aiHowHtml()}</div>`;
   if (!me) return `<div class="page">${aiNav('')}${hero}${aiHowHtml()}<div class="narrow-block">${loginCard('Войди, чтобы подключить свой компьютер и проекты')}</div></div>`;
   const mine = ai.workspaces.filter(workspace => workspace.role === 'owner' && workspace.present);
@@ -5707,9 +5757,18 @@ function deviceKind() {
   return 'desktop';
 }
 
-const connectWays = [['here', 'phone', 'Этот телефон', 'проекты прямо в браузере'], ['pc', 'code', 'Компьютер', 'Mac · Windows · Linux'], ['phone', 'gear', 'Android', 'через Termux'], ['box', 'cloud', 'Облачный ПК', 'Claude Code и Codex в облаке']];
+const connectWays = [['here', 'phone', 'Этот телефон', 'без установки'], ['pc', 'code', 'Компьютер', 'Mac · Windows · Linux'], ['phone', 'gear', 'Android', 'через Termux'], ['box', 'cloud', 'Облачный ПК', 'Claude Code и Codex в облаке']];
 const connectExtras = [['folder', 'folder', 'Папка в браузере'], ['github', 'branch', 'GitHub'], ['cloud', 'drive', 'Диски']];
-const connectBadge = { desktop: ['pc', 'лучший'], android: ['here', 'без программ'], ios: ['here', 'для iPhone'] };
+
+function connectionWaysHtml(active = '') {
+  const desktop = deviceKind() === 'desktop';
+  return `<div class="way-grid">${connectWays.map(([id, iconName, title, text]) => {
+    const browser = id === 'here' && desktop;
+    return `<a class="way ${id === active ? 'on' : ''}" href="#/ai/connect/${id}" ${id === active ? 'aria-current="page"' : ''}>
+      <span class="way-mark">${icon(browser ? 'globe' : iconName)}</span>
+      <b>${browser ? 'Этот браузер' : title}</b><small>${text}</small></a>`;
+  }).join('')}</div>`;
+}
 
 function connectMethod(extra = '') {
   return [...connectWays, ...connectExtras].some(([id]) => id === extra) ? extra : { ios: 'here', android: 'here', desktop: 'pc' }[deviceKind()];
@@ -5892,9 +5951,8 @@ function githubAccountHtml() {
 
 function renderConnect(method = '') {
   const active = connectMethod(method);
-  const [badgeFor, badge] = connectBadge[deviceKind()];
   const extras = connectExtras.filter(([id]) => id === 'github' || (id === 'folder' && typeof window.showDirectoryPicker === 'function'));
-  const picker = `<div class="way-grid">${connectWays.map(([id, iconName, title, text]) => `<a class="way ${id === active ? 'on' : ''}" href="#/ai/connect/${id}" ${id === active ? 'aria-current="page"' : ''}><span class="way-mark">${icon(id === 'here' && deviceKind() === 'desktop' ? 'globe' : iconName)}</span><b>${id === 'here' && deviceKind() === 'desktop' ? 'Этот браузер' : title}</b><small>${text}</small>${id === badgeFor ? `<em>${badge}</em>` : ''}</a>`).join('')}</div><div class="way-extras">${extras.map(([id, iconName, title]) => `<a class="link-pill ${id === active ? 'on' : ''}" href="#/ai/connect/${id}">${icon(iconName)}${title}</a>`).join('')}</div>`;
+  const picker = `${connectionWaysHtml(active)}<div class="way-extras">${extras.map(([id, iconName, title]) => `<a class="link-pill ${id === active ? 'on' : ''}" href="#/ai/connect/${id}">${icon(iconName)}${title}</a>`).join('')}</div>`;
   let body = '';
   if (active === 'box') {
     body = boxPageHtml();
@@ -9746,15 +9804,67 @@ function draftPage() {
   return (postDraft?.blocks || []).filter(block => !block.uploading && !block.error && (!['image', 'video'].includes(block.type) || block.url)).map(({ uploading, preview, progress, error, ...block }) => block);
 }
 
-function openApplication(projectId = '') {
-  if (needLogin('Чтобы подать заявку издателю, войди в аккаунт')) return;
+// Only the guest's explicit hand-off to sign-in survives an OAuth round trip in this tab.
+const APPLICATION_DRAFT_KEY = 'dotop-steam-guest';
+const APPLICATION_TTL = 30 * 60 * 1000;
+let applicationDraft = null;
+let applicationExpiry;
+
+function clearApplicationDraft() {
+  clearTimeout(applicationExpiry);
+  applicationDraft = null;
+  try { globalThis.sessionStorage?.removeItem(APPLICATION_DRAFT_KEY); } catch {}
+}
+
+function guestApplicationDraft() {
+  let draft = applicationDraft;
+  try { draft ||= JSON.parse(globalThis.sessionStorage?.getItem(APPLICATION_DRAFT_KEY) || 'null'); } catch {}
+  if (!draft) return null;
+  const remaining = draft.expires - Date.now();
+  if (remaining > 0 && remaining <= APPLICATION_TTL && ['title', 'description', 'stage', 'url'].every(key => typeof draft[key] === 'string')) {
+    clearTimeout(applicationExpiry);
+    applicationExpiry = setTimeout(clearApplicationDraft, remaining);
+    return draft;
+  }
+  clearApplicationDraft();
+  return null;
+}
+
+function resumeApplication() {
+  if (!me || modal.open) return;
+  const draft = guestApplicationDraft();
+  if (!draft) return;
+  clearApplicationDraft();
+  openApplication('', draft);
+}
+
+function openApplication(projectId = '', restored = null) {
+  const guest = online && !me;
+  const draft = guest ? guestApplicationDraft() : restored;
   const project = projectId ? projectById(projectId) : null;
   const own = project && isMine(project.handle) ? project : null;
-  const link = own ? (own.demo || own.links?.[0] || own.video || '') : '';
-  const about = own ? [own.summary, own.description].filter(Boolean).join('\n\n').slice(0, 2400) : '';
-  const stage = own?.stage === 'release' ? 'Готова к релизу' : own?.stage === 'prototype' || own?.stage === 'idea' ? 'Прототип' : 'Демо';
+  const link = own ? (own.demo || own.links?.[0] || own.video || '') : draft?.url || '';
+  const about = own ? [own.summary, own.description].filter(Boolean).join('\n\n').slice(0, 2400) : draft?.description || '';
+  const stage = draft?.stage || (own?.stage === 'release' ? 'Готова к релизу' : own?.stage === 'prototype' || own?.stage === 'idea' ? 'Прототип' : 'Демо');
   const proof = own ? (() => { const readiness = projectReadiness(own); return `<p class="hub-hint">${icon('flame')} Издатель увидит пост и отклик в ленте: готовность ${readiness.percent}%, следят ${own.watchers || 0}${hasPlusNow() ? ' · с Плюсом заявку посмотрят первой' : ''}.</p>`; })() : '';
-  showDialog(`<div class="sheet-body"><span class="hero-icon steam">${icon('gamepad')}</span><h2 id="modal-title">Заявка в Steam</h2>${proof}<form id="application-form" class="form">${own ? `<input type="hidden" name="projectId" value="${escapeHtml(own.id)}">` : ''}<input name="title" required maxlength="100" placeholder="Название игры" aria-label="Название игры" value="${escapeHtml(own?.title || '')}">${chipRadio('stage', [['Прототип', 'Прототип'], ['Демо', 'Демо'], ['Готова к релизу', 'Релиз']], stage)}<input name="url" type="url" placeholder="Ссылка на демо или трейлер" aria-label="Ссылка на демонстрацию" value="${escapeHtml(link)}"><textarea name="description" required rows="3" maxlength="2400" placeholder="Какая помощь нужна?" aria-label="Какая помощь нужна">${escapeHtml(about)}</textarea><input name="contact" required placeholder="Email или Telegram" maxlength="120" aria-label="Контакт"><button class="btn btn-primary btn-block" type="submit">${icon(online ? 'send' : 'check')} ${online ? 'Отправить заявку' : 'Сохранить черновик'}</button></form></div>`);
+  const hint = guest ? '<p class="fine">После входа добавь контакт и проверь заявку перед отправкой.</p>' : '';
+  showDialog(`<div class="sheet-body"><h2 id="modal-title">Заявка в Steam</h2>${hint}${proof}
+    <form id="application-form" class="form">
+      ${own ? `<input type="hidden" name="projectId" value="${escapeHtml(own.id)}">` : ''}
+      <label class="field-label" for="game-name">Название игры</label>
+      <input id="game-name" name="title" required maxlength="100" value="${escapeHtml(own?.title || draft?.title || '')}">
+      <span class="field-label" id="game-stage">Стадия разработки</span>
+      <div role="radiogroup" aria-labelledby="game-stage">${chipRadio('stage', [['Прототип', 'Прототип'], ['Демо', 'Демо'], ['Готова к релизу', 'Релиз']], stage)}</div>
+      <label class="field-label" for="game-url">Демо или трейлер <span class="fine">необязательно</span></label>
+      <input id="game-url" name="url" type="url" maxlength="500" placeholder="https://" value="${escapeHtml(link)}">
+      <label class="field-label" for="game-about">Какая помощь нужна?</label>
+      <textarea id="game-about" name="description" required rows="3" maxlength="2400">${escapeHtml(about)}</textarea>
+      ${guest ? '' : '<label class="field-label" for="game-contact">Email или Telegram</label><input id="game-contact" name="contact" required maxlength="120">'}
+      <p class="form-error" role="alert"></p>
+      <button class="btn btn-primary btn-block" type="submit">${icon(guest ? 'user' : online ? 'send' : 'check')} ${guest ? 'Войти и продолжить' : online ? 'Отправить заявку' : 'Сохранить черновик'}</button>
+      ${guest && draft ? '<button type="button" class="btn btn-ghost" data-action="application-clear">Удалить черновик</button>' : ''}
+    </form></div>`, { kind: 'application' });
+  modal.scrollTop = 0;
 }
 
 function openTopic(id) {
@@ -10117,6 +10227,11 @@ document.addEventListener('click', async event => {
     location.hash = target.dataset.href || '#/ai/connect';
     setTimeout(() => document.getElementById('own-keys')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 400);
   }
+  else if (action === 'chat-retry') {
+    const preview = remote?.threads?.find(item => item.id === route().page && item.preview);
+    if (preview) chatRequests.delete(preview);
+    render();
+  }
   else if (action === 'inbox-folder') { inboxFolder = target.dataset.folder || 'all'; render(); }
   else if (action === 'guide') openGuide(target.dataset.device || '');
   else if (action === 'folder-publish') publishFromFolder(id);
@@ -10389,6 +10504,12 @@ document.addEventListener('click', async event => {
     document.querySelector('.ready-cta')?.classList.toggle('show', pct === 100);
     if (pct === 100 && on) toast('Можно подавать заявку 🎉');
   } else if (action === 'application') openApplication(id || '');
+  else if (action === 'application-back') {
+    authFlow = null;
+    clearInterval(authResendTimer);
+    openApplication();
+  }
+  else if (action === 'application-clear') { clearApplicationDraft(); openApplication(); }
   else if (action === 'document') {
     const document = steamDocuments.find(item => item.id === id);
     showDialog(`<div class="sheet-body doc-reader"><span class="hero-icon steam">${icon(document.icon)}</span><h2 id="modal-title">${document.title}</h2><p class="lead">${document.subtitle}</p><p class="body-text">${document.content}</p><button class="btn btn-ghost" data-action="download-document" data-id="${id}">${icon('download')} Скачать .md</button></div>`);
@@ -11163,10 +11284,34 @@ document.addEventListener('submit', async event => {
     freshComment = '';
     maybeAskPush(answered ? 'Сообщить, когда ответят снова?' : 'Сообщить, когда тебе ответят?');
   } else if (form.id === 'application-form') {
-    if (!value('title') || !value('description') || !value('contact')) return;
+    if (submit?.disabled) return;
+    if (!value('title')) return formError(form, 'Укажи название игры');
+    if (!value('description')) return formError(form, 'Опиши, какая помощь нужна');
+    if (value('url') && !/^https?:\/\//i.test(value('url'))) return formError(form, 'Добавь ссылку с http:// или https://');
+    if (online && !me) {
+      applicationDraft = { title: value('title'), stage: value('stage'), url: value('url'), description: value('description'), expires: Date.now() + APPLICATION_TTL };
+      clearTimeout(applicationExpiry);
+      applicationExpiry = setTimeout(clearApplicationDraft, APPLICATION_TTL);
+      try { globalThis.sessionStorage?.setItem(APPLICATION_DRAFT_KEY, JSON.stringify(applicationDraft)); } catch {}
+      openAuth('login', 'Черновик заявки доступен в этой вкладке 30 минут. После входа вернёмся к нему.', true);
+      modal.scrollTop = 0;
+      return;
+    }
+    if (!value('contact')) return formError(form, 'Укажи email или Telegram');
     let application = Object.fromEntries(data);
     if (online) {
-      try { application = (await apiCall('POST', '/api/applications', application)).application; remote.applications.unshift(application); await reloadAll({ rerender: false }); } catch (error) { toast(error.message); return; }
+      if (submit) submit.disabled = true;
+      try {
+        application = (await apiCall('POST', '/api/applications', application)).application;
+        remote.applications.unshift(application);
+        clearApplicationDraft();
+        await reloadAll({ rerender: false });
+        if (!modal.open || !form.isConnected) return;
+      } catch (error) {
+        if (submit) submit.disabled = false;
+        formError(form, error.message);
+        return;
+      }
     } else {
       state.applications.unshift(application);
       persist();
@@ -13095,7 +13240,7 @@ function openFundingRequest(projectId) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding-request`, { kind: data.get('kind') || 'investment', amount: data.get('amount') || '', text: data.get('text') });
+      const result = await inboxCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding-request`, { kind: data.get('kind') || 'investment', amount: data.get('amount') || '', text: data.get('text') });
       if (result.threads) remote.threads = result.threads;
       closeLayer();
       haptic('success');
@@ -13665,10 +13810,22 @@ function pickOnboarding(target) {
 
 async function finishOnboarding(skip) {
   const payload = skip || !onboard ? { skip: true } : { categories: [...onboard.categories], goals: [...onboard.goals], tags: [...onboard.tags], follows: [...onboard.follows] };
+  const sheet = modal.querySelector?.('.onboarding');
+  if (sheet?.getAttribute('aria-busy') === 'true') return;
+  const buttons = sheet?.querySelectorAll('button') || [];
+  sheet?.setAttribute('aria-busy', 'true');
+  for (const button of buttons) button.disabled = true;
+  try {
+    await apiCall('POST', '/api/me/onboarding', payload);
+  } catch (error) {
+    sheet?.removeAttribute('aria-busy');
+    for (const button of buttons) button.disabled = false;
+    toast(error.message);
+    return;
+  }
+  if (sheet && !sheet.isConnected) return;
   onboard = null;
-  if (modal.open) modal.close();
-  dialogContext = null;
-  try { await apiCall('POST', '/api/me/onboarding', payload); } catch (error) { toast(error.message); }
+  if (modal.open && dialogContext?.kind === 'onboarding') { modal.close(); dialogContext = null; }
   if (remote?.account) remote.account.onboarding = false;
   feedOrder = null;
   await reloadAll({ rerender: false });
@@ -16058,7 +16215,7 @@ async function shareTo(id, handle, button) {
   if (!handle || button.classList.contains('sent') || button.classList.contains('sending')) return;
   button.classList.add('sending');
   try {
-    remote.threads = (await apiCall('POST', `/api/messages/${encodeURIComponent(handle)}`, { project: id })).threads;
+    remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(handle)}`, { project: id })).threads;
     button.classList.add('sent');
     const label = button.querySelector?.('span');
     if (label) label.textContent = 'Отправлено';
@@ -17056,6 +17213,8 @@ async function boot() {
     document.body.dataset.view = ['feed', 'project', ''].includes(first.section) ? 'feed' : 'page';
     main.innerHTML = routeSkeleton(first);
     online = await loadFirst();
+    if (online && me && !location.search?.includes('auth_error=')) resumeApplication();
+    else if (online) guestApplicationDraft();
   }
   render();
   initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });

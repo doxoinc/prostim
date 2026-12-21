@@ -363,7 +363,7 @@ test('within the thumb\'s reach: ИИ-мир in the bottom bar beside «Глав
   assert.match(top, /<span class="top-actions"><a class="top-bell top-search" href="#\/search" aria-label="Поиск"/, 'the magnifier stands by the bell');
   assert.match(app.elements.get('#dock').innerHTML, /href="#\/ai"/);
   assert.doesNotMatch(app.elements.get('#dock').innerHTML, /href="#\/search"/);
-  assert.match(app.elements.get('#dock').innerHTML, /aria-label="Опубликовать проект"><svg[\s\S]*?<\/svg><span class="label">Пост<\/span>/, 'the «+» says in a short word what it makes');
+  assert.match(app.elements.get('#dock').innerHTML, /aria-label="Опубликовать проект"><svg[\s\S]*?<\/svg><\/button>/, 'the «+» has an accessible name and no visible caption');
 
   app.navigate('#/ai');
   top = app.elements.get('#topbar').innerHTML;
@@ -2290,4 +2290,51 @@ test('a player can check a shipped change and Explore offers only playable games
   const row = runInContext("playableGamesHtml([game, { ...game, id: 'hidden', demoBlocked: true }, { ...game, id: 'tool', category: 'tools' }])", context);
   assert.match(row, /data-id="playable"/);
   assert.doesNotMatch(row, /data-id="(hidden|tool)"/);
+});
+
+test('a Steam draft expires in the guest tab and needs a separate signed-in submit', () => {
+  const { context, elements } = createApp();
+  const draft = { title: 'Маяк <a>', description: 'Нужна помощь', url: '', stage: 'Демо' };
+  let stored = JSON.stringify({ ...draft, expires: Date.now() - 100 });
+  context.sessionStorage = { getItem: () => stored, removeItem: () => { stored = null; } };
+  runInContext('online = true; me = null; openApplication()', context);
+  assert.equal(stored, null);
+  const modal = elements.get('#modal');
+  assert.doesNotMatch(modal.innerHTML, /Маяк|name="contact"/);
+  stored = JSON.stringify({ ...draft, expires: Date.now() + 60000 });
+  try {
+    runInContext('openApplication()', context);
+    assert.match(modal.innerHTML, /Маяк &lt;a&gt;/);
+    assert.match(modal.innerHTML, /data-action="application-clear"/);
+    runInContext("modal.close(); me = { handle: 'person' }; resumeApplication()", context);
+    assert.equal(stored, null);
+    assert.match(modal.innerHTML, /Маяк &lt;a&gt;/);
+    assert.match(modal.innerHTML, /name="contact" required/);
+    assert.doesNotMatch(modal.innerHTML, /application-clear|name="projectId"/);
+    runInContext("modal.close(); resumeApplication()", context);
+    assert.equal(modal.open, false, 'the hand-off is consumed once');
+  } finally { runInContext('clearApplicationDraft()', context); }
+});
+
+test('a late chat response cannot replace another conversation or a newer inbox', async () => {
+  for (const change of ["location.hash = '#/inbox/bob'", "remote.threads = [{ id: 'alice', messages: [] }]", "me = { handle: 'someone' }"]) {
+    const { context } = createApp();
+    let finish;
+    context.requestHistory = () => new Promise(resolve => { finish = resolve; });
+    runInContext(`
+      online = true; me = { handle: 'reader' }; location.hash = '#/inbox/alice';
+      const preview = { id: 'alice', preview: true, unread: 2, messages: [] };
+      remote = { threads: [preview] };
+      apiCall = requestHistory;
+      let paints = 0;
+      render = () => paints++;
+      const pendingChat = loadChatHistory(preview);
+    `, context);
+    runInContext(change, context);
+    finish({ viewer: 'reader', thread: { id: 'alice', messages: [{ text: 'late' }] } });
+    await runInContext('pendingChat', context);
+    assert.equal(runInContext('paints', context), 0);
+    assert.equal(runInContext('remote.threads[0].messages.length', context), 0);
+    assert.equal(runInContext('chatRequests.has(preview)', context), false);
+  }
 });

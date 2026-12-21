@@ -367,34 +367,41 @@ function topicView(topic) {
 
 // The message a reply answers, as the small block above the reply: who wrote it and a short excerpt. A reply to a
 // message removed since (or hidden by this person) carries no block at all, not a «сообщение удалено».
-function messageQuote(list, id, meId) {
-  const original = list.find(message => message.id === id);
-  if (!original) return { id, from: '', text: '', kind: 'gone' };
+function messageQuote(original, meId) {
   const kind = original.text ? '' : original.voice ? 'voice' : original.sticker ? 'sticker' : original.image ? 'image' : original.project ? 'project' : '';
-  return { id, from: original.from === meId ? 'me' : 'them', text: String(original.text || '').slice(0, 160), kind };
+  return { id: original.id, from: original.from === meId ? 'me' : 'them', text: String(original.text || '').slice(0, 160), kind };
 }
 
-function threadsFor(meId) {
+// The compact response is opt-in so installed older clients keep their full inbox.
+function threadsFor(meId, query = null, onlyId = null) {
+  const compact = query?.get('inbox') === 'preview';
+  const open = compact ? query.get('chat') : null;
   const byOther = new Map();
   for (const message of D.messages) {
     if (message.from !== meId && message.to !== meId) continue;
     // «Удалить у себя»: the message stays for the other person only.
     if (message.hiddenFor?.includes(meId)) continue;
-    const other =message.from === meId ? message.to : message.from;
+    const other = message.from === meId ? message.to : message.from;
+    if (onlyId && other !== onlyId) continue;
     if (!byOther.has(other)) byOther.set(other, []);
     byOther.get(other).push(message);
   }
   const reads = D.reads[meId] || {};
   return [...byOther.entries()].filter(([other]) => D.users[other]).map(([other, list]) => {
     const user = D.users[other];
+    const preview = compact && open !== user.handle && list.length > 1;
+    const shown = preview ? list.slice(-1) : list;
+    // A preview never needs quoted text. Index visible originals once for the open chat.
+    const originals = !preview && list.some(item => item.replyTo) ? new Map(list.map(item => [item.id, item])) : null;
     return {
+      ...(preview ? { preview: true } : {}),
       id: user.handle, handle: user.handle, name: user.name, initials: user.initials, color: user.color, avatar: user.avatar || '', official: Boolean(user.official),
       // Folders of the inbox: dotop's own chat, talks about money for a project, and everything else.
       folder: user.official ? 'service' : list.some(message => message.topic === 'funding') ? 'funding' : 'personal',
       unread: list.filter(message => message.to === meId && message.createdAt > (reads[other] || 0)).length,
       lastAt: list[list.length - 1].createdAt,
       blocked: blockedBy(meId, other), blockedMe: blockedBy(other, meId),
-      messages: list.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), ...(message.replyTo && list.some(item => item.id === message.replyTo) ? { replyTo: messageQuote(list, message.replyTo, meId) } : {}), ...(message.taskId ? { tasked: true } : {}), ...(message.resolved ? { resolved: true } : {}), ...(message.editedAt ? { edited: true, editedAt: message.editedAt } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
+      messages: shown.map(message => ({ id: message.id, from: message.from === meId ? 'me' : 'them', text: message.text, image: message.image || '', sticker: message.sticker || '', voice: message.voice || '', duration: message.duration || 0, project: message.project || '', ...(message.topic ? { topic: message.topic, funding: message.funding || null } : {}), ...(message.replyTo && originals?.has(message.replyTo) ? { replyTo: messageQuote(originals.get(message.replyTo), meId) } : {}), ...(message.taskId ? { tasked: true } : {}), ...(message.resolved ? { resolved: true } : {}), ...(message.editedAt ? { edited: true, editedAt: message.editedAt } : {}), reactions: reactionSummary(message.reactions, meId), createdAt: message.createdAt }))
     };
   }).sort((left, right) => right.lastAt - left.lastAt);
 }
@@ -2319,7 +2326,7 @@ on('GET', '/api/bootstrap', async ({ request, user, query }) => {
     users: users.map(item => publicUser(item, stats)),
     projects: selected.map(project => projectView(project, meId)),
     topics: page ? [] : D.topics.map(topicView),
-    threads: meId ? threadsFor(meId) : [],
+    threads: meId ? threadsFor(meId, query) : [],
     applications: meId ? D.applications.filter(item => item.userId === meId).map(item => applicationView(item)) : [],
     orders: meId ? D.orders.filter(order => order.userId === meId).map(order => orderView(order)) : [],
     follows: meId ? (D.follows[meId] || []).map(id => D.users[id]?.handle).filter(Boolean) : [],
@@ -4794,7 +4801,13 @@ function inConversation(id, one, other) {
   return D.messages.find(item => item.id === id && ((item.from === one && item.to === other) || (item.from === other && item.to === one))) || null;
 }
 
-on('POST', '/api/messages/:handle', async ({ user, params, body }) => {
+on('GET', '/api/messages/:handle', async ({ user, params }) => {
+  needUser(user);
+  const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
+  return { viewer: user.handle, thread: threadsFor(user.id, null, target.id)[0] || null };
+});
+
+on('POST', '/api/messages/:handle', async ({ user, params, body, query }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
   if (target.id === user.id) fail(400, 'Нельзя написать себе');
@@ -4820,14 +4833,14 @@ on('POST', '/api/messages/:handle', async ({ user, params, body }) => {
   db.save();
   pushTo([target.id], 'dm', { from: user.handle });
   notifier.notify(target.id, { type: 'message', actorId: user.id, snippet: text || (voice ? 'Голосовое сообщение' : sticker ? 'Стикер' : image ? 'Картинка' : `Проект «${shared.title}»`), url: `/#/inbox/${user.handle}` });
-  return { threads: threadsFor(user.id) };
+  return { threads: threadsFor(user.id, query) };
 });
 
 // One reaction per person per message; the same emoji again takes it back.
 // «Связаться по финансированию» on a post whose author looks for money: a request with what is offered and
 // roughly how much. It is a message like any other, marked so both sides find it in «Финансирование».
 const fundingLimit = limiter(10, 60 * 60 * 1000);
-on('POST', '/api/projects/:id/funding-request', async ({ user, params, body }) => {
+on('POST', '/api/projects/:id/funding-request', async ({ user, params, body, query }) => {
   needUser(user);
   const project = requireProject(params.id);
   if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
@@ -4843,10 +4856,10 @@ on('POST', '/api/projects/:id/funding-request', async ({ user, params, body }) =
   db.save();
   pushTo([project.ownerId], 'dm', { from: user.handle });
   notifier.notify(project.ownerId, { type: 'message', actorId: user.id, snippet: `Заявка на финансирование «${project.title}»`, url: `/#/inbox/${user.handle}` });
-  return { threads: threadsFor(user.id) };
+  return { threads: threadsFor(user.id, query) };
 });
 
-on('POST', '/api/messages/:handle/react', async ({ user, params, body }) => {
+on('POST', '/api/messages/:handle/react', async ({ user, params, body, query }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
   const message = D.messages.find(item => item.id === body.id && ((item.from === user.id && item.to === target.id) || (item.from === target.id && item.to === user.id))) || fail(404, 'Сообщение не найдено');
@@ -4855,7 +4868,7 @@ on('POST', '/api/messages/:handle/react', async ({ user, params, body }) => {
   if (message.reactions[user.id] === emoji) delete message.reactions[user.id]; else message.reactions[user.id] = emoji;
   db.save();
   pushTo([target.id], 'dm', { from: user.handle });
-  return { threads: threadsFor(user.id) };
+  return { threads: threadsFor(user.id, query) };
 });
 
 // Someone's direct message becomes a task for the AI in one of the author's posts, like a comment: swipe the
@@ -4891,7 +4904,7 @@ on('POST', '/api/messages/:handle/prompt', async ({ user, params, body }) => {
   return { prompt: written?.prompt || plain, source: written ? 'ai' : 'template', limited: !allowed, context: { files: files.length, readme: Boolean(readme) } };
 });
 
-on('POST', '/api/messages/:handle/task', async ({ user, params, body }) => {
+on('POST', '/api/messages/:handle/task', async ({ user, params, body, query }) => {
   needUser(user);
   const { target, message, project, workspace } = dmForTask(user, params, body);
   const prompt = cleanText(body.prompt, 8000) || promptFromMessage(project, { handle: target.handle, name: target.name, text: message.text || '' });
@@ -4903,13 +4916,13 @@ on('POST', '/api/messages/:handle/task', async ({ user, params, body }) => {
     notifier.notify(target.id, { type: 'tasked', actorId: user.id, projectId: project.id, snippet: message.text || '', url: `/#/project/${project.id}` });
   }
   db.save();
-  return { task, workspaceId: workspace.id, threads: threadsFor(user.id) };
+  return { task, workspaceId: workspace.id, threads: threadsFor(user.id, query) };
 });
 
 // Changing one's own message: words only, within an hour of sending (MESSAGE_EDIT_MS in src/chat.js). The other
 // person sees the new words at once, with «изменено» by the time.
 const messageEditMs = Number(process.env.MESSAGE_EDIT_MS) > 0 ? Number(process.env.MESSAGE_EDIT_MS) : MESSAGE_EDIT_MS;
-on('POST', '/api/messages/:handle/edit', async ({ user, params, body }) => {
+on('POST', '/api/messages/:handle/edit', async ({ user, params, body, query }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
   const message = inConversation(String(body.id || ''), user.id, target.id) || fail(404, 'Сообщение не найдено');
@@ -4923,13 +4936,13 @@ on('POST', '/api/messages/:handle/edit', async ({ user, params, body }) => {
     db.save();
     pushTo([target.id, user.id], 'dm', { from: user.handle, edited: message.id });
   }
-  return { threads: threadsFor(user.id) };
+  return { threads: threadsFor(user.id, query) };
 });
 
 // Removing a message. «Удалить у себя» (for: 'me') hides any message of the conversation from this person only.
 // «Удалить у всех» (for: 'all') is for one's own messages: the message goes completely, with no «сообщение
 // удалено» in its place — the other person no longer sees it in the chat or in the list of chats.
-on('POST', '/api/messages/:handle/delete', async ({ user, params, body }) => {
+on('POST', '/api/messages/:handle/delete', async ({ user, params, body, query }) => {
   needUser(user);
   const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
   const message = inConversation(String(body.id || ''), user.id, target.id) || fail(404, 'Сообщение не найдено');
@@ -4946,7 +4959,7 @@ on('POST', '/api/messages/:handle/delete', async ({ user, params, body }) => {
     db.save();
     pushTo([user.id], 'dm', { from: user.handle, deleted: message.id });
   }
-  return { threads: threadsFor(user.id) };
+  return { threads: threadsFor(user.id, query) };
 });
 
 on('POST', '/api/messages/:handle/read', async ({ user, params }) => {

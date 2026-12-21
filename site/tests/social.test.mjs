@@ -834,3 +834,46 @@ test('a manual release asks only selected reviewers to retest, once per version 
   assert.equal(report(done.body.project).retest, 'verified');
   assert.equal((await player('GET', '/api/bootstrap')).body.account.sparks, 0);
 });
+
+test('inbox previews preserve unread totals, load only the selected conversation and respect hidden messages', async () => {
+  const alice = await person('peekalice');
+  const bob = await person('peekbob');
+  const chris = await person('peekchris');
+  const path = '/api/messages/peekalice';
+  const previewPath = '/api/bootstrap?inbox=preview';
+  const by = (result, handle) => result.body.threads.find(thread => thread.id === handle);
+  const first = by(await bob('POST', path, { text: 'Начало' }), 'peekalice').messages[0];
+  await bob('POST', path, { text: 'Ответ', replyTo: first.id });
+  await chris('POST', path, { text: 'Личное' });
+  await chris('POST', path, { text: 'Последнее' });
+
+  const full = await alice('GET', '/api/bootstrap');
+  const preview = await alice('GET', previewPath);
+  assert.equal(by(full, 'peekbob').messages.length, 2, 'old clients still get both messages');
+  assert.equal(by(preview, 'peekbob').preview, true);
+  assert.equal(by(preview, 'peekbob').unread, 2);
+  assert.deepEqual(by(preview, 'peekbob').messages.map(item => item.text), ['Ответ']);
+  assert.equal(by(preview, 'peekbob').messages[0].replyTo, undefined);
+  assert.equal(by(preview, 'peekchris').messages.length, 1);
+  const opened = await alice('GET', previewPath + '&chat=peekbob');
+  assert.deepEqual(by(opened, 'peekbob'), by(full, 'peekbob'));
+  assert.deepEqual(by(opened, 'peekchris'), by(preview, 'peekchris'));
+
+  const thread = '/api/messages/peekbob';
+  assert.equal((await client()('GET', thread)).status, 401);
+  assert.equal((await chris('GET', thread)).body.thread, null);
+  const loaded = (await alice('GET', thread)).body;
+  assert.equal(loaded.viewer, 'peekalice');
+  assert.deepEqual(loaded.thread, by(full, 'peekbob'));
+  assert.equal(loaded.thread.messages[1].replyTo.text, 'Начало');
+  assert.equal(by(await alice('GET', previewPath), 'peekbob').unread, 2, 'fetching is not reading');
+  const sent = await alice('POST', thread + '?inbox=preview&chat=peekbob', { text: 'Да' });
+  assert.equal(by(sent, 'peekbob').messages.length, 3);
+  assert.deepEqual(by(sent, 'peekchris'), by(preview, 'peekchris'));
+  const hidden = await alice('POST', thread + '/delete?inbox=preview', { id: first.id, for: 'me' });
+  assert.equal(by(hidden, 'peekbob').messages.length, 1);
+  const mine = (await alice('GET', thread)).body.thread;
+  assert.deepEqual(mine.messages.map(item => item.text), ['Ответ', 'Да']);
+  assert.equal(mine.messages[0].replyTo, undefined);
+  assert.equal((await bob('GET', path)).body.thread.messages.length, 3);
+});
