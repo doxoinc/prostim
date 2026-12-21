@@ -6764,6 +6764,7 @@ details.own-keys[open] .own-keys-add { display: none; }
 .retest button { min-height: 44px; }
 
 /* Task board and release bonuses */
+body[data-section="earn"] .top-title { max-width: 100%; }
 .earn-page { --earn: #15a488; overflow-wrap: anywhere; }
 .earn-page .subnav { justify-content: space-between; gap: 10px; -webkit-mask-image: none; mask-image: none; }
 .earn-page .subnav a { min-height: 44px; display: inline-flex; align-items: center; }
@@ -6816,3 +6817,21 @@ details.own-keys[open] .own-keys-add { display: none; }
 .review-test { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .review-test summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 650; font-size: 14px; }
 .review-test textarea { margin-bottom: 12px; }
+
+.case-board { margin-bottom: 16px; overflow-wrap: anywhere; }
+.case-board > header, .case-line, .case-line strong { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.case-board h2 { font-size: 18px; letter-spacing: -.025em; }
+.case-board [data-case-refresh] { flex: none; width: 44px; height: 44px; }
+.case-list, .case-card, .case-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.case-card { background: var(--surface); border: 1px solid var(--line-strong); border-radius: 18px; gap: 8px; padding: 16px; }
+.case-card h3, .case-form h3 { font-size: 17px; }
+.case-line strong { flex: none; padding: 5px 10px; border-radius: 18px; background: color-mix(in srgb, #15a488 12%, transparent); }
+.case-line .i { color: #15a488; }
+.case-line, .case-card p, .case-form, .case-card summary { font-size: 14px; line-height: 1.45; }
+.case-total, .case-card small { color: var(--muted); font-size: 13px; line-height: 1.45; }
+.case-card .case-deadline { font-weight: 650; }
+.case-card summary { cursor: pointer; padding-block: 12px; min-height: 44px; font-weight: 650; }
+.case-card .btn, .case-form .btn { min-height: 44px; white-space: normal; }
+.case-form { overflow-wrap: anywhere; }
+.case-form p, .case-card p { white-space: pre-wrap; }
+.case-form .case-proof, .case-card details p { background: color-mix(in srgb, #15a488 9%, var(--surface)); border-radius: 12px; padding: 12px; }

@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'test-declined'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'test-declined', 'case-status'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -79,6 +79,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
+    case 'case-status': return item.snippet;
     case 'test-declined': return `Автор «${title}» отклонил отчёт. Причина — ${item.snippet}`;
     case 'release-bonus': return `Бонус автора «${title}» за вклад в обновление · +${item.snippet} искр`;
     case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote}. Условия награды указаны в задании`;

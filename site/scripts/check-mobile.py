@@ -212,7 +212,7 @@ def check_board(browser, base):
     # All accounts and balances exist only on this temporary local server.
     contexts = []
     def register(handle):
-        ctx = browser.new_context(viewport={"width": 360, "height": 800}, locale="ru", reduced_motion="reduce", service_workers="block")
+        ctx = browser.new_context(viewport={"width": 360, "height": 800}, locale="en" if handle == "boardbank" else "ru", reduced_motion="reduce", service_workers="block")
         contexts.append(ctx)
         ctx.set_default_timeout(8500)
         ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
@@ -253,6 +253,10 @@ def check_board(browser, base):
     review_page = owner.new_page()
     review_page.on("pageerror", lambda error: errors.append(str(error)))
     review_page.goto(base + "/#/earn/author")
+    review_page.locator('[data-action="playtest-edit"]').first.click()
+    for field in ("title", "steps"):
+        assert not review_page.locator(f'.pt-form [name="{field}"]').is_editable()
+    review_page.locator('.playtest-editor [data-action="layer-close"]').click()
     review_page.locator('[data-action="review-test"]').first.click()
     review_page.once("dialog", lambda dialog: dialog.accept())
     review_page.locator('[data-decision="accept"]').click()
@@ -260,7 +264,7 @@ def check_board(browser, base):
     review_page.close()
     assert player.request.get(base + "/api/bootstrap").json()["account"]["sparks"] == 25
     page.goto(base + "/?round=accepted#/earn/mine")
-    assert "Награда получена" in page.locator(".earn-task").inner_text()
+    assert "Награда получена" in page.locator('.case-card[data-state="paid"]').inner_text()
     update = post(owner, path + "/updates", title="Починили меню", feedbackIds=[report])["project"]["updates"][0]
     page.close()
     page = owner.new_page()
@@ -287,10 +291,53 @@ def check_board(browser, base):
     page.goto(base + "/#/project/" + project["id"] + "/update/" + update["id"])
     page.locator(".update-full .earn-example").wait_for()
     assert "Распределено 40" in page.locator(".update-full .earn-example").inner_text()
+    page.close()
+
+    # A different tester contests a refusal after the author closes the round.
+    other = register("boardappeal")
+    post(other, path + "/playtest/join")
+    comment = post(other, path + "/playtest/report", results=[{"ok": False, "note": "Не видно меню на экране 320 px"}])["comment"]
+    fresh = owner.request.get(base + "/api/bootstrap").json()
+    item = next(row for row in fresh["projects"] if row["id"] == project["id"])
+    version = next(row for row in item["comments"] if row["id"] == comment)["reportVersion"]
+    post(owner, path + "/playtest/review", comment=comment, version=version, decision="decline", reason="Не хватает записи экрана")
+    assert post(owner, path + "/playtest", open=False)["reserved"] == 25
+    page = other.new_page()
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/#/earn/mine")
+    page.locator(".case-card[data-state=declined]").wait_for()
+    assert "Не хватает записи экрана" in page.locator(".case-card").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator(".top-title").evaluate("el => el.scrollWidth <= el.clientWidth")
+    grab("declined")
+    page.locator("[data-case-id]").click()
+    page.locator(".case-form textarea").fill("Запись не требовалась. Проблема повторяется на узком экране.")
+    page.locator(".case-form button[type=submit]").click()
+    page.locator(".case-card[data-state=appealed]").wait_for()
+    assert not page.locator("[data-case-id]").count()
+    page.close()
+    page = bank.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/#/admin/appeals")
+    page.locator("[data-case-id]").click()
+    page.locator(".case-form textarea").fill("Все шаги пройдены, размер экрана указан.")
+    assert "Не хватает записи экрана" in page.locator(".case-form").inner_text()
+    assert "Resolve dispute" in page.locator(".playtest-sheet .crop-head").inner_text()
+    assert "Не видно меню на экране 320 px" in page.locator(".case-proof").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    grab("appeals")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator('.case-form button[value="award"]').click()
+    page.locator(".case-form").wait_for(state="hidden")
+    page.locator(".case-list .fine").wait_for()
+    account = owner.request.get(base + "/api/bootstrap").json()["account"]
+    assert (account["reserved"], account["sparks"]) == (0, 10)
+    assert other.request.get(base + "/api/bootstrap").json()["account"]["sparks"] == 25
     assert not errors, errors
     for ctx in contexts:
         ctx.close()
-    print("OK reward board and split", flush=True)
+    print("OK reward board, split and appeal", flush=True)
 
 
 with tempfile.TemporaryDirectory() as directory:

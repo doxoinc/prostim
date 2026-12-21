@@ -1205,6 +1205,7 @@ function afterRender(view, changedPage, current) {
   if (view === 'u' && current.extra === 'contrib') loadContrib(current.page);
   if (view === 'me' && current.page === 'contrib' && me) loadContrib(me.handle);
   if (view === 'activity') loadActivity();
+  if (view === 'earn' || view === 'admin') loadTestCases();
   if (view !== 'feed') {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, 0); }
     return;
@@ -10315,7 +10316,7 @@ document.addEventListener('click', async event => {
   else if (action === 'review-test') openTestReview(id, target.dataset.report);
   else if (action === 'release-rewards') openReleaseRewards(id, target.dataset.update);
   else if (action === 'earn-login') openAuth('login');
-  else if (action === 'playtest-close') { if (askConfirm('Закрыть набор и вернуть остаток резерва? Отчёты сохранятся, доступ к папке прекратится.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
+  else if (action === 'playtest-close') { if (askConfirm('Закрыть набор? Резерв для обжалования останется на 72 часа после отказа, а при споре — до решения. Доступ к папке прекратится.')) playtestCall(id, 'playtest', { open: false }, 'Набор закрыт'); }
   else if (action === 'playtest-leave') { closeLayer(); playtestCall(id, 'playtest/leave', {}, 'Ты больше не тестер этого проекта'); }
   else if (action === 'playtest-invite') {
     const project = projectById(target.dataset.project);
@@ -12866,6 +12867,7 @@ function openPlaytest(projectId) {
       replaceProject(result.project);
       closeLayer();
       rerenderOpenProject(projectId);
+      if (route().section === 'earn') renderKeepingInput();
       toast(test.bounty ? `Отчёт у автора. За принятие — ${test.bounty} искр` : 'Отчёт отправлен без фиксированной награды');
       haptic('success');
     } catch (failure) {
@@ -12905,6 +12907,7 @@ function openPlaytestEditor(projectId) {
   if (!project) return;
   const current = project.playtest?.open ? project.playtest : null;
   const draft = current || playtestDraft(project);
+  const fixedTask = current?.funded && current.bounty && current.taken ? 'readonly' : '';
   const linked = Boolean(project.workspaceId);
   const access = linked ? draft.access || 'none' : 'none';
   const balance = sparksBalance() + (current?.reserved || 0);
@@ -12912,7 +12915,7 @@ function openPlaytestEditor(projectId) {
   const accessRows = linked
     ? `<div class="pt-access" role="radiogroup">${playtestAccess.map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><p class="pt-note">Доступ получают только те, кто взял задание, и он пропадает, когда ты закрываешь набор.</p>`
     : '<p class="pt-note">Свяжи пост с папкой во вкладке «Код и ИИ» — тогда тестерам можно будет открыть папку проекта.</p>';
-  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Папка проекта в ИИ-мире</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. После первого участника размер награды изменить нельзя. При закрытии остаток вернётся на баланс.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
+  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Папка проекта в ИИ-мире</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
   const editor = dialog.querySelector('.pt-form');
   const budget = editor.querySelector('.pt-budget');
   if (!current) {
@@ -12930,7 +12933,7 @@ function openPlaytestEditor(projectId) {
     });
   }
   const updateBudget = () => {
-    const seats = Math.max(0, Number(editor.elements.slots.value) - (current?.paidSeats || 0));
+    const seats = Math.max(0, Number(editor.elements.slots.value) - (current?.settledSeats ?? current?.paidSeats ?? 0));
     const required = seats * Number(editor.elements.bounty.value);
     budget.textContent = `В резерв нужно ${required} искр. Доступно ${balance}.`;
     budget.classList.toggle('short', required > balance);
@@ -13065,7 +13068,7 @@ function earnTasks(all) {
 function earnTaskHtml(project) {
   const test = project.playtest;
   const reward = test.bounty ? `${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды';
-  const state = test.paid ? 'Награда получена' : test.reviewReason ? 'Отклонён' : test.reported ? 'Отчёт отправлен' : test.joined ? 'В работе' : '';
+  const state = test.paid ? 'Награда получена' : test.caseState === 'appealed' ? 'На пересмотре' : test.caseState === 'denied' ? 'Отказ подтверждён' : test.reviewReason ? 'Отклонён' : test.reported ? 'Отчёт отправлен' : test.joined ? 'В работе' : '';
   const reserve = test.funded && test.bounty && !test.paid ? 'В резерве' : '';
   return `<button class="earn-task" data-action="open-project" data-id="${escapeHtml(project.id)}">
     <span class="earn-meta">${escapeHtml(project.title)} · @${escapeHtml(project.handle)}${icon('chevronRight')}</span>
@@ -13077,21 +13080,138 @@ function earnTaskHtml(project) {
 function earnRulesHtml() {
   return `<details class="earn-rules"><summary>Как начисляют искры</summary>
     <p><b>За тест.</b> До старта проверь сумму и шаги. За принятый отчёт автор платит один раз. За простую отправку награды нет. Статус «В резерве» означает, что автор отложил искры на все места до закрытия набора. Для отказа нужен комментарий. Пока набор открыт, отчёт можно доработать до принятия или выпуска исправления.</p>
+    <p><b>Если возник спор.</b> В разделе «Мои» можно оспорить отказ за 72 часа или обратиться к модератору после 48 часов без ответа. Искры остаются в резерве до решения. Это касается новых отчётов с резервом.</p>
     <p><b>За исправление.</b> Если автор включил твой отзыв в задачу ИИ и выпустил исправление, dotop может добавить ${sparkRules.fixed.amount} искр. Лимит от одного автора одному человеку — ${SPARK_PAIR_LIMIT} раза за 30 дней. У автора есть и общий дневной лимит.</p>
     <p><b>За вклад в выпуск.</b> Автор может отдельно разделить свои искры между участниками. За несколько замечаний в одном выпуске полагается одна доля.</p>
     <p>Неделя Плюса стоит ${sparkPrices.plusWeek} искр, день продвижения — ${sparkPrices.boostDay}. Покупки и приглашения для участия не нужны.</p>
     <a class="text-link" href="#/help/tests">Как составить отчёт</a></details>`;
 }
 
+// These private records are fetched only on their own screens and are never part of a public project.
+function caseBoardHtml(role) {
+  const title = role === 'admin' ? 'Споры по заданиям' : role === 'owner' ? 'Выплаты за отчёты' : 'История наград за тесты';
+  return `<section class="case-board" data-case-role="${role}"><header><h2>${title}</h2>
+    <button class="icon-btn" type="button" data-case-refresh aria-label="Обновить список">${icon('refresh')}</button></header>
+    <div class="case-list" aria-live="polite"><p class="fine">Загрузка…</p></div></section>`;
+}
+
+function caseDate(ms) {
+  return new Date(ms).toLocaleString(uiLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function caseCardHtml(row, role) {
+  const labels = { pending: 'На проверке', declined: 'Можно оспорить', appealed: 'На пересмотре', paid: 'Награда получена', denied: 'Отказ подтверждён', expired: 'Срок обращения истёк' };
+  const paid = row.state === 'paid';
+  const status = paid && role === 'owner' ? 'Начислено тестеру' : row.state === 'declined' && role === 'owner' ? 'Отказ отправлен' : labels[row.state];
+  const waiting = row.state === 'pending';
+  const deadline = row.state === 'declined' ? `Оспорить до ${caseDate(row.appealBy)}` : waiting ?
+    `Обращение доступно с ${caseDate(row.reviewBy)}` : row.state === 'appealed' ? 'Искры в резерве до решения модератора' : '';
+  const project = role !== 'admin' && projectById(row.projectId);
+  const active = project?.playtest?.open && !row.detachedAt;
+  const action = role === 'admin' ? 'Рассмотреть спор' : row.mayAppeal ? 'Обратиться к модератору' : '';
+  const revision = role === 'tester' && active && !project.playtest.locked && ['declined', 'pending', 'expired'].includes(row.state);
+  return `<article class="case-card" data-state="${row.state}">
+    <div class="case-line"><b>${status}</b><strong>${icon('sparkle')} ${row.amount}</strong></div>
+    <h3 translate="no">${escapeHtml(row.title)}</h3>
+    <small translate="no">${project ? `<a class="text-link" href="#/project/${encodeURIComponent(project.id)}">${escapeHtml(row.projectTitle)}</a>` : escapeHtml(row.projectTitle)} · ${caseDate(row.submittedAt)}</small>
+    ${row.reason ? `<p><b>Причина отказа</b> · <span translate="no">${escapeHtml(row.reason)}</span></p>` : row.detachedAt && row.appealBy ? '<p>Набор закрыт без решения по отчёту</p>' : ''}
+    ${row.decision ? `<p><b>Решение модератора</b> · <span translate="no">${escapeHtml(row.decision)}</span></p>` : ''}
+    ${deadline ? `<p class="case-deadline">${deadline}</p>` : ''}
+    ${row.report ? `<details><summary>Текст отчёта</summary><p translate="no">${escapeHtml(row.report)}</p></details>` : ''}
+    ${row.appeal ? `<p><b>Обращение</b> · <span translate="no">${escapeHtml(row.appeal)}</span></p>` : ''}
+    ${revision ? `<button class="btn btn-sm btn-ghost" data-action="playtest-open" data-id="${escapeHtml(project.id)}">Изменить отчёт</button>` : ''}
+    ${action ? `<button class="btn btn-sm btn-primary" type="button" data-case-id="${escapeHtml(row.id)}">${action}</button>` : ''}
+  </article>`;
+}
+
+async function loadTestCases() {
+  const board = main.querySelector?.('[data-case-role]');
+  if (!board || !me || !online || board.dataset.loaded) return;
+  board.dataset.loaded = '1';
+  const role = board.dataset.caseRole;
+  const viewer = me.handle;
+  const list = board.querySelector('.case-list');
+  const refresh = board.querySelector('[data-case-refresh]');
+  let rows = [];
+  let next = '';
+  const current = () => board.isConnected && me?.handle === viewer;
+  async function load(after = '') {
+    if (!current() || refresh.disabled) return;
+    refresh.disabled = true;
+    try {
+      const page = await apiCall('GET', `/api/test-cases?role=${role}&after=${encodeURIComponent(after)}`);
+      if (!current() || page.viewer !== viewer) return;
+      next = page.next;
+      rows = after ? [...new Map([...rows, ...page.rows].map(row => [row.id, row])).values()] : page.rows;
+      const summary = role === 'admin' ? 'Рассматривай только чужие задания. Решение нельзя отменить.' :
+        `<span>${role === 'owner' ? 'Выплачено' : 'Получено'}</span> · ${page.paid} · <span>В спорах</span> · ${page.disputed} ${icon('sparkle')}`;
+      const empty = role === 'admin' ? 'Новых споров нет' : 'Здесь появятся новые отчёты по заданиям с резервом.';
+      list.innerHTML = `<p class="case-total">${summary}</p>${rows.map(row => caseCardHtml(row, role)).join('') || `<p class="fine">${empty}</p>`}
+        ${next ? '<button class="btn btn-ghost btn-block" data-case-more>Показать ещё</button>' : ''}`;
+    } catch (error) {
+      if (current()) list.innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p><button class="btn btn-ghost" data-case-retry>Повторить</button>`;
+    } finally { refresh.disabled = false; }
+  }
+  refresh.addEventListener('click', () => load());
+  list.addEventListener('click', event => {
+    if (event.target.closest('[data-case-retry]')) return load();
+    if (event.target.closest('[data-case-more]')) return load(next);
+    const action = event.target.closest('[data-case-id]');
+    const row = action && rows.find(item => item.id === action.dataset.caseId);
+    if (row && current()) openCaseDialog(row, role);
+  });
+  await load();
+}
+
+function openCaseDialog(row, role) {
+  const reviewer = role === 'admin';
+  const viewer = me.handle;
+  const sheet = openLayer(`<div class="crop playtest-sheet"><div class="crop-head">
+    <button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button>
+    <b id="layer-title">${reviewer ? 'Решение по спору' : 'Обращение к модератору'}</b><span></span></div>
+    <form class="pt-scroll case-form">
+      <h3><span translate="no">${escapeHtml(row.title)}</span> · <span>${row.amount} искр</span></h3>
+      ${row.reason ? `<p><b>Причина отказа</b> · <span translate="no">${escapeHtml(row.reason)}</span></p>` : ''}
+      ${reviewer ? `<p class="case-proof" translate="no">${escapeHtml(row.report)}</p><p><b>Обращение</b> · <span translate="no">${escapeHtml(row.appeal)}</span></p>` : '<p>Модератор увидит текст отчёта и твоё объяснение. После отправки изменить отчёт нельзя. Не указывай пароли и личные данные.</p>'}
+      <label class="reward-budget">${reviewer ? 'Обоснование решения для обеих сторон' : 'Почему отчёт стоит принять?'}<textarea class="field" rows="4" required name="reason" maxlength="600"></textarea></label>
+      <p class="form-error" role="alert"></p>
+      ${reviewer ? '<button type="submit" class="btn btn-primary btn-block" value="award">Начислить награду</button><button type="submit" class="btn btn-ghost btn-block" value="deny">Отказать в награде</button>' : '<button type="submit" class="btn btn-primary btn-block">Отправить обращение</button>'}
+    </form></div>`, 'test-case');
+  const form = sheet.querySelector('form');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (form.dataset.busy || me?.handle !== viewer) return;
+    const reason = form.elements.reason.value.trim();
+    if (!reason) { form.elements.reason.focus(); return; }
+    const decision = event.submitter?.value;
+    if (reviewer && (!decision || !askConfirm(decision === 'award' ? `Начислить ${row.amount} искр тестеру?` : 'Отказать тестеру и освободить резерв?'))) return;
+    form.dataset.busy = '1';
+    for (const button of form.querySelectorAll('button')) button.disabled = true;
+    try {
+      await apiCall('POST', `/api/test-cases/${encodeURIComponent(row.id)}/${reviewer ? 'decision' : 'appeal'}`, { version: row.version, reason, decision });
+      if (me?.handle !== viewer) return;
+      if (form.isConnected && sheet.open) closeLayer();
+      toast(reviewer ? 'Решение сохранено' : 'Обращение отправлено');
+      await reloadAll();
+      if (route().section === 'admin') rerenderAdmin();
+    } catch (error) {
+      delete form.dataset.busy;
+      for (const button of form.querySelectorAll('button')) button.disabled = false;
+      form.querySelector('.form-error').textContent = error.message;
+    }
+  });
+}
+
 function earnMyHtml(all) {
   if (!me) return `<button class="btn btn-primary btn-block" data-action="earn-login">Войти и посмотреть свои задания</button>`;
   const joined = all.filter(p => p.playtest?.open && p.playtest.joined);
   const pending = joined.filter(p => !p.playtest.reported);
-  const sent = joined.filter(p => p.playtest.reported);
+  const sent = joined.filter(p => p.playtest.reported && !p.playtest.caseState);
   return `<div class="earn-wallet"><a href="#/sparks">${icon('sparkle')} ${sparksBalance()} доступно ${icon('chevronRight')}</a><a href="#/me/contrib">Мой вклад ${icon('chevronRight')}</a></div>
     ${pending.length ? `<h2 class="row-title">В работе</h2>${pending.map(earnTaskHtml).join('')}` : ''}
+    ${caseBoardHtml('tester')}
     ${sent.length ? `<h2 class="row-title">Отправленные отчёты</h2>${sent.map(earnTaskHtml).join('')}` : ''}
-    ${!joined.length ? '<p class="earn-empty">У тебя пока нет активных заданий. История вклада доступна в профиле.</p>' : ''}
     <a class="btn btn-ghost btn-block" href="#/earn">Найти задание</a>`;
 }
 
@@ -13112,6 +13232,7 @@ function earnAuthorHtml(all) {
     <p class="earn-copy">Укажи цель сбора в искрах. Подарки попадают на твой баланс. Из него можно оплатить тесты и дополнительно наградить авторов полезных отзывов после выпуска.</p>
     <p class="earn-example">5 мест × 25 искр = 125 в резерве. Ещё 75 можно разделить после выпуска между тремя участниками по 25.</p>
     ${cards || `<button class="btn btn-primary btn-block" data-action="${me ? 'publish' : 'earn-login'}">${me ? 'Добавить проект' : 'Войти как автор'}</button>`}
+    ${me ? caseBoardHtml('owner') : ''}
     <p class="earn-copy">Для денежной поддержки добавь в настройках сбора свою внешнюю ссылку или открой приём предложений от спонсоров и издателей. Условия вы обсуждаете напрямую.</p>`;
 }
 
@@ -14337,7 +14458,7 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0, visitPeriod: '7d', visitMetric: 'people', visitsLoading: false };
-const adminTabs = [['', 'Обзор', 'grid'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminTabs = [['', 'Обзор', 'grid'], ['appeals', 'Споры', 'shield'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
@@ -14431,6 +14552,7 @@ function rerenderAdmin() {
   if (route().section !== 'admin') return;
   const scroll = window.scrollY;
   main.innerHTML = renderAdmin(route().page);
+  loadTestCases();
   window.scrollTo?.(0, scroll);
 }
 
@@ -14479,7 +14601,7 @@ function renderAdmin(tab = '') {
   const current = adminTabs.some(([id]) => id === tab) ? tab : '';
   const held = (data.checks || []).filter(item => item.hidden).length;
   const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span>${id === 'check' && held ? `<i class="tab-count">${held}</i>` : ''}</a>`).join('')}</nav>`;
-  const body = current === 'check' ? adminChecksHtml(data) : current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  const body = current === 'appeals' ? caseBoardHtml('admin') : current === 'check' ? adminChecksHtml(data) : current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
   return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
 }
 
@@ -15025,7 +15147,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
+const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;

@@ -6,6 +6,7 @@ const empty = () => ({
   users: {},
   sessions: {},
   projects: [],
+  testCases: {},
   follows: {},
   ratings: [],
   topics: [],

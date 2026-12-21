@@ -48,7 +48,7 @@ function startMock() {
 test.before(async () => {
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'prostim-social-'));
   mockUrl = await startMock();
-  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', ADMIN_HANDLES: 'sparkbank,releasebank,reviewbank', NOTE_RATER_DAYS: '0' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  server = spawn(process.execPath, [path.join(root, 'server/index.mjs')], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, DATABASE_URL: '', STEAM_SYNC: '0', MAIL_TRANSPORT: 'outbox', REQUIRE_EMAIL: '0', PUSH_TEST_ENDPOINTS: '1', LINK_PREVIEW_ALLOW_LOCAL: '1', REPORT_HIDE: '2', AUTH_LIMIT: '500', ANTHROPIC_API_KEY: '', DEMO_ADS: '0', YOOKASSA_SHOP_ID: '', YOOKASSA_SECRET_KEY: '', ADMIN_HANDLES: 'sparkbank,releasebank,reviewbank,caseauthor,casetester,casejudge', NOTE_RATER_DAYS: '0' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try { if ((await fetch(`${base}/healthz`)).ok) return; } catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -980,4 +980,84 @@ test('reserved reports require review, allow corrections, and reject stale or du
   assert.equal((await decide(author, 'accept', '', latest.reportVersion)).status, 409);
   assert.equal((await close()).status, 200);
   assert.equal((await worker('GET', '/api/bootstrap')).body.account.sparks, 50);
+});
+
+test('a reserved appeal outlives its round, requires an independent judge and pays exactly once', async () => {
+  const owner = await person('caseauthor');
+  const tester = await person('casetester');
+  const judge = await person('casejudge');
+  const stranger = await person('casestranger');
+  assert.equal((await judge('POST', '/api/admin/grant', { handle: 'caseauthor', kind: 'sparks', amount: 100 })).status, 200);
+  const root = '/api/projects/' + (await project(owner, 'Old and new')).id;
+  const round = root + '/playtest';
+  const create = slots => owner('POST', round, { slots, bounty: 25, title: 'Menu controls', steps: 'Test menu' });
+  const send = () => tester('POST', round + '/report', { results: [{ ok: false, note: 'Menu not visible' }] });
+  const list = async (who, role = 'tester') => (await who('GET', '/api/test-cases?role=' + role)).body;
+  const wallet = async who => (await who('GET', '/api/bootstrap')).body.account;
+  assert.equal((await create(2)).status, 200);
+  await tester('POST', round + '/join');
+  const change = { slots: 2, bounty: 25, title: 'Menu controls', steps: 'Different task' };
+  assert.equal((await owner('POST', round, change)).status, 409);
+  assert.equal((await owner('POST', round, { ...change, title: 'Changed', steps: 'Test menu' })).status, 409);
+  assert.equal((await create(3)).status, 200);
+  const id = (await send()).body.comment;
+  const row = (await list(tester)).rows[0];
+  const appeal = (who, version = row.version) => who('POST', '/api/test-cases/' + id + '/appeal', { version, reason: 'Review my steps' });
+  const decide = who => who('POST', '/api/test-cases/' + id + '/decision', { version: row.version, decision: 'award', reason: 'All steps documented' });
+  assert.equal(row.mayAppeal, false);
+  assert.equal((await appeal(tester)).status, 409);
+  assert.equal((await appeal(stranger)).status, 404);
+  assert.equal((await stranger('GET', '/api/test-cases?role=admin')).status, 403);
+  assert.equal((await client()('GET', '/api/test-cases')).status, 401);
+  assert.equal((await list(stranger)).total, 0);
+  assert.equal((await owner('POST', round + '/review', { comment: id, version: row.version, decision: 'decline', reason: 'No video' })).status, 200);
+  const close = await owner('POST', round, { open: false });
+  assert.deepEqual([close.body.reserved, close.body.sparks], [25, 75]);
+  assert.equal((await create(4)).status, 400);
+  assert.equal((await create(3)).body.reserved, 100);
+  assert.equal((await appeal(tester, row.version - 1)).status, 409);
+  assert.equal((await appeal(tester)).status, 200);
+  assert.equal((await appeal(tester)).status, 409);
+  assert.equal((await list(owner, 'admin')).total, 0);
+  assert.equal((await list(tester, 'admin')).total, 0);
+  assert.equal((await list(judge, 'admin')).rows[0].appeal, 'Review my steps');
+  assert.equal((await list(owner, 'owner')).rows[0].appeal, undefined);
+  for (const who of [stranger, owner, tester]) assert.equal((await decide(who)).status, 403);
+  assert.equal((await owner('POST', root + '/comments/' + id + '/accept')).status, 409);
+  assert.deepEqual((await Promise.all([decide(judge), decide(judge)])).map(r => r.status).sort(), [200, 409]);
+  const balance = await wallet(owner);
+  assert.deepEqual([balance.sparks, balance.reserved, (await wallet(tester)).sparks], [0, 75, 25]);
+  assert.equal((await list(tester)).rows[0].decision, 'All steps documented');
+  assert.equal((await list(tester)).rows[0].report, undefined);
+  assert.equal((await list(judge, 'admin')).total, 0);
+
+  // Denying a second dispute releases only that seat. The current round can still close.
+  await tester('POST', round + '/join');
+  const second = (await send()).body.comment;
+  const version = (await list(tester)).rows.find(item => item.id === second).version;
+  assert.equal((await owner('POST', round + '/review', { comment: second, version, decision: 'decline', reason: 'Wrong build' })).status, 200);
+  assert.equal((await tester('POST', '/api/test-cases/' + second + '/appeal', { version, reason: 'Review please' })).status, 200);
+  assert.equal((await send()).status, 409);
+  assert.equal((await judge('POST', '/api/test-cases/' + second + '/decision', { version, decision: 'deny', reason: 'Wrong release' })).status, 200);
+  assert.equal((await wallet(owner)).reserved, 50);
+  assert.equal((await owner('POST', root + '/comments/' + second + '/accept')).status, 409);
+  assert.equal((await owner('POST', round, { open: false })).body.sparks, 75);
+  assert.equal((await wallet(tester)).sparks, 25);
+
+  // Deleting the project cannot bypass the hold for already submitted work.
+  const steps = Array.from({ length: 10 }, (_, i) => 'Check menu ' + i);
+  assert.equal((await owner('POST', round, { title: 'Long test', slots: 1, steps, bounty: 25 })).status, 200);
+  await tester('POST', round + '/join');
+  const results = steps.map(() => ({ ok: true, note: 'a'.repeat(300) }));
+  const third = (await tester('POST', round + '/report', { results, text: 'All steps complete' })).body.comment;
+  assert.equal((await owner('DELETE', root)).status, 200);
+  assert.equal((await wallet(owner)).reserved, 25);
+  const removed = (await list(tester)).rows.find(item => item.id === third);
+  assert.equal(removed.mayAppeal, true);
+  assert.match(removed.report, /All steps complete$/);
+  const receipt = '/api/test-cases/' + third;
+  assert.equal((await tester('POST', receipt + '/appeal', { version: removed.version, reason: 'Please check steps' })).status, 200);
+  assert.equal((await judge('POST', receipt + '/decision', { version: removed.version, decision: 'award', reason: 'Steps complete' })).status, 200);
+  const final = await wallet(owner);
+  assert.deepEqual([final.reserved, final.sparks, (await wallet(tester)).sparks], [0, 50, 50]);
 });

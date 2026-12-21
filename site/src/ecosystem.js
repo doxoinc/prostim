@@ -175,7 +175,8 @@ export function testReportText(playtest, results, text = '', env = {}) {
   const head = `Тест-задание «${playtest.title}»: ${failed ? `не прошло ${failed} из ${total}` : passed === total ? `всё прошло (${total} из ${total})` : `прошло ${passed} из ${total}`}.`;
   const where = [env.platform || playtest.platform, playtest.version ? `версия ${playtest.version}` : ''].filter(Boolean).join(', ');
   const lines = results.map((item, index) => `${item.ok === true ? '✓' : item.ok === false ? '✗' : '–'} ${index + 1}. ${item.step}${item.note ? ` — ${item.note}` : ''}`);
-  return [head, where ? `Где проверял: ${where}.` : '', lines.join('\n'), playtestBlock(text, 1200)].filter(Boolean).join('\n').slice(0, 2400);
+  const report = [head, where ? `Где проверял: ${where}.` : '', lines.join('\n'), playtestBlock(text, 1200)].filter(Boolean).join('\n');
+  return env.full ? report : report.slice(0, 2400);
 }
 
 // A first draft of the playtest from the post: what to check depends on what the project has.
