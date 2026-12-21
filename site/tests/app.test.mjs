@@ -954,7 +954,7 @@ test('support on a post: one row with «Поддержать» that opens the gi
   assert.equal(runInContext('defaultGiftId()', app.context), 'bug', 'the panel opens on a gift the balance covers');
   const card = runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding })})`, app.context);
   assert.match(card, /<section class="post-section deal-card">/);
-  assert.match(card, /data-action="funding-request" data-id="p1"[^>]*>.*Связаться по финансированию/);
+  assert.match(card, /data-action="funding-request" data-id="p1"[^>]*>.*Написать/);
   assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'fan', funding })})`, app.context), '', 'not on your own post');
   assert.equal(runInContext(`fundingContactHtml(${JSON.stringify({ id: 'p1', title: 'Ровер', handle: 'author', funding: { ...funding, investors: false } })})`, app.context), '', 'only when the author looks for money');
   const author = html('fan', funding);
@@ -964,7 +964,7 @@ test('support on a post: one row with «Поддержать» that opens the gi
   assert.doesNotMatch(html('author', { link: 'https://boosty.to/x', raised: 0, people: 0 }), /<small>/, 'no goal, nobody: just the title');
   assert.match(author, /<span class="support-sum">250 из 1\s000 искр<\/span>/, 'the author still sees the sum');
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
-  assert.match(empty, /Включить поддержку проекта/);
+  assert.match(empty, /Включить сбор/);
   runInContext('online = false;', app.context);
   assert.equal(runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', handle: 'author', funding })})`, app.context), '');
 });
@@ -1666,14 +1666,14 @@ test('on a computer two buttons: vertical reels, and a grid button that steps 2 
   assert.ok(runInContext('pinchVisual(0.5, 3)', app.context) > 0.9, 'and 3 is then the last step, with the rubber band');
 });
 
-test('a project card shows engines as short one-line tags and a short status beside the computer name', () => {
+test('a project card shows engines as marks with their name as a hint, and a short status beside the computer name', () => {
   const app = createApp();
   const workspace = `({ id: 'w1', name: 'demo', role: 'owner', present: true, device: { id: 'd1', name: 'MacBook Pro', online: false, lastSeen: Date.now() - 3 * 3600 * 1000,
     engines: [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }, { id: 'codex', label: 'Codex', ok: true }, { id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: true }, { id: 'demo', label: 'Демо-движок', ok: true }] } })`;
   const card = runInContext(`workspaceCard(${workspace})`, app.context);
-  assert.match(card, /<span class="mini-chip cloud" title="Облако dotop · Claude">.*?<span>Claude<\/span><\/span>/, 'the cloud is an icon, the name is short');
-  assert.match(card, /<span class="mini-chip " title="Codex на этом компьютере">.*?<span>Codex<\/span><\/span>/);
-  assert.match(card, /<span>GPT<\/span>/);
+  assert.match(card, /<i class="ws-engine cloud" title="Облако dotop · Claude">/, 'a cloud engine is marked');
+  assert.match(card, /<i class="ws-engine " title="Codex на этом компьютере">/);
+  assert.match(card, /title="Облако dotop · GPT"/);
   assert.doesNotMatch(card, /Демо-движок/, 'the demo engine is not listed');
   assert.match(card, /<span class="ws-device">MacBook Pro<\/span><span class="ws-seen " title="не в сети · был [^"]+">не в сети<\/span>/, 'when it was last seen goes to the tooltip');
 });
@@ -2337,4 +2337,27 @@ test('a late chat response cannot replace another conversation or a newer inbox'
     assert.equal(runInContext('remote.threads[0].messages.length', context), 0);
     assert.equal(runInContext('chatRequests.has(preview)', context), false);
   }
+});
+
+test('the floating buttons of a post: jump to the other end, a launch button only where nothing else is pressed', () => {
+  const app = createApp();
+  // A post 5000 px long in an 800 px window: the launch button near the top, the comments from 3000 px on.
+  const state = at => runInContext(`(() => {
+    const rect = (top, height) => ({ top: top - ${at}, bottom: top + height - ${at}, height, left: 0, right: 390 });
+    const cta = { dataset: { action: 'play-demo' }, className: 'btn store-cta', textContent: 'Играть', getClientRects: () => [1], getBoundingClientRect: () => rect(600, 44),
+      cloneNode: () => ({ setAttribute() {}, querySelector: () => null, replaceChildren() {} }) };
+    const comments = { getBoundingClientRect: () => rect(3000, 2000) };
+    const made = { dataset: {}, style: {}, copies: 0, classList: { add() {}, remove() {} }, remove() {}, appendChild() { this.copies += 1; } };
+    document.createElement = () => made;
+    Object.assign(modal, { open: true, scrollTop: ${at}, scrollHeight: 5000, clientHeight: 800, getBoundingClientRect: () => ({ top: 0, bottom: 800, height: 800, right: 390 }),
+      querySelector: name => name === '.store' ? {} : null, querySelectorAll: name => name.includes('store-cta') ? [cta] : [comments], appendChild() {} });
+    dialogContext = { kind: 'project', id: 'p1' };
+    floatPostCta();
+    clearTimeout(postDockTimer);
+    return JSON.stringify({ to: /data-to="(\\w+)"/.exec(made.innerHTML)[1], play: made.copies === 1 });
+  })()`, app.context);
+  assert.deepEqual(JSON.parse(state(0)), { to: 'end', play: false }, 'at the top the real button is on screen');
+  assert.deepEqual(JSON.parse(state(1200)), { to: 'end', play: true }, 'it has scrolled away');
+  assert.deepEqual(JSON.parse(state(2600)), { to: 'top', play: false }, 'the comments are under it');
+  assert.deepEqual(JSON.parse(state(4200)), { to: 'top', play: false }, 'at the end the way is up');
 });

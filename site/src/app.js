@@ -3492,7 +3492,7 @@ function searchResults() {
 function followPill(handle, className = '', short = false) {
   const followed = state.follows.includes(handle);
   const done = short === 'compact' ? 'Подписаны' : short ? 'В подписках' : 'Вы подписаны';
-  return `<button class="follow-pill ${followed ? 'on' : ''} ${className}" data-action="follow" data-handle="${escapeHtml(handle)}" aria-pressed="${followed}">${followed ? `${icon('check')} ${done}` : 'Подписаться'}</button>`;
+  return `<button class="follow-pill ${followed ? 'on' : ''} ${className}" data-action="follow" data-handle="${escapeHtml(handle)}" aria-pressed="${followed}">${followed ? `${short === true ? '' : `${icon('check')} `}${done}` : 'Подписаться'}</button>`;
 }
 
 function authorsList() {
@@ -3520,7 +3520,7 @@ function renderSearch() {
 
 function playtestsRowHtml() {
   if (!online) return '';
-  return `<button class="playtests-row" data-action="playtests"><span class="row-mark">${icon('sparkle')}</span><span><b>Задания и награды</b><small>Помогай авторам и получай искры без вложений</small></span>${icon('chevronRight')}</button>`;
+  return `<button class="playtests-row" data-action="playtests"><span class="row-mark">${icon('sparkle')}</span><span><b>Задания и награды</b><small>Проверяй проекты за искры</small></span>${icon('chevronRight')}</button>`;
 }
 
 function creatorsHtml() {
@@ -5217,9 +5217,9 @@ function offersRailHtml() {
 // «Steam → Услуги»: how ordering works, every service, and my orders.
 function servicesPageHtml() {
   const offers = offerList();
-  const steps = [['send', 'Заказ', 'Выбери услугу и проект, напиши пару слов'], ['comment', 'Цена и сроки', 'Издатель посмотрит проект и ответит в чате'], ['coins', 'Оплата и работа', 'Платишь, когда согласен; статус — в «Мои заказы»']];
+  const steps = [['send', 'Заказ'], ['comment', 'Цена и сроки'], ['coins', 'Оплата и работа']];
   const orders = myOrders();
-  return `<section class="services-hero"><span class="services-kicker">${icon('briefcase')} ${escapeHtml(studio.name)} · услуги</span><h1>Помощь с игрой — отдельно от издания</h1><p>Страница Steam, трейлер, локализация, тесты и продвижение. Без договора и доли с продаж: платишь только за то, что заказал.</p></section><ol class="services-steps">${steps.map(([name, title, text], index) => `<li><i>${index + 1}</i>${icon(name)}<span><b>${escapeHtml(title)}</b><small>${escapeHtml(text)}</small></span></li>`).join('')}</ol>${orders.length ? `<section class="block my-apps"><h2 class="block-title">Мои заказы</h2>${orders.slice(0, 8).map(orderRowHtml).join('')}</section>` : ''}<div class="offer-grid">${offers.map(offer => offerCardHtml(offer, true)).join('')}</div><p class="fine services-fine">Цены — ориентир «от»: точную цену и сроки издатель называет в чате, после того как посмотрит проект. Хочешь выпустить игру целиком — это <a class="text-link inline" href="#/steam">издание за ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam</a>.</p>`;
+  return `<section class="services-hero"><span class="services-kicker">${icon('briefcase')} ${escapeHtml(studio.name)} · услуги</span><h1>Помощь с игрой — отдельно от издания</h1><p>Без договора и доли с продаж: платишь только за то, что заказал.</p></section><div class="services-steps">${flowHtml(steps)}</div>${orders.length ? `<section class="block my-apps"><h2 class="block-title">Мои заказы</h2>${orders.slice(0, 8).map(orderRowHtml).join('')}</section>` : ''}<div class="offer-grid">${offers.map(offer => offerCardHtml(offer, true)).join('')}</div><p class="fine services-fine">Цены — ориентир «от»: точную цену и сроки издатель называет в чате, после того как посмотрит проект. Хочешь выпустить игру целиком — это <a class="text-link inline" href="#/steam">издание за ${Math.round(PUBLISHER_FEE * 100)}% с выплаты Steam</a>.</p>`;
 }
 
 function applicationPathHtml(state) {
@@ -5653,18 +5653,18 @@ function openEngines(workspaceId) {
 
 // An engine on a project card: where it runs as an icon (cloud or this computer) and the short name beside it,
 // so «Облако dotop · Claude» reads as ☁ Claude and stays on one line; the full name is in the tooltip.
+// An engine of a project's computer: its mark, with the name as a hint; one in the cloud wears the accent.
 function engineChipHtml(engine) {
   const cloud = isCloudEngine(engine.id);
-  const name = cloud ? cloudEngineLabel(engine.label) : engine.label;
-  const title = cloud ? `${engine.label}` : `${engine.label} на этом компьютере`;
-  return `<span class="mini-chip ${cloud ? 'cloud' : ''}" title="${escapeHtml(title)}">${icon(cloud ? 'cloud' : 'monitor')}<span>${escapeHtml(name)}</span></span>`;
+  const title = cloud ? engine.label : `${engine.label} на этом компьютере`;
+  return `<i class="ws-engine ${cloud ? 'cloud' : ''}" title="${escapeHtml(title)}">${engineMarkHtml(engine.id)}</i>`;
 }
 
 function workspaceCard(workspace) {
   const device = workspace.device;
   const last = workspace.lastTask;
   const engines = (device?.engines || []).filter(engine => engine.ok && engine.id !== 'demo').map(engineChipHtml).join('');
-  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}" ${workspace.role === 'owner' && device?.id ? `data-device-menu="${escapeHtml(workspace.id)}"` : ''}><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><b>${escapeHtml(workspace.name)}</b><small><span class="ws-device">${escapeHtml(device?.name || 'Компьютер')}</span><span class="ws-seen ${device?.online ? 'on' : ''}" title="${escapeHtml(lastSeenText(device))}">${device?.online ? 'в сети' : 'не в сети'}</span>${workspace.branch ? `<span class="ws-branch">${icon('branch')} ${escapeHtml(workspace.branch)}</span>` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${engines ? `<span class="ws-engines">${engines}</span>` : ''}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
+  return `<a class="ws-card" href="#/ai/w/${encodeURIComponent(workspace.id)}" ${workspace.role === 'owner' && device?.id ? `data-device-menu="${escapeHtml(workspace.id)}"` : ''}><span class="ws-card-icon">${icon('folder')}<i class="presence ${device?.online ? 'on' : ''}"></i></span><span class="ws-card-body"><span class="ws-card-top"><b>${escapeHtml(workspace.name)}</b>${engines ? `<span class="ws-engines">${engines}</span>` : ''}</span><small><span class="ws-device">${escapeHtml(device?.name || 'Компьютер')}</span><span class="ws-seen ${device?.online ? 'on' : ''}" title="${escapeHtml(lastSeenText(device))}">${device?.online ? 'в сети' : 'не в сети'}</span>${workspace.branch ? `<span class="ws-branch">${icon('branch')} ${escapeHtml(workspace.branch)}</span>` : ''}</small>${last ? `<span class="ws-last ${escapeHtml(last.status)}">${isActive(last.status) ? '<i class="spin"></i>' : last.status === 'done' ? icon('check') : icon('close')}${escapeHtml(last.prompt)}</span>` : '<span class="ws-last">Задач пока нет</span>'}${workspace.role !== 'owner' ? `<span class="ws-shared">${icon('users')} от @${escapeHtml(workspace.ownerHandle)}</span>` : ''}</span>${icon('chevronRight')}</a>`;
 }
 
 function aiHowHtml() {
@@ -6466,7 +6466,7 @@ function accessHtml(detail) {
   const shares = detail.shares?.length
     ? detail.shares.map(share => `<div class="person-row">${avatar(share)}<span class="person-text"><b>${escapeHtml(share.name)}</b><small>@${escapeHtml(share.handle)} · ${share.role === 'run' ? 'ставит задачи' : 'смотрит'}</small></span><button class="icon-btn" data-action="remove-share" data-id="${escapeHtml(detail.id)}" data-handle="${escapeHtml(share.handle)}" aria-label="Закрыть доступ">${icon('close')}</button></div>`).join('')
     : '<p class="muted-line">Пока доступ только у тебя</p>';
-  return `<div class="access"><form id="share-form" class="share-form" data-id="${escapeHtml(detail.id)}"><label class="handle-field"><span>@</span><input name="handle" placeholder="ник" maxlength="21" autocomplete="off" autocapitalize="none" aria-label="Ник пользователя" required></label><select name="role" aria-label="Права"><option value="view">Смотреть</option><option value="run">Ставить задачи</option></select><button class="btn btn-primary btn-sm" type="submit">Открыть</button></form><div class="share-list">${shares}</div><p class="fine">Задачи от приглашённых выполняются на твоём компьютере и расходуют твой лимит Claude или Codex. Полный доступ — только для тебя. Для открытого публичного доступа подключай движок через API-ключ по условиям провайдера.</p><h3 class="sheet-sub">${detail.device?.platform === 'phone' ? 'Устройство' : 'Компьютер'}</h3><div class="device-row">${icon(deviceIcon(detail.device || {}))}<span><b>${escapeHtml(detail.device?.name || 'Компьютер')}</b><small>${[platformName(detail.device), modeNames[detail.device?.allow] ? `предел: ${modeNames[detail.device.allow]}` : '', lastSeenText(detail.device)].filter(Boolean).map(escapeHtml).join(' · ')}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(detail.device?.id || '')}">Отвязать</button></div>${projectActionsHtml(detail)}</div>`;
+  return `<div class="access"><form id="share-form" class="share-form" data-id="${escapeHtml(detail.id)}"><label class="handle-field"><span>@</span><input name="handle" placeholder="ник" maxlength="21" autocomplete="off" autocapitalize="none" aria-label="Ник пользователя" required></label><select name="role" aria-label="Права"><option value="view">Смотреть</option><option value="run">Ставить задачи</option></select><button class="btn btn-primary btn-sm" type="submit" aria-label="Открыть доступ" title="Открыть доступ">${icon('plus')}</button></form><div class="share-list">${shares}</div><p class="fine">Их задачи идут на твоём компьютере и тратят твой лимит Claude или Codex. ${helpLink('ai-access')}</p><h3 class="sheet-sub">${detail.device?.platform === 'phone' ? 'Устройство' : 'Компьютер'}</h3><div class="device-row">${icon(deviceIcon(detail.device || {}))}<span><b>${escapeHtml(detail.device?.name || 'Компьютер')}</b><small>${[platformName(detail.device), modeNames[detail.device?.allow] ? `предел: ${modeNames[detail.device.allow]}` : '', lastSeenText(detail.device)].filter(Boolean).map(escapeHtml).join(' · ')}</small></span><button class="btn btn-ghost btn-xs" data-action="revoke-device" data-id="${escapeHtml(detail.device?.id || '')}">Отвязать</button></div>${projectActionsHtml(detail)}</div>`;
 }
 
 /* The engine of a task: where it runs and, in the cloud, which model and how hard it thinks */
@@ -8237,15 +8237,16 @@ function openProject(id) {
   const mine = isMine(project.handle);
   const theme = cleanTheme(project.theme);
   ensureFonts(fontFamiliesFor(project));
-  const promotion = mine && online ? promotionHtml(project) : '';
+  // The author comes to run the post: the panel stands right under its buttons, before what players read.
+  const hub = projectHubHtml(project) || (mine && online ? promotionHtml(project) : '');
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${versionsSectionHtml(project)}${supportSectionHtml(project)}${fundingContactHtml(project)}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${projectHubHtml(project) || promotion}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
-  setTimeout(fitStoreHead, 400);
+  setTimeout(() => { fitStoreHead(); floatPostCta(); }, 400);
   freshProject(project.id);
 }
 
@@ -8281,7 +8282,7 @@ function promotionHtml(project) {
     return `<div class="promo-status"><div class="promo-top"><span class="promo-live"><i></i>Продвигается</span><small>до ${shortDate(promotion.endsAt)}</small></div><div class="promo-bar"><i style="width:${share}%"></i></div><div class="promo-nums"><span><b>${promotion.shown.toLocaleString(uiLocale())}</b> из ${promotion.impressions.toLocaleString(uiLocale())} показов</span><span><b>${promotion.clicks}</b> переходов</span></div></div>`;
   }
   if (promotion?.status === 'pending') return `<div class="promo-status pending"><div class="promo-top"><span class="promo-live wait"><i></i>Ждёт оплаты</span><button class="link-btn" data-action="boost" data-id="${id}">Оплатить</button></div></div>`;
-  return `<button class="promo-offer" data-action="boost" data-id="${id}"><span class="promo-icon">${icon('megaphone')}</span><span><b>Продвинуть пост</b><small>Покажем его в ленте между постами — от ${usd(boostPrice(boostPlans[0], hasPlusNow()))}</small></span>${icon('chevronRight')}</button>`;
+  return `<button class="promo-offer" data-action="boost" data-id="${id}"><span class="promo-icon">${icon('megaphone')}</span><span><b>Продвинуть пост</b><small>от ${usd(boostPrice(boostPlans[0], hasPlusNow()))}</small></span>${icon('chevronRight')}</button>`;
 }
 
 function openBoost(projectId) {
@@ -10281,6 +10282,7 @@ document.addEventListener('click', async event => {
   else if (action === 'post-stats' || action === 'open-stats') stepInto(`#/project/${encodeURIComponent(id)}/stats`);
   else if (action === 'stat-days') { statView.days = Number(target.dataset.days) || 28; drawStats(target.dataset.kind, target.dataset.id || ''); }
   else if (action === 'stat-metric') { statView[target.dataset.kind === 'post' ? 'post' : 'account'] = target.dataset.metric; drawStats(target.dataset.kind, target.dataset.id || route().page || ''); }
+  else if (action === 'stat-panel') pickStatPanel(target);
   else if (action === 'stat-retry') drawStats(target.dataset.kind, target.dataset.id || '');
   else if (action === 'post-back') postBack(id);
   else if (action === 'post-link') trackSignal(projectById(id), /steampowered\.com|s\.team/.test(target.href || '') ? 'wishlist' : 'open');
@@ -10774,6 +10776,8 @@ document.addEventListener('click', async event => {
     const rows = modal.querySelector?.('.link-rows');
     if (rows) rows.innerHTML = linkRowsHtml();
     if (action === 'link-add') rows?.querySelector?.('[data-link]:last-of-type, .link-row:last-of-type input')?.focus?.();
+  } else if (action === 'post-jump') {
+    jumpInPost(target.dataset.to);
   } else if (action === 'gallery') {
     const gallery = target.closest?.('.store-media')?.querySelector?.('.store-gallery');
     gallery?.scrollBy?.({ left: Number(target.dataset.direction) * gallery.clientWidth, behavior: 'smooth' });
@@ -12345,14 +12349,23 @@ const steamTexts = new Map();
 const steamLabels = Object.fromEntries(steamStatuses);
 
 function hubStat(iconName, value, label) {
-  return `<span class="hub-stat">${icon(iconName)}<b>${value}</b><small>${label}</small></span>`;
+  return `<span class="hub-stat" title="${label}">${icon(iconName)}<b>${statCount(value)}</b><small>${label}</small></span>`;
+}
+
+// What leads to what, in pictures: small icons with a word each and arrows between them, instead of a paragraph.
+function flowHtml(steps) {
+  return `<ol class="flow">${steps.map(([iconName, label]) => `<li><i>${icon(iconName)}</i><span>${label}</span></li>`).join('')}</ol>`;
+}
+
+// An action of the author's panel: an icon over a short word; the full name is its hint.
+function hubTile(iconName, label, attrs, title = label) {
+  return `<button class="hub-tile" ${attrs} aria-label="${title}" title="${title}">${icon(iconName)}<span>${label}</span></button>`;
 }
 
 function hubFeedHtml(project) {
   const stats = cleanStats(statsFor(project));
   const pid = escapeHtml(project.id);
-  const testers = project.playtest?.open ? project.playtest.taken : testReports(project).length;
-  return `<div class="hub-stats">${hubStat('bell', project.watchers || 0, 'следят')}${hubStat('repost', project.reposts || 0, 'репостов')}${hubStat('comment', commentCount(project), 'комментариев')}${hubStat('play', stats.plays, 'сыграли')}${hubStat('gamepad', stats.wishlists, 'в Steam')}<button class="hub-stat" data-action="hub-tab" data-id="${pid}" data-tab="testers">${icon('users')}<b>${testers}</b><small>${project.playtest?.open ? 'тестеров' : 'отчётов тестеров'}</small></button></div>${promotionHtml(project)}`;
+  return `<button class="hub-stats" data-action="open-stats" data-id="${pid}" aria-label="Открыть статистику поста">${hubStat('play', stats.plays, 'сыграли')}${hubStat('comment', commentCount(project), 'отзывы')}${hubStat('bell', project.watchers || 0, 'следят')}${hubStat('repost', project.reposts || 0, 'репосты')}${project.category === 'games' ? hubStat('steam', stats.wishlists, 'в Steam') : ''}</button>${promotionHtml(project)}`;
 }
 
 function ownedWorkspaces() {
@@ -12363,17 +12376,18 @@ function linkedWorkspaceFor(project) {
   return project.workspaceId ? (ai.workspaces || []).find(workspace => workspace.id === project.workspaceId) || null : null;
 }
 
+const aiFlow = [['comment', 'Отзывы'], ['sparkle', 'ИИ правит'], ['rocket', 'Обновление']];
 function hubCodeHtml(project) {
   const pid = escapeHtml(project.id);
   const linked = linkedWorkspaceFor(project);
   if (!linked) {
     const owned = ownedWorkspaces();
-    if (!owned.length) return `<p class="hub-hint">Подключи компьютер в ИИ-мире и свяжи пост с папкой проекта: отзывы игроков станут задачами для Claude Code или Codex, а готовые задачи — обновлениями в ленте.</p><a class="btn btn-ghost btn-sm" href="#/ai/connect/folder">${icon('monitor')} Подключить компьютер</a>`;
-    return `<p class="hub-hint">С какой папкой связан этот пост? Отзывы станут задачами ИИ, а готовые задачи — обновлениями.</p><div class="hub-list">${owned.map(workspace => `<button class="set-row" data-action="hub-link" data-id="${pid}" data-workspace="${escapeHtml(workspace.id)}"><span class="row-mark">${icon('folder')}</span><span><b>${escapeHtml(workspace.name)}</b><small>${escapeHtml(workspace.device?.name || '')} · ${workspace.device?.online ? 'в сети' : 'не в сети'}</small></span>${icon('link')}</button>`).join('')}</div>`;
+    if (!owned.length) return `${flowHtml(aiFlow)}<a class="btn btn-primary btn-block" href="#/ai/connect/folder">${icon('monitor')} Подключить компьютер</a>`;
+    return `${flowHtml(aiFlow)}<h4 class="hub-h">Выбери папку проекта</h4><div class="hub-list">${owned.map(workspace => `<button class="set-row" data-action="hub-link" data-id="${pid}" data-workspace="${escapeHtml(workspace.id)}"><span class="row-mark">${icon('folder')}</span><span><b>${escapeHtml(workspace.name)}</b><small>${escapeHtml(workspace.device?.name || '')} · ${workspace.device?.online ? 'в сети' : 'не в сети'}</small></span>${icon('link')}</button>`).join('')}</div>`;
   }
   const task = linked.lastTask;
   const last = task ? `<div class="hub-task"><span class="hub-task-state ${escapeHtml(task.status)}"></span><span><b>${escapeHtml(task.prompt.split('\n')[0].slice(0, 90))}</b><small>${escapeHtml(statusNames[task.status] || task.status)} · ${timeAgo(task.createdAt) || ''}</small></span></div>` : '<p class="hub-hint">Задач пока не было.</p>';
-  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-actions"><button class="btn btn-ghost btn-sm" data-action="hub-demo-task" data-id="${pid}">${icon('play')} ${project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо'}</button>${commentCount(project) ? `<button class="btn btn-ghost btn-sm" data-action="hub-digest-task" data-id="${pid}">${icon('sparkle')} План по всем отзывам</button>` : ''}<button class="btn btn-ghost btn-sm" data-action="hub-link" data-id="${pid}" data-workspace="">${icon('close')} Отвязать</button></div><p class="hub-hint">Агент соберёт веб-версию и выложит её на GitHub Pages, itch.io или Netlify — ссылка сама предложится в пост. Удерживай комментарий игрока — его можно отдать агенту как есть или сначала дать ИИ разобрать его в контексте проекта.</p>`;
+  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-tiles">${hubTile('play', 'Веб-демо', `data-action="hub-demo-task" data-id="${pid}"`, project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо')}${commentCount(project) ? hubTile('sparkle', 'План правок', `data-action="hub-digest-task" data-id="${pid}"`, 'План по всем отзывам') : ''}${hubTile('close', 'Отвязать', `data-action="hub-link" data-id="${pid}" data-workspace=""`, 'Отвязать папку')}</div>`;
 }
 
 function projectReadiness(project) {
@@ -12424,19 +12438,19 @@ function hubSteamHtml(project) {
     return `<div class="ready-group"><h4>${title}<span>${items.filter(item => item.done).length}/${items.length}</span></h4><div class="ready-tiles of-${kind}">${items.map(item => readyTileHtml(item, pid)).join('')}</div></div>`;
   };
   const repoNote = project.repo ? `<small class="ready-note">Репозиторий проверен ${timeAgo(project.repo.at) || 'только что'} · файлов: ${project.repo.files}</small>` : '';
-  const repoButton = project.workspaceId ? `<button class="btn btn-ghost btn-sm" data-action="hub-repo-check" data-id="${pid}">${icon('refresh')} ${project.repo ? 'Проверить снова' : 'Репозиторий'}</button>` : '';
+  const repoButton = project.workspaceId ? hubTile('refresh', 'Репозиторий', `data-action="hub-repo-check" data-id="${pid}"`, project.repo ? 'Проверить репозиторий снова' : 'Проверить репозиторий') : '';
   const texts = steamTexts.get(project.id);
   const textBlock = texts ? `<div class="steam-texts"><div class="steam-text"><b>Короткое описание</b><p>${escapeHtml(texts.short)}</p><button class="text-link inline" data-action="copy" data-copy="${escapeHtml(texts.short)}">${icon('doc')} Скопировать</button></div><div class="steam-text"><b>Об игре</b>${texts.about.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${texts.features.length ? `<ul>${texts.features.map(feature => `<li>${escapeHtml(feature)}</li>`).join('')}</ul>` : ''}<button class="text-link inline" data-action="copy" data-copy="${escapeHtml([...texts.about, ...texts.features.map(feature => `• ${feature}`)].join('\n\n'))}">${icon('doc')} Скопировать</button></div>${texts.tags.length ? `<div class="steam-text"><b>Теги</b><p>${texts.tags.map(escapeHtml).join(', ')}</p></div>` : ''}<small class="ready-note">${texts.source === 'ai' ? 'Написал ИИ по посту' : 'Собрано из поста'}${texts.readme ? ' и README' : ''}</small></div>` : '';
   const date = steam.status === 'coming' ? `<label class="steam-date">${icon('clock')}<span>Дата выхода</span><input type="date" data-steam-date="${pid}" value="${steam.releaseAt ? new Date(steam.releaseAt).toISOString().slice(0, 10) : ''}"></label>` : '';
   const noticed = project.publisherNoticed ? `<div class="hub-notice">${icon('sparkle')}<span><b>Издатель заметил проект</b><small>Интерес в ленте высокий — подай заявку, её посмотрят первой</small></span></div>` : '';
   const apply = project.applicationId
     ? `<div class="hub-notice done">${icon('check')}<span><b>Заявка у издателя</b><small>Ответ придёт в чат от dotop${hasPlusNow() ? ' · с Плюсом смотрят первой' : ''}</small></span></div>`
-    : `<button class="btn btn-grad btn-sm hub-apply" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '<p class="hub-hint">С Плюсом заявку смотрят первой и бесплатно проверяют документы.</p>' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> заявку смотрят первой и бесплатно проверяют документы.</p>`}`;
-  const head = `<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total} · чек-лист, лента${project.repo ? ', репозиторий' : ''}</small></span></div>`;
-  const tools = `<div class="ready-group"><div class="hub-actions">${repoButton}<button class="btn btn-ghost btn-sm" data-action="hub-steam-texts" data-id="${pid}">${icon('wand')} ${texts ? 'Тексты заново' : 'Тексты для Steam'}</button></div>${repoNote}${project.workspaceId ? '' : '<p class="hub-hint small">Свяжи пост с папкой во вкладке «Код и ИИ» — и репозиторий проверится сам.</p>'}${textBlock}</div>`;
+    : `<button class="btn btn-grad btn-sm hub-apply" data-action="application" data-id="${pid}">${icon('send')} Подать заявку издателю</button>${hasPlusNow() ? '' : `<p class="hub-hint">С <button class="text-link inline" data-action="plus">Плюсом</button> её смотрят первой</p>`}`;
+  const head = `<div class="ready-head"><span class="ready-ring" style="--p:${readiness.percent}"><b>${readiness.percent}%</b></span><span><b>Готовность к Steam</b><small>${readiness.done} из ${readiness.total}</small></span></div>`;
+  const tools = `<div class="ready-group"><div class="hub-tiles">${repoButton}${hubTile('wand', 'Тексты', `data-action="hub-steam-texts" data-id="${pid}"`, texts ? 'Написать тексты заново' : 'Написать тексты для Steam')}</div>${repoNote}${textBlock}</div>`;
   // Already out: the checklist and the application are for the way to a release, so only the texts stay.
-  if (steam.status === 'released') return `${steamStagesHtml(project)}<div class="hub-notice done">${icon('rocket')}<span><b>Игра уже вышла в Steam</b><small>Чек-лист подготовки и заявка издателю нужны до релиза. Здесь остаются тексты для страницы и обновлений.</small></span></div>${tools}`;
-  return `${noticed}${steamStagesHtml(project)}${date}${head}${group('manual', 'Чек-лист')}${group('feed', 'Что показывает лента')}${group('repo', 'Репозиторий')}${tools}${apply}`;
+  if (steam.status === 'released') return `${steamStagesHtml(project)}<div class="hub-notice done">${icon('rocket')}<span><b>Игра уже вышла в Steam</b></span></div>${tools}`;
+  return `${noticed}${steamStagesHtml(project)}${date}${head}${group('manual', 'Чек-лист')}${group('feed', 'Лента')}${group('repo', 'Репозиторий')}${tools}${apply}`;
 }
 
 function projectHubHtml(project) {
@@ -12447,7 +12461,7 @@ function projectHubHtml(project) {
   const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ...(game ? [['steam', 'gamepad', 'Steam']] : [])];
   const tab = tabs.some(([key]) => key === hubTab) ? hubTab : 'feed';
   const body = tab === 'code' ? hubCodeHtml(project) : tab === 'steam' ? hubSteamHtml(project) : tab === 'reviews' ? hubFeedbackHtml(project) : tab === 'testers' ? hubTestersHtml(project) : hubFeedHtml(project);
-  return `<section class="hub" data-hub="${escapeHtml(project.id)}" aria-label="Пульт автора"><div class="hub-name">${icon('gear')}<b>Пульт автора</b><small>видишь только ты</small></div><div class="hub-tabs" role="tablist" aria-label="Пульт автора">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${tab === key}" class="${tab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${reviewNoticeHtml(project)}${demoDraftHtml(project)}${body}</div></section>`;
+  return `<section class="hub" data-hub="${escapeHtml(project.id)}" aria-label="Пульт автора"><div class="hub-name">${icon('gear')}<b>Пульт автора</b><small title="Видишь только ты">${icon('lock')}<span class="sr-only">видишь только ты</span></small></div><div class="hub-tabs" role="tablist" aria-label="Пульт автора">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${tab === key}" class="${tab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${reviewNoticeHtml(project)}${demoDraftHtml(project)}${body}</div></section>`;
 }
 
 // Why the post is not in the feed now: the same game posted earlier by someone else (an admin looks), taken
@@ -12571,8 +12585,8 @@ function triageCardHtml(project) {
   const pending = info.pending || 0;
   const status = job?.status === 'failed' ? `<small class="bad">${escapeHtml(job.error || 'Разбор остановился')}</small>`
     : last ? `<small>Разобрано ${last.total} · ${escapeHtml(last.model || '')} · ${escapeHtml(timeAgo(last.at) || '')}${last.usd ? ` · $${last.usd < 0.01 ? last.usd.toFixed(4) : last.usd.toFixed(2)}` : ''}${pending ? ` · <b>новых ${pending}</b>` : ''}</small>`
-    : '<small>ИИ расставит теги — баги, рекомендации, улучшения — и уберёт мемы и просто реакции.</small>';
-  if (!info.total) return `<div class="fb-ai"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b><small>Когда появятся комментарии игроков с текстом, ИИ разложит их по тегам.</small></span></div></div>`;
+    : '<small>Баги, идеи, улучшения — без шума</small>';
+  if (!info.total) return `<div class="fb-ai"><div class="fb-ai-head">${icon('sparkle')}<span><b>Разбор с ИИ</b><small>Ждёт первых отзывов с текстом</small></span></div></div>`;
   const all = !pending;
   const model = choice ? `<button class="fb-ai-model" data-action="triage-models" data-id="${pid}">${icon(choice.option.free ? 'gift' : choice.option.own ? 'key' : 'cloud')}<span><b>${escapeHtml(choice.model?.name || choice.option.name)}</b><small>${escapeHtml(choice.option.free ? 'бесплатно' : `${choice.option.own ? 'свой ключ' : 'облако dotop'}${triageEstimate(project, choice.model, all) ? ` · ${triageEstimate(project, choice.model, all)}` : ''}`)}</small></span>${icon('chevronDown')}</button>`
     : `<button class="fb-ai-model none" data-action="triage-models" data-id="${pid}">${icon('key')}<span><b>Нет доступной модели</b><small>Плюс, баланс облака или свой ключ</small></span>${icon('chevronDown')}</button>`;
@@ -12638,7 +12652,7 @@ const sameWords = (left, right) => { const norm = value => String(value || '').t
 function hubFeedbackHtml(project) {
   const pid = escapeHtml(project.id);
   const all = playerFeedback(project);
-  if (!all.length) return `<p class="hub-hint">${project.demo ? 'Отзывов пока нет. Игроки оценят демо прямо из ленты — звёзды, отметки и пара слов появятся здесь.' : 'Отзывов пока нет. Добавь веб-демо — в него сыграют прямо с телефона и оставят отзыв. Собрать его может ИИ во вкладке «Код и ИИ».'}</p>`;
+  if (!all.length) return `${flowHtml([['play', 'Веб-демо'], ['users', 'Играют'], ['star', 'Отзывы']])}<p class="hub-hint center">${project.demo ? 'Отзывов пока нет' : 'Добавь веб-демо — отзывы придут прямо из ленты'}</p>`;
   const pool = feedbackOpenOnly ? all.filter(comment => !comment.resolved || comment.retest === 'repeated') : all;
   const count = key => pool.filter(comment => comment.kind === key).length;
   const aiMode = all.some(comment => comment.ai);
@@ -12657,13 +12671,13 @@ function hubFeedbackHtml(project) {
   const topTags = [...tagCounts].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const summary = rating?.count ? `<div class="fb-rating"><span class="fb-score"><b>${demoRatingText(project)}</b>${starsHtml(Math.round(rating.average))}<small>${rating.count} ${plural(rating.count, 'оценка', 'оценки', 'оценок')} демо</small></span><span class="fb-spread">${spread.map(([step, value]) => `<span><small>${step}</small><i><i style="width:${Math.round(value / Math.max(1, latest.size) * 100)}%"></i></i></span>`).join('')}</span></div>${topTags.length ? `<p class="fb-tags">Чаще отмечают: ${topTags.map(([tag, value]) => `<i class="${reviewTags.good.some(([key]) => key === tag) ? 'good' : 'bad'}">${escapeHtml(reviewTagNames[tag] || tag)} · ${value}</i>`).join('')}</p>` : ''}` : '';
   const helpers = projectHelpers(project);
-  const helperRows = (helpersAll ? helpers : helpers.slice(0, 5)).map(person => {
+  const helperRows = (helpersAll ? helpers : helpers.slice(0, 3)).map(person => {
     const global = person.handle ? userByHandle(person.handle)?.help : null;
     const kinds = Object.entries(person.kinds).sort((a, b) => b[1] - a[1]).map(([kind, value]) => `${(kindLabels[kind] || 'Другое').toLowerCase()}${value > 1 ? ` ×${value}` : ''}`).join(', ');
     const note = kinds ? `помог: ${kinds}` : `${person.comments} ${plural(person.comments, 'комментарий', 'комментария', 'комментариев')}${person.reviewed ? ', оценил демо' : ''}`;
-    return `<button class="helper-row" ${person.handle ? `data-action="profile" data-handle="${escapeHtml(person.handle)}"` : 'disabled'}>${avatar(person)}<span><b>${escapeHtml(person.name)}${global?.level >= 2 ? `<i class="help-title">${escapeHtml(global.title)}</i>` : ''}</b><small>${escapeHtml(note)}</small></span><em>+${person.points}</em></button>`;
+    return `<button class="helper-row" ${person.handle ? `data-action="profile" data-handle="${escapeHtml(person.handle)}"` : 'disabled'}>${avatar(person)}<span><b>${escapeHtml(person.name)}${global?.level >= 2 ? `<i class="help-title">${escapeHtml(global.title)}</i>` : ''}</b><small>${escapeHtml(note)}</small></span>${person.points ? `<em>+${person.points}</em>` : ''}</button>`;
   }).join('');
-  const helpersBlock = `<div class="hub-group"><h4>Кто помог</h4><div class="helpers">${helperRows}</div>${helpers.length > 5 ? `<button class="text-link inline" data-action="fb-helpers" data-id="${pid}">${helpersAll ? 'Свернуть' : `Все ${helpers.length}`}</button>` : ''}</div>`;
+  const helpersBlock = `<div class="hub-group"><h4>Кто помог</h4><div class="helpers">${helperRows}</div>${helpers.length > 3 ? `<button class="text-link inline" data-action="fb-helpers" data-id="${pid}">${helpersAll ? 'Свернуть' : `Все ${helpers.length}`}</button>` : ''}</div>`;
   const aiChip = (key, label, value, extra = '') => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} ${extra}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${value}</b></button>`;
   const aiFilters = aiMode ? `<div class="fb-kinds ai" role="radiogroup" aria-label="Теги ИИ">${aiChip('ai:all', 'Все', aiShown(pool, 'ai:all').length)}${feedbackTags.map(([key, many, , , color]) => [key, many, color, aiShown(pool, `ai:${key}`).length]).filter(([key, , , value]) => value || feedbackFilter === `ai:${key}`).map(([key, many, color, value]) => aiChip(`ai:${key}`, `<i class="dot" style="--tag:${color}"></i>${many}`, value)).join('')}${aiShown(pool, 'ai:new').length ? aiChip('ai:new', 'Не разобраны', aiShown(pool, 'ai:new').length, 'new') : ''}${aiShown(pool, 'ai:noise').length ? aiChip('ai:noise', 'Шум', aiShown(pool, 'ai:noise').length, 'noise') : ''}</div><div class="fb-tools"><div class="seg fb-sort" role="radiogroup" aria-label="Порядок"><button role="radio" class="${feedbackSort === 'priority' ? 'on' : ''}" aria-checked="${feedbackSort === 'priority'}" data-action="fb-sort" data-id="${pid}" data-sort="priority">Сначала важные</button><button role="radio" class="${feedbackSort === 'new' ? 'on' : ''}" aria-checked="${feedbackSort === 'new'}" data-action="fb-sort" data-id="${pid}" data-sort="new">Сначала новые</button></div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button></div>` : '';
   const filters = aiMode ? aiFilters : `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
@@ -12676,7 +12690,7 @@ function hubFeedbackHtml(project) {
   const aiBatch = aiMode && !['ai:new', 'ai:noise'].includes(feedbackFilter);
   const batch = (aiBatch || feedbackFilter !== 'all') && project.workspaceId && !['ai:new', 'ai:noise'].includes(feedbackFilter) ? openFeedbackOf(project, feedbackFilter) : [];
   const batchButton = batch.length >= (aiBatch ? 1 : 2) ? `<button class="btn ${aiBatch ? 'btn-primary' : 'btn-ghost'} btn-block fb-batch" data-action="fb-task" data-id="${pid}" data-kind="${escapeHtml(feedbackFilter)}">${icon('sparkle')} ${aiBatch ? `В работу ИИ: ${batch.length} ${plural(batch.length, 'отзыв', 'отзыва', 'отзывов')}${feedbackFilter === 'ai:all' ? '' : ` · ${escapeHtml((aiTagInfo[feedbackFilter.slice(3)]?.many || '').toLowerCase())}`}` : `Отдать ИИ ${batch.length} ${plural(batch.length, 'открытый', 'открытых', 'открытых')} одной задачей`}</button>` : aiBatch && !project.workspaceId && batch.length === 0 && openFeedbackOf({ ...project, workspaceId: 'x' }, feedbackFilter).length ? '<p class="hub-hint">Чтобы отдать отзывы в работу ИИ, свяжи пост с папкой в ИИ-мире.</p>' : '';
-  return `${summary}${triageCardHtml(project)}${helpersBlock}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div><p class="hub-hint">${icon('more')} Удерживай комментарий или нажми на отзыв: пометить, отметить «Помогло», отдать ИИ.</p>`;
+  return `${summary}${triageCardHtml(project)}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div>${helpersBlock}`;
 }
 
 function openFeedbackTask(projectId, kind) {
@@ -12735,7 +12749,7 @@ async function hubCall(id, path, body, done = '') {
 
 async function hubSteamTexts(id, button) {
   button.disabled = true;
-  button.innerHTML = `${icon('refresh')} Пишем тексты…`;
+  button.classList.add('busy');
   try {
     steamTexts.set(id, await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/steam-texts`));
   } catch (error) {
@@ -12777,7 +12791,7 @@ function playtestCardHtml(project) {
     ? `<button class="btn btn-grad btn-block" data-action="playtest-open" data-id="${pid}">${icon(test.reported ? 'refresh' : 'check')} ${test.reported ? 'Изменить отчёт' : 'Открыть задание и отчитаться'}</button>`
     : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} Стать тестером</button>` : '';
   const steps = test.steps.slice(0, 4).map(step => `<li>${escapeHtml(step)}</li>`).join('') + (test.steps.length > 4 ? `<li class="more">и ещё ${test.steps.length - 4}</li>` : '');
-  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}${playtestReward(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">Автор получит отчёт по шагам${test.access !== 'none' ? ' и откроет тебе папку проекта в ИИ-мире' : ''}. ${test.bounty ? `За принятие отчёта — ${test.bounty} искр автора. Если исправление по задаче ИИ выйдет в обновлении, возможен бонус dotop — ${sparkRules.fixed.amount} искр.` : `Фиксированной награды нет. Если исправление по задаче ИИ выйдет в обновлении, возможен бонус dotop — ${sparkRules.fixed.amount} искр.`}</p></section>`;
+  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}${playtestReward(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">${test.bounty ? `${icon('sparkle')} ${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды'}${test.access !== 'none' ? ` · ${icon('folder')} доступ к папке` : ''}${helpLink('tests')}</p></section>`;
 }
 
 function playtestChipHtml(project) {
@@ -12967,7 +12981,7 @@ function pendingReviewHtml(project) {
   return `<div class="review-queue"><b>На проверке · ${ids.length}</b>${ids.map(id => {
     const report = project.comments.find(comment => comment.id === id);
     if (!report) return '';
-    return `<button class="earn-link" data-action="review-test" data-id="${escapeHtml(project.id)}" data-report="${escapeHtml(id)}">${icon('check')} Проверить отчёт @${escapeHtml(report.handle)}${icon('chevronRight')}</button>`;
+    return `<button class="earn-link" data-action="review-test" data-id="${escapeHtml(project.id)}" data-report="${escapeHtml(id)}" aria-label="Проверить отчёт @${escapeHtml(report.handle)}">${avatar(report, 'sm')}<span translate="no">@${escapeHtml(report.handle)}</span>${report.test ? `<span class="pt-tally"><i class="ok">${icon('check')}${report.test.passed || 0}</i><i class="bad">${icon('close')}${report.test.failed || 0}</i></span>` : ''}${icon('chevronRight')}</button>`;
   }).join('')}</div>`;
 }
 
@@ -13003,12 +13017,13 @@ function openTestReview(projectId, reportId) {
   });
 }
 
+const testFlow = [['flag', 'Задание'], ['users', 'Отчёты'], ['sparkle', 'Награда']];
 function hubTestersHtml(project) {
   const pid = escapeHtml(project.id);
   const test = project.playtest?.open ? project.playtest : null;
   const reports = testReports(project);
   if (!test) {
-    return `<p class="hub-hint">Дай игрокам задание: что проверить по шагам, ссылку на билд, промпт для ИИ и, если нужно, доступ к папке проекта в ИИ-мире. Отчёты придут сюда и в «Отзывы» — их можно принять, отдать ИИ и закрыть обновлением. Тестеры получают искры.</p><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Отчётов по прошлым заданиям: ${reports.length}. Они во вкладке «Отзывы».</p>` : ''}`;
+    return `<div class="flow-row">${flowHtml(testFlow)}${helpLink('tests')}</div><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Прошлые отчёты: ${reports.length} — во вкладке «Отзывы»</p>` : ''}`;
   }
   const rows = (test.testers || []).map(person => {
     const status = person.reportId
@@ -13018,7 +13033,7 @@ function hubTestersHtml(project) {
     return `<button class="helper-row" ${open}>${avatar(person)}<span><b>${escapeHtml(person.name)}</b><small>${person.reportId ? `отчёт ${escapeHtml(timeAgo(person.reportedAt) || '')}${person.accepted ? ' · принят' : ''}` : `взял ${escapeHtml(timeAgo(person.joinedAt) || 'только что')}`}</small></span>${status}</button>`;
   }).join('');
   const access = test.access !== 'none' ? ` · ${test.access === 'run' ? 'тестеры ставят задачи ИИ' : 'тестеры видят папку'}` : '';
-  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="btn btn-ghost btn-sm" data-action="playtest-edit" data-id="${pid}">${icon('pen')} Изменить</button></div>${pendingReviewHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял задание. Пост помечен в ленте «Ищут тестеров». Позови тех, кто уже комментирует: удерживай комментарий → «Позвать в тестеры».</p>'}</div>${rows ? `<p class="hub-hint">${icon('more')} «Помогло» принимает отчёт и выплачивает твою награду, если она назначена. Бонус dotop возможен после выхода исправления.</p>` : ''}<button class="btn btn-ghost btn-block" data-action="playtest-close" data-id="${pid}">${icon('close')} Закрыть набор</button>`;
+  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="icon-btn" data-action="playtest-edit" data-id="${pid}" aria-label="Изменить задание" title="Изменить задание">${icon('pen')}</button><button class="icon-btn" data-action="playtest-close" data-id="${pid}" aria-label="Закрыть набор" title="Закрыть набор">${icon('lock')}</button></div>${pendingReviewHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял. Удерживай комментарий → «Позвать в тестеры»</p>'}</div>`;
 }
 
 async function playtestCall(projectId, path, body, done) {
@@ -13067,12 +13082,11 @@ function earnTasks(all) {
 
 function earnTaskHtml(project) {
   const test = project.playtest;
-  const reward = test.bounty ? `${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды';
+  const reward = test.bounty ? `${test.bounty} искр` : 'Без награды';
   const state = test.paid ? 'Награда получена' : test.caseState === 'appealed' ? 'На пересмотре' : test.caseState === 'denied' ? 'Отказ подтверждён' : test.reviewReason ? 'Отклонён' : test.reported ? 'Отчёт отправлен' : test.joined ? 'В работе' : '';
   const reserve = test.funded && test.bounty && !test.paid ? 'В резерве' : '';
   return `<button class="earn-task" data-action="open-project" data-id="${escapeHtml(project.id)}">
-    <span class="earn-meta">${escapeHtml(project.title)} · @${escapeHtml(project.handle)}${icon('chevronRight')}</span>
-    <b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}</small>
+    <span class="search-thumb">${scene(project, 0, 'still')}</span><span class="earn-task-text"><b>${escapeHtml(test.title)}</b><small>${escapeHtml(project.title)} · @${escapeHtml(project.handle)}</small><small>${playtestFactsHtml(test)}</small></span>${icon('chevronRight')}
     ${test.reviewReason ? `<small>${escapeHtml(test.reviewReason)}</small>` : ''}
     <span class="earn-rate">${icon('sparkle')}${reward}${state || reserve ? `<em>${state || reserve}</em>` : ''}</span></button>`;
 }
@@ -13112,11 +13126,10 @@ function caseCardHtml(row, role) {
   const revision = role === 'tester' && active && !project.playtest.locked && ['declined', 'pending', 'expired'].includes(row.state);
   return `<article class="case-card" data-state="${row.state}">
     <div class="case-line"><b>${status}</b><strong>${icon('sparkle')} ${row.amount}</strong></div>
-    <h3 translate="no">${escapeHtml(row.title)}</h3>
-    <small translate="no">${project ? `<a class="text-link" href="#/project/${encodeURIComponent(project.id)}">${escapeHtml(row.projectTitle)}</a>` : escapeHtml(row.projectTitle)} · ${caseDate(row.submittedAt)}</small>
+    <small translate="no">${escapeHtml(row.title)} · ${project ? `<a class="text-link" href="#/project/${encodeURIComponent(project.id)}">${escapeHtml(row.projectTitle)}</a>` : escapeHtml(row.projectTitle)} · ${caseDate(row.submittedAt)}</small>
     ${row.reason ? `<p><b>Причина отказа</b> · <span translate="no">${escapeHtml(row.reason)}</span></p>` : row.detachedAt && row.appealBy ? '<p>Набор закрыт без решения по отчёту</p>' : ''}
     ${row.decision ? `<p><b>Решение модератора</b> · <span translate="no">${escapeHtml(row.decision)}</span></p>` : ''}
-    ${deadline ? `<p class="case-deadline">${deadline}</p>` : ''}
+    ${deadline ? `<p class="case-deadline">${icon('clock')} ${deadline}</p>` : ''}
     ${row.report ? `<details><summary>Текст отчёта</summary><p translate="no">${escapeHtml(row.report)}</p></details>` : ''}
     ${row.appeal ? `<p><b>Обращение</b> · <span translate="no">${escapeHtml(row.appeal)}</span></p>` : ''}
     ${revision ? `<button class="btn btn-sm btn-ghost" data-action="playtest-open" data-id="${escapeHtml(project.id)}">Изменить отчёт</button>` : ''}
@@ -13216,40 +13229,37 @@ function earnMyHtml(all) {
 }
 
 function earnAuthorHtml(all) {
-  const mine = all.filter(p => isMine(p.handle));
+  // Posts with reports to look at come first, then those with an open test.
+  const waits = project => (project.playtest?.pending?.length ? 2 : project.playtest?.open ? 1 : 0);
+  const mine = all.filter(p => isMine(p.handle)).sort((a, b) => waits(b) - waits(a));
   const cards = mine.map(project => {
     const pid = escapeHtml(project.id);
     const test = project.playtest;
     const updates = (project.updates || []).filter(update => !update.split && releaseCandidates(project, update.id).length);
-    return `<section class="earn-project"><button class="earn-project-title" data-action="open-project" data-id="${pid}">${escapeHtml(project.title)}${icon('chevronRight')}</button>
-      ${test?.open ? `<p>Отчёты · ${test.reports} · в резерве ${test.reserved || 0} искр</p>` : ''}
-      <div class="earn-actions"><button class="btn btn-sm btn-ghost" data-action="playtest-edit" data-id="${pid}">${test?.open ? 'Условия теста' : 'Создать задание'}</button>
-      <button class="btn btn-sm btn-ghost" data-action="funding-edit" data-id="${pid}">${icon('coins')} Сбор средств</button></div>
+    const tool = (iconName, label, action, on = false) => `<button class="icon-btn ${on ? 'on' : ''}" data-action="${action}" data-id="${pid}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
+    return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b>${test?.open ? `<small><span title="Отчёты">${icon('doc')}${test.reports}</span><span title="В резерве, искр">${icon('sparkle')}${test.reserved || 0}</span></small>` : ''}</span></button>
+      ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('coins', 'Сбор средств', 'funding-edit', Boolean(project.funding?.goal))}</div>
       ${pendingReviewHtml(project)}
-      ${updates.map(update => `<button class="earn-link" data-action="release-rewards" data-id="${pid}" data-update="${escapeHtml(update.id)}">${icon('sparkle')} Наградить за «${escapeHtml(update.title)}»</button>`).join('')}</section>`;
+      ${updates.map(update => `<button class="earn-link" data-action="release-rewards" data-id="${pid}" data-update="${escapeHtml(update.id)}" aria-label="Наградить за «${escapeHtml(update.title)}»">${icon('gift')}<span>${escapeHtml(update.title)}</span><em>Наградить</em></button>`).join('')}</section>`;
   }).join('');
-  return `<h2 class="row-title">Собери бюджет на проверку</h2>
-    <p class="earn-copy">Укажи цель сбора в искрах. Подарки попадают на твой баланс. Из него можно оплатить тесты и дополнительно наградить авторов полезных отзывов после выпуска.</p>
-    <p class="earn-example">5 мест × 25 искр = 125 в резерве. Ещё 75 можно разделить после выпуска между тремя участниками по 25.</p>
+  return `<div class="flow-row earn-flow">${flowHtml([['coins', 'Сбор'], ['users', 'Тесты'], ['gift', 'Награды']])}${helpLink('tests')}</div>
     ${cards || `<button class="btn btn-primary btn-block" data-action="${me ? 'publish' : 'earn-login'}">${me ? 'Добавить проект' : 'Войти как автор'}</button>`}
-    ${me ? caseBoardHtml('owner') : ''}
-    <p class="earn-copy">Для денежной поддержки добавь в настройках сбора свою внешнюю ссылку или открой приём предложений от спонсоров и издателей. Условия вы обсуждаете напрямую.</p>`;
+    ${me ? caseBoardHtml('owner') : ''}`;
 }
 
 function earnSupportHtml(all) {
   const list = all.filter(project => !isMine(project.handle) && visibleInFeed(project) &&
     (project.funding?.investors || project.funding?.goal > (project.funding?.raised || 0)));
-  return `<h2 class="row-title">Поддержать разработку</h2>
-    <p class="earn-copy">Подарок поступит на общий баланс автора. Он сам решит, сколько потратить на тесты. Предложение о финансировании открывает диалог с автором.</p>
+  return `<div class="flow-row earn-flow">${flowHtml([['sparkle', 'Подарок'], ['user', 'Автору'], ['rocket', 'Развитие']])}${helpLink('support')}</div>
     ${list.map(project => {
       const pid = escapeHtml(project.id);
       const funding = project.funding;
       const progress = supportProgress(funding);
-      return `<section class="earn-project"><button class="earn-project-title" data-action="open-project" data-id="${pid}">${escapeHtml(project.title)}${icon('chevronRight')}</button>
+      return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b><small>@${escapeHtml(project.handle)}</small></span></button></div>
         ${funding.text ? `<p>${escapeHtml(funding.text)}</p>` : ''}
         ${funding.goal ? `<p>${progress.sum}${progress.people}</p>${progress.bar}` : ''}
-        <div class="earn-actions">${funding.goal ? `<button class="btn btn-sm btn-ghost" data-action="support-open" data-id="${pid}">Подарить искры</button>` : ''}
-        ${funding.investors ? `<button class="btn btn-sm btn-ghost" data-action="funding-request" data-id="${pid}">Предложить финансирование</button>` : ''}</div></section>`;
+        <div class="earn-actions">${funding.goal ? `<button class="btn btn-sm btn-ghost" data-action="support-open" data-id="${pid}">${icon('sparkle')} Подарить</button>` : ''}
+        ${funding.investors ? `<button class="btn btn-sm btn-ghost" data-action="funding-request" data-id="${pid}">${icon('briefcase')} Финансирование</button>` : ''}</div></section>`;
     }).join('') || '<p class="earn-empty">Пока нет открытых сборов или запросов на финансирование.</p>'}`;
 }
 
@@ -13265,14 +13275,14 @@ function renderEarn(page) {
     const tasks = earnTasks(all);
     const funded = tasks.filter(p => p.playtest.funded && p.playtest.bounty);
     const other = tasks.filter(p => !p.playtest.funded || !p.playtest.bounty);
-    body = `<section class="earn-intro"><span>${icon('sparkle')} Без вложений</span><h1>Проверяй проекты и получай искры</h1>
-      <p>Пройди шаги задания и покажи, что получилось. Автор может принять и отчёт без ошибок.</p></section>
-      ${earnRulesHtml()}
-      ${funded.length ? `<h2 class="row-title">С резервом · ${funded.length}</h2>${funded.map(earnTaskHtml).join('')}` : ''}
+    body = `<section class="earn-intro"><h1>Проверяй проекты и получай искры</h1>
+      ${flowHtml([['gamepad', 'Играй'], ['doc', 'Отчёт'], ['sparkle', 'Искры']])}</section>
+      ${funded.length ? `<h2 class="row-title">${icon('lock')} С резервом · ${funded.length}</h2>${funded.map(earnTaskHtml).join('')}` : ''}
       ${other.length ? `<h2 class="row-title">Без резерва · ${other.length}</h2>${other.map(earnTaskHtml).join('')}` : ''}
-      ${!tasks.length ? `<div class="earn-empty"><b>Свободных заданий пока нет</b><p>Можно оставить отзыв о демо. Фиксированной награды за такой отзыв нет.</p><a class="text-link" href="#/search">Посмотреть проекты</a></div>${playableGamesHtml(all.filter(visibleInFeed))}` : ''}`;
+      ${!tasks.length ? `<div class="earn-empty"><b>Свободных заданий пока нет</b><a class="text-link" href="#/search">Посмотреть проекты</a></div>${playableGamesHtml(all.filter(visibleInFeed))}` : ''}
+      ${earnRulesHtml()}`;
   }
-  return `<div class="page narrow earn-page">${subnav('earn', tabs, active)}<p class="earn-notice">${icon('shield')} Искры действуют внутри dotop. Вывода в деньги нет.</p>${body}</div>`;
+  return `<div class="page narrow earn-page">${subnav('earn', tabs, active)}${body}<p class="earn-notice">${icon('shield')} Искры действуют внутри dotop. Вывода в деньги нет.</p></div>`;
 }
 
 /* Supporting a post: gifts in sparks that everyone sees, the author's goal, who supported, the author's
@@ -13306,7 +13316,7 @@ function supportSectionHtml(project) {
   const anything = Number(funding.raised) || Number(funding.goal) || funding.link || funding.investors || funding.text || (funding.rewards || []).length;
   // The author sees the block only once there is something in it, or a quiet way to start.
   if (mine && !anything) {
-    return postSectionHtml('Поддержка', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить поддержку проекта</b><small>Цель в искрах, ссылка для денег, инвесторы</small></span>${icon('chevronRight')}</button>`);
+    return postSectionHtml('', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить сбор</b><small>Искры, деньги, инвесторы</small></span>${icon('chevronRight')}</button>`);
   }
   const { sum, people, bar } = supportProgress(funding);
   const rewards = (funding.rewards || []).length;
@@ -13521,7 +13531,7 @@ function rewardFieldsHtml(reward = {}) {
 function fundingContactHtml(project) {
   if (!online || !project.funding?.investors || isMine(project.handle)) return '';
   const pid = escapeHtml(project.id);
-  return `<section class="post-section deal-card"><div class="deal-head"><span class="deal-mark">${icon('briefcase')}</span><span><b>Автор ищет финансирование</b><small>Инвестиции, спонсорство или издательство — заявка придёт автору в отдельную папку «Финансирование»</small></span></div><button class="btn btn-primary btn-block deal-button" data-action="funding-request" data-id="${pid}">${icon('send')} Связаться по финансированию</button></section>`;
+  return `<section class="post-section deal-card"><span class="deal-mark">${icon('briefcase')}</span><span class="support-line"><b>Финансирование</b><small>автор ищет</small></span><button class="deal-button" data-action="funding-request" data-id="${pid}">${icon('send')} Написать</button></section>`;
 }
 
 function openFundingRequest(projectId) {
@@ -14458,7 +14468,7 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0, visitPeriod: '7d', visitMetric: 'people', visitsLoading: false };
-const adminTabs = [['', 'Обзор', 'grid'], ['appeals', 'Споры', 'shield'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'shield']];
+const adminTabs = [['', 'Обзор', 'chart'], ['appeals', 'Споры', 'flag'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'users']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
@@ -14622,14 +14632,14 @@ function adminChecksHtml(data) {
 function adminOverviewHtml(data) {
   const view = data.overview;
   const mode = data.payments.mode;
-  const tiles = [['users', 'Люди', view.users, `+${view.newWeek} за неделю`], ['crown', 'В Плюсе', view.plus, ''], ['coins', 'Оплачено', usd(view.paidUsd), `${view.paidCount} ${plural(view.paidCount, 'платёж', 'платежа', 'платежей')}`], ['clock', 'Ждут оплаты', view.pending, '']];
+  const tiles = [['users', 'Люди', view.users, `+${view.newWeek} за неделю`], ['crown', 'В Плюсе', view.plus, ''], ['coins', 'Оплачено', usd(view.paidUsd), `${view.paidCount} ${plural(view.paidCount, 'платёж', 'платежа', 'платежей')}`], ['clock', 'Ждут', view.pending, 'ждут оплаты']];
   const methods = Object.entries(view.byMethod).map(([id, entry]) => `<div class="adm-line"><b>${brandMark(id)}${escapeHtml(data.payments.providers.find(item => item.id === id)?.label || id)}</b><span>${entry.count} · ${usd(entry.usd)}</span></div>`).join('');
   const rows = view.recent.map(item => {
     const [kind, text] = adminStatus[item.status] || ['off', item.status];
     return `<tr><td>${adminDate(item.at)}</td><td>@${escapeHtml(item.handle)}</td><td>${escapeHtml(adminKinds[item.kind] || item.kind)}</td><td>${item.currency === 'USD' ? usd(item.amount) : `${item.amount} ₽`}</td><td>${escapeHtml(data.payments.providers.find(provider => provider.id === item.method)?.label || (item.mode === 'test' ? 'тест' : item.method || '—'))}</td><td>${adminChip(kind, text)}</td></tr>`;
   }).join('');
   const banner = mode === 'live' ? '' : `<a class="adm-banner" href="#/admin/pay">${icon('lock')}<span><b>${mode === 'test' ? 'Оплата в тестовом режиме' : 'Оплата выключена'}</b><small>Добавь ключи хотя бы одного способа — и деньги пойдут по-настоящему</small></span>${icon('chevronRight')}</a>`;
-  return `${banner}${adminVisitsHtml(data.visits)}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile">${icon(name)}<small>${label}</small><b>${value}</b>${hint ? `<em>${hint}</em>` : ''}</div>`).join('')}</div>${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
+  return `${banner}<div class="adm-tiles">${tiles.map(([name, label, value, hint]) => `<div class="adm-tile" ${hint ? `title="${label}: ${hint}"` : ''}><small>${icon(name)}<span>${label}</span></small><b>${value}${name === 'users' && view.newWeek ? `<em>+${view.newWeek}</em>` : ''}</b></div>`).join('')}</div>${adminVisitsHtml(data.visits)}${methods ? `<section class="adm-card"><h2>По способам</h2>${methods}</section>` : ''}<section class="adm-card"><h2>Последние платежи</h2>${rows ? `<div class="kb-table adm-table"><table><thead><tr><th>Когда</th><th>Кто</th><th>Что</th><th>Сумма</th><th>Чем</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="fine">Платежей пока нет.</p>'}</section>${data.log.length ? `<section class="adm-card"><h2>Что меняли</h2>${data.log.slice(0, 12).map(item => `<div class="adm-line"><span>${escapeHtml(item.text)}</span><small>@${escapeHtml(item.by)} · ${adminDate(item.at)}</small></div>`).join('')}</section>` : ''}`;
 }
 
 /* «Посетители» on the admin page: people who came to the site, without bots, over a period the admin picks — today,
@@ -14638,6 +14648,7 @@ function adminOverviewHtml(data) {
    as a post's statistics (st-*). The server counts it all (server/visits.mjs). */
 
 const visitPeriods = [['today', 'Сегодня'], ['yesterday', 'Вчера'], ['24h', '24 часа'], ['7d', '7 дней'], ['30d', '30 дней'], ['90d', '90 дней']];
+const visitPeriodShort = { '24h': '24 ч', '7d': '7 д', '30d': '30 д', '90d': '90 д' };
 const visitMetrics = [['people', 'Люди'], ['views', 'Просмотры страниц'], ['fresh', 'Новые'], ['signed', 'Вошли в аккаунт'], ['bots', 'Боты']];
 const visitSourceNames = { direct: 'Прямые заходы', search: 'Поисковики', social: 'Соцсети и мессенджеры', link: 'Другие сайты', campaign: 'Метки utm' };
 const visitBrowserNames = { chrome: 'Chrome', safari: 'Safari', yandex: 'Яндекс Браузер', edge: 'Edge', firefox: 'Firefox', opera: 'Opera', samsung: 'Samsung Internet', inapp: 'Браузер внутри приложения', other: 'Другое' };
@@ -14666,9 +14677,13 @@ async function loadVisits(period) {
 
 // A tile with the change against the period before; people over several days have nothing to compare with.
 // One cell of the visitors' summary: the label with a small icon, then the number with its change beside it.
-function visitTile(iconName, label, value, before, format = statCount, hint = '') {
+// A cell with a metric is a button: it puts that number on the chart below.
+function visitTile(iconName, label, value, before, { format = statCount, hint = '', metric = '', title = label } = {}) {
   const change = before === null || before === undefined ? (hint ? `<em class="st-delta">${escapeHtml(hint)}</em>` : '') : statDelta(value, before);
-  return `<div class="vis-stat"><small>${icon(iconName)}<span>${label}</span></small><p><b>${format(value)}</b>${change}</p></div>`;
+  const body = `<small>${icon(iconName)}<span>${label}</span></small><p><b>${format(value)}</b>${change}</p>`;
+  if (!metric) return `<div class="vis-stat" title="${title}">${body}</div>`;
+  const on = metric === (adminState.visitMetric || 'people');
+  return `<button class="vis-stat ${on ? 'on' : ''}" title="${title}" aria-pressed="${on}" data-action="admin-visits-metric" data-metric="${metric}">${body}</button>`;
 }
 
 function visitBarsHtml(visits, metric, label) {
@@ -14708,46 +14723,42 @@ function adminVisitsHtml(visits) {
   const back = Math.max(0, total.visits - total.fresh);
   const perVisit = data => (data.visits ? data.views / data.visits : 0);
   const decimal = value => (Math.round(value * 10) / 10).toLocaleString(uiLocale());
-  const tabs = `<div class="st-periods vis-periods" role="tablist" aria-label="Период">${visitPeriods.map(([key, label]) => `<button role="tab" aria-selected="${key === period}" class="${key === period ? 'on' : ''}" data-action="admin-visits-period" data-period="${key}">${label}</button>`).join('')}</div>`;
+  const tabs = `<div class="st-periods vis-periods" role="tablist" aria-label="Период">${visitPeriods.map(([key, label]) => `<button role="tab" aria-selected="${key === period}" class="${key === period ? 'on' : ''}" data-action="admin-visits-period" data-period="${key}" aria-label="${label}">${visitPeriodShort[key] || label}</button>`).join('')}</div>`;
   const tiles = [
-    visitTile('users', 'Люди', total.people, prev.people, statCount, 'каждый один раз'),
-    visitTile('eye', 'Заходы', total.visits, prev.visits),
-    visitTile('sparkle', 'Новые', total.fresh, prev.fresh),
+    visitTile('users', 'Люди', total.people, prev.people, { metric: 'people', title: 'Каждый человек один раз' }),
+    visitTile('eye', 'Просмотры', total.views, prev.views, { metric: 'views', title: 'Просмотры страниц' }),
+    visitTile('sparkle', 'Новые', total.fresh, prev.fresh, { metric: 'fresh' }),
+    visitTile('key', 'Вошли', total.signed, prev.signed, { metric: 'signed', title: 'Вошли в аккаунт' }),
+    visitTile('user', 'Аккаунты', total.signups, prev.signups, { title: total.fresh ? `Регистрации: ${statPercent(statShare(total.signups, total.fresh))} от новых` : 'Регистрации' }),
+    visitTile('ban', 'Боты', total.bots, prev.bots, { metric: 'bots', title: 'Отсеяно ботов' }),
+    visitTile('play', 'Заходы', total.visits, prev.visits),
     visitTile('refresh', 'Вернулись', back, Math.max(0, prev.visits - prev.fresh)),
-    visitTile('doc', 'Просмотры страниц', total.views, prev.views),
-    visitTile('rows', 'Страниц за заход', perVisit(total), perVisit(prev), decimal),
-    visitTile('key', 'Вошли в аккаунт', total.signed, prev.signed),
-    visitTile('user', 'Регистрации', total.signups, prev.signups, statCount, total.fresh ? `${statPercent(statShare(total.signups, total.fresh))} от новых` : ''),
-    visitTile('ban', 'Отсеяно ботов', total.bots, prev.bots)
+    visitTile('rows', 'На заход', perVisit(total), perVisit(prev), { format: decimal, title: 'Страниц за заход' })
   ].join('');
   const metric = visitMetrics.some(([key]) => key === adminState.visitMetric) ? adminState.visitMetric : 'people';
   const label = visitMetrics.find(([key]) => key === metric)[1];
-  const chips = visitMetrics.map(([key, name]) => `<button class="${key === metric ? 'on' : ''}" aria-pressed="${key === metric}" data-action="admin-visits-metric" data-metric="${key}">${name}</button>`).join('');
   const slot = list => list.map((item, index) => ({ ...item, slot: index + 1 }));
-  const rings1 = [
-    statRingHtml('Новые и вернувшиеся', [{ key: 'new', name: 'Новые', count: total.fresh, slot: 1 }, { key: 'back', name: 'Вернулись', count: back, slot: 2 }], [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')]),
-    statRingHtml('Страны', slot(visits.regions.map(item => ({ key: item.key, name: `${regionFlag(item.key)} ${regionName(item.key)}`, count: item.count }))), [String(visits.regions.filter(item => item.key).length), plural(visits.regions.filter(item => item.key).length, 'страна', 'страны', 'стран')]),
-    statRingHtml('Откуда пришли', slot(visits.sources.map(item => ({ key: item.key, name: visitSourceNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')]),
-    statRingHtml('Устройства', slot(visits.devices.map(item => ({ key: item.key, name: statDeviceNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')])
-  ].join('');
-  const rings2 = [
-    statRingHtml('Браузеры', slot(visits.browsers.map(item => ({ key: item.key, name: visitBrowserNames[item.key] || item.key, count: item.count }))), [String(visits.browsers.length), '']),
-    statRingHtml('Системы', slot(visits.systems.map(item => ({ key: item.key, name: visitSystemNames[item.key] || item.key, count: item.count }))), [String(visits.systems.length), '']),
-    statRingHtml('Языки браузера', slot(visits.languages.map(item => ({ key: item.key, name: languageName(item.key), count: item.count }))), [String(visits.languages.filter(item => item.key).length), '']),
-    statRingHtml('Куда пришли', slot(visits.pages.map(item => ({ key: item.key, name: visitPageNames[item.key] || item.key, count: item.count }))), [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')])
-  ].join('');
+  const visitsOf = [statCount(total.visits), plural(total.visits, 'заход', 'захода', 'заходов')];
+  const ring = (title, list, name, center) => statRingHtml(title, slot(list.map(item => ({ key: item.key, name: name(item.key), count: item.count }))), center);
   const siteName = key => (key.startsWith('utm:') ? `${icon('tag')} ${escapeHtml(key.slice(4))}` : key === '~' ? 'Остальные' : `${icon('link')} ${escapeHtml(key)}`);
   const why = visits.why.map(item => `<div class="adm-line"><span>${escapeHtml(item.label)}</span><b>${statCount(item.count)}</b></div>`).join('');
-  const online = visits.online ? `<small>${icon('eye')} сейчас открыт у ${visits.online} ${plural(visits.online, 'человека', 'человек', 'человек')} с аккаунтом</small>` : '';
+  const online = visits.online ? `<small class="vis-live" title="Сейчас на сайте с аккаунтом"><i></i>${visits.online}<span class="sr-only"> сейчас на сайте</span></small>` : '';
   return `<section class="adm-card adm-visits"><div class="adm-card-head"><h2>Посетители</h2>${online}</div>${tabs}<div class="st-page ${adminState.visitsLoading ? 'vis-wait' : ''}">`
     + `<div class="vis-stats">${tiles}</div>`
-    + `<section class="st-card"><div class="st-metrics">${chips}</div>${visitBarsHtml(visits, metric, label)}</section>`
-    + `<section class="st-card"><h3>Кто приходил</h3><div class="st-rings">${rings1}</div></section>`
-    + `<div class="st-pair"><section class="st-card"><h3>Страны</h3>${visitRankHtml(visits.regions, key => `${regionFlag(key)} ${escapeHtml(regionName(key))}`)}</section><section class="st-card"><h3>Сайты и метки</h3>${visitRankHtml(visits.sites.filter(item => item.key), siteName)}<p class="st-note">Сайты, с которых перешли по ссылке, и метки utm_source из адреса</p></section></div>`
-    + `<section class="st-card"><h3>Чем и куда</h3><div class="st-rings">${rings2}</div></section>`
+    + `<section class="st-card vis-chart">${visitBarsHtml(visits, metric, label)}</section>`
+    + statPanelsHtml('visits', 'Кто и откуда', [
+      ['source', 'link', 'Откуда', ring('Откуда пришли', visits.sources, key => visitSourceNames[key] || key, visitsOf)],
+      ['country', 'globe', 'Страны', `<h4>Страны</h4>${visitRankHtml(visits.regions, key => `${regionFlag(key)} ${escapeHtml(regionName(key))}`, 6)}`],
+      ['site', 'external', 'Сайты', `<h4>Сайты и метки</h4>${visitRankHtml(visits.sites.filter(item => item.key), siteName, 6)}`],
+      ['page', 'doc', 'Страницы', ring('Куда пришли', visits.pages, key => visitPageNames[key] || key, visitsOf)],
+      ['device', 'phone', 'Устройства', ring('Устройства', visits.devices, key => statDeviceNames[key] || key, visitsOf)],
+      ['system', 'monitor', 'Системы', ring('Системы', visits.systems, key => visitSystemNames[key] || key, [String(visits.systems.length), ''])],
+      ['browser', 'search', 'Браузеры', ring('Браузеры', visits.browsers, key => visitBrowserNames[key] || key, [String(visits.browsers.length), ''])],
+      ['language', 'text', 'Языки', ring('Языки браузера', visits.languages, languageName, [String(visits.languages.filter(item => item.key).length), ''])]
+    ])
     + (visits.unit === 'day' ? statHoursHtml(visits.hours, 'Когда заходят', 'Чаще всего заходят здесь') : '')
     + (why ? `<details class="adm-guide"><summary>${icon('ban')} Кого не посчитали · ${statCount(total.bots)}</summary>${why}</details>` : '')
-    + `<p class="st-note">Считаем людей, а не загрузки страниц: один браузер — один человек, «заход» — первый раз за день. Заход засчитывается, когда на странице что-то сделали (тап, клавиша, прокрутка колесом) или пробыли на ней 10 секунд. Поисковые роботы, превью ссылок, скрипты и браузеры под управлением программ не считаются, свои заходы админов — тоже. Страна — по данным CloudFront, дни и часы — по часовому поясу этого устройства. Страны, источники, устройства и браузеры собираются с этого обновления, а люди и заходы есть и за прежние дни.</p>`
+    + `<details class="adm-guide"><summary>${icon('question')} Как считаем</summary><p class="st-note">Считаем людей, а не загрузки страниц: один браузер — один человек, «заход» — первый раз за день. Заход засчитывается, когда на странице что-то сделали (тап, клавиша, прокрутка колесом) или пробыли на ней 10 секунд. Поисковые роботы, превью ссылок, скрипты и браузеры под управлением программ не считаются, свои заходы админов — тоже. Страна — по данным CloudFront, дни и часы — по часовому поясу этого устройства. Страны, источники, устройства и браузеры собираются с этого обновления, а люди и заходы есть и за прежние дни.</p></details>`
     + `</div></section>`;
 }
 
@@ -15558,7 +15569,7 @@ function updatesHtml(project) {
   const pid = escapeHtml(project.id);
   const rows = list.length
     ? `<div class="upd-list">${list.slice(0, UPDATES_IN_POST).map(update => updateRowCardHtml(project, update)).join('')}</div>`
-    : '<p class="fine">Расскажи, что нового: исправления, небольшое или крупное обновление. Все, кто следит за проектом, получат уведомление.</p>';
+    : '<p class="fine">Расскажи, что нового — подписчики проекта получат уведомление</p>';
   const all = list.length > 1 ? `<button class="text-link updates-all" data-action="updates-more" data-id="${pid}" aria-label="Все обновления: ${list.length}">Все ${icon('chevronRight')}</button>` : '';
   const add = mine && online ? `<button class="icon-btn add-update" data-action="new-update" data-id="${pid}" aria-label="Новое обновление" title="Новое обновление">${icon('plus')}</button>` : '';
   return `<section class="updates"><div class="updates-head"><h3 class="sheet-sub">${icon('refresh')}Обновления${list.length ? ` <span>${list.length}</span>` : ''}${helpLink('ai-post')}</h3>${all}${add}</div>${rows}</section>`;
@@ -15702,7 +15713,7 @@ function statDelta(value, before, rate = false) {
 }
 
 function statTile(iconName, label, value, before, format = statCount, rate = false) {
-  return `<div class="st-tile">${icon(iconName)}<small>${label}</small><b>${format(value)}</b>${statDelta(value, before, rate)}</div>`;
+  return `<div class="st-tile"><small>${icon(iconName)}<span>${label}</span></small><b>${format(value)}</b>${statDelta(value, before, rate)}</div>`;
 }
 
 /* Charts */
@@ -15789,8 +15800,31 @@ function statRingHtml(title, slices, center) {
     offset += length;
     return arc;
   }).join('');
-  const legend = shown.map(slice => `<li><i style="background:var(--viz-${slice.slot})"></i><span>${escapeHtml(slice.name)}</span><b>${statPercent(slice.count / total * 100)}</b><small>${statCount(slice.count)}</small></li>`).join('');
+  const legend = shown.map(slice => `<li><i style="background:var(--viz-${slice.slot})"></i><span>${escapeHtml(slice.name)}</span><small>${statCount(slice.count)}</small><b>${statPercent(slice.count / total * 100)}</b></li>`).join('');
   return `<div class="st-ring-card"><h4>${title}</h4><div class="st-ring"><span class="st-ring-pic"><svg viewBox="0 0 42 42" aria-hidden="true"><g transform="rotate(-90 21 21)">${arcs}</g></svg><span><b>${escapeHtml(center[0])}</b>${center[1] ? `<small>${escapeHtml(center[1])}</small>` : ''}</span></span><ul class="st-legend">${legend}</ul></div></div>`;
+}
+
+// Several breakdowns in one card: tabs with an icon and a word pick the one on show, so a phone does not scroll
+// through all of them; a wide card has the room and shows them side by side.
+const statPanel = {};
+function statPanelsHtml(id, title, panels) {
+  const list = panels.filter(([, , , html]) => html);
+  if (!list.length) return '';
+  const current = list.some(([key]) => key === statPanel[id]) ? statPanel[id] : list[0][0];
+  const tabs = list.map(([key, iconName, label]) => `<button role="tab" aria-selected="${key === current}" class="${key === current ? 'on' : ''}" data-action="stat-panel" data-panels="${id}" data-panel="${key}">${icon(iconName)}<span>${label}</span></button>`).join('');
+  return `<section class="st-card st-panels" data-panels="${id}"><h3>${title}</h3><div class="st-metrics" role="tablist" aria-label="${title}">${tabs}</div><div class="st-panel-list">${list.map(([key, , label, html]) => `<div class="st-panel ${key === current ? 'on' : ''}" role="tabpanel" aria-label="${label}" data-panel="${key}">${html}</div>`).join('')}</div></section>`;
+}
+
+function pickStatPanel(button) {
+  const { panels, panel } = button.dataset;
+  statPanel[panels] = panel;
+  const card = button.closest('.st-panels');
+  card?.querySelectorAll('[data-panel]').forEach(item => {
+    const on = item.dataset.panel === panel;
+    item.classList.toggle('on', on);
+    if (item.matches('button')) item.setAttribute('aria-selected', String(on));
+  });
+  button.scrollIntoView?.({ block: 'nearest', inline: 'center' });
 }
 
 function regionName(code) {
@@ -15807,7 +15841,12 @@ function statAudienceHtml(stats, total) {
   const sessions = stats.sources.reduce((sum, item) => sum + item.count, 0);
   const visits = count => [statCount(count), plural(count, 'заход', 'захода', 'заходов')];
   const countries = stats.regions.filter(item => item.key).length;
-  return `<section class="st-card"><h3>Зрители</h3><div class="st-rings">${statRingHtml('Новые и вернувшиеся', fresh, visits(total.viewers + total.returns))}${statRingHtml('Регионы', regions, [String(countries), plural(countries, 'страна', 'страны', 'стран')])}${statRingHtml('Откуда пришли', sources, visits(sessions))}${statRingHtml('Устройства', devices, visits(sessions))}</div></section>`;
+  return statPanelsHtml('audience', 'Зрители', [
+    ['source', 'link', 'Откуда', statRingHtml('Откуда пришли', sources, visits(sessions))],
+    ['region', 'globe', 'Страны', statRingHtml('Регионы', regions, [String(countries), plural(countries, 'страна', 'страны', 'стран')])],
+    ['device', 'phone', 'Устройства', statRingHtml('Устройства', devices, visits(sessions))],
+    ['fresh', 'refresh', 'Новые', statRingHtml('Новые и вернувшиеся', fresh, visits(total.viewers + total.returns))]
+  ]);
 }
 
 // When viewers come, by the hour of this device's clock.
@@ -15822,7 +15861,7 @@ function statHoursHtml(hours, title = 'Когда смотрят', peakText = '�
   const top = Math.max(1, ...local);
   statCharts.set(id, { rest: [span(peak), peakText], points: local.map((value, hour) => [statCount(value), `Заходы в ${span(hour)}`]) });
   const bars = local.map((value, hour) => `<span class="st-bar ${value ? '' : 'none'} ${hour === peak ? 'peak' : ''}" data-i="${hour}" style="--h:${value ? Math.max(4, Math.round(value / top * 100)) : 0}%"><i></i></span>`).join('');
-  return `<section class="st-card"><h3>${title}</h3>${statHeadHtml(id)}<div class="st-plot st-bars hours" data-chart="${id}" style="--n:24" role="img" aria-label="${escapeHtml(`${peakText}: ${span(peak)}`)}">${bars}</div><div class="st-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div><p class="st-note">По времени этого устройства</p></section>`;
+  return `<section class="st-card"><h3>${title}</h3>${statHeadHtml(id)}<div class="st-plot st-bars hours" data-chart="${id}" style="--n:24" role="img" aria-label="${escapeHtml(`${peakText}: ${span(peak)}`)}">${bars}</div><div class="st-axis"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></section>`;
 }
 
 function statChartCardHtml(kind, series, metrics) {
@@ -15832,8 +15871,9 @@ function statChartCardHtml(kind, series, metrics) {
   return `<section class="st-card"><div class="st-metrics">${chips}</div>${statBarsHtml(series, current, label)}</section>`;
 }
 
+// The hint of a row goes into its title: a grid of small tiles, an icon, a number and a word each.
 function statRowsHtml(rows) {
-  return `<ul class="st-rows">${rows.filter(Boolean).map(([iconName, label, value, hint]) => `<li>${icon(iconName)}<span>${label}${hint ? `<small>${hint}</small>` : ''}</span><b>${value}</b></li>`).join('')}</ul>`;
+  return `<ul class="st-rows">${rows.filter(Boolean).map(([iconName, label, value, hint]) => `<li ${hint ? `title="${label}: ${hint}"` : ''}>${icon(iconName)}<b>${value}</b><span>${label}</span></li>`).join('')}</ul>`;
 }
 
 function statSinceHtml(since) {
@@ -15852,11 +15892,11 @@ function postStatsBody(project, stats) {
   const engaged = data => data.likes + data.comments + data.saves + data.shares + data.reposts + data.follows;
   const tiles = [
     statTile('eye', 'Просмотры', total.views, before.views),
-    statTile('users', 'Новые зрители', total.viewers, before.viewers),
-    statTile('clock', 'Среднее время', watch(total), watch(before), statSeconds),
+    statTile('users', 'Зрители', total.viewers, before.viewers),
+    statTile('clock', 'Время', watch(total), watch(before), statSeconds),
     statTile('check', 'Досмотрели', done(total), done(before), statPercent, true),
     statTile('refresh', 'Возвращения', total.returns, before.returns),
-    statTile('doc', 'Раскрытия поста', total.opens, before.opens),
+    statTile('doc', 'Раскрытия', total.opens, before.opens),
     statTile('up', 'Лайки', total.likes, before.likes),
     statTile('comment', 'Комментарии', total.comments, before.comments)
   ].join('');
@@ -15864,15 +15904,15 @@ function postStatsBody(project, stats) {
     ? statCurveHtml(stats.retention, stats.retention.map((value, index) => [statPercent(value), `смотрят на ${index * 10}% поста`]), [statPercent(done(total)), 'досмотрели до конца'], { max: 100, floor: 0, axis: ['начало', 'середина', 'конец'], grid: [[100, '100%'], [50, '50%']] })
     : '<p class="st-none">Кривая появится с первыми просмотрами</p>';
   const attention = statRowsHtml([
-    ['eye', 'Показы в ленте', statCount(total.impressions), 'пост был на экране'],
-    ['skip', 'Пролистали сразу', statPercent(skipped(total)), `${statCount(total.skips)} — быстрее 1,2 с`],
-    ['doc', 'Раскрыли пост', statCount(total.opens), 'открыли целиком'],
-    ['refresh', 'Раскрыли ещё раз', statCount(total.reopens), 'те же люди снова'],
-    ['repost', 'Вернулись к посту', statCount(total.returns), 'через полчаса и позже'],
-    ['play', 'Пересмотрели видео', statCount(total.rewatches), ''],
-    ['external', 'Перешли по ссылкам', statCount(total.plays), 'демо, игра, сайт'],
-    project.category === 'games' || total.wishlists ? ['steam', 'Добавили в вишлист Steam', statCount(total.wishlists), ''] : null,
-    ['eyeOff', 'Скрыли из ленты', statCount(total.hides), '']
+    ['eye', 'Показы', statCount(total.impressions), 'пост был на экране'],
+    ['skip', 'Пролистали', statPercent(skipped(total)), `${statCount(total.skips)} — быстрее 1,2 с`],
+    ['doc', 'Раскрыли', statCount(total.opens), 'открыли целиком'],
+    ['refresh', 'Ещё раз', statCount(total.reopens), 'те же люди снова'],
+    ['repost', 'Вернулись', statCount(total.returns), 'через полчаса и позже'],
+    ['play', 'Пересмотры', statCount(total.rewatches), ''],
+    ['external', 'Переходы', statCount(total.plays), 'демо, игра, сайт'],
+    project.category === 'games' || total.wishlists ? ['steam', 'Вишлист', statCount(total.wishlists), ''] : null,
+    ['eyeOff', 'Скрыли', statCount(total.hides), '']
   ]);
   const actions = [['likes', 'Лайки', 'up'], ['comments', 'Комментарии', 'comment'], ['saves', 'Сохранения', 'bookmark'], ['shares', 'Поделились', 'share'], ['reposts', 'Репосты', 'repost'], ['follows', 'Подписались', 'user']];
   const ring = statRingHtml('Что делали', actions.map(([key, name], index) => ({ key, name, count: total[key], slot: index + 1 })), [statPercent(statShare(engaged(total), total.views)), '']);
@@ -15884,9 +15924,9 @@ function postStatsBody(project, stats) {
     ['bookmark', 'Сохранения', statCount(counts.saves), ''],
     ['comment', 'Комментарии', statCount(counts.comments), ''],
     ['repost', 'Репосты', statCount(counts.reposts), ''],
-    ['bell', 'Следят за проектом', statCount(counts.watchers), 'получают обновления']
+    ['bell', 'Следят', statCount(counts.watchers), 'получают обновления']
   ])}</section>`;
-  return `${statPeriodsHtml('post', project.id)}<div class="st-tiles">${tiles}</div>${statChartCardHtml('post', stats.series, postStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Удержание</h3>${retention}<div class="st-facts"><span><b>${statSeconds(watch(total))}</b><small>средний просмотр</small></span><span><b>${statPercent(skipped(total))}</b><small>пролистали сразу</small></span></div></section><section class="st-card"><h3>Вовлечённость</h3>${ring}<p class="st-note">Лайки, комментарии, сохранения, репосты и подписки на 100 просмотров</p></section></div><section class="st-card"><h3>Внимание к посту</h3>${attention}</section>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}${allTime}${statSinceHtml(stats.since)}`;
+  return `${statPeriodsHtml('post', project.id)}<div class="st-tiles">${tiles}</div>${statChartCardHtml('post', stats.series, postStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Удержание</h3>${retention}</section><section class="st-card"><h3>Вовлечённость</h3>${ring}</section></div><section class="st-card"><h3>Внимание к посту</h3>${attention}</section>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}${allTime}${statSinceHtml(stats.since)}`;
 }
 
 /* The account */
@@ -15900,10 +15940,10 @@ function accountStatsBody(stats) {
   const tiles = [
     statTile('eye', 'Просмотры', total.views, before.views),
     statTile('users', 'Зрители', total.viewers, before.viewers),
-    `<div class="st-tile">${icon('user')}<small>Подписчики</small><b>${statCount(total.followers)}</b><em class="st-delta ${net > 0 ? 'up' : net < 0 ? 'down' : ''}">${net ? `${net > 0 ? '+' : '−'}${statCount(Math.abs(net))} за период` : 'без изменений'}</em></div>`,
+    `<div class="st-tile"><small>${icon('user')}<span>Подписчики</span></small><b>${statCount(total.followers)}</b><em class="st-delta ${net > 0 ? 'up' : net < 0 ? 'down' : ''}">${net ? `${net > 0 ? '+' : '−'}${statCount(Math.abs(net))}` : 'без изменений'}</em></div>`,
     statTile('heart', 'Вовлечённость', rate(total), rate(before), statPercent, true),
     statTile('refresh', 'Возвращения', total.returns, before.returns),
-    statTile('user', 'Просмотры профиля', total.profileViews, before.profileViews),
+    statTile('user', 'Профиль', total.profileViews, before.profileViews),
     statTile('up', 'Лайки', total.likes, before.likes),
     statTile('comment', 'Комментарии', total.comments, before.comments)
   ].join('');
@@ -15916,7 +15956,7 @@ function accountStatsBody(stats) {
     const done = statShare(item.completes, item.views);
     return `<button class="st-post" data-action="open-stats" data-id="${escapeHtml(item.id)}"><span class="search-thumb">${project ? scene(project, 0, 'still') : ''}</span><span class="st-post-text"><b>${escapeHtml(item.title)}</b><small>${statCount(item.likes)} ${plural(item.likes, 'лайк', 'лайка', 'лайков')} · ${statCount(item.comments)} ${plural(item.comments, 'комментарий', 'комментария', 'комментариев')} · досмотрели ${statPercent(done)}</small><i class="st-post-bar" style="--w:${Math.round(item.views / top * 100)}%"></i></span><em><b>${statCount(item.views)}</b><small>${plural(item.views, 'просмотр', 'просмотра', 'просмотров')}</small></em>${icon('chevronRight')}</button>`;
   }).join('');
-  return `${statPeriodsHtml('account', '')}<div class="st-tiles">${tiles}</div>${statChartCardHtml('account', stats.series, accountStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Подписчики</h3>${curve}<div class="st-facts"><span><b>+${statCount(total.followersGained)}</b><small>подписались</small></span><span><b>−${statCount(total.followersLost)}</b><small>отписались</small></span></div></section><section class="st-card"><h3>Вовлечённость</h3>${statRingHtml('Что делали', [['likes', 'Лайки'], ['comments', 'Комментарии'], ['saves', 'Сохранения'], ['shares', 'Поделились'], ['reposts', 'Репосты']].map(([key, name], index) => ({ key, name, count: total[key], slot: index + 1 })), [statPercent(rate(total)), ''])}<p class="st-note">Лайки, комментарии, сохранения и репосты на 100 просмотров</p></section></div>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}<section class="st-card"><h3>Посты за ${statView.days} ${plural(statView.days, 'день', 'дня', 'дней')}</h3>${rows || '<p class="st-none">Опубликуй первый пост — здесь будет видно, как его смотрят</p>'}</section>${statSinceHtml(stats.since)}`;
+  return `${statPeriodsHtml('account', '')}<div class="st-tiles">${tiles}</div>${statChartCardHtml('account', stats.series, accountStatMetrics)}<div class="st-pair"><section class="st-card"><h3>Подписчики</h3>${curve}<div class="st-facts"><span><b>+${statCount(total.followersGained)}</b><small>подписались</small></span><span><b>−${statCount(total.followersLost)}</b><small>отписались</small></span></div></section><section class="st-card"><h3>Вовлечённость</h3>${statRingHtml('Что делали', [['likes', 'Лайки'], ['comments', 'Комментарии'], ['saves', 'Сохранения'], ['shares', 'Поделились'], ['reposts', 'Репосты']].map(([key, name], index) => ({ key, name, count: total[key], slot: index + 1 })), [statPercent(rate(total)), ''])}</section></div>${statAudienceHtml(stats, total)}${statHoursHtml(stats.hours)}<section class="st-card"><h3>Посты за ${statView.days} ${plural(statView.days, 'день', 'дня', 'дней')}</h3>${rows || '<p class="st-none">Опубликуй первый пост — здесь будет видно, как его смотрят</p>'}</section>${statSinceHtml(stats.since)}`;
 }
 
 /* Pointing at a chart */
@@ -16023,15 +16063,15 @@ function syncPostActions() {
 }
 
 function postSectionHtml(title, body, hint = '') {
-  return body ? `<section class="post-section"><h3>${title}</h3>${hint ? `<p class="post-hint">${hint}</p>` : ''}${body}</section>` : '';
+  return body ? `<section class="post-section">${title ? `<h3>${title}</h3>` : ''}${hint ? `<p class="post-hint">${hint}</p>` : ''}${body}</section>` : '';
 }
 
 function versionsSectionHtml(project) {
   const strip = forkStripHtml(project);
   if (!strip) return '';
-  const hint = project.forkOf ? 'Это версия другого проекта: у неё свой автор и свой код.'
-    : project.forkable && !isMine(project.handle) ? 'Код открыт. Сделай свою версию: код скачается в твою папку в ИИ-мире, и дальше его можно менять самому или задачами для ИИ.'
-      : 'Другие люди продолжают этот проект по-своему.';
+  const hint = project.forkOf ? 'Версия другого проекта'
+    : project.forkable && !isMine(project.handle) ? 'Код открыт — сделай свою версию в ИИ-мире'
+      : '';
   return postSectionHtml('Версии проекта', strip, hint);
 }
 
@@ -16044,7 +16084,7 @@ function aboutSectionHtml(project) {
   if (!pills.length) return '';
   const more = pills.length - FACTS_SHOWN;
   const body = `<div class="post-facts">${pills.map((pill, index) => (index < FACTS_SHOWN ? pill : pill.replace('class="pf', 'class="pf pf-x'))).join('')}${more > 0 ? `<button class="pf pf-more" data-action="facts-more" data-more="${more}" aria-expanded="false">Ещё +${more}</button>` : ''}</div>`;
-  return postSectionHtml('О проекте', body);
+  return `<section class="post-about" aria-label="О проекте">${body}</section>`;
 }
 
 /* Versions: anyone can continue a project whose author opened the code */
@@ -16262,32 +16302,58 @@ function menuItem(action, iconName, label, extra = '', danger = false) {
   return `<button class="menu-item ${danger ? 'danger' : ''}" data-action="${action}" ${extra}>${icon(iconName)}<span>${label}</span></button>`;
 }
 
-// The post's main button (play, open the site, Steam) as a round copy at the bottom right once it scrolled away.
+// Two small round buttons at the bottom right of an open post. One is its main button (play, open the site, Steam),
+// there once the real one has scrolled away and gone again over anything a person presses: the author's panel, a test,
+// the support row, the comments. The other jumps to the end of the post, or back to its top from the lower half.
+// Over those same places it fades a moment after the scrolling stops, so it never sits on a heart or a reply.
+const POST_CONTROLS = '.hub, .playtest-card, .support-section, .deal-card, .comments-zone';
+let postDockTimer = null;
 function floatPostCta() {
-  const cta = [...(modal.querySelectorAll?.('.store-cta, .pact-cta') || [])].find(node => node.getClientRects?.().length);
-  const away = Boolean(cta && cta.getBoundingClientRect().bottom < 0);
-  let copy = modal.querySelector?.('.cta-float');
-  if (away && !copy && cta.cloneNode) {
-    copy = cta.cloneNode(true);
-    copy.className = `${cta.className.replace(/\b(store|pact)-cta\b/, '')} cta-float`;
-    copy.setAttribute('aria-label', cta.textContent.trim());
-    // Only the icon: the words of the button would push it off the middle of the circle.
-    const mark = copy.querySelector?.('.i');
-    copy.replaceChildren(...(mark ? [mark] : []));
-    modal.appendChild(copy);
-  } else if (!away && copy) copy.remove();
-  placePostCta(copy && away ? copy : null);
+  const post = modal.open && dialogContext?.kind === 'project' ? modal.querySelector?.('.store') : null;
+  let dock = modal.querySelector?.('.post-dock');
+  const box = post ? modal.getBoundingClientRect?.() : null;
+  const room = post ? modal.scrollHeight - modal.clientHeight : 0;
+  if (!box?.height || room < box.height * 0.5) { dock?.remove?.(); return; }
+  const cta = [...modal.querySelectorAll('.store-cta, .pact-cta')].find(node => node.getClientRects?.().length);
+  const controls = [...modal.querySelectorAll(POST_CONTROLS)].map(node => node.getBoundingClientRect()).filter(rect => rect.height);
+  const busy = controls.some(rect => rect.top < box.bottom - 12 && rect.bottom > box.bottom - 112);
+  const play = Boolean(cta && !busy && cta.getBoundingClientRect().bottom < box.top + 8);
+  const up = modal.scrollTop > room / 2;
+  if (!dock) {
+    dock = document.createElement('div');
+    dock.className = 'post-dock';
+    modal.appendChild(dock);
+  }
+  const key = `${up}|${play}|${cta?.dataset.action || ''}`;
+  if (dock.dataset.key !== key) {
+    dock.dataset.key = key;
+    const label = up ? 'В начало поста' : 'В конец поста';
+    dock.innerHTML = `<button class="post-jump" data-action="post-jump" data-to="${up ? 'top' : 'end'}" aria-label="${label}" title="${label}">${icon(up ? 'chevronUp' : 'chevronDown')}</button>`;
+    if (play) {
+      const copy = cta.cloneNode(true);
+      copy.className = `${cta.className.replace(/\b(store|pact)-cta\b/, '')} cta-float`;
+      copy.setAttribute('aria-label', cta.textContent.trim());
+      copy.title = cta.textContent.trim();
+      const mark = copy.querySelector('.i');
+      copy.replaceChildren(...(mark ? [mark] : []));
+      dock.appendChild(copy);
+    }
+  }
+  // The dock belongs to the post, not the screen: on a computer the post is a window in the middle. Above the
+  // comment box when that box is in view.
+  const composer = modal.querySelector('.comment-composer')?.getBoundingClientRect();
+  const lift = composer?.height && composer.top < box.bottom - 8 ? box.bottom - composer.top : 0;
+  dock.style.right = `${Math.max(14, (globalThis.innerWidth || box.right) - box.right + 14)}px`;
+  dock.style.bottom = `calc(${Math.max(0, (globalThis.innerHeight || box.bottom) - box.bottom) + lift + (lift ? 8 : 14)}px${lift ? '' : ' + env(safe-area-inset-bottom, 0px)'})`;
+  dock.classList.remove('quiet');
+  clearTimeout(postDockTimer);
+  const edge = modal.scrollTop < 24 || room - modal.scrollTop < 24;
+  if (busy && !edge) postDockTimer = setTimeout(() => dock.classList.add('quiet'), 1400);
 }
 
-// The round button sits at the bottom right of the post itself, not of the screen: on a computer the post is
-// a window in the middle and the button would hang over its edge.
-function placePostCta(copy) {
-  const box = copy && modal.getBoundingClientRect?.();
-  if (!box || !box.width) return;
-  const width = globalThis.innerWidth || box.right;
-  const height = globalThis.innerHeight || box.bottom;
-  copy.style.right = `${Math.max(16, width - box.right + 20)}px`;
-  if (width > 760) copy.style.bottom = `${Math.max(16, height - box.bottom + 96)}px`;
+function jumpInPost(to) {
+  const smooth = !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  modal.scrollTo?.({ top: to === 'end' ? modal.scrollHeight : 0, behavior: smooth ? 'smooth' : 'instant' });
 }
 
 function openPostMenu(id) {
@@ -16959,7 +17025,7 @@ function commentHtml(project, comment, reply = false) {
   const id = escapeHtml(comment.id || '');
   const pid = escapeHtml(project.id);
   const live = online && Boolean(comment.id);
-  const actions = live ? `<div class="comment-actions">${me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : ''}<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием">${icon('more')}<span>Ещё</span></button></div>` : '';
+  const actions = live ? `<div class="comment-actions">${me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : ''}<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием" title="Ещё">${icon('more')}</button></div>` : '';
   const like = live ? `<button class="comment-like ${comment.liked ? 'on' : ''}" data-action="like-comment" data-id="${id}" data-project="${pid}" aria-pressed="${Boolean(comment.liked)}" aria-label="Нравится">${icon('heart')}${comment.likes ? `<b>${comment.likes}</b>` : ''}</button>` : '';
   const help = person?.help?.level >= 2 && !comment.byAuthor ? `<span class="help-title" title="Помощь авторам: ${person.help.points}">${escapeHtml(person.help.title)}</span>` : '';
   const label = comment.label && kindLabels[comment.label]
@@ -17415,7 +17481,7 @@ function commentsInner(project) {
     }).join('')
     : `<p class="comments-empty">${icon('comment')} Будь первым</p>`;
   const sorter = threads.length > 1 ? `<div class="comment-sort" role="radiogroup" aria-label="Порядок комментариев">${commentSorts.map(([key, label]) => `<button role="radio" aria-checked="${key === commentSort}" class="${key === commentSort ? 'on' : ''}" data-action="comment-sort" data-sort="${key}" data-id="${pid}">${label}</button>`).join('')}</div>` : '';
-  const digest = online && all.length >= 3 ? `<div class="digest" data-digest="${pid}"><button class="digest-btn" data-action="digest" data-id="${pid}">${icon('sparkle')}<span><b>О чём пишут</b><small>Короткий пересказ ${all.length} ${plural(all.length, 'комментария', 'комментариев', 'комментариев')}</small></span>${icon('chevronRight')}</button></div>` : '';
+  const digest = online && all.length >= 3 ? `<div class="digest" data-digest="${pid}"><button class="digest-btn" data-action="digest" data-id="${pid}">${icon('sparkle')}<span><b>О чём пишут</b></span>${icon('chevronRight')}</button></div>` : '';
   const replying = replyTarget?.projectId === project.id ? replyTarget : null;
   const voice = online && me && typeof MediaRecorder === 'function' ? `<button type="button" class="cbtn ${hasPlusNow() ? '' : 'locked'}" data-action="voice-rec" data-id="${pid}" aria-label="${hasPlusNow() ? 'Записать голосовой комментарий' : 'Голосовые комментарии — в Плюсе'}">${icon('mic')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button>` : '';
   const placeholder = online && !me ? 'Войди, чтобы комментировать' : replying ? `Ответ ${replying.name}…` : 'Комментарий…';
