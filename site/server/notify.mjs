@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'test-declined'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -67,7 +67,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'accepted': return `Автор «${title}» отметил твой отчёт: помогло${quote}`;
     case 'note': return `Читатели добавили контекст к «${title}»${quote}`;
     case 'note-shown': return `Твою пометку к «${title}» сочли полезной — теперь её видят все${quote}`;
-    case 'tasked': return `Автор «${title}» отдал твой отзыв ИИ в работу — выйдет в обновлении, получишь +50 искр${quote}`;
+    case 'tasked': return `Автор «${title}» передал твой отзыв ИИ. После выпуска исправления возможен бонус${quote}`;
     case 'publisher': return `Издатель заметил «${title}»: людям интересно. Подай заявку в Steam — её посмотрят первой`;
     case 'views': return `«${title}» набрал ${bigNumber(item.snippet)} просмотров — посмотри статистику поста`;
     case 'followers': return `У тебя уже ${bigNumber(item.snippet)} подписчиков — посмотри статистику аккаунта`;
@@ -79,7 +79,9 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
-    case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote} — за отчёт, который выйдет в обновлении, +50 искр`;
+    case 'test-declined': return `Автор «${title}» отклонил отчёт. Причина — ${item.snippet}`;
+    case 'release-bonus': return `Бонус автора «${title}» за вклад в обновление · +${item.snippet} искр`;
+    case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote}. Условия награды указаны в задании`;
     case 'task-ask': return `ИИ ждёт твоего ответа${quote}`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
     case 'update-posted': return `ИИ закончил задачу — обновление «${title}» опубликовано, подписчики узнали${quote}`;

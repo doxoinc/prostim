@@ -23,7 +23,7 @@ import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ad
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { guestFeedPage } from './feed-page.mjs';
 import { heldFor, paidSeats, sparkWallet } from './bounties.mjs';
-import { cleanFunding, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
@@ -267,6 +267,9 @@ function contribItems(target, viewerId) {
       if (comment.accepted) events.push({ type: 'accepted', at: comment.acceptedAt || at, points: helpPoints.accepted });
       if (comment.taskId) events.push({ type: 'tasked', at: comment.taskedAt || D.tasks[comment.taskId]?.createdAt || at, points: helpPoints.tasked });
       if (comment.resolved) events.push({ type: 'fixed', at: update?.createdAt || comment.acceptedAt || at, points: helpPoints.fixed, sparks: fixedSparks, title: update?.title || '', version: update?.version || '' });
+      if (comment.releaseBonus && target.id === viewerId) {
+        events.push({ type: 'release-bonus', at: comment.releaseBonus.at, points: 0, sparks: comment.releaseBonus.amount });
+      }
       if (bounty) events.push({ type: 'bounty', at: comment.bountyAt || comment.acceptedAt || at, points: 0, sparks: Math.max(0, bounty) });
       items.push({
         id: comment.id, project: { id: project.id, title: project.title }, kind: commentKind(comment), test: Boolean(comment.test), review: Boolean(comment.review),
@@ -315,7 +318,7 @@ function projectView(project, meId) {
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
     ...notesView(project, meId),
     lastUpdateAt: project.lastUpdateAt || 0,
-    updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', capsule: update.capsule || '', image: update.blocks?.length ? '' : update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
+    updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', capsule: update.capsule || '', image: update.blocks?.length ? '' : update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.split && project.ownerId === meId ? { split: update.split } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
@@ -334,6 +337,13 @@ function projectView(project, meId) {
       accepted: Boolean(comment.accepted), taskId: project.ownerId === meId ? comment.taskId || '' : '', tasked: Boolean(comment.taskId),
       kind: commentKind(comment), label: comment.label || '', review: comment.review || null, resolved: comment.resolved || '',
       ...(comment.retest ? { retest: comment.retest.state } : {}),
+      ...(meId && (comment.userId === meId || project.ownerId === meId) ? {
+        ...(comment.bountyPaid ? { bountyPaid: comment.bountyPaid } : {}),
+        ...(comment.reviewReason ? { reviewReason: comment.reviewReason } : {}),
+        ...(comment.releaseBonus ? { releaseBonus: comment.releaseBonus.amount } : {}),
+        ...(comment.fixSparks ? { fixSparks: comment.fixSparks } : {})
+      } : {}),
+      ...(project.ownerId === meId && comment.test ? { reportVersion: comment.editedAt || comment.createdAt } : {}),
       test: comment.test ? { title: comment.test.title, current: comment.test.id === project.playtest?.id, results: comment.test.results, note: comment.test.note || '', platform: comment.test.platform || '', ...testTally(comment.test.results) } : null, images: comment.images || [],
       ...(project.ownerId === meId && comment.ai ? { ai: { tags: comment.ai.tags, noise: comment.ai.noise, priority: comment.ai.priority, summary: comment.ai.summary } } : {})
     })),
@@ -617,7 +627,7 @@ const liveSync = createLive({
 function liveNotice(userId, data) {
   if (data.projectId) liveSync.project(data.projectId, [userId]);
   if (data.type === 'follow' || data.type === 'followers') liveSync.user(userId, { to: [userId] });
-  if (['gift', 'bounty', 'referral', 'plus-ending', 'plus-ended'].includes(data.type)) liveSync.account(userId);
+  if (['gift', 'bounty', 'release-bonus', 'referral', 'plus-ending', 'plus-ended'].includes(data.type)) liveSync.account(userId);
 }
 
 // After an action succeeded: who should see what it changed. The tab that acted is skipped — it has the answer.
@@ -3430,6 +3440,9 @@ on('DELETE', '/api/projects/:id/comments/:cid', async ({ user, params }) => {
   const project = requireProject(params.id);
   const comment = requireComment(project, params.cid);
   if (comment.userId !== user.id && project.ownerId !== user.id) fail(403, 'Удалить может автор комментария или проекта');
+  if (user.id === project.ownerId && pendingTestReports(project).some(item => item.id === comment.id)) {
+    fail(409, 'Сначала рассмотри отчёт во вкладке тестеров');
+  }
   project.comments = project.comments.filter(item => item.id !== comment.id && item.replyTo !== comment.id);
   if (project.pinnedComment === comment.id) project.pinnedComment = '';
   db.save();
@@ -3502,6 +3515,7 @@ function payBounty(project, comment, owner) {
   tester.sparkRefs = [...tester.sparkRefs, key].slice(-300);
   tester.sparks = (tester.sparks || 0) + amount;
   // Kept on the report too, for the tester's record of help (contribItems).
+  delete comment.reviewReason;
   comment.bountyPaid = amount;
   comment.bountyAt = Date.now();
   tester.sparkLog = [{ amount, label: `Награда автора «${project.title}»`, at: Date.now() }, ...(tester.sparkLog || [])].slice(0, 30);
@@ -3545,16 +3559,19 @@ function playtestView(project, meId) {
   const view = {
     id: test.id, title: test.title, steps: test.steps, platform: test.platform, version: test.version, slots: test.slots,
     open: test.open !== false, taken: (test.testers || []).length, reports: reports.length, createdAt: test.createdAt, updatedAt: test.updatedAt || test.createdAt,
-    bounty: test.bounty || 0, boosted: hasPlus(D.users[project.ownerId]),
+    bounty: test.bounty || 0, funded: Boolean(test.funded), boosted: hasPlus(D.users[project.ownerId]),
     access: test.access, joined: Boolean(mine), reported: Boolean(mine?.reportId)
   };
   if (mine?.reportId) {
     const report = reports.find(item => item.id === mine.reportId);
+    view.paid = Boolean(mine.paid || report?.bountyPaid);
+    if (report?.reviewReason) view.reviewReason = report.reviewReason;
     view.locked = Boolean(mine.paid || report?.accepted || report?.bountyPaid || report?.resolved);
   }
   // The environment is for the people who took the task, and the author.
   if (owner || mine) Object.assign(view, { build: test.build || project.demo || '', notes: test.notes, prompt: test.prompt, workspaceId: test.access !== 'none' ? project.workspaceId || '' : '' });
   if (owner) {
+    view.pending = pendingTestReports(project).map(comment => comment.id);
     view.reserved = heldFor(project);
     view.paidSeats = paidSeats(project);
     view.testers = (test.testers || []).map(item => {
@@ -3599,11 +3616,41 @@ function revokePlaytestShare(project, userId) {
   if (workspace.shares.length !== before) pushTo([userId], 'workspaces', {});
 }
 
+// Only reports the owner can actually see and review can hold up closing a funded round.
+function pendingTestReports(project) {
+  const round = project.playtest;
+  if (!round?.open || !round.funded || !round.bounty) return [];
+  const reports = new Set(round.testers.filter(person => !person.paid && person.reportId).map(person => person.reportId));
+  return project.comments.filter(comment => reports.has(comment.id) && comment.test?.id === round.id &&
+    !comment.hidden && !comment.bountyPaid && !comment.reviewReason && D.users[comment.userId] &&
+    !blockedEither(project.ownerId, comment.userId));
+}
+
+on('POST', '/api/projects/:id/playtest/review', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const comment = pendingTestReports(project).find(report => report.id === body.comment);
+  if (!comment || body.version !== (comment.editedAt || comment.createdAt)) fail(409, 'Отчёт изменился или уже рассмотрен. Обнови страницу');
+  if (body.decision === 'accept') {
+    if (payBounty(project, comment, user) !== 'paid') fail(409, 'Не удалось начислить награду за отчёт');
+    comment.accepted = true;
+    comment.acceptedAt = Date.now();
+  } else if (body.decision === 'decline') {
+    const reason = cleanText(body.reason, 200);
+    if (!reason) fail(400, 'Объясни тестеру, что нужно исправить');
+    comment.reviewReason = reason;
+    notifier.notify(comment.userId, { type: 'test-declined', actorId: user.id, projectId: project.id, snippet: reason, url: `/#/project/${project.id}` });
+  } else fail(400, 'Выбери решение по отчёту');
+  await db.flush();
+  return { project: projectView(project, user.id), ...wallet(user), sparkLog: user.sparkLog || [] };
+});
+
 on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   if (body.open === false) {
     if (project.playtest) {
+      if (pendingTestReports(project).length) fail(409, 'Перед закрытием прими отчёты с наградой или объясни отказ');
       project.playtest.open = false;
       syncPlaytestShares(project);
     }
@@ -3683,7 +3730,8 @@ on('POST', '/api/projects/:id/playtest/report', async ({ user, params, body }) =
   if (tester.paid || previous?.bountyPaid || previous?.accepted || previous?.resolved) fail(409, 'Принятый отчёт уже нельзя изменить');
   const comment = { id: randomUUID(), userId: user.id, text, createdAt: Date.now(), likes: [], label: tally.failed ? 'bug' : 'review', test: { id: test.id, title: test.title, results, note, platform }, ...(images.length ? { images } : {}) };
   if (previous) {
-    Object.assign(previous, { text, label: comment.label, test: comment.test, images, editedAt: comment.createdAt });
+    delete previous.reviewReason;
+    Object.assign(previous, { text, label: comment.label, test: comment.test, images, editedAt: Math.max(comment.createdAt, (previous.editedAt || previous.createdAt) + 1) });
     comment.id = previous.id;
   } else project.comments.push(comment);
   Object.assign(tester, { reportId: comment.id, reportedAt: comment.createdAt });
@@ -3987,6 +4035,45 @@ on('POST', '/api/projects/:id/updates', async ({ user, params, body }) => {
   addProjectUpdate(project, user, { title, text: body.text, version: body.version, kind: body.kind, image, capsule, taskId, blocks: body.blocks,
     feedbackIds: Array.isArray(body.feedbackIds) ? body.feedbackIds.slice(0, 40) : null });
   return { project: projectView(project, user.id) };
+});
+
+// An optional transfer from the author, separate from playtest holds and dotop's AI bonus.
+// Only the author picks recipients. A client supplies comment ids, never target balances or user ids.
+on('POST', '/api/projects/:id/updates/:uid/rewards', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const update = project.updates?.find(item => item.id === params.uid) || fail(404, 'Обновление не найдено');
+  if (update.split) fail(409, 'Награды за это обновление уже распределены');
+  const ids = body.comments;
+  const split = Array.isArray(ids) && releaseSplit(body.budget, ids.length);
+  if (!split) fail(400, `Выбери до 40 участников и укажи от одной искры на человека до ${GIFT_CUSTOM_MAX} искр всего`);
+  const recipients = new Map();
+  for (const id of ids) {
+    const comment = requireComment(project, id);
+    const recipient = D.users[comment.userId];
+    if (!recipient || recipient.id === user.id || blockedEither(user.id, recipient.id) ||
+        comment.resolved !== update.id || comment.retest?.state === 'repeated' || comment.releaseBonus) {
+      fail(409, 'Выбери актуальные исправления других участников этого обновления');
+    }
+    if (recipients.has(recipient.id)) fail(400, 'На одного участника можно выбрать только один отзыв');
+    recipients.set(recipient.id, { recipient, comment });
+  }
+  if (wallet(user).sparks < split.spent) fail(409, 'Недостаточно свободных искр. Резерв за тесты нельзя потратить на бонусы');
+  // Validate the entire batch before the first debit. Set the receipt before yielding to another request.
+  const at = Date.now();
+  update.split = { ...split, at };
+  spendSparks(user, split.spent, `За исправления · «${project.title}» · ${update.title}`);
+  for (const { recipient, comment } of recipients.values()) {
+    comment.releaseBonus = { amount: split.each, at, updateId: update.id };
+    recipient.sparks = (recipient.sparks || 0) + split.each;
+    recipient.sparkLog = [{ amount: split.each, label: `Бонус автора за отзыв · «${project.title}» · ${update.title}`, at }, ...(recipient.sparkLog || [])].slice(0, 30);
+  }
+  await db.flush();
+  for (const { recipient } of recipients.values()) {
+    notifier.notify(recipient.id, { type: 'release-bonus', actorId: user.id, projectId: project.id,
+      snippet: String(split.each), url: `/#/project/${project.id}/update/${update.id}` });
+  }
+  return { project: projectView(project, user.id), split: update.split, ...wallet(user), sparkLog: user.sparkLog };
 });
 
 // The author edits an update, including the one the AI wrote in ИИ-мир: fields left out stay as they are.

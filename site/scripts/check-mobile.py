@@ -17,7 +17,7 @@ def local_server(directory):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     env = dict(PATH=os.environ["PATH"], HOME=directory, DATA_DIR=directory, PORT=str(port),
-               HOST="127.0.0.1", STEAM_SYNC="0", DEMO_ADS="0")
+               HOST="127.0.0.1", STEAM_SYNC="0", DEMO_ADS="0", ADMIN_HANDLES="boardbank")
     server = subprocess.Popen(["node", "server/index.mjs"], stdout=subprocess.PIPE,
                               env=env, text=True)
     try:
@@ -139,11 +139,20 @@ def check(browser, base, width, lang):
         page.locator('[role="tab"][data-action="hub-tab"][data-tab="testers"]').click()
         page.locator('[data-action="playtest-edit"]').click()
         page.locator(".pt-budget").wait_for()
+        page.locator('.pt-form [data-template="1"]').click()
+        assert len(page.locator('.pt-form [name="steps"]').input_value().splitlines()) == 3
+        assert "перевода" in page.locator('.pt-form [name="title"]').input_value()
         page.locator(".pt-budget").scroll_into_view_if_needed()
         screenshot("playtest")
         assert "0" in page.locator(".pt-budget").inner_text()
         check_interests(page, base, api)
         check_inbox(browser, page, base, api)
+    page.goto(base + "/#/earn")
+    page.locator(".earn-intro").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator(".earn-notice").is_visible()
+    page.locator(".earn-rules summary").click()
+    assert page.locator(".earn-rules p").first.is_visible()
     assert not errors, errors
     page.close()
     print("OK", width, lang, flush=True)
@@ -199,6 +208,91 @@ def check_inbox(browser, page, base, api):
     assert "Привет" in log.inner_text()
 
 
+def check_board(browser, base):
+    # All accounts and balances exist only on this temporary local server.
+    contexts = []
+    def register(handle):
+        ctx = browser.new_context(viewport={"width": 360, "height": 800}, locale="ru", reduced_motion="reduce", service_workers="block")
+        contexts.append(ctx)
+        ctx.set_default_timeout(8500)
+        ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+        assert ctx.request.post(base + "/api/auth/register", data={
+            "name": handle, "handle": handle, "password": "localTest123"}).ok
+        return ctx
+
+    def post(ctx, url, **data):
+        reply = ctx.request.post(base + "/api/" + url, data=data)
+        assert reply.ok, (url, reply.status, reply.text()[:160])
+        return reply.json()
+
+    def grab(name):
+        if os.getenv("SCREENSHOTS"):
+            page.screenshot(path=str(Path(os.environ["SCREENSHOTS"]) / f"{name}.png"))
+
+    bank, owner, player = [register(handle) for handle in ("boardbank", "boardowner", "boardplayer")]
+    post(bank, "admin/grant", handle="boardowner", kind="sparks", amount=100)
+    project = post(owner, "projects", title="Остров", summary="Проверка меню", category="games")["project"]
+    path = "projects/" + project["id"]
+    post(owner, path + "/funding", goal=300, investors=True, text="На тесты управления")
+    post(owner, path + "/playtest", title="Меню на телефоне", steps="Открой меню", slots=2, bounty=25)
+    errors = []
+    page = player.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/#/search")
+    page.locator(".playtests-row").click()
+    task = page.locator(".earn-task").first
+    assert "25 искр" in task.inner_text() and "В резерве" in task.inner_text()
+    grab("earn")
+    page.locator('.earn-page a[href="#/earn/support"]').click()
+    page.locator('.earn-project [data-action="funding-request"]').first.wait_for()
+    assert "На тесты управления" in page.locator(".earn-page").inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    grab("support")
+    post(player, path + "/playtest/join")
+    report = post(player, path + "/playtest/report", results=[{"ok": False, "note": "Нет кнопки"}])["comment"]
+    review_page = owner.new_page()
+    review_page.on("pageerror", lambda error: errors.append(str(error)))
+    review_page.goto(base + "/#/earn/author")
+    review_page.locator('[data-action="review-test"]').first.click()
+    review_page.once("dialog", lambda dialog: dialog.accept())
+    review_page.locator('[data-decision="accept"]').click()
+    review_page.locator('.review-test').wait_for(state="hidden")
+    review_page.close()
+    assert player.request.get(base + "/api/bootstrap").json()["account"]["sparks"] == 25
+    page.goto(base + "/?round=accepted#/earn/mine")
+    assert "Награда получена" in page.locator(".earn-task").inner_text()
+    update = post(owner, path + "/updates", title="Починили меню", feedbackIds=[report])["project"]["updates"][0]
+    page.close()
+    page = owner.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/#/earn/author")
+    page.locator('[data-action="release-rewards"]').first.wait_for()
+    grab("author")
+    page.locator('[data-action="release-rewards"]').first.click()
+    form = page.locator("#release-rewards")
+    form.locator('input[name="comment"]').check()
+    form.locator('input[name="budget"]').fill("80")
+    assert form.locator('[type="submit"]').is_disabled()
+    form.locator('input[name="budget"]').fill("40")
+    assert "спишется 40" in form.locator("output").inner_text()
+    grab("split")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    form.locator('[type="submit"]').click()
+    assert owner.request.get(base + "/api/bootstrap").json()["account"]["sparks"] == 50
+    page.once("dialog", lambda dialog: dialog.accept())
+    form.locator('[type="submit"]').click()
+    form.wait_for(state="hidden")
+    assert player.request.get(base + "/api/bootstrap").json()["account"]["sparks"] == 65
+    assert not page.locator('[data-action="release-rewards"]').count()
+    page.goto(base + "/#/project/" + project["id"] + "/update/" + update["id"])
+    page.locator(".update-full .earn-example").wait_for()
+    assert "Распределено 40" in page.locator(".update-full .earn-example").inner_text()
+    assert not errors, errors
+    for ctx in contexts:
+        ctx.close()
+    print("OK reward board and split", flush=True)
+
+
 with tempfile.TemporaryDirectory() as directory:
     with local_server(directory):
         pass  # seed the same local database as a fresh install
@@ -214,4 +308,5 @@ with tempfile.TemporaryDirectory() as directory:
         browser = pw.chromium.launch(executable_path=exe)
         for width in [390, 360, 320, 768, 1440]:
             check(browser, base, width, "en" if width == 360 else "ru")
+        check_board(browser, base)
         browser.close()

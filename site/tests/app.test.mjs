@@ -2179,7 +2179,7 @@ test('grid tiles: why to look and what is inside in their corners, one «Сох�
   assert.match(tile('u1'), /<i class="tile-badge">Обновление<\/i>/, 'an old post with a fresh update');
   assert.doesNotMatch(tile('u1'), /tile-count/, 'one photo needs no count');
   const reward = runInContext('playtestReward({ bounty: 20 })', app.context);
-  assert.match(tile('t1'), new RegExp(`<i class="tile-badge test"><svg[^>]*>.*?<\\/svg>Тест до ${reward}<\\/i>`), 'a test task that pays sparks comes before «Новое»');
+  assert.match(tile('t1'), new RegExp(`<i class="tile-badge test"><svg[^>]*>.*?<\\/svg>Тест · ${reward}<\\/i>`), 'a test task that pays sparks comes before «Новое»');
   assert.doesNotMatch(tile('o1'), /tile-badge|tile-count/, 'an old post without photos has clean corners');
   assert.doesNotMatch(tile('o1'), /thumb-kind/, 'the kind left the line under the title for the corner');
   runInContext(`feedLayout = 2; feedOrder = { key: feedKey(), rounds: 1, done: true, adState: {}, entries: [{ id: 'n1' }] };`, app.context);

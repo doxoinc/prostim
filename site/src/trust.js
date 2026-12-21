@@ -213,7 +213,7 @@ export function contribReport(record = {}, { period = 'all', now = Date.now() } 
     if (!events.length) continue;
     const points = events.reduce((sum, event) => sum + (Number(event.points) || 0), 0);
     const sparks = events.reduce((sum, event) => sum + (Number(event.sparks) || 0), 0);
-    const helpedNow = events.some(event => ['accepted', 'tasked', 'fixed', 'pinned', 'bounty'].includes(event.type));
+    const helpedNow = events.some(event => ['accepted', 'tasked', 'fixed', 'pinned', 'bounty', 'release-bonus'].includes(event.type));
     for (const event of events) {
       addPoints(event.at, Number(event.points) || 0);
       if (event.type in totals && event.type !== 'points') totals[event.type] += 1;
@@ -255,10 +255,10 @@ export function contribReport(record = {}, { period = 'all', now = Date.now() } 
   // Awards always look at the whole record.
   const all = items.flatMap(item => (item.events || []).map(event => ({ ...event, item })));
   const timesOf = test => all.filter(test).map(event => event.at);
-  const helpTimes = timesOf(event => ['accepted', 'tasked', 'fixed', 'pinned', 'bounty'].includes(event.type));
+  const helpTimes = timesOf(event => ['accepted', 'tasked', 'fixed', 'pinned', 'bounty', 'release-bonus'].includes(event.type));
   const firstOnProject = new Map();
   for (const event of all) {
-    if (!['accepted', 'tasked', 'fixed', 'pinned', 'bounty'].includes(event.type)) continue;
+    if (!['accepted', 'tasked', 'fixed', 'pinned', 'bounty', 'release-bonus'].includes(event.type)) continue;
     const id = event.item.project?.id;
     if (!firstOnProject.has(id) || event.at < firstOnProject.get(id)) firstOnProject.set(id, event.at);
   }

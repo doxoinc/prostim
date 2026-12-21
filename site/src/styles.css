@@ -6762,3 +6762,57 @@ details.own-keys[open] .own-keys-add { display: none; }
 .retest { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .retest strong, .retest span { width: 100%; }
 .retest button { min-height: 44px; }
+
+/* Task board and release bonuses */
+.earn-page { --earn: #15a488; overflow-wrap: anywhere; }
+.earn-page .subnav { justify-content: space-between; gap: 10px; -webkit-mask-image: none; mask-image: none; }
+.earn-page .subnav a { min-height: 44px; display: inline-flex; align-items: center; }
+.earn-page .subnav a.active::after { background: var(--earn); }
+.earn-notice, .earn-meta, .earn-rate, .earn-intro > span, .earn-actions, .earn-link, .earn-project-title, .earn-wallet, .earn-wallet a { display: flex; align-items: center; gap: 8px; }
+.earn-notice { font-size: 13px; color: var(--muted); margin-bottom: 16px; line-height: 1.4; }
+.earn-page .i { flex: none; }
+.earn-notice .i { color: var(--earn); font-size: 18px; }
+.earn-intro { padding: 22px; color: #f2fff9; border-radius: 24px; background: radial-gradient(ellipse at right top, #176458 0, transparent 62%), #102823; }
+.earn-intro > span { font-weight: 700; color: #85ebc8; font-size: 14px; }
+.earn-intro h1 { font-size: clamp(25px, 4vw, 33px); line-height: 1.08; max-width: 16em; letter-spacing: -.04em; text-wrap: balance; margin: 14px 0 10px; }
+.earn-intro p, .earn-rules p, .earn-copy, .earn-empty p, .earn-project p { font-size: 14px; line-height: 1.5; color: var(--muted); }
+.earn-intro p { color: #cce4de; max-width: 32em; }
+.earn-rules { padding: 4px 0 8px; border-bottom: 1px solid var(--line-strong); }
+.earn-rules summary { cursor: pointer; padding: 14px 0; font-weight: 650; font-size: 15px; }
+.earn-rules p, .earn-copy { margin-bottom: 12px; }
+.earn-rules b, .earn-task b { color: var(--text); }
+.earn-task, .earn-project, .earn-empty, .earn-wallet { width: 100%; background: var(--surface); color: var(--text); text-align: left; padding: 16px; border-radius: 20px; border: 1px solid var(--line-strong); margin: 0 0 12px; }
+.earn-task, .earn-project, .earn-empty { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
+.earn-task:hover, .reward-person:has(:checked) { border-color: #15a488; background: color-mix(in srgb, #15a488 6%, var(--surface)); }
+.earn-task small, .earn-meta, .reward-person small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.earn-task b, .earn-project-title { font-size: 17px; font-weight: 700; text-align: left; }
+.earn-project-title, .earn-meta, .earn-wallet { justify-content: space-between; }
+.earn-rate { font-size: 14px; font-weight: 700; flex-wrap: wrap; margin-top: 4px; gap: 5px; }
+.earn-rate .i, .earn-wallet .i, .earn-link .i { color: var(--earn); }
+.earn-rate em { font-size: 12px; font-weight: 600; font-style: normal; background: color-mix(in srgb, var(--earn) 13%, transparent); padding: 6px 9px; border-radius: 20px; }
+.earn-wallet, .earn-actions { flex-wrap: wrap; }
+.earn-actions .btn, .earn-link, .earn-wallet a { min-height: 44px; max-width: 100%; white-space: normal; font-size: 14px; font-weight: 650; }
+.earn-link { text-align: left; }
+.earn-example { display: block; border-radius: 14px; padding: 14px; margin-bottom: 14px; background: color-mix(in srgb, #15a488 10%, var(--surface)); color: var(--text); line-height: 1.45; font-size: 14px; }
+#release-rewards { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 12px; }
+#release-rewards .earn-example { margin: 0; }
+.reward-person { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 16px; margin-bottom: 6px; cursor: pointer; }
+.reward-person input { width: 21px; height: 21px; accent-color: #167c68; }
+.reward-person small { display: block; margin-top: 4px; }
+.reward-budget { display: grid; gap: 6px; font-size: 14px; font-weight: 700; }
+@media (max-width: 400px) {
+  .earn-page .subnav { gap: 5px; }
+  .earn-page .subnav a { font-size: 12.5px; }
+  .earn-intro { padding: 18px; }
+}
+
+.task-templates { display: flex; gap: 6px; flex-wrap: wrap; }
+.task-templates .btn { min-height: 42px; padding-inline: 12px; font-size: 13px; }
+.task-templates [aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); }
+
+.review-queue { padding: 12px; margin-block: 8px; background: color-mix(in srgb, #15a488 8%, var(--surface)); border-radius: 14px; font-size: 14px; }
+.review-queue .earn-link { display: flex; width: 100%; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.review-queue .earn-link .i:last-child { margin-left: auto; }
+.review-test { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.review-test summary { cursor: pointer; min-height: 44px; padding: 10px 0; font-weight: 650; font-size: 14px; }
+.review-test textarea { margin-bottom: 12px; }

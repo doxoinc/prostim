@@ -350,6 +350,14 @@ export function cleanRewards(list) {
 }
 export const GIFT_CUSTOM_MAX = 100000;
 
+// One share per person. Rounding never silently awards an extra spark to the first responder.
+export function releaseSplit(budget, people) {
+  if (!Number.isSafeInteger(people) || people < 1 || people > 40 ||
+      !Number.isSafeInteger(budget) || budget < people || budget > GIFT_CUSTOM_MAX) return null;
+  const each = Math.floor(budget / people);
+  return { people, each, spent: each * people, remainder: budget % people };
+}
+
 /* «Новый проект» in ИИ-мир: what the project is and what it is built with — they go into the new folder's README. */
 
 export const guideKinds = [['games', 'Игра', 'gamepad'], ['apps', 'Приложение', 'phone'], ['tools', 'Инструмент', 'code']];
