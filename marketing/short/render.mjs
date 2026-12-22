@@ -26,6 +26,8 @@ stages.forEach(s => s.browser.process()?.kill()); server.close();
 await writeFile(here('out/parts/list.txt'), Array.from({ length: Math.ceil(total / CHUNK) }, (_, i) => `file '${String(i).padStart(3, '0')}.mp4'`).join('\n'));
 const file = here('out/dotop-short.mp4'), sound = existsSync(here('out/mix.wav')) ? ['-i', here('out/mix.wav')] : [];
 execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', here('out/parts/list.txt'), ...sound, '-c:v', 'copy', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1', ...(sound.length ? ['-c:a', 'aac', '-b:a', '256k', '-shortest'] : []), '-movflags', '+faststart', file]);
-// The master is far bigger than TikTok takes from a phone: a copy to post.
-execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-maxrate', '12M', '-bufsize', '24M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-g', '120', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-movflags', '+faststart', here('out/dotop-short-post.mp4')]);
+// The master is far bigger than TikTok takes from a phone: a copy to post, under 30 MB, made in two passes.
+const light = ['-c:v', 'libx264', '-preset', 'slow', '-b:v', '4400k', '-maxrate', '10M', '-bufsize', '20M', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-g', '120', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', here('out/two-pass')];
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, ...light, '-pass', '1', '-an', '-f', 'null', '-']);
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', file, ...light, '-pass', '2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', here('out/dotop-short-post.mp4')]);
 console.log(`${file} · ${((Date.now() - began) / 1000).toFixed(0)} s`); process.exit(0);
