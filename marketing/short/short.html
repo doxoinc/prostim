@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- The vertical short of dotop, 1080 × 1920. window.renderAt(t) draws the moment t; ?t=12.4 shows one, ?play plays it. -->
+<html lang="ru"><head><meta charset="utf-8"><title>dotop — шортс</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=block" rel="stylesheet">
+<script type="importmap">{ "imports": { "three": "../promo/node_modules/three/build/three.module.js", "three/addons/": "../promo/node_modules/three/examples/jsm/" } }</script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #000; overflow: hidden; }
+#stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+#gl { position: absolute; inset: 0; width: 1080px; height: 1920px; }
+#type { position: absolute; inset: 0; }
+.line { position: absolute; left: 0; right: 0; text-align: center; font-weight: 800; letter-spacing: -.048em; line-height: .98; white-space: nowrap; }
+.line .c { display: inline-block; overflow: hidden; padding: .1em .06em .16em; margin: -.1em -.06em -.16em; vertical-align: top; }
+.line .g { display: inline-block; will-change: transform; }
+.veil { position: absolute; left: 0; right: 0; top: 0; height: 900px; }
+.line .sp { display: inline-block; width: .24em; }
+</style></head>
+<body><div id="stage"><canvas id="gl"></canvas><div id="type"></div></div><script type="module" src="./main.js"></script></body></html>
