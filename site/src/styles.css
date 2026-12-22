@@ -2058,7 +2058,7 @@ body.ptr-loading .ptr .i { display: none; }
   .chrome-art .liquid { right: -90px; top: -70px; width: 320px; }
 }
 
-/* Cinema, with colour: monochrome type and surfaces, plus one signature gradient (red → coral → amber)
+/* Cinema, with colour: monochrome type and surfaces, plus one signature gradient (Aqua Splash)
    for what matters — the logo, publishing, what is new, what you liked, your own messages. */
 :root { --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
 @media (display-mode: standalone) { html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); } }
