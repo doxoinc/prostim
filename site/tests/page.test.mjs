@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { logoCut, logoCutFilter, logoPath } from '../src/icons.js';
+import { logoCut, logoCutFilter, logoLive, logoPath, logoWay } from '../src/icons.js';
 import { iconFiles } from '../scripts/icons.mjs';
 import { cleanPostFields, cleanPage, richText, linkKind, themeVars, themeClass, inkFor, pageHtml, fontFamiliesFor } from '../src/page.js';
 
@@ -64,6 +64,8 @@ test('the site wears one accent, Aqua Splash, with text on it that can be read; 
 test('the logo is one drawing: the page, the tab icon and the app icons all take it from icons.js', async () => {
   const page = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
   assert.ok(page.includes(logoCutFilter), 'the page holds the filter that logoCut points at');
+  assert.ok(page.includes(logoWay), 'and the shape that keeps the moving light inside the letter');
+  assert.ok(page.includes(`id="start-logo" aria-hidden="true">${logoLive}</div>`), 'the first screen moves the same logo as the app');
   assert.match(logoCut, /filter="url\(#logo-cut\)"/);
   assert.match(logoCutFilter, /^<filter id="logo-cut"/);
   assert.ok(page.match(/<link rel="icon" href="([^"]+)"/)[1].includes(`d='${logoPath}'`), 'the tab icon');
@@ -74,6 +76,17 @@ test('the logo is one drawing: the page, the tab icon and the app icons all take
     const [kept, drawn] = [await readFile(new URL(`../src/${name}.png`, import.meta.url)), iconFiles()[`${name}.png`]];
     assert.ok(pixels(kept).equals(pixels(drawn())), `${name}.png is out of date: run node scripts/icons.mjs`);
   }
+});
+
+test('the moving logo keeps its own class names, and stands still for those who ask for less motion', async () => {
+  const [start, styles] = await Promise.all(['start.css', 'styles.css'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8')));
+  // styles.css comes after start.css: a rule there for the same bare class would repaint the tile (a dark one, once).
+  for (const name of new Set([...logoLive.matchAll(/class="([^"]+)"/g)].flatMap(match => match[1].split(' ')))) {
+    assert.match(start, new RegExp(`\\.${name}\\b`), `${name} has its look in start.css`);
+    assert.doesNotMatch(styles, new RegExp(`(?:^|[,}]\\s*)\\.${name}\\s*[,{]`, 'm'), `${name} belongs to start.css`);
+  }
+  const still = start.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, '').replace(/@media \(prefers-reduced-motion: no-preference\) \{.*\}\n/g, '');
+  assert.doesNotMatch(still, /animation: lm-(?:tile|dot|run)/);
 });
 
 test('store links are recognised by domain, and colours pick readable text', () => {

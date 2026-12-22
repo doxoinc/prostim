@@ -41,3 +41,48 @@ body { margin: 0; background: var(--s-bg); }
   .start { animation: start-breathe 1.6s ease-in-out infinite alternate; }
   @keyframes start-breathe { to { opacity: .55; } }
 }
+/* The logo while something loads (logoLive in icons.js): on the first screen, over a game that opens, in the pull to
+   refresh. The dot falls into its place, the tile gives a little, light runs from there along the D and round to its
+   tip, and the dot jumps on top of the letter: do-top. Here, not in styles.css, because the first screen needs it. */
+.logo-live { --loop: 1.7s; position: relative; display: block; flex: none; width: var(--size, 60px); height: var(--size, 60px); border-radius: 28%; background: linear-gradient(135deg, #22bfdf, #2bd0cf 50%, #3fdfb8); color: #095f6a; box-shadow: 0 14px 44px rgba(43, 208, 207, .26); }
+.logo-live svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.lm { will-change: transform; }
+.lm path { fill: none; stroke-width: 10; }
+.lm-draw { stroke: #2bd0cf; stroke-dasharray: 100px 200px; stroke-dashoffset: 100px; }
+.lm-run { stroke: rgba(212, 255, 249, .2); stroke-linecap: round; stroke-dasharray: var(--long) 300px; stroke-dashoffset: calc(var(--long) + 8px); }
+.lm-dot { fill: #084f59; transform-box: fill-box; transform-origin: 50% 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  .logo-live.lm-on { animation: lm-tile var(--loop) linear infinite; }
+  .lm-on > .lm > .lm-dot { animation: lm-dot var(--loop) linear infinite, lm-lit var(--loop) linear infinite; }
+  .lm-on > .lm .lm-run { animation: lm-run var(--loop) cubic-bezier(.3, .2, .6, .95) infinite; }
+}
+@keyframes lm-tile {
+  0% { transform: scale(1); }
+  4% { transform: scale(.955); animation-timing-function: cubic-bezier(.2, .9, .3, 1); }
+  17%, 46% { transform: scale(1); }
+  51% { transform: scale(.98); animation-timing-function: ease-out; }
+  60%, 100% { transform: scale(1); }
+}
+@keyframes lm-run { 0%, 1% { stroke-dashoffset: calc(var(--long) + 8px); } 60%, 100% { stroke-dashoffset: calc(var(--long) - 160px); } }
+@keyframes lm-lit { 0%, 5% { fill: #f1fffd; } 9%, 45% { fill: #084f59; } 49%, 100% { fill: #f1fffd; } }
+@keyframes lm-dot {
+  0% { transform: none; animation-timing-function: ease-out; }
+  4% { transform: translateY(.9px) scale(1.2, .78); animation-timing-function: ease-out; }
+  11% { transform: translateY(-1.6px) scale(.95, 1.05); animation-timing-function: ease-in-out; }
+  18% { transform: none; }
+  42% { transform: none; animation-timing-function: ease-in-out; }
+  48% { transform: translateY(1px) scale(1.18, .8); animation-timing-function: cubic-bezier(.15, .7, .4, 1); }
+  60% { transform: translateY(-25.4px) scale(.96, 1.05); animation-timing-function: ease-in; }
+  65% { transform: translateY(-21.5px) scale(1.14, .85); animation-timing-function: ease-out; }
+  71% { transform: translateY(-22.6px) scale(.98, 1.02); }
+  75%, 86% { transform: translateY(-22.25px); animation-timing-function: ease-out; }
+  91% { transform: translateY(-23.6px) scale(.98, 1.03); animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
+  100% { transform: none; }
+}
+/* The first screen: only when the feed takes longer than a blink, and gone in the feed's first moment (app.js). */
+.start-logo { position: fixed; inset: 0 0 0 var(--s-dock); z-index: 1; display: none; place-items: center; pointer-events: none; }
+:root[data-start="feed"] .start-logo { display: grid; }
+.start-logo > .logo-live { --size: 64px; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .start-logo > .logo-live { animation: lm-tile var(--loop) .4s linear infinite, lm-in .28s .4s ease-out forwards; } .start-logo .lm-dot, .start-logo .lm-run { animation-delay: .4s !important; } }
+@media (prefers-reduced-motion: reduce) { .start-logo > .logo-live { animation: lm-in .28s .4s ease-out forwards; } }
+@keyframes lm-in { to { opacity: 1; } }

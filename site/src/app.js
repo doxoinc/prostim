@@ -1,5 +1,5 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
-import { brandMark, brandMarks, engineMarks, icon, logoCut, logoMark } from './icons.js';
+import { brandMark, brandMarks, engineMarks, icon, logoCut, logoLive, logoMark, logoMoves } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp, contribPeriods, contribReport, accountAge, awardGrades } from './trust.js';
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
@@ -990,7 +990,7 @@ function render(force = true) {
     const back = changedPage && !turned ? takeBack(key) : null;
     let html;
     if (back && view === 'feed') html = null; // the feed as it was left: its posts, its video, its place
-    else if (view === 'steam') html = renderSteam(current.page);
+    else if (view === 'steam') html = `${current.page ? '' : pullHtml}${renderSteam(current.page)}`;
     else if (view === 'ai') html = renderAi(current);
     else if (view === 'search') html = renderSearch();
     else if (view === 'inbox') html = renderInbox(current.page);
@@ -2240,7 +2240,7 @@ function renderFeed() {
   const items = feedOrder.entries.slice(0, feedOrder.drawn).map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
   const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
   const strip = feedMode === 'help' && feedCategory === 'all' ? helpStripHtml() : '';
-  return `<h1 class="sr-only">Лента проектов</h1>${strip}<div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div><div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
+  return `<h1 class="sr-only">Лента проектов</h1>${strip}${pullHtml}<div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
 }
 
 // Over «Помочь»: how many sparks one has, the tasks as a list and one's own reports.
@@ -3602,9 +3602,24 @@ function endView() {
 
 /* Pull to refresh: drag down at the top on a phone, scroll up past the top with a wheel or trackpad */
 
+const pullHtml = `<div class="ptr" aria-hidden="true"><span class="logo-live">${logoMoves}</span></div>`;
+const PULL_SHOWN = 760; // the logo's light has run round and the dot stands on top (a loop of 1.15 s, styles.css)
+let pullDone = 0;
+
+// What was pulled for is here: the logo's tile, its dot on top, hops and flies up out of the way.
+function pullOver() {
+  feedRefreshing = false;
+  document.body.classList?.remove('ptr-loading');
+  document.body.classList?.add('ptr-done');
+  setPull(0);
+  clearTimeout(pullDone);
+  pullDone = setTimeout(() => document.body.classList?.remove('ptr-done'), 420);
+}
+
 function setPull(distance) {
+  if (distance > 0) document.body.classList?.remove('ptr-done');
   document.body.style?.setProperty?.('--pull', `${Math.round(distance)}px`);
-  document.body.style?.setProperty?.('--pull-turn', `${Math.round(distance * 3)}deg`);
+  document.body.style?.setProperty?.('--pull-p', String(Math.round(Math.min(1, Math.max(0, distance - 14) / 56) * 100) / 100));
   document.body.style?.setProperty?.('--pull-o', String(Math.min(1, distance / 50)));
   document.body.classList?.toggle('pulling', distance > 0 && !feedRefreshing);
   const ready = distance >= 70;
@@ -3620,10 +3635,8 @@ async function refreshSteam() {
   document.body.classList?.add('ptr-loading');
   const started = Date.now();
   await reloadAll({ rerender: false }).catch(() => {});
-  await new Promise(resolve => setTimeout(resolve, Math.max(0, 700 - (Date.now() - started))));
-  feedRefreshing = false;
-  document.body.classList?.remove('ptr-loading');
-  setPull(0);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, PULL_SHOWN - (Date.now() - started))));
+  pullOver();
   renderKeepingInput();
 }
 
@@ -3645,10 +3658,8 @@ async function refreshAi() {
     page === 'w' && current.extra && current.more === 'files' ? loadTree(current.extra, true) : null,
     page === 'connect' || !page ? loadBox(true) : null
   ].filter(Boolean)).catch(() => {});
-  await new Promise(resolve => setTimeout(resolve, Math.max(0, 700 - (Date.now() - started))));
-  feedRefreshing = false;
-  document.body.classList?.remove('ptr-loading');
-  setPull(0);
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, PULL_SHOWN - (Date.now() - started))));
+  pullOver();
   renderKeepingInput();
 }
 
@@ -3660,16 +3671,14 @@ async function refreshFeed() {
   endView();
   const started = Date.now();
   if (online) await reloadAll({ rerender: false });
-  await new Promise(resolve => setTimeout(resolve, Math.max(0, 700 - (Date.now() - started))));
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, PULL_SHOWN - (Date.now() - started))));
   const taste = currentTaste();
   const unseen = filterProjects(projects(), { category: feedCategory }).filter(project => !taste.seen[project.id]).length;
   feedSeed = Math.floor(Math.random() * 1e6);
   feedOrder = null;
   pinnedProjectId = '';
   feedScrollTop = 0;
-  feedRefreshing = false;
-  document.body.classList?.remove('ptr-loading');
-  setPull(0);
+  pullOver();
   if (document.body.dataset.view === 'feed') render();
   haptic('success');
   toast(unseen ? `Лента обновлена · новых: ${unseen}` : 'Лента обновлена');
@@ -5880,7 +5889,7 @@ function neuralHtml(className = '') {
 }
 
 function logoLoaderHtml(text = '') {
-  return `<div class="logo-loader" role="status" aria-label="${escapeHtml(text || 'Загрузка')}"><span class="ll-stage"><span class="ll-ring"></span><span class="ll-ring"></span><span class="brand-mark big ll-mark">${logoCut}<i class="ll-sheen"></i></span></span>${text ? `<small>${escapeHtml(text)}</small>` : ''}</div>`;
+  return `<div class="logo-loader" role="status" aria-label="${escapeHtml(text || 'Загрузка')}">${logoLive}${text ? `<small>${escapeHtml(text)}</small>` : ''}</div>`;
 }
 
 /* Skeletons: while something loads, its place shows its shape in grey with a soft shimmer running over it (still
@@ -6039,7 +6048,7 @@ function freshenAi(page) {
 function renderAi(current) {
   const page = current.page === 'connections' ? 'connect' : current.page;
   if (page !== 'editor') freshenAi(page || '');
-  const pull = `<div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div>`;
+  const pull = pullHtml;
   if (page === 'editor') return renderEditor();
   if (page === 'connect') return pull + renderConnect(current.extra);
   if (page === 'w' && current.extra) return pull + renderWorkspace(current.extra, current.more);
@@ -6315,7 +6324,7 @@ function boxPageHtml() {
   if (!me) return `<div class="narrow-block">${loginCard('Облачный ПК привязывается к твоему аккаунту')}</div>`;
   if (!ai.box) {
     if (!ai.boxLoading) setTimeout(() => loadBox(), 0);
-    return ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : `<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>`;
+    return ai.boxError ? `<p class="form-error">${escapeHtml(ai.boxError)}</p>` : `<div class="loading-line big">${logoLoaderHtml()}</div>`;
   }
   watchBox();
   const view = ai.box;
@@ -7372,7 +7381,7 @@ function renderWorkspace(id, tab = '') {
   const detail = ai.details.get(id);
   if (!detail) {
     const error = ai.errors.get(id);
-    return `<div class="page">${aiNav('')}${error ? emptyState('folder', 'Проект недоступен', '<a class="btn btn-ghost" href="#/ai">К проектам</a>', escapeHtml(error)) : '<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>'}</div>`;
+    return `<div class="page">${aiNav('')}${error ? emptyState('folder', 'Проект недоступен', '<a class="btn btn-ghost" href="#/ai">К проектам</a>', escapeHtml(error)) : `<div class="loading-line big">${logoLoaderHtml()}</div>`}</div>`;
   }
   // The post tied to this folder: its players' feedback has a tab here, next to the tasks it turns into.
   const post = detail.role === 'owner' ? projects().find(item => item.workspaceId === id && isMine(item.handle)) : null;
@@ -15432,7 +15441,7 @@ async function redeemCode(form, code, submit) {
 
 async function openInviteSheet() {
   if (needLogin('Чтобы приглашать друзей, войди в аккаунт')) return;
-  showDialog(`<div class="sheet-body invite-sheet"><span class="boost-mark">${icon('gift')}</span><h2 id="modal-title">Пригласить друзей</h2><div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div></div>`, { kind: 'invite' });
+  showDialog(`<div class="sheet-body invite-sheet"><span class="boost-mark">${icon('gift')}</span><h2 id="modal-title">Пригласить друзей</h2><div class="loading-line big">${logoLoaderHtml()}</div></div>`, { kind: 'invite' });
   try {
     const info = await apiCall('GET', '/api/referrals');
     if (dialogContext?.kind !== 'invite') return;
@@ -15586,7 +15595,7 @@ function renderAdmin(tab = '') {
   const data = adminState.data;
   if (!data) {
     if (!adminState.loading) setTimeout(() => loadAdmin(), 0);
-    return `<div class="page narrow">${adminState.error ? `<p class="form-error">${escapeHtml(adminState.error)}</p>` : '<div class="loading-line big"><span class="dots"><i></i><i></i><i></i></span></div>'}</div>`;
+    return `<div class="page narrow">${adminState.error ? `<p class="form-error">${escapeHtml(adminState.error)}</p>` : `<div class="loading-line big">${logoLoaderHtml()}</div>`}</div>`;
   }
   // Shown at once from the last load, and asked again in the background when it is older than half a minute.
   if (!adminState.loading && Date.now() - (adminState.at || 0) > 30000) setTimeout(() => loadAdmin(), 0);
@@ -17825,11 +17834,15 @@ function openPlayer(id) {
     online && !isMine(project.handle) ? `<button class="btn btn-ghost btn-sm" data-action="watch" data-id="${escapeHtml(id)}" aria-label="${watchingList().includes(id) ? 'Следишь' : 'Следить'}">${icon('bell')} <span class="more-word">${watchingList().includes(id) ? 'Следишь' : 'Следить'}</span></button>` : '',
     `<button class="btn btn-ghost btn-sm" data-action="vote" data-id="${escapeHtml(id)}" aria-pressed="${state.votes.includes(id)}" aria-label="Поддержать">${icon('up')} <span class="more-word">Поддержать</span></button>`
   ].join('');
-  showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${ownText(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
+  showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${ownText(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}${project.demoBlocked || isolated ? '' : `<div class="player-wait">${logoLoaderHtml()}</div>`}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
   // The keyboard goes to the game at once (Space, arrows), not to the page under the dialog.
   const game = modal.querySelector?.('.player-frame iframe');
   if (game) {
-    game.addEventListener?.('load', () => { if (dialogContext?.kind === 'player') game.focus?.({ preventScroll: true }); });
+    // The logo stands over the black window until the game is here; a page that takes ages shows its own progress.
+    const wait = modal.querySelector?.('.player-wait');
+    const arrived = () => { wait?.classList?.add('gone'); setTimeout(() => wait?.remove?.(), 260); };
+    const longest = setTimeout(arrived, 8000);
+    game.addEventListener?.('load', () => { clearTimeout(longest); arrived(); if (dialogContext?.kind === 'player') game.focus?.({ preventScroll: true }); });
     game.focus?.({ preventScroll: true });
   }
 }
@@ -18785,7 +18798,17 @@ function stylesLoaded() {
     setTimeout(resolve, 5000);
   });
 }
+// The logo of the first screen (index.html) grows a little and lets the feed through, if it had time to come at all.
+function startLogoOut() {
+  const logo = document.querySelector?.('#start-logo');
+  if (!logo?.remove) return;
+  const tile = logo.firstElementChild;
+  if (!motionOk() || typeof logo.animate !== 'function' || !tile || Number(getComputedStyle(tile).opacity) < 0.15) return logo.remove();
+  logo.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(1.18)' }], { duration: 240, easing: 'cubic-bezier(.4, 0, .7, .4)', fill: 'forwards' });
+  setTimeout(() => logo.remove(), 250);
+}
 function startMotion() {
+  startLogoOut();
   const root = document.documentElement;
   if (!root?.hasAttribute?.('data-booting')) return;
   const go = () => root.removeAttribute('data-booting');
