@@ -977,11 +977,14 @@ function render(force = true) {
   if (force || key !== renderedView || (screenStale && view !== 'feed')) {
     screenStale = false;
     const changedPage = key !== renderedView;
-    if (changedPage) openBars();
-    const waited = Boolean(main.querySelector?.('.skel'));
-    if (changedPage) putAside(scrolledTo);
+    const waited = main.querySelector?.('.skel') ? main.querySelector('.skel-wrap')?.parentElement || main : null;
+    const turned = changedPage ? turnProfile(renderedView, key, scrolledTo) : null;
+    if (changedPage && !turned) {
+      openBars();
+      putAside(scrolledTo);
+    }
     if (chosen) { feedLayout = chosen; if (chosen > 1) gridColumns = chosen; } // what was put aside is of the old one and will be drawn anew
-    const back = changedPage ? takeBack(key) : null;
+    const back = changedPage && !turned ? takeBack(key) : null;
     let html;
     if (back && view === 'feed') html = null; // the feed as it was left: its posts, its video, its place
     else if (view === 'steam') html = renderSteam(current.page);
@@ -998,11 +1001,11 @@ function render(force = true) {
     else if (view === 'u') html = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
     else html = renderFeed();
     if (back) main.replaceChildren(back.nodes);
-    if (html !== null) paint(main, html, Boolean(back) || (!changedPage && view !== 'feed'));
+    if (html !== null) paint(main, html, Boolean(back || turned) || (!changedPage && view !== 'feed'));
     renderedView = key;
-    afterRender(view, changedPage, current, waited && !main.querySelector?.('.skel'), back);
-    // A look at someone's profile counts in their statistics.
-    if (changedPage && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
+    afterRender(view, changedPage, current, main.querySelector?.('.skel') ? null : waited, back, turned);
+    // A look at someone's profile counts in their statistics: one look, however many tabs are opened.
+    if (changedPage && !turned && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
   }
   if (current.section === 'project') openProjectRoute(current, landing);
   else if (view === 'feed') offerOnboarding();
@@ -1039,6 +1042,58 @@ function takeBack(key) {
   const page = keptPages.get(key);
   keptPages.delete(key);
   return page && page.stamp === pageStamp(key) && (!key.startsWith('feed:') || (feedOrder && page.order === feedOrder && feedOrder.key === feedKey() && !feedJump && !gridFocus)) ? page : null;
+}
+
+/* The tabs of a profile are one page: the picture, the name and the numbers above them stay as they are, only what is
+   under the tabs changes. Drawn anew with each tab, the picture was decoded again and the page jumped to its top.
+   What a tab showed is put aside too, so going back to it shows its pictures at once. */
+const profileTabs = new Map(); // the page (renderedView) → what was under the tabs
+let tabRoom = 0; // the least height under the tabs: a short tab after a long one does not pull the page down
+const profileOf = key => {
+  const [view, page] = String(key || '').split('/');
+  if (view === 'me') return online && !me ? '' : myHandle();
+  return view === 'u' && page ? (isMine(page) ? myHandle() : page) : '';
+};
+
+function turnProfile(from, to, scroll) {
+  const panel = profileOf(from) && profileOf(from) === profileOf(to) ? main.querySelector?.('.profile > .ptab-panel') : null;
+  tabRoom = 0;
+  if (!panel || !canMorph(main)) { profileTabs.clear(); return null; }
+  const left = document.createDocumentFragment();
+  left.append(...panel.childNodes);
+  profileTabs.set(from, left);
+  const known = profileTabs.get(to);
+  profileTabs.delete(to);
+  if (known) panel.append(known);
+  keptPages.delete(to);
+  return { scroll, fresh: !known };
+}
+
+// The tab that opened stands where the one before it stood: the tabs do not move under the finger.
+function holdTabs({ scroll, fresh }) {
+  const panel = main.querySelector('.ptab-panel');
+  const tabs = main.querySelector('.ptabs');
+  if (!panel || !tabs) return;
+  if (fresh) drawIn(panel);
+  const under = topbar.getBoundingClientRect?.().height || 0;
+  const place = Math.max(0, Math.min(scroll, Math.round(tabs.getBoundingClientRect().top + (window.scrollY || 0) - under)));
+  // Twice: a page shorter than the screen says it is as tall as the screen, so the first measure may fall short.
+  for (let turn = 0; turn < 2; turn += 1) {
+    const short = place + innerHeight - (document.scrollingElement?.scrollHeight || Infinity);
+    if (short <= 0) break;
+    tabRoom = Math.ceil(panel.offsetHeight + short);
+    panel.style.minHeight = `${tabRoom}px`;
+  }
+  if (Math.abs((window.scrollY || 0) - place) > 0.5) window.scrollTo?.(0, place);
+}
+
+// The two tabs that ask the server are asked for while one looks at the profile, so they open filled.
+function warmProfile() {
+  setTimeout(() => {
+    if (route().section !== 'me' || !online || !me || document.hidden) return;
+    loadContrib(me.handle);
+    if (!statCached(statPath('account'))) loadStats(statPath('account')).catch(() => {});
+  }, 700);
 }
 
 // What happened while the feed was aside: posts that are gone or changed, ads after Plus, counts and buttons.
@@ -1410,6 +1465,7 @@ const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.
 function animateRoute(before, after) {
   if (!before?.key || before.key === after.key || before.view === after.view || typeof document.createElement !== 'function') return;
   if (after.view === 'feed' || (KEPT_PAGES.test(before.key) && KEPT_PAGES.test(after.key))) return;
+  if (profileOf(before.key) && profileOf(before.key) === profileOf(after.key)) return;
   const target = main.firstElementChild;
   if (!target?.classList || target.querySelector?.('.chat-composer, .workspace, .composer, .wizard-bar')) return;
   target.style.setProperty('--dir', String(Math.sign((routeOrder[after.view] ?? 3) - (routeOrder[before.view] ?? 3)) || 1));
@@ -1417,14 +1473,14 @@ function animateRoute(before, after) {
   target.addEventListener('animationend', () => target.classList.remove('route-in'), { once: true });
 }
 
-function afterRender(view, changedPage, current, waited = false, back = null) {
+function afterRender(view, changedPage, current, waited = null, back = null, turned = null) {
   endView();
-  // What was waited for comes up softly in the place of its grey outline.
-  if (waited && motionOk() && !softening) main.firstElementChild?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  // What was waited for comes up softly in the place of its grey outline: only that part, not the page around it.
+  if (waited && motionOk() && !softening) (waited !== main && waited.isConnected && main.contains?.(waited) ? waited : main.firstElementChild)?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
   if (barsView !== view) { forgetBars('main'); barsView = view; }
   slideBars(main);
-  if ((changedPage && !back) || waited) drawIn(main);
+  if ((changedPage && !back && !turned) || waited) drawIn(main);
   showSparks();
   feedObserver?.disconnect();
   feedObserver = null;
@@ -1435,8 +1491,10 @@ function afterRender(view, changedPage, current, waited = false, back = null) {
   if (view === 'me' && current.page === 'reviews' && me) loadReviews(me.handle);
   if (view === 'u' && current.extra === 'contrib') loadContrib(current.page);
   if (view === 'me' && current.page === 'contrib' && me) loadContrib(me.handle);
+  if (view === 'me' && changedPage && !turned) warmProfile();
   if (view === 'activity') loadActivity();
   if (view === 'earn' || view === 'admin') loadTestCases();
+  if (turned) { holdTabs(turned); return; }
   if (view !== 'feed') {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, back?.scroll || 0); }
     return;
@@ -5122,7 +5180,7 @@ function renderProfile(handle, tab) {
   const title = ownHead
     ? `<h1><button class="name-switch" data-action="accounts" aria-label="@${escapeHtml(me.handle)}: сменить аккаунт" aria-haspopup="dialog">${nameHtml(me.handle, person)}${icon('chevronDown')}</button>${statusHtml(person)}${plusBadge(person, true)}</h1>`
     : `<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}</p>`;
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}${title}${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, word, ...rest]) => [value, typeof word === 'function' ? word(value) : word, ...rest]).map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}${title}${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, word, ...rest]) => [value, typeof word === 'function' ? word(value) : word, ...rest]).map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel" ${tabRoom ? `style="min-height:${tabRoom}px"` : ''}>${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -5390,27 +5448,49 @@ function openHelpInfo(handle) {
   showDialog(`<div class="sheet-body help-sheet"><div class="help-hero lv${help.level}"><span class="help-badge lv${help.level}">${icon('check')}</span><b id="modal-title">${escapeHtml(help.title)}</b><small>${mine ? 'Твоя помощь авторам' : `Помощь авторам · ${escapeHtml(person.name)}`}</small><span class="help-score"><b>${help.points}</b> ${plural(help.points, 'очко', 'очка', 'очков')}</span>${nextLevel ? `<span class="help-bar" aria-hidden="true"><i style="width:${Math.round(help.progress * 100)}%"></i></span><small class="help-next">До «${escapeHtml(nextLevel.name)}» — ${help.next - help.points}</small>` : ''}</div>${kinds ? `<div class="help-kinds">${kinds}</div>` : ''}<p class="help-facts">${facts}${area ? `<br>${area}` : ''}</p><h3 class="sheet-h">Как растёт</h3><p class="fine">Отдельно от рейтинга: рейтинг — доверие людей, а помощь — насколько комментарии пригодились чужим проектам. Очки дают действия автора, а не число сообщений.</p><ul class="help-points">${rows.map(([label, value]) => `<li><span>${label}</span><b>+${value}</b></li>`).join('')}</ul><div class="help-ladder">${helpLevels.map((level, index) => `<span class="${help.level === index + 1 ? 'on' : ''}"><b>${escapeHtml(level.name)}</b><small>${level.from}+</small></span>`).join('')}</div></div>`, { kind: 'help-info' });
 }
 
-// Who follows a person and whom they follow, in one sheet with two tabs.
+/* Who follows a person and whom they follow, in one sheet with two tabs. It comes up at the height it will have: how
+   many people there are is known before their list comes, and a list seen before (or one's own) is there at once.
+   With a fixed number of grey rows it opened tall and then fell to its real height. */
+const peopleLists = new Map(); // who looks, whose and which list → the handles that came last
+const PEOPLE_ROWS = 12; // more do not fit on a screen
+
 async function openPeople(handle, list = 'followers') {
   const person = userByHandle(handle);
   if (!person) return;
-  const draw = (current, handles) => {
+  const kind = list === 'following' ? 'following' : 'followers';
+  const key = `${myHandle()}:${handle}:${kind}`;
+  const count = person[kind] ?? 0;
+  const opened = () => modal.open && dialogContext?.kind === 'people' && dialogContext.id === handle;
+  const draw = people => {
     const tabs = [['followers', 'Подписчики', person.followers ?? 0], ['following', 'Подписки', person.following ?? 0]];
-    const rows = handles === null
-      ? skeletonHtml('list')
-      : handles.error ? `<p class="muted-line">${escapeHtml(handles.error)}</p>`
-      : handles.length
-        ? handles.map(item => userByHandle(item)).filter(Boolean).map(user => `<div class="person-row"><button class="author-link" data-action="profile" data-handle="${escapeHtml(user.handle)}">${ringAvatar(user, 'lg', user)}<span><b>${escapeHtml(user.name)}${plusBadge(user)}</b><small>@${escapeHtml(user.handle)}</small></span></button>${isMine(user.handle) ? '' : followPill(user.handle, 'small')}</div>`).join('')
-        : `<p class="muted-line">${current === 'followers' ? 'Подписчиков пока нет' : 'Пока ни на кого не подписан'}</p>`;
-    showDialog(`<div class="sheet-body people-sheet"><h2 id="modal-title">${escapeHtml(person.name)}</h2><div class="seg" role="tablist">${tabs.map(([key, label, count]) => `<button role="tab" aria-selected="${key === current}" class="${key === current ? 'on' : ''}" data-action="people" data-handle="${escapeHtml(handle)}" data-list="${key}">${label} · ${count}</button>`).join('')}</div><div class="people-list">${rows}</div></div>`, { kind: 'people', id: handle });
+    const rows = people === null
+      ? `<div class="skel-wrap" role="status" aria-busy="true" aria-label="Загрузка">${Array.from({ length: Math.min(count, PEOPLE_ROWS) }, (_, index) => `<div class="person-row"><i class="skel skel-ava lg"></i><span class="skel-text">${skelLine(38 + index % 3 * 9)}${skelLine(24 + index % 2 * 8)}</span></div>`).join('')}</div>`
+      : people.error ? `<p class="muted-line">${escapeHtml(people.error)}</p>`
+      : people.length
+        ? people.map(item => userByHandle(item)).filter(Boolean).map(user => `<div class="person-row" data-key="${escapeHtml(user.handle)}"><button class="author-link" data-action="profile" data-handle="${escapeHtml(user.handle)}">${ringAvatar(user, 'lg', user)}<span><b>${escapeHtml(user.name)}${plusBadge(user)}</b><small>@${escapeHtml(user.handle)}</small></span></button>${isMine(user.handle) ? '' : followPill(user.handle, 'small')}</div>`).join('')
+        : `<p class="muted-line">${kind === 'followers' ? 'Подписчиков пока нет' : 'Пока ни на кого не подписан'}</p>`;
+    const html = `<h2 id="modal-title">${escapeHtml(person.name)}</h2><div class="seg" role="tablist">${tabs.map(([id, label, number]) => `<button role="tab" aria-selected="${id === kind}" class="${id === kind ? 'on' : ''}" data-action="people" data-handle="${escapeHtml(handle)}" data-list="${id}">${label} · ${number}</button>`).join('')}</div><div class="people-list">${rows}</div>`;
+    const sheet = opened() ? modal.querySelector?.('.people-sheet') : null;
+    if (!sheet) { showDialog(`<div class="sheet-body people-sheet">${html}</div>`, { kind: 'people', id: handle, list: kind }); return; }
+    // The other list, or the one that came: the same sheet, only its rows change.
+    dialogContext.list = kind;
+    const from = sheetHeight();
+    paint(sheet, html);
+    slideBars(modal);
+    easeSheet(from);
   };
-  draw(list, null);
+  const known = kind === 'following' && isMine(handle) ? [...state.follows] : peopleLists.get(key) || (count ? null : []);
+  draw(known);
+  let people;
   try {
-    const result = await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/people?list=${list === 'following' ? 'following' : 'followers'}`);
-    if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, result.people || []);
+    people = (await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/people?list=${kind}`)).people || [];
+    peopleLists.set(key, people);
   } catch (error) {
-    if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, { error: error.message }); else toast(error.message, 'error');
+    if (known) return; // what is on the screen is good enough
+    people = { error: error.message };
   }
+  if (!opened() || dialogContext.list !== kind) { if (people.error) toast(people.error, 'error'); return; }
+  if (JSON.stringify(people) !== JSON.stringify(known)) draw(people);
 }
 
 function openTrustInfo(handle) {
@@ -8399,8 +8479,28 @@ function renderEditor() {
 
 /* Dialogs */
 
+/* What is in an open sheet changed: it goes to its new height in one move instead of jumping there. A post and its
+   pages, publishing and the game window have a height of their own. */
+const ownHeight = kind => postSteps.has(kind) || kind === 'publish' || kind === 'player';
+let sheetEase = null;
+
+function sheetHeight() {
+  const height = modal.open ? modal.offsetHeight || 0 : 0; // in the middle of a move: where it is now
+  sheetEase?.cancel?.();
+  sheetEase = null;
+  return height;
+}
+
+function easeSheet(from) {
+  if (!from || !motionOk() || typeof modal.animate !== 'function') return;
+  const to = modal.offsetHeight;
+  if (!to || Math.abs(to - from) < 2) return;
+  sheetEase = modal.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 280, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+}
+
 function showDialog(content, context = null) {
   const wasOpen = modal.open;
+  const heightBefore = wasOpen && !ownHeight(modal.dataset.kind) && !ownHeight(context?.kind) ? sheetHeight() : 0;
   // A sheet opened from a post (sharing, its menu, a gift, the boost…) takes the post's place in the same sheet;
   // closing it brings the post back where it was read, not the page under the post.
   const kind = context?.kind || '';
@@ -8436,6 +8536,10 @@ function showDialog(content, context = null) {
   slideBars(modal);
   if (!wasOpen || shownKind !== modal.dataset.kind) drawIn(modal);
   shownKind = modal.dataset.kind;
+  if (heightBefore) {
+    translateTree(modal); // measured in the words it will show
+    easeSheet(heightBefore);
+  }
 }
 let shownKind = '';
 
@@ -16399,11 +16503,13 @@ const statDeviceOrder = ['phone', 'desktop', 'tablet'];
 
 const statPath = (kind, id) => (kind === 'post' ? `/api/projects/${encodeURIComponent(id)}/stats` : '/api/me/stats');
 const statCached = path => statView.data.get(`${path}?days=${statView.days}`)?.stats || null;
+const STAT_FRESH = 60000;
+const statOld = path => Date.now() - (statView.data.get(`${path}?days=${statView.days}`)?.at || 0) >= STAT_FRESH;
 
 function loadStats(path) {
   const key = `${path}?days=${statView.days}`;
   const cached = statView.data.get(key);
-  if (cached && Date.now() - cached.at < 60000) return Promise.resolve(cached.stats);
+  if (cached && Date.now() - cached.at < STAT_FRESH) return Promise.resolve(cached.stats);
   if (!statView.wait.has(key)) {
     statView.wait.set(key, apiCall('GET', key).then(result => {
       statView.data.set(key, { at: Date.now(), stats: result.stats });
@@ -16423,8 +16529,10 @@ function openPostStats(projectId) {
 }
 
 function accountStatsHtml() {
-  queueMicrotask(() => drawStats('account'));
-  return `<div class="st-page" data-account-stats>${statWaitHtml('account', '')}</div>`;
+  const path = statPath('account');
+  const stats = statCached(path);
+  if (!stats || statOld(path)) queueMicrotask(() => drawStats('account'));
+  return `<div class="st-page" data-account-stats>${stats ? accountStatsBody(stats) : statWaitHtml('account', '')}</div>`;
 }
 
 // Draws what is cached, or waits for the server and draws again; only while that page is still open.
@@ -16437,14 +16545,28 @@ function drawStats(kind, id = '') {
   const stats = statCached(path);
   if (statCharts.size > 400) statCharts.clear();
   if (stats) {
-    host.innerHTML = kind === 'post' ? postStatsBody(projectById(id), stats) : accountStatsBody(stats);
+    host.classList?.remove?.('vis-wait');
+    paint(host, kind === 'post' ? postStatsBody(projectById(id), stats) : accountStatsBody(stats));
     slideBars(kind === 'post' ? modal : main);
+    // Counted a while ago: asked for again, and drawn again only if something is different.
+    if (statOld(path)) loadStats(path).then(fresh => { if (JSON.stringify(fresh) !== JSON.stringify(stats)) drawStats(kind, id); }).catch(() => {});
     return;
   }
-  host.innerHTML = statWaitHtml(kind, id);
+  // Another period: the numbers on the screen stay, a little dimmed, until the new ones come.
+  const periods = host.querySelector?.('.st-tiles') ? host.querySelector('.st-periods') : null;
+  if (periods) {
+    host.classList.add('vis-wait');
+    periods.querySelectorAll('button').forEach(button => {
+      const on = Number(button.dataset.days) === statView.days;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-selected', String(on));
+    });
+  } else if (!host.querySelector?.('.st-wait')) host.innerHTML = statWaitHtml(kind, id);
   slideBars(kind === 'post' ? modal : main);
   loadStats(path).then(() => drawStats(kind, id)).catch(error => {
-    if (host.isConnected) host.innerHTML = `${statPeriodsHtml(kind, id)}${emptyState('chart', 'Статистика не загрузилась', `<button class="btn btn-ghost" data-action="stat-retry" data-kind="${kind}" data-id="${escapeHtml(id)}">${icon('refresh')} Ещё раз</button>`, error.message)}`;
+    if (!host.isConnected) return;
+    host.classList?.remove?.('vis-wait');
+    host.innerHTML = `${statPeriodsHtml(kind, id)}${emptyState('chart', 'Статистика не загрузилась', `<button class="btn btn-ghost" data-action="stat-retry" data-kind="${kind}" data-id="${escapeHtml(id)}">${icon('refresh')} Ещё раз</button>`, error.message)}`;
   });
 }
 

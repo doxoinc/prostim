@@ -2481,6 +2481,48 @@ test('the places of the bars are kept while another one is open, and thrown away
   assert.equal(run(`feedJump = { id: 'x' }; const page = takeBack('feed:all'); feedJump = null; page`), null);
 });
 
+test('the tabs of a profile are one page, and another person is another one', () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  run(`online = true; me = { handle: 'nika', name: 'Ника' };`);
+  assert.deepEqual(['me///', 'me/stats//', 'u/nika/contrib/', 'u/mira//', 'u/mira/reviews/', 'steam///', 'feed:all', ''].map(key => run(`profileOf('${key}')`)), ['nika', 'nika', 'nika', 'mira', 'mira', '', '', '']);
+  // The sign-in page stands under the same address and is no profile.
+  assert.equal(run(`me = null; profileOf('me///')`), '');
+  // Leaving the profile forgets what its tabs showed.
+  run(`me = { handle: 'nika' }; profileTabs.set('me/stats//', 'nodes'); turnProfile('me///', 'steam///', 0);`);
+  assert.equal(run('profileTabs.size'), 0);
+});
+
+test('the people sheet opens at the height it will have, and a late answer does not change the list that is open', async () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  const modal = app.elements.get('#modal');
+  const answers = {};
+  app.context.answers = answers;
+  run(`online = true; me = { handle: 'nika', name: 'Ника' }; state.follows = ['mira'];
+    const folk = [{ handle: 'nika', name: 'Ника', followers: 1, following: 1 }, { handle: 'mira', name: 'Мира', followers: 40, following: 0 }, { handle: 'lesha', name: 'Лёша', followers: 0, following: 1 }];
+    remote = { projects: [], threads: [], comments: [], users: folk, userMap: new Map(folk.map(user => [user.handle, user])) };
+    apiCall = (method, path) => new Promise(done => { answers[path] = people => done({ people }); });`);
+  const rows = () => (modal.innerHTML.match(/class="person-row"/g) || []).length;
+  const grey = () => /skel-ava/.test(modal.innerHTML);
+  // One follower: one grey row, not a screen of them.
+  const first = run(`openPeople('nika', 'followers')`);
+  assert.deepEqual([rows(), grey()], [1, true]);
+  // One's own list is known: it is there at once, and the late answer about the followers does not replace it.
+  run(`openPeople('nika', 'following')`);
+  assert.deepEqual([rows(), grey(), /@mira/.test(modal.innerHTML)], [1, false, true]);
+  answers['/api/users/nika/people?list=followers'](['lesha']);
+  await first;
+  assert.match(modal.innerHTML, /@mira/);
+  // A list seen before opens filled; nobody at all needs no waiting; many people fill the screen and no more.
+  run(`openPeople('nika', 'followers')`);
+  assert.deepEqual([rows(), grey(), /@lesha/.test(modal.innerHTML)], [1, false, true]);
+  run(`openPeople('mira', 'following')`);
+  assert.match(modal.innerHTML, /Пока ни на кого не подписан/);
+  run(`openPeople('mira', 'followers')`);
+  assert.equal(rows(), 12);
+});
+
 test('the bottom bar has one mark, which moves from place to place and never shows on pages without an icon', () => {
   const app = createApp();
   const run = code => runInContext(code, app.context);
