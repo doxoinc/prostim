@@ -18,7 +18,7 @@ const KEEP_MS = 14 * 864e5;
 const NAME = /^[\w-]+-[A-Z0-9]{8}\.(?:js|css)$/;
 const types = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 
-const pack = async (raw, quality = 10) => {
+export const pack = async (raw, quality = 10) => {
   const [br, gz] = await Promise.all([
     packBr(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: quality, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }),
     packGz(raw, { level: 9 })
@@ -66,8 +66,7 @@ export function createAssets({ srcDir, keepDir, log = () => {} }) {
     text = swap(text, '<link rel="stylesheet" href="/start.css">', `<style>${outline.trim()}</style>\n    <link rel="preload" as="style" href="/assets/${built.styles}">\n    ${[built.app, ...built.needed].map(name => `<link rel="modulepreload" href="/assets/${name}">`).join('\n    ')}`);
     text = swap(text, '<link rel="stylesheet" href="/styles.css">', `<link rel="stylesheet" href="/assets/${built.styles}">`);
     text = swap(text, '<script type="module" src="/app.js"></script>', `<script type="module" src="/assets/${built.app}"></script>`);
-    const packed = await pack(Buffer.from(text));
-    return { ...packed, tag: createHash('sha256').update(text).digest('base64url').slice(0, 16), scriptHash: `'sha256-${createHash('sha256').update(inline).digest('base64')}'` };
+    return { text, scriptHash: `'sha256-${createHash('sha256').update(inline).digest('base64')}'` };
   }
 
   async function keep() {

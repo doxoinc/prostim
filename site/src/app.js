@@ -951,7 +951,7 @@ function render(force = true) {
     document.body.classList?.remove?.('ws-reading', 'ws-away', 'ws-news');
     chatView.reading = false;
   }
-  document.title = `${sectionTitles[view]} · dotop`;
+  document.title = view === 'feed' ? translateText('dotop — игры, приложения и инструменты от их авторов') : `${sectionTitles[view]} · dotop`;
   renderChrome(view, current);
   const key = view === 'feed' ? `feed:${feedCategory}` : `${view}/${current.page}/${current.extra}/${current.more}`;
   if (force || key !== renderedView || (screenStale && view !== 'feed')) {
@@ -10216,9 +10216,7 @@ async function shareProject(id) {
     toast('Проект пока только в твоём браузере');
     return;
   }
-  const address = shareAddress();
-  address.hash = `/project/${encodeURIComponent(id)}`;
-  const url = address.href;
+  const url = projectLink(id);
   try {
     if (navigator.share) await navigator.share({ title: project.title, url });
     else {
@@ -17202,8 +17200,11 @@ function shareAddress() {
   return address;
 }
 
+// On the site it is the page of the post (server/pages.mjs): a messenger shows its cover and words, and ?open takes
+// the person on into the app.
 function projectLink(id) {
   const address = shareAddress();
+  if (/^https?:$/.test(address.protocol)) return `${address.origin}/project/${encodeURIComponent(id)}?open`;
   address.search = '';
   address.hash = `/project/${encodeURIComponent(id)}`;
   return address.href;

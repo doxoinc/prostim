@@ -92,8 +92,8 @@ test('sharing from /app, the page cross-origin isolated for a phone\'s Linux, gi
   app.context.location.href = 'https://dotop.app/app?ref=x#/ai';
   runInContext('navigator.clipboard = { writeText: async value => { globalThis.shared = value; } }', app.context);
   await runInContext('shareProject("forest-light")', app.context);
-  assert.equal(app.context.shared, 'https://dotop.app/?ref=x#/project/forest-light');
-  assert.equal(runInContext('projectLink("forest-light")', app.context), 'https://dotop.app/#/project/forest-light');
+  assert.equal(app.context.shared, 'https://dotop.app/project/forest-light?open');
+  assert.equal(runInContext('projectLink("forest-light")', app.context), 'https://dotop.app/project/forest-light?open');
 });
 
 test('a demo from another site opens in a tab of its own on the page cross-origin isolated for a phone\'s Linux', () => {

@@ -5,13 +5,14 @@
    - the first answer of the server is asked for at once, while the code is still on its way (apiCall in app.js
      takes it), and so is the English text for those who read in English. */
 (function () {
+  // Until the first screen is drawn nothing slides or fades into its look, and the lines for readers without scripts
+  // (.plain, server/pages.mjs) stay out of the way (start.css; app.js takes it away).
+  document.documentElement.setAttribute('data-booting', '');
   if (self.dotopMoving) return;
   var hash = location.hash.replace(/^#\/?/, '').split(/[/?]/);
   var section = hash[0] || 'feed';
   var page = hash[1] || '';
   document.documentElement.setAttribute('data-start', section === 'feed' || section === 'project' ? 'feed' : 'page');
-  // Until the first screen is drawn nothing slides or fades into its look (start.css; app.js takes it away).
-  document.documentElement.setAttribute('data-booting', '');
 
   var theme = 'auto';
   try { theme = localStorage.getItem('prostim-theme') || 'auto'; } catch (error) {}

@@ -2,7 +2,7 @@
    stand for values. Kept in step with the code by `node scripts/i18n.mjs` and tests/i18n.test.mjs. */
 export const I18N_EN = {
   "Навигация": "Navigation",
-  "dotop — проекты и люди": "dotop — projects and people",
+  "dotop — игры, приложения и инструменты от их авторов": "dotop — games, apps and tools from the people who make them",
   "К содержанию": "Skip to content",
   "Мой проект": "My project",
   "Демо-проект": "Demo project",

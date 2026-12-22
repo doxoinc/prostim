@@ -18,7 +18,9 @@ import { translateFor, useDictionary } from '../src/i18n.js';
 import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
 import { appleName, authorizeUrl, checkClient, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk, cryptoPayWebhookOk, MIN_PAYMENT_USD, methodMin, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
-import { createAssets } from './assets.mjs';
+import { createAssets, pack } from './assets.mjs';
+import { createPages } from './pages.mjs';
+import { createIndexNow } from './indexnow.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
@@ -90,6 +92,8 @@ admin.apply();
 // Who comes to the site, without bots, for the admin page (server/visits.mjs).
 const visits = createVisits({ D, save: () => db.save() });
 const analytics = createAnalytics({ D });
+// The pages read without the app: search engines, AI assistants, messengers (server/pages.mjs).
+const pages = createPages({ D, isPublic: project => visibleTo(project, ''), offers: () => offersWith(D.offerSettings) });
 seed();
 migrate();
 // The cloud mode of ИИ-мир: Claude Code on a user's computer runs through our key (see cloud.mjs).
@@ -6317,6 +6321,11 @@ async function serveFile(request, response, file, cache = 'no-cache') {
 const assets = process.env.NODE_ENV === 'production' || process.env.ASSETS === '1'
   ? createAssets({ srcDir: staticRoot, keepDir: path.join(DATA_DIR, 'assets'), log: text => console.log(text) }) : null;
 
+// New and changed pages are told to Bing, Yandex and the others at once (server/indexnow.mjs). Only from the live
+// site: INDEXNOW=0 turns it off, INDEXNOW_URL sends it elsewhere (a test).
+const indexNow = process.env.INDEXNOW !== '0' && (process.env.INDEXNOW_URL || (process.env.NODE_ENV === 'production' && /^https:/.test(process.env.PUBLIC_URL || '')))
+  ? createIndexNow({ D, save: () => db.save(), origin: process.env.PUBLIC_URL.replace(/\/$/, ''), marks: () => pages.marks(process.env.PUBLIC_URL.replace(/\/$/, '')), log: text => console.log(text), ...(process.env.INDEXNOW_URL ? { endpoint: process.env.INDEXNOW_URL } : {}) }) : null;
+
 function sendPacked(request, response, entry, headers) {
   if (headers.ETag && request.headers['if-none-match'] === headers.ETag) { response.writeHead(304, headers); return response.end(); }
   const encoding = encodingFor(request);
@@ -6331,11 +6340,41 @@ async function serveAsset(request, response, name) {
   return sendPacked(request, response, entry, { 'Content-Type': entry.type, 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept-Encoding' });
 }
 
+// The address the pages name as theirs. A Host header can hold anything, so only a plain one is taken.
+function pageOrigin(request) {
+  return process.env.PUBLIC_URL || /^[\w.-]+(:\d+)?$/.test(request.headers.host || '') ? siteOrigin(request) : 'https://dotop.app';
+}
+
+// The page at / with what the site is and its newest posts in words (pages.shell), made again only when they change.
+const shells = new Map();
+async function shellPage(source, origin) {
+  const text = pages.shell(source.text, origin);
+  const kept = shells.get(origin);
+  if (kept?.text === text) return kept;
+  const made = { ...(await pack(Buffer.from(text))), text, scriptHash: source.scriptHash, tag: createHash('sha256').update(text).digest('base64url').slice(0, 16) };
+  if (shells.size > 8) shells.clear();
+  shells.set(origin, made);
+  return made;
+}
+
+// robots.txt, the map of the site, the posts and the pages about dotop.
+async function serveOpenPage(request, response, page) {
+  if (page.location) { response.writeHead(page.status, { Location: page.location }); return response.end(); }
+  if (page.script) response.setHeader('Content-Security-Policy', String(response.getHeader('Content-Security-Policy')).replace("script-src 'self'", `script-src 'self' ${page.script}`));
+  const raw = Buffer.from(page.text);
+  const encoding = encodingFor(request);
+  const headers = { 'Content-Type': page.type, 'Cache-Control': 'no-cache', ETag: `"${createHash('sha256').update(page.text).digest('base64url').slice(0, 16)}"`, Vary: 'Accept-Encoding' };
+  if (page.status === 200 && request.headers['if-none-match'] === headers.ETag) { response.writeHead(304, headers); return response.end(); }
+  const bytes = encoding ? compress(raw, encoding, 5) : raw;
+  response.writeHead(page.status, { ...headers, ...(encoding ? { 'Content-Encoding': encoding } : {}), 'Content-Length': bytes.length });
+  return response.end(request.method === 'HEAD' ? undefined : bytes);
+}
+
 // The page with its small scripts inside: its policy names them by their hash. The tag of the page changes with
 // the policy too (see serveFile).
 function servePage(request, response, page) {
-  response.setHeader('Content-Security-Policy', String(response.getHeader('Content-Security-Policy')).replace("script-src 'self'", `script-src 'self' ${page.scriptHash}`));
-  const policy = createHash('sha256').update(['Content-Security-Policy', 'Cross-Origin-Opener-Policy'].map(name => response.getHeader(name) || '').join('|')).digest('base64url').slice(0, 8);
+  response.setHeader('Content-Security-Policy', String(response.getHeader('Content-Security-Policy')).replace("script-src 'self'", `script-src 'self'${page.scriptHash ? ` ${page.scriptHash}` : ''}`));
+  const policy = createHash('sha256').update(['Content-Security-Policy', 'Cross-Origin-Opener-Policy'].map(name => response.getHeader(name)).filter(Boolean).join('|')).digest('base64url').slice(0, 8);
   return sendPacked(request, response, page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: `"${page.tag}-${policy}"`, Vary: 'Accept-Encoding' });
 }
 
@@ -6375,6 +6414,8 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   if (pathname.startsWith('/api/')) {
+    // Data for the page, not a result of a search (robots.txt leaves it open: a crawler that runs the page needs it).
+    response.setHeader('X-Robots-Tag', 'noindex');
     const route = routes.find(item => item.method === request.method && item.regex.test(pathname));
     if (!route) return sendJson(response, 404, { error: 'Не найдено' });
     try {
@@ -6468,7 +6509,12 @@ const server = http.createServer(async (request, response) => {
   }
   if (pathname.startsWith('/assets/')) return serveAsset(request, response, pathname.slice('/assets/'.length));
   const built = assets?.page();
-  if (built && (pathname === '/' || pathname === '/app' || pathname === '/index.html')) return servePage(request, response, built);
+  if (['GET', 'HEAD'].includes(request.method)) {
+    if (pathname === '/' || pathname === '/app' || pathname === '/index.html') return servePage(request, response, await shellPage(built || { text: await readFile(path.join(staticRoot, 'index.html'), 'utf8'), scriptHash: '' }, pageOrigin(request)));
+    if (indexNow && pathname === `/${indexNow.key}.txt`) return serveOpenPage(request, response, { status: 200, type: 'text/plain; charset=utf-8', text: indexNow.key });
+    const open = pages.page(pathname, pageOrigin(request));
+    if (open) return serveOpenPage(request, response, open);
+  }
   if (built && pathname === '/sw.js') return sendPacked(request, response, built.worker, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', ETag: `"${built.worker.tag}"`, Vary: 'Accept-Encoding' });
   const file = inside(staticRoot, pathname === '/' || pathname === '/app' ? '/index.html' : pathname === '/runner-isolated.html' ? '/runner.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });
@@ -6573,6 +6619,10 @@ server.listen(...(givenPort ? [{ fd: 3 }] : [PORT, HOST]), () => {
   setTimeout(() => cleanStorage('после чистки'), 60 * 1000).unref?.();
   setInterval(() => cleanStorage('по расписанию'), 6 * 3600 * 1000).unref?.();
   setTimeout(() => syncAllSteam().catch(() => {}), 20 * 1000).unref?.();
+  if (indexNow) {
+    setTimeout(indexNow.sync, Number(process.env.INDEXNOW_WAIT) || 60 * 1000).unref?.();
+    setInterval(indexNow.sync, 10 * 60 * 1000).unref?.();
+  }
   setInterval(() => boxes.tick().catch(error => console.error('boxes:', error.message)), 60 * 1000).unref?.();
   setInterval(() => sweepPayments().catch(error => console.error('payments:', error.message)), SWEEP_EVERY).unref?.();
   setInterval(() => syncAllSteam().catch(() => {}), STEAM_EVERY).unref?.();
