@@ -61,6 +61,32 @@ test('the site wears one accent, Aqua Splash, with text on it that can be read; 
   assert.doesNotMatch(themeVars({}), /--hot|--grad/, 'a page without colours of its own takes the site\'s');
 });
 
+test('a person\'s help and the statistics are read on a light and on a dark page: marks, letters and blank medals', async () => {
+  const [css, app] = await Promise.all(['styles.css', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8')));
+  const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+  const mix = (a, share, b) => a.map((value, index) => value * share + b[index] * (1 - share));
+  const light = color => color.map(value => value / 255).map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const shades = css.match(/:is\(\.contrib, \.st-page\) \{([^}]*)\}/)[1];
+  const share = name => Number(shades.match(new RegExp(`--${name}: color-mix\\(in srgb, [^ ]+ (\\d+)%`))[1]) / 100;
+  const aqua = rgb('#2bd0cf');
+  for (const [theme, hot, surface, text] of [['light', '#007c88', '#f0efeb', '#141714'], ['dark', '#2bd0cf', '#1c211e', '#f1f4ec']]) {
+    const tile = mix(aqua, share('hot-tile'), rgb(surface));
+    assert.ok(contrast(rgb(hot), tile) >= 3, `${theme}: a mark on its tile`);
+    assert.ok(contrast(mix(rgb(hot), share('hot-letters'), rgb(text)), tile) >= 4.5, `${theme}: letters on a tile`);
+    assert.ok(contrast(mix(rgb(hot), share('chart'), aqua), rgb(surface)) >= 3, `${theme}: a line of a chart`);
+  }
+  for (const [, medal] of css.matchAll(/\.award\.locked \{([^}]*--blank-hi[^}]*)\}/g)) {
+    const of = name => rgb(medal.match(new RegExp(`--${name}: (#\\w{6})`))[1]);
+    assert.ok(contrast(of('blank-mark-lo'), of('blank-field')) >= 2.5, 'the emblem of a medal not earned yet');
+  }
+  // The colour of a profile's theme never reached this page, so its fallback, plain black, painted everything.
+  const page = css.slice(css.indexOf('/* «Вклад»'), css.indexOf('.pcard-actions {'));
+  assert.doesNotMatch(page, /var\(--look/);
+  // `.empty` is the big note of an empty list with its padding: a bar of a chart wearing it pushed the rest off the screen.
+  assert.doesNotMatch(app, /class="[cs]t?-?bar\$\{[^}]*'[^']*\bempty\b/);
+});
+
 test('the logo is one drawing: the page, the tab icon and the app icons all take it from icons.js', async () => {
   const page = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
   assert.ok(page.includes(logoCutFilter), 'the page holds the filter that logoCut points at');

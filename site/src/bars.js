@@ -58,6 +58,7 @@ export function installBars({ allowed }) {
     const page = event.target === document;
     const box = page ? document.scrollingElement : event.target;
     if (!box || !(page || box.id === 'feed' || box.id === 'feed-grid')) return;
+    if (page) document.body?.classList?.toggle?.('page-moved', globalThis.scrollY > 4); // the glass of the top bar waits for it
     if (!allowed()) { open(); return; }
     let track = tracks.get(box);
     if (!track) { track = trackBars({ snaps: box.id === 'feed' }); tracks.set(box, track); }

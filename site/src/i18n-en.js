@@ -457,7 +457,6 @@ export const I18N_EN = {
   "кому помог": "helped",
   "Полезность": "Usefulness",
   "комментариев с пользой": "of comments were useful",
-  "Ещё не получена": "Not earned yet",
   "{0} из {1}": "{0} of {1}",
   "· исправлено {0}": "· fixed {0}",
   "· {0} искр": "· {0} sparks",

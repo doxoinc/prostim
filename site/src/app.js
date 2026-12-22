@@ -4927,7 +4927,7 @@ const contribKindText = { bug: 'Баг', idea: 'Идея', solution: 'Решен
 // Bronze is a round disc with a milled edge, silver a rosette, gold a star-burst with laurel sprigs and a gem.
 // Locked medals are dark and unpolished, the emblem only engraved.
 const medalMetals = [
-  { hi: '#6b717b', mid: '#3d424a', lo: '#23262b', edge: '#17191c', field: ['#2f3339', '#40454d'], emb: ['#5a606a', '#3a3f46'] },
+  { hi: 'var(--blank-hi)', mid: 'var(--blank-mid)', lo: 'var(--blank-lo)', edge: 'var(--blank-edge)', field: ['var(--blank-field)', 'var(--blank-field-hi)'], emb: ['var(--blank-mark)', 'var(--blank-mark-lo)'] },
   { hi: '#ffd2a8', mid: '#cd7f43', lo: '#7a3c14', edge: '#4f230a', field: ['#a35a26', '#d68a50'], emb: ['#ffe0c2', '#e0995e'] },
   { hi: '#ffffff', mid: '#c4ccd6', lo: '#6d7886', edge: '#434c58', field: ['#8f9aa8', '#d5dce5'], emb: ['#ffffff', '#dfe5ec'] },
   { hi: '#fff6c8', mid: '#f2c03a', lo: '#9a6400', edge: '#5e3c00', field: ['#c78c10', '#f4cb52'], emb: ['#fffbe0', '#ffd860'] }
@@ -5016,7 +5016,7 @@ const medalSprig = (side, color, dark, cx, cy) => {
   return `<path d="${stem}" fill="none" stroke="${dark}" stroke-width="1"/>${leaves}`;
 };
 
-function medalSvg(award, ribbon = 'var(--look, #6cb8ff)') {
+function medalSvg(award, ribbon = '#2bd0cf') {
   // A one-step award is a single honour: it shows in gold.
   const grade = award.grade ? (award.steps?.length === 1 ? 3 : award.grade) : 0;
   const metal = medalMetals[grade];
@@ -5040,30 +5040,30 @@ function medalSvg(award, ribbon = 'var(--look, #6cb8ff)') {
   // The emblem, raised from the field: a dark shadow under it, the metal, then its holes and lines cut in.
   const at = `translate(${cx} ${cy}) scale(.92)`;
   const shapes = (color, lineColor) => `${emblem.fill ? `<path d="${emblem.fill}" fill="${color}"/>` : ''}${emblem.line ? `<path d="${emblem.line}" fill="none" stroke="${lineColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}`;
-  let mark = `<g transform="translate(.7 1) ${at.replace('translate(', 'translate(').trim()}" opacity="${grade ? 0.55 : 0.35}">${shapes(metal.edge, metal.edge)}</g>`;
-  mark += `<g transform="${at}">${shapes(`url(#${id}-emb)`, grade ? metal.emb[0] : metal.emb[0])}`;
-  if (emblem.holes) mark += `<path d="${emblem.holes}" fill="${grade ? metal.lo : '#24272c'}"/>`;
+  let mark = `<g transform="translate(.7 1) ${at.replace('translate(', 'translate(').trim()}" opacity="${grade ? 0.55 : 0.3}">${shapes(metal.edge, metal.edge)}</g>`;
+  mark += `<g transform="${at}">${shapes(`url(#${id}-emb)`, metal.emb[0])}`;
+  if (emblem.holes) mark += `<path d="${emblem.holes}" fill="${grade ? metal.lo : metal.field[1]}"/>`;
   if (emblem.fill && grade) mark += `<path d="${emblem.fill}" fill="none" stroke="${metal.edge}" stroke-width=".55" opacity=".7"/>`;
   mark += '</g>';
   // Ribbon: two tails in the profile's colour with a light stripe, folded under the medal.
-  const tails = `<path d="M17 0H29L37 28H25Z" fill="${grade ? ribbon : '#2b2f35'}"/><path d="M47 0H35L27 28H39Z" fill="${grade ? ribbon : '#2b2f35'}"/>`
+  const tails = `<path d="M17 0H29L37 28H25Z" fill="${grade ? ribbon : 'var(--blank-ribbon)'}"/><path d="M47 0H35L27 28H39Z" fill="${grade ? ribbon : 'var(--blank-ribbon)'}"/>`
     + `<path d="M17 0H29L37 28H25Z" fill="url(#${id}-fold)"/><path d="M47 0H35L27 28H39Z" fill="url(#${id}-fold2)"/>`
-    + `<path d="M21.6 0H24.4L32.4 28H29.6ZM42.4 0H39.6L31.6 28H34.4Z" fill="#fff" opacity="${grade ? 0.38 : 0.08}"/>`;
+    + `<path d="M21.6 0H24.4L32.4 28H29.6ZM42.4 0H39.6L31.6 28H34.4Z" fill="#fff" opacity="${grade ? 0.38 : 0.3}"/>`;
   const clasp = `<rect x="22" y="23" width="20" height="6" rx="2" fill="url(#${id}-rim)" stroke="${metal.edge}" stroke-width=".6"/>`;
   const gem = grade === 3 ? `<path d="M32 22.6L35 26L32 29.4L29 26Z" fill="${ribbon}" stroke="${metal.edge}" stroke-width=".6"/><path d="M32 22.6L33.4 26H30.6Z" fill="#fff" opacity=".6"/>` : '';
   const shine = grade ? `<path d="M${cx - 15} ${cy - 6}A16 16 0 0 1 ${cx + 6} ${cy - 15}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".75"/><ellipse cx="${cx - 7}" cy="${cy - 9}" rx="7" ry="3" transform="rotate(-35 ${cx - 7} ${cy - 9})" fill="#fff" opacity=".22"/>` : '';
   const defs = `<linearGradient id="${id}-rim" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="${metal.hi}"/><stop offset=".45" stop-color="${metal.mid}"/><stop offset="1" stop-color="${metal.lo}"/></linearGradient>`
     + `<radialGradient id="${id}-field" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="${metal.field[1]}"/><stop offset="1" stop-color="${metal.field[0]}"/></radialGradient>`
     + `<linearGradient id="${id}-emb" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="${metal.emb[0]}"/><stop offset="1" stop-color="${metal.emb[1]}"/></linearGradient>`
-    + `<linearGradient id="${id}-fold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>`
-    + `<linearGradient id="${id}-fold2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>`;
+    + `<linearGradient id="${id}-fold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity="${grade ? 0.35 : 0.16}"/></linearGradient>`
+    + `<linearGradient id="${id}-fold2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#000" stop-opacity="${grade ? 0.3 : 0.14}"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>`;
   return `<svg class="medal medal-g${grade}" viewBox="0 0 64 78" aria-hidden="true"><defs>${defs}</defs>${tails}${back}${clasp}${rim}${field}${mark}${shine}${gem}</svg>`;
 }
 
 function contribChartHtml(report) {
   const top = Math.max(1, ...report.chart.map(bar => bar.points));
-  const label = bar => (report.period === 'month' ? bar.label : new Date(bar.year, bar.month, 1).toLocaleDateString(uiLocale(), { month: 'short' }).replace('.', ''));
-  const bars = report.chart.map(bar => `<span class="cbar${bar.points ? '' : ' empty'}" title="${escapeHtml(label(bar))}: ${bar.points}"><i style="height:${Math.round(bar.points / top * 100)}%"></i><small>${escapeHtml(report.period === 'month' && bar.key % 5 && bar.key !== 1 ? '' : label(bar))}</small></span>`).join('');
+  const label = bar => (report.period === 'month' ? bar.label : new Date(bar.year, bar.month, 1).toLocaleDateString(uiLocale(), { month: 'short' }).slice(0, 3)); // «ноя», not «нояб.»: twelve stand in a row on a phone
+  const bars = report.chart.map(bar => `<span class="cbar${bar.points ? '' : ' cbar-none'}" title="${escapeHtml(label(bar))}: ${bar.points}"><i style="height:${Math.round(bar.points / top * 100)}%"></i><small>${escapeHtml(report.period === 'month' && bar.key % 5 && bar.key !== 1 ? '' : label(bar))}</small></span>`).join('');
   return `<div class="contrib-chart" role="img" aria-label="Очки помощи по ${report.period === 'month' ? 'дням' : 'месяцам'}">${bars}</div>`;
 }
 
@@ -5073,32 +5073,36 @@ function contribHtml(handle, person) {
   if (record.error) return emptyState('cloud', 'Не загрузилось', `<button class="btn btn-ghost" data-action="contrib-retry" data-handle="${escapeHtml(handle)}">Повторить</button>`, escapeHtml(record.error));
   const report = contribReport(record, { period: contribPeriod });
   const mine = isMine(handle);
-  const periods = `<div class="contrib-periods" role="tablist" aria-label="Период">${contribPeriods.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === contribPeriod}" data-action="contrib-period" data-period="${id}">${label}</button>`).join('')}</div>`;
+  const periods = `<div class="st-periods" role="tablist" aria-label="Период">${contribPeriods.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === contribPeriod}" class="${id === contribPeriod ? 'on' : ''}" data-action="contrib-period" data-period="${id}">${label}</button>`).join('')}</div>`;
   const help = person?.help;
   // The rank on one line: badge, title, the bar to the next rank and the points.
   const level = help ? `<div class="contrib-level" title="${help.next ? `${help.points} из ${help.next} очков до следующего звания` : `${help.points} очков · высшее звание`}"><span class="contrib-rank">${icon('gTrophy')}</span><b>${escapeHtml(help.title)}</b><span class="contrib-progress"><i style="width:${Math.round((help.progress || 0) * 100)}%"></i></span><small>${help.next ? `${help.points}/${help.next}` : `${help.points} · макс.`}</small></div>` : '';
   const blank = !report.points && !report.helped && !report.fixed && !report.accepted && !report.tasked && !report.sparks && !report.projects.length && !report.comments;
   const tiles = [
-    ['Очки помощи', report.points, 'sparkle'],
+    ['Очки помощи', report.points, 'gTrophy'],
     ['Помог', report.helped, 'check', 'комментариями, которые отметил автор'],
     ['Исправлено', report.fixed, 'rocket', 'вышло в обновлениях'],
     ['Принято', report.accepted, 'heart', '«Помогло» от автора'],
     ['В работе', report.tasked, 'wand', 'автор отдал ИИ'],
-    ['Искры', report.sparks, 'coins', 'заработано помощью'],
+    ['Искры', report.sparks, 'sparkle', 'заработано помощью', 'gold'],
     ['Проекты', report.projects.length, 'grid', 'кому помог'],
     ...(report.comments ? [['Полезность', `${report.rate}%`, 'percent', 'комментариев с пользой']] : [])
-  ].map(([label, value, iconName, hint]) => `<div class="ctile"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
-  // Each award: its medal, what it is for, the grade and when it came, the three steps of grades and how far to the next.
+  ].map(([label, value, iconName, hint, tone]) => `<div class="ctile${tone ? ` ${tone}` : ''}"${hint ? ` title="${escapeHtml(hint)}"` : ''}>${icon(iconName)}<b>${value}</b><small>${label}</small></div>`).join('');
+  // Each award: its medal, what it is for and, once earned, the grade and when it came. Under them one bar with a
+  // part for each grade; the part being filled says how far it is, the others what they ask for.
   const awards = report.awards.map(award => {
-    const target = award.grade ? award.next : award.steps[0];
+    const single = award.steps.length === 1;
     const status = award.grade
-      ? `${award.steps.length > 1 ? `${awardGrades[award.grade]} · ` : ''}${award.earnedAt ? shortDate(award.earnedAt) : award.value}`
-      : 'Ещё не получена';
-    const tiers = award.steps.length > 1
-      ? `<span class="award-tiers">${award.steps.map((step, k) => `<span class="tier t${k + 1}${award.grade > k ? ' on' : ''}" title="${awardGrades[k + 1]}: ${step}"><i></i><small>${step}</small></span>`).join('')}</span>`
+      ? `<small class="award-status">${single ? '' : `${awardGrades[award.grade]} · `}${award.earnedAt ? shortDate(award.earnedAt) : award.value}</small>`
       : '';
-    const progress = target ? `<span class="contrib-progress"><i style="width:${Math.round(Math.min(1, award.value / target) * 100)}%"></i></span><small class="award-next">${award.value} из ${target}</small>` : '';
-    return `<div class="award award-g${award.grade ? (award.steps.length === 1 ? 3 : award.grade) : 0}${award.grade ? '' : ' locked'}"><span class="award-art">${medalSvg(award)}</span><b>${escapeHtml(award.title)}</b><small class="award-status">${status}</small><p class="award-hint">${escapeHtml(award.hint)}</p>${tiers}${progress}</div>`;
+    const steps = award.steps.map((step, k) => {
+      const from = k ? award.steps[k - 1] : 0;
+      const done = award.grade > k;
+      const now = award.grade === k;
+      const share = done ? 100 : now ? Math.round(Math.max(0, Math.min(1, (award.value - from) / (step - from))) * 100) : 0;
+      return `<span class="step t${single ? 3 : k + 1}${done ? ' done' : ''}${now ? ' now' : ''}" title="${awardGrades[single ? 3 : k + 1]}: ${step}"><i><b style="width:${share}%"></b></i><small>${now ? `${award.value}/${step}` : step}</small></span>`;
+    }).join('');
+    return `<div class="award award-g${award.grade ? (single ? 3 : award.grade) : 0}${award.grade ? '' : ' locked'}"><span class="award-art">${medalSvg(award)}</span><b>${escapeHtml(award.title)}</b>${status}<p class="award-hint">${escapeHtml(award.hint)}</p><span class="award-steps">${steps}</span></div>`;
   }).join('');
   const topPoints = Math.max(1, ...report.projects.map(project => project.points));
   const projectsHtml = report.projects.length
@@ -16808,7 +16812,7 @@ function statCurveHtml(values, tips, rest, { max, floor = 0, axis = [], grid = [
   const area = points.length > 1 ? `${line}L100 60L0 60Z` : '';
   const lines = grid.map(([value, label]) => { const y = 4 + (1 - (value - bottom) / span) * 52; return `<i class="st-grid" style="top:${(y / 60 * 100).toFixed(2)}%"><span>${escapeHtml(label)}</span></i>`; }).join('');
   const marks = points.map(([x, y]) => `${x.toFixed(2)},${(y / 60 * 100).toFixed(2)}`).join(' ');
-  return `${statHeadHtml(id)}<div class="st-plot st-curve" data-chart="${id}" data-points="${marks}" role="img" aria-label="${escapeHtml(`${rest[1]}: ${rest[0]}`)}">${lines}<svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--viz-1)" stop-opacity=".32"/><stop offset="1" stop-color="var(--viz-1)" stop-opacity="0"/></linearGradient></defs>${area ? `<path class="st-area" d="${area}" fill="url(#${id}-fill)"/>` : ''}<path class="st-line" d="${line}"/></svg><i class="st-cross" aria-hidden="true"></i><i class="st-dot" aria-hidden="true"></i></div>${axis.length ? `<div class="st-axis">${axis.map(label => `<span>${escapeHtml(label)}</span>`).join('')}</div>` : ''}`;
+  return `${statHeadHtml(id)}<div class="st-plot st-curve" data-chart="${id}" data-points="${marks}" role="img" aria-label="${escapeHtml(`${rest[1]}: ${rest[0]}`)}">${lines}<svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--chart)" stop-opacity=".32"/><stop offset="1" stop-color="var(--chart)" stop-opacity="0"/></linearGradient></defs>${area ? `<path class="st-area" d="${area}" fill="url(#${id}-fill)"/>` : ''}<path class="st-line" d="${line}"/></svg><i class="st-cross" aria-hidden="true"></i><i class="st-dot" aria-hidden="true"></i></div>${axis.length ? `<div class="st-axis">${axis.map(label => `<span>${escapeHtml(label)}</span>`).join('')}</div>` : ''}`;
 }
 
 // A ring of shares with the list beside it. slices: [{ key, name, count, slot }]; past six the rest is «Другое».
