@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canMorph, morph } from '../src/morph.js';
 import { hudAside, hudBusy, hudClear, hudDone, hudFail, hudWait } from '../src/hud.js';
-import { drawIn, installTapTicks, rollNumber, tapFx } from '../src/touch.js';
+import { drawIn, rollNumber, tapFx } from '../src/touch.js';
 import { screen, smallDocument } from './fixtures/small-dom.mjs';
 
 const inPage = work => { globalThis.document = smallDocument; try { return work(); } finally { delete globalThis.document; } };
@@ -88,6 +88,6 @@ test('where there is no real page the new HTML goes in whole, and the signs of t
   globalThis.document = { body: null };
   try {
     assert.deepEqual([hudWait('Публикуем…'), hudDone('Опубликовано'), hudFail('Не получилось'), hudBusy()], [false, false, false, false]);
-    assert.doesNotThrow(() => { hudClear(); hudAside(); tapFx(null, 'up', 1); drawIn(null); rollNumber(null, 1, 2); installTapTicks({ wants: () => null, felt() {} }); });
+    assert.doesNotThrow(() => { hudClear(); hudAside(); tapFx(null, 'up', 1); drawIn(null); rollNumber(null, 1, 2); });
   } finally { delete globalThis.document; }
 });

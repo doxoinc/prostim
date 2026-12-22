@@ -3,11 +3,11 @@
 // Pages always come from the network first, so a deploy is picked up on the next visit; the code of a page is
 // named by its contents (/assets/…, server/assets.mjs), so what is kept is never out of date.
 
-const SHELL_CACHE = 'prostim-shell-v12';
+const SHELL_CACHE = 'prostim-shell-v13';
 const ASSET_CACHE = 'dotop-assets';
 const MEDIA_CACHE = 'prostim-media';
 const MEDIA_LIMIT = 240;
-const SHELL = ['/', '/isolate.js', '/start.js', '/start.css', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/morph.js', '/hud.js', '/touch.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+const SHELL = ['/', '/isolate.js', '/start.js', '/start.css', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/morph.js', '/hud.js', '/touch.js', '/bars.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
 
 // Filled in by the server: every file of this version, and the ones a page cannot start without.
 const ASSETS = [];

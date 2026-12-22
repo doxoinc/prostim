@@ -31,7 +31,9 @@ body { margin: 0; background: var(--s-bg); }
 @media (max-width: 760px) {
   :root { --s-dock: 0px; --s-top: 52px; }
   .start::before { display: none; }
-  .start-feed { bottom: calc(58px + env(safe-area-inset-bottom, 0px) * .6); padding: 0; background: #0c0e0d; }
+  .start-feed { --s-bar: calc(56px + max(10px, env(safe-area-inset-bottom, 0px) * .64)); padding: 0; background: #0c0e0d; }
+  .start-rail { bottom: calc(var(--s-bar) + 90px); }
+  .start-info { bottom: calc(var(--s-bar) + 22px); }
   .start-card { position: absolute; inset: 0; height: auto; aspect-ratio: auto; border-radius: 0; }
   .start-feed i, .start-card { background: rgba(236, 244, 230, .08); }
 }

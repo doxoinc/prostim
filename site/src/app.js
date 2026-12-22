@@ -15,7 +15,8 @@ import { steamEstimate, applicationPath, applicationStates, applicationLabel, ap
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateTree, translateText, pluralFor } from './i18n.js';
 import { canMorph, morph } from './morph.js';
 import { hudWait, hudDone, hudFail, hudClear, hudAside, hudBusy } from './hud.js';
-import { installTapTicks, tapFx, drawIn, rollNumber } from './touch.js';
+import { tapFx, drawIn, rollNumber } from './touch.js';
+import { installBars } from './bars.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
@@ -920,6 +921,15 @@ function loadCatalogue() {
   });
 }
 
+// On a phone the bars fold while one reads down (src/bars.js). Not where the top bar leads back out of a chat or a
+// project: those pages have a way of their own (setChatReading).
+const openBars = installBars({
+  allowed() {
+    const { section, page } = route();
+    return Boolean(window.matchMedia?.('(max-width: 760px)').matches) && !modal.open && !(section === 'inbox' && page) && !(section === 'ai' && (page === 'w' || page === 'editor'));
+  }
+});
+
 function render(force = true) {
   const current = route();
   if (online && remote?.feedCursor !== undefined && !acceptsGuestPage(current) &&
@@ -957,6 +967,7 @@ function render(force = true) {
   if (force || key !== renderedView || (screenStale && view !== 'feed')) {
     screenStale = false;
     const changedPage = key !== renderedView;
+    if (changedPage) openBars();
     const waited = Boolean(main.querySelector?.('.skel'));
     let html;
     if (view === 'steam') html = renderSteam(current.page);
@@ -1209,7 +1220,7 @@ function slideTabs(bar, name, chosen = 'on') {
   // A pill drawn behind the item (the bottom bar) slides over from the one chosen before; the items stay put.
   const [glow, dim] = [style(items[now], '::before'), style(items[from], '::before')];
   if (glow.content !== 'none' && glow.opacity !== dim.opacity) {
-    const centre = item => { const rect = item.getBoundingClientRect(); return rect.left + rect.width / 2; };
+    const centre = item => item.offsetLeft + item.offsetWidth / 2; // in the bar's own points: it may be folded, that is scaled
     const shift = Math.round(centre(items[from]) - centre(items[now]));
     play(items[now], [{ opacity: glow.opacity, transform: `translateX(${shift}px)` }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
   }
@@ -1306,6 +1317,12 @@ function softly(update, { kind = 'page', dir = 0, hero = null, heroTo = '' } = {
     target?.style.removeProperty('view-transition-name');
     if (softening === view) { delete root.dataset.vt; softening = null; }
   });
+  return true;
+}
+
+function endSoftening() {
+  if (!softening) return false;
+  softening.skipTransition?.();
   return true;
 }
 
@@ -10326,7 +10343,10 @@ if (typeof document.addEventListener === 'function') {
   }, true);
 }
 if (typeof document.addEventListener === 'function') document.addEventListener('pointerdown', event => {
-  pressStart = { element: event.target?.closest?.('[data-action]') || null, at: Date.now() };
+  // While one screen turns into the next, the browser shows pictures of the bars and a tap would go past them: the
+  // finger ends the show first, then meets the button itself.
+  const target = endSoftening() ? document.elementFromPoint?.(event.clientX, event.clientY) : event.target;
+  pressStart = { element: target?.closest?.('[data-action]') || null, at: Date.now() };
 }, true);
 
 // A touch screen has no hover: a long press on an icon with a hint (.has-tip, its words in aria-label) shows them,
@@ -14706,17 +14726,15 @@ const readSetting = (key, fallback) => { try { return storage.getItem(key) ?? fa
 let dataSaver = readSetting(SAVER_KEY, '0') === '1';
 
 /* Haptics: a short tick under the finger. Android vibrates through the Vibration API. Safari on iPhone has
-   no such API, but toggling an <input type="checkbox" switch> ticks the Taptic Engine (iOS 18 and newer):
-   a tap on a button that ticks lands on such a switch (src/touch.js, the only way since iOS 26.5), and up to
-   iOS 26.4 a hidden one is also clicked by the code, for a tick without a tap and for the second and third of a
-   row. Off in the settings — off everywhere. */
+   no such API, but toggling an <input type="checkbox" switch> ticks the Taptic Engine (iOS 18 to 26.4; since 26.5
+   only a finger on the switch itself does, and a switch under the finger costs taps: src/touch.js).
+   Off in the settings — off everywhere. */
 
 const HAPTICS_KEY = 'prostim-haptics';
 let hapticsOn = readSetting(HAPTICS_KEY, '1') !== '0';
 const hapticPatterns = { select: [5], tap: [9], soft: [4], heavy: [16], success: [9, 70, 14], warn: [14, 60, 14], error: [24, 50, 24, 50, 24] };
 const iosTicks = { select: 1, tap: 1, soft: 1, heavy: 1, success: 2, warn: 2, error: 3 };
 let lastHaptic = 0;
-let fingerTick = 0; // when a tap last ticked by itself (installTapTicks)
 
 const appleTouch = () => /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const hapticsSupported = () => typeof navigator.vibrate === 'function' || appleTouch();
@@ -14743,7 +14761,7 @@ function haptic(kind = 'tap') {
   lastHaptic = now;
   try {
     if (appleTouch()) {
-      if (now - fingerTick > 90) iosTick(); // the finger has just given itself this one
+      iosTick();
       for (let index = 1; index < (iosTicks[kind] || 1); index += 1) setTimeout(iosTick, index * 95);
     } else navigator.vibrate?.(hapticPatterns[kind] || hapticPatterns.tap);
   } catch {}
@@ -14762,19 +14780,6 @@ const TICKING_NAV = '#dock a, #dock button, .services a, .subnav a, .ws-tabs but
 document.addEventListener?.('click', event => {
   if (event.target?.closest?.(TICKING_NAV)) haptic('select');
 }, { capture: true });
-
-// On an iPhone the tap itself turns the switch that ticks. A button that sends a form is left as it is: the form
-// goes by the click's own path.
-if (appleTouch()) installTapTicks({
-  wants(target) {
-    if (!hapticsOn) return null;
-    const host = target?.closest?.('button, a');
-    if (!host || host.disabled || (host.localName === 'button' && host.type === 'submit' && host.form)) return null;
-    if (host.localName === 'a' && !/^#/.test(host.getAttribute('href') || '')) return null;
-    return Object.hasOwn(hapticActions, host.dataset.action || '') || host.matches(TICKING_NAV) ? host : null;
-  },
-  felt() { fingerTick = Date.now(); }
-});
 
 // Switches in the settings and elsewhere.
 document.addEventListener?.('change', event => {

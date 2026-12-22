@@ -1,90 +1,9 @@
-/* What a finger feels and sees at once when it taps: the tick of an iPhone under a button, and the small show of a
-   button that was switched on (an arrow that takes off, a bookmark that lands).
+/* What a finger sees at once when it taps: the small show of a button that was switched on (an arrow that takes off,
+   a bookmark that lands), a drawing that draws itself, a number that counts.
 
-   The tick. A page has no way to ask an iPhone for one; the only thing that ticks is a switch
-   (<input type="checkbox" switch>) that is turned. Up to iOS 26.4 a script could turn a hidden one whenever it
-   liked (iosTick in app.js). Since iOS 26.5 only a finger can: the tap itself has to land on the switch. So when a
-   finger lifts from a button that should tick, a see-through label of such a switch is put under it, inside that
-   button: the click the phone sends a moment later lands on the label, goes up through the button as it always did,
-   and turns the switch on the way. The rest of the page sees an ordinary tap on the button. */
-
-const TICK_SIZE = 26;
-const TICK_LIFE = 700; // an iPhone sends the click up to 350 ms after the finger is up
-const TICK_SLIP = 12; // a finger that moved further than this was not tapping
-
-/* wants(target): the button (or the #-link) under this target that should tick, or null.
-   felt(): the tick has just been given, the page need not ask for one more. */
-export function installTapTicks({ wants, felt }) {
-  if (typeof document.createElement !== 'function' || typeof globalThis.PointerEvent !== 'function') return;
-  const label = document.createElement('label');
-  label.className = 'tap-tick';
-  label.setAttribute('aria-hidden', 'true');
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.tabIndex = -1;
-  input.setAttribute('switch', '');
-  input.style.display = 'none';
-  label.appendChild(input);
-  let touch = null;
-  let timer;
-  const away = () => { clearTimeout(timer); label.remove(); };
-  const listen = (name, work, passive = true) => globalThis.addEventListener(name, work, { capture: true, passive });
-
-  listen('pointerdown', event => {
-    if (event.target === label) return; // a quick second tap, on the label still waiting for the first one's click
-    away();
-    const host = event.pointerType !== 'mouse' && event.isPrimary ? wants(event.target) : null;
-    touch = host ? { host, target: event.target, x: event.clientX, y: event.clientY } : null;
-  });
-  listen('pointercancel', () => { touch = null; });
-  listen('pointerup', event => {
-    if (!touch || event.pointerType === 'mouse' || !touch.host.isConnected || event.target === label) return;
-    if (Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > TICK_SLIP) { touch = null; return; }
-    place(label, touch.host, touch.x, touch.y);
-    clearTimeout(timer);
-    timer = setTimeout(away, TICK_LIFE);
-  });
-  listen('click', event => {
-    // The switch being turned: the page has nothing to do with it.
-    if (event.target === input) { event.stopImmediatePropagation(); return; }
-    if (event.target !== label || !touch) return;
-    const { host, target } = touch;
-    let stopped = false;
-    // The page sees the tap where the finger was. Its «do nothing else» is kept here: said to the browser, it would
-    // stop the switch too.
-    Object.defineProperties(event, {
-      target: { configurable: true, get: () => target },
-      preventDefault: { configurable: true, value: () => { stopped = true; } },
-      defaultPrevented: { configurable: true, get: () => stopped }
-    });
-    felt();
-    setTimeout(() => {
-      away();
-      // A label with a switch in it keeps the click from its link: the page follows it itself.
-      if (!stopped && host.localName === 'a' && host.hash) location.hash = host.hash;
-    }, 0);
-  }, false);
-  // The button may have been drawn anew by its own click: the switch must be on the page to tick.
-  globalThis.addEventListener('click', () => { if (touch && timer && !label.isConnected) document.body.appendChild(label); });
-  for (const name of ['input', 'change']) listen(name, event => { if (event.target === input) event.stopImmediatePropagation(); });
-}
-
-function place(label, host, x, y) {
-  const box = host.getBoundingClientRect();
-  const style = label.style;
-  style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px;display:block;margin:0;padding:0;border:0;opacity:0;z-index:2147483647;transform:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none';
-  host.appendChild(label);
-  // «Fixed» counts from an ancestor that is moved or scaled: where 0,0 landed is measured and put right. The label
-  // never reaches past its button, or it would take a tap meant for the one next to it.
-  const zero = label.getBoundingClientRect();
-  const scale = zero.width / 100 || 1;
-  const left = Math.max(box.left, x - TICK_SIZE / 2);
-  const top = Math.max(box.top, y - TICK_SIZE / 2);
-  style.left = `${(left - zero.left) / scale}px`;
-  style.top = `${(top - zero.top) / scale}px`;
-  style.width = `${Math.max(2, Math.min(box.right, x + TICK_SIZE / 2) - left) / scale}px`;
-  style.height = `${Math.max(2, Math.min(box.bottom, y + TICK_SIZE / 2) - top) / scale}px`;
-}
+   Nothing here may be put under the finger. Safari looks up what was tapped twice, when the finger lifts and again
+   before the click, and drops the tap when it finds another element the second time. A see-through switch that ticked
+   the iPhone from there (iOS 26.5 lets only a finger turn one) cost people every second tap: it is gone. */
 
 /* The show of a button that was switched. `kind`:
      up      the arrow takes off, a new one comes from below, sparks fly, the count rolls up («Продвинуть»)
