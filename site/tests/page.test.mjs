@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
-import { logoCut, logoCutFilter, logoLive, logoPath, logoWay } from '../src/icons.js';
+import { logoRelief, logoReliefFilter, logoLive, logoPath, logoWay } from '../src/icons.js';
 import { iconFiles } from '../scripts/icons.mjs';
 import { cleanPostFields, cleanPage, richText, linkKind, themeVars, themeClass, inkFor, pageHtml, fontFamiliesFor } from '../src/page.js';
 
@@ -124,11 +124,11 @@ test('a person\'s help and the statistics are read on a light and on a dark page
 
 test('the logo is one drawing: the page, the tab icon and the app icons all take it from icons.js', async () => {
   const page = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
-  assert.ok(page.includes(logoCutFilter), 'the page holds the filter that logoCut points at');
+  assert.ok(page.includes(logoReliefFilter), 'the page holds the filter that logoRelief points at');
   assert.ok(page.includes(logoWay), 'and the shape that keeps the moving light inside the letter');
   assert.ok(page.includes(`id="start-logo" aria-hidden="true">${logoLive}</div>`), 'the first screen moves the same logo as the app');
-  assert.match(logoCut, /filter="url\(#logo-cut\)"/);
-  assert.match(logoCutFilter, /^<filter id="logo-cut"/);
+  assert.match(logoRelief, /filter="url\(#logo-relief\)"/);
+  assert.match(logoReliefFilter, /^<filter id="logo-relief"/);
   assert.ok(page.match(/<link rel="icon" href="([^"]+)"/)[1].includes(`d='${logoPath}'`), 'the tab icon');
   assert.equal(logoPath.match(/Z/g).length, 2, 'the D and its dot');
   // The pixels, not the files: how they are packed depends on the version of Node.

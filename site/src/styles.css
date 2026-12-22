@@ -1457,13 +1457,16 @@ body.ptr-loading .ptr { opacity: 1; transform: translateY(12px); }
 .ptr .logo-live { --size: 44px; --loop: 1.15s; border-radius: 50%; background: rgba(20, 24, 22, .86); color: rgba(255, 255, 255, .17); box-shadow: 0 8px 26px rgba(0, 0, 0, .35); transition: border-radius .28s var(--ease), color .16s; }
 .ptr .logo-live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); opacity: 0; transition: opacity .16s; }
 .ptr .lm-draw { stroke-dashoffset: calc(100px - 100px * var(--pull-p, 0)); transition: opacity .16s; }
-.ptr .lm-dot { fill: #5fcdbc; transform: scale(var(--pull-p, 0)); transition: fill .16s; }
-body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .logo-live { border-radius: 28%; color: #0a5d52; }
+.ptr .lm-dot { transform: scale(var(--pull-p, 0)); }
+.ptr .lm-shade { opacity: 0; }
+body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .logo-live { border-radius: 28%; color: #fff; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .logo-live::before { opacity: 1; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-draw { opacity: 0; }
-body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-dot { fill: #0a4f45; transform: none; }
+body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-dot { transform: none; }
+body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-shade { opacity: 1; }
 body.ptr-done .ptr { opacity: 1; transform: translateY(12px); transition: none; animation: ptr-out .42s ease-in forwards; }
-body.ptr-done .ptr .lm-dot { fill: #f1fffd; transform: translateY(-22.25px); }
+body.ptr-done .ptr .lm-dot { transform: translateY(-22.25px); }
+body.ptr-done .ptr .lm-shade { transform: translateY(-21.8px); }
 /* What a computer is busy with is said again after the logo has gone: its words stand where the logo does. */
 body:is(.pulling, .ptr-loading, .ptr-done) .agent-orb .orb-label { opacity: 0; }
 @keyframes ptr-out { 0% { opacity: 1; transform: translateY(12px); } 30% { opacity: 1; transform: translateY(15px) scale(1.06); } 100% { opacity: 0; transform: translateY(-34px) scale(.6); } }
@@ -1471,7 +1474,9 @@ body:is(.pulling, .ptr-loading, .ptr-done) .agent-orb .orb-label { opacity: 0; }
   body.ptr-ready:not(.ptr-loading) .ptr .logo-live { animation: ptr-ready .3s ease-out; }
   @keyframes ptr-ready { 40% { transform: scale(1.12); } }
   body.ptr-loading .ptr .logo-live { animation: lm-tile var(--loop) linear infinite; }
-  body.ptr-loading .ptr .lm-dot { animation: lm-dot var(--loop) linear infinite, lm-lit var(--loop) linear infinite; }
+  body.ptr-loading .ptr .logo-live::after { animation: lm-gloss var(--loop) cubic-bezier(.45, .1, .4, .95) infinite; }
+  body.ptr-loading .ptr .lm-dot { animation: lm-dot var(--loop) linear infinite; }
+  body.ptr-loading .ptr .lm-shade { animation: lm-shade var(--loop) linear infinite; }
   body.ptr-loading .ptr .lm-run { animation: lm-run var(--loop) cubic-bezier(.3, .2, .6, .95) infinite; }
 }
 body:is(.pulling, .ptr-loading) #topbar .services, body[data-view="feed"]:is(.pulling, .ptr-loading) #topbar .top-title { opacity: .15; transition: opacity .2s; }
@@ -2090,7 +2095,7 @@ html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 19px); }
 @media (prefers-color-scheme: light) { :root[data-theme="auto"], :root[data-theme="auto"] body[data-view="feed"] dialog { --hot: #297468; --hot-ink: #fff; --grad: linear-gradient(120deg, #246a5f, #297468 48%, #2f7d70); --grad-ink: #fff; --grad-glow: 0 6px 18px rgba(41, 116, 104, .2); } }
 .feed, .help-strip, .themed.is-dark, :root body[data-view="feed"] #topbar { --hot: #5fcdbc; --hot-ink: #062822; --grad: linear-gradient(120deg, #58c0ab, #5fcdbc 48%, #72dacd); --grad-ink: #062822; --grad-glow: 0 6px 18px rgba(95, 205, 188, .18); }
 @media (max-width: 760px) { :root body[data-view="feed"] { --hot: #5fcdbc; --hot-ink: #062822; --grad: linear-gradient(120deg, #58c0ab, #5fcdbc 48%, #72dacd); --grad-ink: #062822; --grad-glow: 0 6px 18px rgba(95, 205, 188, .18); } }
-.brand-mark { background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); color: #0a5d52; }
+.brand-mark { background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); color: #fff; }
 .dock-publish { background: var(--grad); color: var(--grad-ink); box-shadow: var(--grad-glow); }
 @media (hover: hover) { .dock-publish:hover { background: var(--grad); color: var(--grad-ink); box-shadow: var(--grad-glow); } }
 @media (hover: hover) { .dock-publish:hover { filter: brightness(1.06); } }

@@ -4,12 +4,13 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { logoPath } from '../src/icons.js';
 
-// Draws the app icons as PNG files: the mark of dotop, cut into a tile of the brand gradient.
+// Draws the app icons as PNG files: the white mark of dotop, raised over a tile of the brand gradient.
 // Run `node scripts/icons.mjs` after changing the mark; the files live in src/ and are committed.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const stops = [[0, [0x58, 0xc0, 0xab]], [0.5, [0x5f, 0xcd, 0xbc]], [1, [0x72, 0xda, 0xcd]]];
-const ink = [0x0a, 0x5d, 0x52]; // the mark, as .brand-mark in styles.css
+const ink = [0xff, 0xff, 0xff]; // the mark, as .brand-mark in styles.css
+const shadow = [0x06, 0x48, 0x3d];
 
 function gradient(t) {
   for (let index = 1; index < stops.length; index += 1) {
@@ -82,7 +83,7 @@ function coverage(size, scale, lines = 8) {
   return cover;
 }
 
-// The mask moved by (dx, dy) and blurred, as in `logoCutFilter`.
+// The mask moved by (dx, dy) and blurred, as in `logoReliefFilter`.
 function moved(cover, size, dx, dy, sigma) {
   const reach = Math.ceil(sigma * 3) + 2;
   const pass = (from, shift, step) => {
@@ -113,8 +114,8 @@ function draw(size, mode, scale = 1) {
   const pixels = Buffer.alloc(size * size * 4);
   const cover = coverage(size, scale);
   const unit = size / 64 * scale;
-  const low = mode === 'badge' ? null : moved(cover, size, 0.4 * unit, 1.1 * unit, 1.15 * unit);
-  const high = mode === 'badge' ? null : moved(cover, size, -0.25 * unit, -0.65 * unit, 0.35 * unit);
+  const cast = (dx, dy, sigma) => mode === 'badge' ? null : moved(cover, size, dx * unit, dy * unit, sigma * unit);
+  const [far, near, lift] = [cast(0, 2.3, 2.1), cast(0, 0.55, 0.55), cast(-0.3, -1.5, 1.2)];
   const samples = 4;
   for (let py = 0; py < size; py += 1) {
     for (let px = 0; px < size; px += 1) {
@@ -125,9 +126,8 @@ function draw(size, mode, scale = 1) {
         if (mode === 'full' || roundedInside(px + (sample % samples + 0.5) / samples, py + (Math.floor(sample / samples) + 0.5) / samples, size, size * 0.225)) inside += 1;
       }
       const lay = (color, over, share) => color.map((value, channel) => value + (over[channel] - value) * Math.max(0, Math.min(1, share)));
-      let color = lay(gradient((px + py) / (2 * size)), ink, cover[at]);
-      color = lay(color, [0x01, 0x1a, 0x15], cover[at] * (1 - low[at]) * 0.65);
-      color = lay(color, [0xa9, 0xf5, 0xe8], cover[at] * (1 - high[at]) * 0.35);
+      let color = lay(lay(gradient((px + py) / (2 * size)), shadow, far[at] * 0.42), shadow, near[at] * 0.3);
+      color = lay(lay(color, ink, cover[at]), [0x7f, 0xcd, 0xbf], cover[at] * (1 - lift[at]) * 0.55);
       pixels.set([...color.map(Math.round), Math.round(255 * inside / (samples * samples))], at * 4);
     }
   }

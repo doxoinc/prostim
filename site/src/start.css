@@ -42,18 +42,23 @@ body { margin: 0; background: var(--s-bg); }
   @keyframes start-breathe { to { opacity: .55; } }
 }
 /* The logo while something loads (logoLive in icons.js): on the first screen, over a game that opens, in the pull to
-   refresh. The dot falls into its place, the tile gives a little, light runs from there along the D and round to its
-   tip, and the dot jumps on top of the letter: do-top. Here, not in styles.css, because the first screen needs it. */
-.logo-live { --loop: 1.7s; position: relative; display: block; flex: none; width: var(--size, 60px); height: var(--size, 60px); border-radius: 28%; background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); color: #0a5d52; box-shadow: 0 14px 44px rgba(95, 205, 188, .26); }
+   refresh. The white dot falls into its place, the tile gives a little, a soft mint reflection runs from there along the
+   D and round to its tip while a gloss crosses the tile, and the dot jumps on top of the letter: do-top. Its shadow goes
+   with it, wider and paler the higher it is. Here, not in styles.css, because the first screen needs it. */
+.logo-live { --loop: 1.7s; position: relative; display: block; flex: none; width: var(--size, 60px); height: var(--size, 60px); border-radius: 28%; overflow: hidden; isolation: isolate; background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); color: #fff; box-shadow: 0 14px 44px rgba(95, 205, 188, .26); }
+.logo-live::after { content: ""; position: absolute; inset: -20% -10%; pointer-events: none; background: linear-gradient(112deg, transparent 36%, rgba(255, 255, 255, .14) 43%, rgba(255, 255, 255, .55) 50%, rgba(255, 255, 255, .14) 57%, transparent 64%); transform: translateX(-110%); }
 .logo-live svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
 .lm { will-change: transform; }
 .lm path { fill: none; stroke-width: 10; }
-.lm-draw { stroke: #5fcdbc; stroke-dasharray: 100px 200px; stroke-dashoffset: 100px; }
-.lm-run { stroke: rgba(212, 255, 249, .2); stroke-linecap: round; stroke-dasharray: var(--long) 300px; stroke-dashoffset: calc(var(--long) + 8px); }
-.lm-dot { fill: #0a4f45; transform-box: fill-box; transform-origin: 50% 50%; }
+.lm-draw { stroke: #fff; stroke-dasharray: 100px 200px; stroke-dashoffset: 100px; }
+.lm-run { stroke: rgba(63, 178, 158, .03); stroke-linecap: round; stroke-dasharray: var(--long) 300px; stroke-dashoffset: calc(var(--long) / 2 + 33px); }
+.lm-dot { fill: #fff; }
+.lm-dot, .lm-shade { transform-box: fill-box; transform-origin: 50% 50%; }
 @media (prefers-reduced-motion: no-preference) {
   .logo-live.lm-on { animation: lm-tile var(--loop) linear infinite; }
-  .lm-on > .lm > .lm-dot { animation: lm-dot var(--loop) linear infinite, lm-lit var(--loop) linear infinite; }
+  .logo-live.lm-on::after { animation: lm-gloss var(--loop) cubic-bezier(.45, .1, .4, .95) infinite; }
+  .lm-on > .lm > .lm-dot { animation: lm-dot var(--loop) linear infinite; }
+  .lm-on > .lm > .lm-shade { animation: lm-shade var(--loop) linear infinite; }
   .lm-on > .lm .lm-run { animation: lm-run var(--loop) cubic-bezier(.3, .2, .6, .95) infinite; }
 }
 @keyframes lm-tile {
@@ -63,8 +68,17 @@ body { margin: 0; background: var(--s-bg); }
   51% { transform: scale(.98); animation-timing-function: ease-out; }
   60%, 100% { transform: scale(1); }
 }
-@keyframes lm-run { 0%, 1% { stroke-dashoffset: calc(var(--long) + 8px); } 60%, 100% { stroke-dashoffset: calc(var(--long) - 160px); } }
-@keyframes lm-lit { 0%, 5% { fill: #f1fffd; } 9%, 45% { fill: #0a4f45; } 49%, 100% { fill: #f1fffd; } }
+/* The strokes share their middle, so the reflection is soft at both ends. */
+@keyframes lm-run { 0%, 1% { stroke-dashoffset: calc(var(--long) / 2 + 33px); } 60%, 100% { stroke-dashoffset: calc(var(--long) / 2 - 136px); } }
+@keyframes lm-gloss { 0%, 8% { transform: translateX(-110%); } 62%, 100% { transform: translateX(110%); } }
+@keyframes lm-shade {
+  0%, 42% { transform: none; opacity: 1; animation-timing-function: ease-in; }
+  52% { transform: translateY(-9px) scale(1.3); opacity: .45; animation-timing-function: ease-out; }
+  60% { transform: translateY(-20px) scale(1.2); opacity: .5; animation-timing-function: ease-in; }
+  65%, 86% { transform: translateY(-21.8px); opacity: .9; animation-timing-function: ease-out; }
+  91% { transform: translateY(-20px) scale(1.2); opacity: .5; animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
+  100% { transform: none; opacity: 1; }
+}
 @keyframes lm-dot {
   0% { transform: none; animation-timing-function: ease-out; }
   4% { transform: translateY(.9px) scale(1.2, .78); animation-timing-function: ease-out; }
@@ -83,6 +97,6 @@ body { margin: 0; background: var(--s-bg); }
 .start-logo { position: fixed; inset: 0 0 0 var(--s-dock); z-index: 1; display: none; place-items: center; pointer-events: none; }
 :root[data-start="feed"] .start-logo { display: grid; }
 .start-logo > .logo-live { --size: 64px; opacity: 0; }
-@media (prefers-reduced-motion: no-preference) { .start-logo > .logo-live { animation: lm-tile var(--loop) .4s linear infinite, lm-in .28s .4s ease-out forwards; } .start-logo .lm-dot, .start-logo .lm-run { animation-delay: .4s !important; } }
+@media (prefers-reduced-motion: no-preference) { .start-logo > .logo-live { animation: lm-tile var(--loop) .4s linear infinite, lm-in .28s .4s ease-out forwards; } .start-logo :is(.lm-dot, .lm-shade, .lm-run), .start-logo > .logo-live::after { animation-delay: .4s !important; } }
 @media (prefers-reduced-motion: reduce) { .start-logo > .logo-live { animation: lm-in .28s .4s ease-out forwards; } }
 @keyframes lm-in { to { opacity: 1; } }

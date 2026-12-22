@@ -1,5 +1,5 @@
 import { demoProjects, demoFiles, initialTopics, steamDocuments, steamSteps, readinessItems, demoThreads, studio, publisherServices, payoutFlow, payoutFacts, roadmap, steamFaq, PUBLISHER_FEE, publisherPerks, studioGames } from './data.js';
-import { brandMark, brandMarks, engineMarks, icon, logoCut, logoLive, logoMark, logoMoves } from './icons.js';
+import { brandMark, brandMarks, engineMarks, icon, logoRelief, logoLive, logoMark, logoMoves } from './icons.js';
 import { STORAGE_KEY, escapeHtml, ownText, siteTexts, isSiteText, safeUrl, toggleMembership, loadState, filterProjects } from './state.js';
 import { trustLevels, levelTier, levelTiers, helpLevels, helpPoints, helpAreas, commentHelp, contribPeriods, contribReport, accountAge, awardGrades } from './trust.js';
 import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } from './chat.js';
@@ -1200,7 +1200,7 @@ function renderChrome(view, current) {
   }
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
-  paint(dock, `<i class="dock-pill" aria-hidden="true"><b></b></i><a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoCut}</span><span class="label">dotop</span></a>${items.map(item => item.button
+  paint(dock, `<i class="dock-pill" aria-hidden="true"><b></b></i><a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoRelief}</span><span class="label">dotop</span></a>${items.map(item => item.button
     ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}</button>`
     : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : item.main ? 'data-action="feed-main"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`);
   placeDockPill(items.findIndex(item => item.active));
@@ -4711,7 +4711,7 @@ function authFormHtml(mode) {
 }
 
 function loginCard(text) {
-  return `<section class="auth-card"><span class="brand-mark big">${logoCut}</span><h2>Войди в dotop</h2><p class="lead">${escapeHtml(text)}</p>${deviceAccountsHtml()}<div class="auth-body">${authFormHtml(authMode)}</div></section>`;
+  return `<section class="auth-card"><span class="brand-mark big">${logoRelief}</span><h2>Войди в dotop</h2><p class="lead">${escapeHtml(text)}</p>${deviceAccountsHtml()}<div class="auth-body">${authFormHtml(authMode)}</div></section>`;
 }
 
 /* Several accounts, like Instagram and TikTok. The device remembers who signed in here (name, nick, picture —

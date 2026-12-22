@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto';
 import { payoutFacts, publisherPerks, publisherServices, steamFaq, steamSteps, studio, studioGames } from '../src/data.js';
 import { helpArticles, helpSections } from '../src/help.js';
-import { logoCut, logoCutFilter } from '../src/icons.js';
+import { logoRelief, logoReliefFilter } from '../src/icons.js';
 import { translateFor } from '../src/i18n.js';
 import { linkKind, postPlatforms, postPricing, postStages, richText } from '../src/page.js';
 import { demoRating } from '../src/social.js';
@@ -106,7 +106,7 @@ const css = `:root{--bg:#0c0e0d;--card:#161918;--line:rgba(236,244,230,.1);--ink
 a{color:inherit}.wrap{max-width:920px;margin:0 auto;padding:0 20px}
 header .wrap{display:flex;align-items:center;gap:6px 18px;min-height:68px;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;text-decoration:none;margin-right:auto}
-.brand i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:#0a5d52;background:linear-gradient(135deg,#58c0ab,#5fcdbc 50%,#72dacd)}.brand svg{width:34px;height:34px}
+.brand i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:#fff;background:linear-gradient(135deg,#58c0ab,#5fcdbc 50%,#72dacd)}.brand svg{width:34px;height:34px}
 nav{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--dim)}nav a{text-decoration:none;padding:7px 0}nav a:hover,nav a[aria-current]{color:var(--ink)}
 .go{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:700;text-decoration:none}.go.alt{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 main{padding:20px 0 56px}h1{font-size:clamp(28px,5.4vw,44px);line-height:1.12;letter-spacing:-.02em;margin:14px 0 14px}h2{font-size:24px;line-height:1.25;margin:44px 0 14px;letter-spacing:-.01em}h3{font-size:18px;line-height:1.35;margin:26px 0 8px}
@@ -195,7 +195,7 @@ ${headHtml({ origin, path, title: full, description, image, type, lang, noindex 
 ${data.map(jsonLd).join('\n')}
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="${home}"><i>${logoCut.replace('<path ', `<defs>${logoCutFilter}</defs><path `)}</i>dotop</a><nav>${nav}</nav><a class="go" href="/">${words.open[lang]}</a></div></header>
+<header><div class="wrap"><a class="brand" href="${home}"><i>${logoRelief.replace('<path ', `<defs>${logoReliefFilter}</defs><path `)}</i>dotop</a><nav>${nav}</nav><a class="go" href="/">${words.open[lang]}</a></div></header>
 <main><div class="wrap">
 ${main}
 </div></main>

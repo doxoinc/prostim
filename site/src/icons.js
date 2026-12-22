@@ -139,17 +139,18 @@ export function icon(name, className = '') {
 const logoBody = 'M19.2 14.75H36.2A17.25 17.25 0 0 1 36.2 49.25H18.2A4.25 4.25 0 0 1 18.2 40.75H36.2A8.75 8.75 0 0 0 36.2 23.25H19.6C17.7 23.25 16.9 22.55 15.6 21.75C13.7 20.5 11.8 19.5 10.3 18.3C9.6 17.75 9.3 17.3 9.3 16.7C9.3 15.9 9.8 15.45 10.6 15.35C13.3 15 16.3 14.75 19.2 14.75Z';
 export const logoPath = `${logoBody}M27.2 32A5 5 0 1 1 17.2 32A5 5 0 1 1 27.2 32Z`;
 export const logoMark = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${logoPath}" fill="currentColor"/></svg>`;
-// The same mark cut into its mint tile: a soft shadow under the upper edges and a thin light on the lower ones.
-// The page has to hold `logoCutFilter` once (index.html does), in an element that is not display:none.
-export const logoCutFilter = '<filter id="logo-cut" x="0" y="0" width="64" height="64" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feOffset in="SourceAlpha" dx=".4" dy="1.1"/><feGaussianBlur stdDeviation="1.15" result="low"/><feComposite in="SourceAlpha" in2="low" operator="out" result="top"/><feFlood flood-color="#011a15" flood-opacity=".65"/><feComposite in2="top" operator="in" result="shadow"/><feOffset in="SourceAlpha" dx="-.25" dy="-.65"/><feGaussianBlur stdDeviation=".35" result="high"/><feComposite in="SourceAlpha" in2="high" operator="out" result="rim"/><feFlood flood-color="#a9f5e8" flood-opacity=".35"/><feComposite in2="rim" operator="in" result="light"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="shadow"/><feMergeNode in="light"/></feMerge></filter>';
-export const logoCut = logoMark.replace('<path ', '<path filter="url(#logo-cut)" ');
-// The mark that moves while something loads (start.css says how): the D stays cut into the tile, light runs along
-// its groove from the lower end round to the tip, and the dot jumps on top. The groove and what moves are two
-// pictures, so the shadows are not drawn again in every frame. `logoWay` keeps the light inside the letter and
-// stands in index.html beside the filter.
-export const logoWay = `<clipPath id="logo-way"><path d="${logoBody}"/></clipPath>`;
+// The same mark, white, standing a little over its mint tile: a wide soft shadow, a thin one where it touches, and a
+// pale mint shade along its lower edges, as on porcelain.
+// The page has to hold `logoReliefFilter` once (index.html does), in an element that is not display:none.
+export const logoReliefFilter = '<filter id="logo-relief" x="0" y="0" width="64" height="64" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="2.1" result="far"/><feOffset in="far" dy="2.3" result="fall"/><feFlood flood-color="#06483d" flood-opacity=".42"/><feComposite in2="fall" operator="in" result="soft"/><feGaussianBlur in="SourceAlpha" stdDeviation=".55" result="near"/><feOffset in="near" dy=".55" result="touch"/><feFlood flood-color="#06483d" flood-opacity=".3"/><feComposite in2="touch" operator="in" result="edge"/><feOffset in="SourceAlpha" dx="-.3" dy="-1.5"/><feGaussianBlur stdDeviation="1.2" result="lift"/><feComposite in="SourceAlpha" in2="lift" operator="out" result="under"/><feFlood flood-color="#7fcdbf" flood-opacity=".55"/><feComposite in2="under" operator="in" result="shade"/><feMerge><feMergeNode in="soft"/><feMergeNode in="edge"/><feMergeNode in="SourceGraphic"/><feMergeNode in="shade"/></feMerge></filter>';
+export const logoRelief = logoMark.replace('<path ', '<path filter="url(#logo-relief)" ');
+// The mark that moves while something loads (start.css says how): a soft mint reflection runs along the D from the
+// lower end round to the tip, a gloss crosses the tile, and the dot jumps on top, its shadow left on the tile. The
+// letter and what moves are two pictures, so its shadows are not drawn again in every frame. `logoWay` keeps the
+// reflection inside the letter; it and the dot's shadow stand in index.html beside the filter.
+export const logoWay = `<clipPath id="logo-way"><path d="${logoBody}"/></clipPath><radialGradient id="logo-shade"><stop offset=".3" stop-color="#06483d" stop-opacity=".5"/><stop offset="1" stop-color="#06483d" stop-opacity="0"/></radialGradient>`;
 const way = (name, more = '') => `<path class="${name}"${more} pathLength="100" d="M13.9 45H36.2A13 13 0 0 0 36.2 19H8"/>`;
-export const logoMoves = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${logoBody}" fill="currentColor" filter="url(#logo-cut)"/></svg><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><g clip-path="url(#logo-way)">${way('lm-draw')}${[49, 45, 41, 37, 33, 29, 25, 22, 19, 16, 13, 10, 7, 4].map(long => way('lm-run', ` style="--long:${long}px"`)).join('')}</g><circle class="lm-dot" cx="22.2" cy="32" r="5"/></svg>`;
+export const logoMoves = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${logoBody}" fill="currentColor" filter="url(#logo-relief)"/></svg><svg class="lm" viewBox="0 0 64 64" aria-hidden="true"><circle class="lm-shade" cx="22.2" cy="33.7" r="7.6" fill="url(#logo-shade)"/><g clip-path="url(#logo-way)">${way('lm-draw')}${[49, 45, 41, 37, 33, 29, 25, 22, 19, 16, 13, 10, 7, 4].map(long => way('lm-run', ` style="--long:${long}px"`)).join('')}</g><circle class="lm-dot" cx="22.2" cy="32" r="5"/></svg>`;
 export const logoLive = `<span class="logo-live lm-on">${logoMoves}</span>`;
 
 // Official marks of the services the site works with, in their own colours (not tinted by the theme):
