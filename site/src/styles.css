@@ -34,7 +34,6 @@ body[data-section="ai"] :is(main, #modal) { --accent: #b9a3ff; --accent-ink: #17
 body[data-section="help"] :is(main, #modal) { --accent: #ffa26b; --accent-ink: #2a1300; --brand: #ffa26b; --brand-ink: #2a1300; }
 body[data-section="steam"] .services-bar { background: #2f78e4; }
 body[data-section="steam"] { --bg: #07080b; background: var(--dust) 0 0 / 420px 420px, var(--grain) 0 0 / 160px 160px, radial-gradient(70% 40% at 85% 0%, rgba(108, 140, 255, .13), transparent 62%), radial-gradient(55% 35% at 0% 35%, rgba(159, 202, 255, .06), transparent 60%), #07080b; }
-body[data-section="steam"][data-view="page"] #topbar { background: var(--grain) 0 0 / 160px 160px, linear-gradient(#07080b 60%, rgba(7, 8, 11, 0)); -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
 body[data-section="ai"] .services-bar { background: #b9a3ff; }
 
 * { box-sizing: border-box; }
@@ -113,9 +112,9 @@ body[data-view="page"] #topbar { background: linear-gradient(var(--bg) 62%, rgba
 .services a:hover { color: var(--muted); }
 .services a.active { color: var(--text); font-weight: 780; }
 .services { position: relative; }
-/* Its slide from one section to another is played by placeServicesBar: a transition here would slide every
-   new underline in from the left edge, at each render. */
-.services-bar { position: absolute; left: -10px; bottom: 3px; width: 20px; height: 3px; border-radius: 3px; background: var(--text); pointer-events: none; }
+/* It stands in the link of the section on screen, under the middle of the word. Its slide from one section to
+   another is played by placeServicesBar. */
+.services-bar { position: absolute; left: 50%; margin-left: -10px; bottom: 3px; width: 20px; height: 3px; border-radius: 3px; background: var(--text); pointer-events: none; }
 .top-title { font-size: 17px; font-weight: 750; letter-spacing: -.02em; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-back { position: absolute; left: 12px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: 24px; }
 .top-back:hover { background: var(--surface); }
@@ -2048,9 +2047,10 @@ body.ptr-loading .ptr .i { display: none; }
 :root { --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); }
 @media (display-mode: standalone) { html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); } }
 html.ios-app { min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
-/* iOS 26 also draws its own blur from the top of an installed app to about 40pt below the status bar,
-   above the page, so nothing can be layered over it: the top line moves a little lower, out of its densest part. */
-html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 12px); }
+/* iOS 26 also draws its own blur from the top of an installed app to about 36pt below the status bar,
+   above the page, so nothing can be layered over it: the top line stands lower, clear of it (at 12px the tops of
+   the words and icons were still out of focus). */
+html.ios-app { --safe-t: calc(env(safe-area-inset-top, 0px) + 19px); }
 :root { --hot: #ff3b5c; --amber: #ffb03b; --grad: linear-gradient(120deg, #ff2e63 0%, #ff5f3d 55%, #ffb03b 100%); --grad-glow: 0 6px 22px rgba(255, 70, 80, .38); }
 .brand-mark { background: var(--grad); color: var(--grad-ink); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .12); }
 .dock-publish, .dock-publish:hover { background: var(--grad); color: var(--grad-ink); box-shadow: var(--grad-glow); }
@@ -2809,7 +2809,6 @@ dialog[data-kind="player"] { width: min(1180px, calc(100% - 32px)); height: calc
 :root[data-theme="light"] body { --blue: #2563c9; --blue-ink: #fff; --amber: #b87300; }
 :root[data-theme="light"] .steam-hero { --blue: #9fcaff; --blue-ink: #0d1d2e; }
 :root[data-theme="light"] body[data-section="steam"] { --bg: #f3f5f9; background: radial-gradient(70% 40% at 85% 0%, rgba(84, 124, 255, .12), transparent 62%), radial-gradient(55% 35% at 0% 35%, rgba(37, 99, 201, .06), transparent 60%), #f3f5f9; }
-:root[data-theme="light"] body[data-section="steam"][data-view="page"] #topbar { background: linear-gradient(#f3f5f9 60%, rgba(243, 245, 249, 0)); }
 :root[data-theme="light"] body[data-section="steam"] :is(main, #modal) { --accent: #1f56b4; --accent-ink: #fff; --brand: #1f56b4; --brand-ink: #fff; }
 :root[data-theme="light"] body[data-section="ai"] :is(main, #modal) { --accent: #6a4ce2; --accent-ink: #fff; --brand: #6a4ce2; --brand-ink: #fff; --ai-cyan: #0e93a8; }
 :root[data-theme="light"] body[data-section="help"] :is(main, #modal) { --accent: #d4570f; --accent-ink: #fff; --brand: #d4570f; --brand-ink: #fff; }
@@ -2822,7 +2821,6 @@ dialog[data-kind="player"] { width: min(1180px, calc(100% - 32px)); height: calc
   :root[data-theme="auto"] body { --blue: #2563c9; --blue-ink: #fff; --amber: #b87300; }
   :root[data-theme="auto"] .steam-hero { --blue: #9fcaff; --blue-ink: #0d1d2e; }
   :root[data-theme="auto"] body[data-section="steam"] { --bg: #f3f5f9; background: radial-gradient(70% 40% at 85% 0%, rgba(84, 124, 255, .12), transparent 62%), radial-gradient(55% 35% at 0% 35%, rgba(37, 99, 201, .06), transparent 60%), #f3f5f9; }
-  :root[data-theme="auto"] body[data-section="steam"][data-view="page"] #topbar { background: linear-gradient(#f3f5f9 60%, rgba(243, 245, 249, 0)); }
   :root[data-theme="auto"] body[data-section="steam"] :is(main, #modal) { --accent: #1f56b4; --accent-ink: #fff; --brand: #1f56b4; --brand-ink: #fff; }
   :root[data-theme="auto"] body[data-section="ai"] :is(main, #modal) { --accent: #6a4ce2; --accent-ink: #fff; --brand: #6a4ce2; --brand-ink: #fff; --ai-cyan: #0e93a8; }
   :root[data-theme="auto"] body[data-section="help"] :is(main, #modal) { --accent: #d4570f; --accent-ink: #fff; --brand: #d4570f; --brand-ink: #fff; }
@@ -6927,7 +6925,7 @@ body[data-section="earn"] .top-title { max-width: 100%; }
 /* A project of ИИ-мир: its engines are their marks beside the name */
 .ws-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ws-card .ws-engines { flex: none; flex-wrap: nowrap; margin: 0; }
-.ws-engine { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: var(--surface-3); color: var(--text); font-size: 13px; }
+.ws-engine { display: grid; place-items: center; overflow: hidden; width: 22px; height: 22px; border-radius: 7px; background: var(--surface-3); color: var(--text); font-size: 13px; }
 .services-steps { margin: 0 0 16px; padding: 14px 8px; border-radius: 18px; background: var(--surface); }
 
 /* A post's facts are chips on their own, without a frame around them */
@@ -6961,7 +6959,8 @@ body[data-section="earn"] .top-title { max-width: 100%; }
 @media (max-width: 480px) { .vis-stat small .i { display: none; } .vis-stat small { font-size: 11px; letter-spacing: -.01em; } }
 .pf { padding-block: 5px; line-height: 1.25; }
 .ws-engine.cloud { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
-.ws-engine > * { max-width: 100%; max-height: 100%; }
+/* The marks are square pictures: they fill the tile and take its round corners. */
+.ws-engine > * { display: grid; place-items: center; width: 100%; height: 100%; border-radius: inherit; }
 @media (max-width: 420px) {
   html[lang="en"] .vis-periods button { font-size: 11.5px; padding: 0 1px; letter-spacing: -.03em; }
   .awards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -7080,10 +7079,11 @@ body[data-view="feed"] .services .help-tab.active { color: #fff; }
 .pot-picks button.on, .help-way:first-child .help-ico { background: #ffc46b; }
 
 /* One screen turns into the next (softly in app.js). The bars are pictures of their own: they stay put while the page
-   under them changes. Taps go through to the new page at once. */
+   under them changes. Taps go through to the new page at once. They carry the name only while a change plays: a named
+   element is cut off from the page behind it, and the glass of the top bar would have nothing to blur. */
 @media (prefers-reduced-motion: no-preference) {
-  #topbar { view-transition-name: topbar; }
-  #dock { view-transition-name: dock; }
+  html[data-vt] #topbar { view-transition-name: topbar; }
+  html[data-vt] #dock { view-transition-name: dock; }
 }
 ::view-transition { pointer-events: none; }
 ::view-transition-group(topbar), ::view-transition-group(dock) { animation-duration: .01s; z-index: 5; }
@@ -7143,8 +7143,14 @@ dialog[open] { animation-duration: var(--spring-ms); animation-timing-function: 
 }
 
 /* Glass for what floats: the page runs on under the bars, sheets and pop-ups, softly out of focus */
-body[data-view="page"]:not([data-section="steam"]) #topbar { background: none; }
-body[data-view="page"]:not([data-section="steam"]) #topbar::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -12px; background: linear-gradient(color-mix(in srgb, var(--bg) 92%, transparent) 30%, color-mix(in srgb, var(--bg) 58%, transparent) 74%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); pointer-events: none; }
+body[data-view="page"] #topbar { background: none; }
+/* Dense down to the underline, so the words in the bar read over any page, then gone within a few points. */
+body[data-view="page"] #topbar::before { content: ""; position: absolute; z-index: -1; inset: 0 0 -12px; background: linear-gradient(color-mix(in srgb, var(--bg) 90%, transparent) calc(100% - 52px), color-mix(in srgb, var(--bg) 74%, transparent) calc(100% - 18px), transparent); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); -webkit-mask-image: linear-gradient(#000 calc(100% - 18px), transparent); mask-image: linear-gradient(#000 calc(100% - 18px), transparent); pointer-events: none; }
+/* At the top of a page there is nothing under the bar: the glass comes in with the first points of scrolling. */
+@supports (animation-timeline: scroll()) {
+  body[data-view="page"] #topbar::before { opacity: 0; animation: bar-glass linear both; animation-timeline: scroll(root); animation-range: 0 36px; }
+  @keyframes bar-glass { to { opacity: 1; } }
+}
 dialog.layer { background: linear-gradient(160deg, color-mix(in srgb, var(--text) 7%, transparent), transparent 42%), color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 14%, transparent), 0 40px 120px rgba(0, 0, 0, .5); }
 .feed-nav button, .post-jump { background: color-mix(in srgb, var(--surface-3) 62%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 14%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
 #toast { background: color-mix(in srgb, var(--surface-3) 74%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); transition: opacity .2s, transform .42s var(--spring); }

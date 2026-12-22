@@ -12,7 +12,7 @@ import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { steamEstimate, applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
-import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateText, pluralFor } from './i18n.js';
+import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateTree, translateText, pluralFor } from './i18n.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
@@ -951,6 +951,10 @@ function markRead(id) {
   }
 }
 
+// The underline of the section on screen. It stands inside that section's own link, so CSS keeps it under the middle
+// of the word whatever the language and the font (placeServicesBar only plays its slide).
+const SERVICES_BAR = '<i class="services-bar" aria-hidden="true"></i>';
+
 function renderChrome(view, current) {
   const isService = services.some(([id]) => id === view);
   if (view === 'ai') {
@@ -960,8 +964,8 @@ function renderChrome(view, current) {
   } else if (isService) {
     topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed' && feedMode === 'help'
       ? `<a href="#/feed" data-action="feed-main">${label}</a>${helpTabHtml(true)}` : id === 'feed' && view === 'feed'
-      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}</a>${helpTabHtml()}`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
+      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}${SERVICES_BAR}</a>${helpTabHtml()}`
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}${id === view ? SERVICES_BAR : ''}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}</nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
@@ -1026,7 +1030,7 @@ function dockItems(view, current, isService) {
 }
 
 // «Помочь»: the projects that look for testers or pay for comments, one tap from anywhere on the top bar.
-const helpTabHtml = (on = false) => (online ? `<a href="#/feed" class="help-tab ${on ? 'active' : ''}" ${on ? 'aria-current="page"' : ''} data-action="feed-help">Помочь</a>` : '');
+const helpTabHtml = (on = false) => (online ? `<a href="#/feed" class="help-tab ${on ? 'active' : ''}" ${on ? 'aria-current="page"' : ''} data-action="feed-help">${'Помочь'}${on ? SERVICES_BAR : ''}</a>` : '');
 
 let servicesBarX = null;
 
@@ -1160,11 +1164,10 @@ function forgetBars(scope) {
   for (const key of [...tabsSeen.keys()]) if (key.startsWith(`${scope}:`)) tabsSeen.delete(key);
 }
 
-/* The underline under Лента, ИИ-мир and Steam. The top bar is drawn anew on every render, so the underline is a
-   new element each time. It stands under the section on screen from its first frame and slides only when the
-   section changed: a render while it slides (a list that came, a tab inside the section) goes on from where the
-   slide was. Before, a CSS transition slid every new underline in from the left edge, so it moved at every
-   render, even to the section it was already on. */
+/* The slide of the underline under Лента, Помочь and Steam. The top bar is drawn anew on every render, so the
+   underline is a new element each time. It rests under its word by CSS from its first frame and slides only when
+   the section changed: a render while it slides (a list that came, a tab inside the section) goes on from where the
+   slide was. The words are put into the reader's language before they are measured: «Помочь» is wider than Help. */
 let servicesBarMove = null; // { from, to, at }: the slide under way
 const SERVICES_BAR_MOVE = 400;
 
@@ -1172,7 +1175,8 @@ function placeServicesBar() {
   const nav = topbar.querySelector?.('.services');
   const bar = nav?.querySelector?.('.services-bar');
   const active = nav?.querySelector?.('a.active');
-  if (!bar?.style || !active) return;
+  if (!bar || !active) return;
+  translateTree(nav);
   const x = active.offsetLeft + active.offsetWidth / 2;
   const now = Date.now();
   if (servicesBarX !== null && servicesBarX !== x) {
@@ -1184,10 +1188,9 @@ function placeServicesBar() {
     servicesBarMove = { from, to: x, at: now };
   }
   servicesBarX = x;
-  bar.style.transform = `translateX(${x}px)`;
   const move = servicesBarMove;
   if (!move || move.to !== x || now - move.at >= SERVICES_BAR_MOVE || typeof bar.animate !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-  const slide = bar.animate([{ transform: `translateX(${move.from}px)` }, { transform: `translateX(${x}px)` }], { duration: SERVICES_BAR_MOVE, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+  const slide = bar.animate([{ transform: `translateX(${move.from - x}px)` }, { transform: 'none' }], { duration: SERVICES_BAR_MOVE, easing: 'cubic-bezier(.2, .8, .2, 1)' });
   if (slide) slide.currentTime = now - move.at;
 }
 

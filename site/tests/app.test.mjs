@@ -1916,18 +1916,37 @@ test('the underline under Лента, ИИ-мир and Steam stays put when the p
   const nav = { querySelector: selector => (selector === '.services-bar' ? bar : selector === 'a.active' ? active : null) };
   app.elements.get('#topbar').querySelector = selector => (selector === '.services' ? nav : null);
   runInContext('servicesBarX = null; servicesBarMove = null; placeServicesBar(); placeServicesBar(); placeServicesBar()', app.context);
-  assert.equal(bar.style.transform, 'translateX(20px)', 'it stands under the section from its first frame');
+  assert.equal(bar.style.transform, undefined, 'it rests under the word by CSS, not by a measured place');
   assert.equal(played.length, 0, 'drawing the same section again does not move it');
   left = 100;
   runInContext('placeServicesBar()', app.context);
   assert.equal(played.length, 1);
-  assert.deepEqual(Array.from(played[0].frames, frame => frame.transform), ['translateX(20px)', 'translateX(120px)'], 'from the section before to the new one');
+  assert.deepEqual(Array.from(played[0].frames, frame => frame.transform), ['translateX(-100px)', 'none'], 'from the section before to the new one');
   runInContext('placeServicesBar()', app.context);
   assert.equal(played.length, 2, 'a render in the middle of the slide goes on with it');
-  assert.deepEqual(Array.from(played[1].frames, frame => frame.transform), ['translateX(20px)', 'translateX(120px)']);
+  assert.deepEqual(Array.from(played[1].frames, frame => frame.transform), ['translateX(-100px)', 'none']);
   runInContext('servicesBarMove.at -= 1000; placeServicesBar(); placeServicesBar()', app.context);
   assert.equal(played.length, 2, 'once there, it stays put');
-  assert.equal(bar.style.transform, 'translateX(120px)');
+});
+
+test('the underline stands inside the link of the section on screen, so it is under the middle of the word in any language', () => {
+  const app = createApp();
+  const links = () => [...app.elements.get('#topbar').innerHTML.matchAll(/<a ([^>]*)>(.*?)<\/a>/g)].filter(([, attributes]) => !/top-bell/.test(attributes));
+  for (const hash of ['#/feed', '#/steam', '#/steam/services']) {
+    app.navigate(hash);
+    const marked = links().filter(([, , inner]) => inner.includes('services-bar'));
+    assert.equal(marked.length, 1, hash);
+    assert.match(marked[0][1], /class="active"/, hash);
+  }
+  assert.match(runInContext('online = true; helpTabHtml(true)', app.context), /class="help-tab active"[^>]*>Помочь<i class="services-bar"/);
+  assert.doesNotMatch(runInContext('helpTabHtml()', app.context), /services-bar/);
+});
+
+test('pictures of the AI engines on a project card are cut to the round corners of their tile', async () => {
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ws-engine \{[^}]*overflow: hidden/);
+  assert.match(css, /\.ws-engine > \* \{[^}]*border-radius: inherit/);
+  assert.doesNotMatch(css, /#topbar \{[^}]*mask-image/, 'a mask on the bar itself would fade its words and icons too');
 });
 
 test('a switch that shows up or goes does not make the next one slide to the pick it already had', () => {
