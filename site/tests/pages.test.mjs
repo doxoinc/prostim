@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { I18N_EN } from '../src/i18n-en.js';
 import { useDictionary } from '../src/i18n.js';
 import { createIndexNow } from '../server/indexnow.mjs';
-import { createPages } from '../server/pages.mjs';
+import { SITE_CODES, createPages } from '../server/pages.mjs';
 
 useDictionary(I18N_EN);
 const ORIGIN = 'https://dotop.app';
@@ -104,6 +104,7 @@ test('the server: text at /, the open pages, a policy that lets the one script r
     await new Promise((resolve, reject) => { server.stdout.on('data', part => { if (String(part).includes('dotop: http')) resolve(); }); server.on('exit', reject); });
     const home = await (await get('/')).text();
     assert.match(home, /<div class="plain"><h1>dotop — игры/);
+    for (const [name, code] of Object.entries(SITE_CODES)) if (code) assert.ok(home.includes(`<meta name="${name}" content="${code}">`), name);
     assert.ok(home.includes(`<link rel="canonical" href="${ORIGIN}/">`) && home.includes('href="/projects"') && !home.includes('<!-- pages:'));
     const project = await get('/project/forest-light');
     assert.equal(project.status, 200);

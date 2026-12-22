@@ -22,7 +22,7 @@ import { demoRating } from '../src/social.js';
 import { escapeHtml, safeUrl } from '../src/state.js';
 
 // The codes Google, Yandex and Bing give to prove whose site it is. They are public: anyone sees them in the page.
-export const SITE_CODES = { 'google-site-verification': '', 'yandex-verification': '', 'msvalidate.01': '' };
+export const SITE_CODES = { 'google-site-verification': '', 'yandex-verification': '4b357ad1c934ebd2', 'msvalidate.01': '' };
 
 const PROJECT_PATH = /^\/project\/([\w-]{1,80})$/;
 const HOME_PROJECTS = 12;
