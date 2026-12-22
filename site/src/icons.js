@@ -135,8 +135,13 @@ export function icon(name, className = '') {
   return `<svg class="i${className ? ` ${className}` : ''}" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ''}</svg>`;
 }
 
-// The mark: an arch with a dot inside — a gate a project goes through; with its dot it also reads as the «d» of dotop.
-export const logoMark = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M19 47V29a13 13 0 0 1 26 0v18" fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round"/><circle cx="32" cy="43" r="5" fill="currentColor"/></svg>';
+// The mark: a D whose upper stroke runs out to the left like the arm of a T, with the dot of dotop inside.
+export const logoPath = 'M19.2 14.75H36.2A17.25 17.25 0 0 1 36.2 49.25H18.2A4.25 4.25 0 0 1 18.2 40.75H36.2A8.75 8.75 0 0 0 36.2 23.25H19.6C17.7 23.25 16.9 22.55 15.6 21.75C13.7 20.5 11.8 19.5 10.3 18.3C9.6 17.75 9.3 17.3 9.3 16.7C9.3 15.9 9.8 15.45 10.6 15.35C13.3 15 16.3 14.75 19.2 14.75ZM27.2 32A5 5 0 1 1 17.2 32A5 5 0 1 1 27.2 32Z';
+export const logoMark = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="${logoPath}" fill="currentColor"/></svg>`;
+// The same mark cut into its aqua tile: a soft shadow under the upper edges and a thin light on the lower ones.
+// The page has to hold `logoCutFilter` once (index.html does), in an element that is not display:none.
+export const logoCutFilter = '<filter id="logo-cut" x="0" y="0" width="64" height="64" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feOffset in="SourceAlpha" dx=".4" dy="1.1"/><feGaussianBlur stdDeviation="1.15" result="low"/><feComposite in="SourceAlpha" in2="low" operator="out" result="top"/><feFlood flood-color="#01161a" flood-opacity=".65"/><feComposite in2="top" operator="in" result="shadow"/><feOffset in="SourceAlpha" dx="-.25" dy="-.65"/><feGaussianBlur stdDeviation=".35" result="high"/><feComposite in="SourceAlpha" in2="high" operator="out" result="rim"/><feFlood flood-color="#7ff3ea" flood-opacity=".35"/><feComposite in2="rim" operator="in" result="light"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="shadow"/><feMergeNode in="light"/></feMerge></filter>';
+export const logoCut = logoMark.replace('<path ', '<path filter="url(#logo-cut)" ');
 
 // Official marks of the services the site works with, in their own colours (not tinted by the theme):
 // Google, Yandex ID, Apple and GitHub for signing in; Telegram Stars, CryptoBot, NOWPayments and PayPal for

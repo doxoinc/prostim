@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+import { logoCut, logoCutFilter, logoPath } from '../src/icons.js';
+import { iconFiles } from '../scripts/icons.mjs';
 import { cleanPostFields, cleanPage, richText, linkKind, themeVars, themeClass, inkFor, pageHtml, fontFamiliesFor } from '../src/page.js';
 
 test('post fields keep only known values', () => {
@@ -56,6 +59,21 @@ test('the site wears one accent, Aqua Splash, with text on it that can be read; 
   for (const name of ['hot', 'hot-wash']) assert.match(own, new RegExp(`--${name}:#c4f56f`));
   assert.match(own, /--grad:linear-gradient\(#c4f56f,#c4f56f\);--grad-ink:#141714/);
   assert.doesNotMatch(themeVars({}), /--hot|--grad/, 'a page without colours of its own takes the site\'s');
+});
+
+test('the logo is one drawing: the page, the tab icon and the app icons all take it from icons.js', async () => {
+  const page = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
+  assert.ok(page.includes(logoCutFilter), 'the page holds the filter that logoCut points at');
+  assert.match(logoCut, /filter="url\(#logo-cut\)"/);
+  assert.match(logoCutFilter, /^<filter id="logo-cut"/);
+  assert.ok(page.match(/<link rel="icon" href="([^"]+)"/)[1].includes(`d='${logoPath}'`), 'the tab icon');
+  assert.equal(logoPath.match(/Z/g).length, 2, 'the D and its dot');
+  // The pixels, not the files: how they are packed depends on the version of Node.
+  const pixels = png => { const at = png.indexOf('IDAT'); return inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4))); };
+  for (const name of ['icon-192', 'icon-512', 'icon-maskable-512', 'apple-touch-icon', 'badge-96']) {
+    const [kept, drawn] = [await readFile(new URL(`../src/${name}.png`, import.meta.url)), iconFiles()[`${name}.png`]];
+    assert.ok(pixels(kept).equals(pixels(drawn())), `${name}.png is out of date: run node scripts/icons.mjs`);
+  }
 });
 
 test('store links are recognised by domain, and colours pick readable text', () => {

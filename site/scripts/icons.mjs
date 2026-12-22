@@ -2,13 +2,14 @@ import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { logoPath } from '../src/icons.js';
 
-// Draws the app icons as PNG files: the arch mark of dotop on the brand gradient.
+// Draws the app icons as PNG files: the mark of dotop, cut into a tile of the brand gradient.
 // Run `node scripts/icons.mjs` after changing the mark; the files live in src/ and are committed.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const stops = [[0, [0x22, 0xbf, 0xdf]], [0.5, [0x2b, 0xd0, 0xcf]], [1, [0x3f, 0xdf, 0xb8]]];
-const ink = [0x06, 0x28, 0x2b]; // the mark: aqua is too pale for white
+const ink = [0x09, 0x5f, 0x6a]; // the mark, as .brand-mark in styles.css
 
 function gradient(t) {
   for (let index = 1; index < stops.length; index += 1) {
@@ -22,13 +23,83 @@ function gradient(t) {
   return stops.at(-1)[1];
 }
 
-// Distance from a point to the mark in its 64×64 box: two legs, the arch between them, and the dot.
-function markDistance(x, y) {
-  const leg = (cx) => Math.hypot(x - cx, y < 29 ? y - 29 : y > 47 ? y - 47 : 0);
-  const arch = y <= 29 ? Math.abs(Math.hypot(x - 32, y - 29) - 13) : Infinity;
-  const stroke = Math.min(leg(19), leg(45), arch) - 4.25;
-  const dot = Math.hypot(x - 32, y - 43) - 5;
-  return Math.min(stroke, dot);
+// The outline of the mark as closed polygons in its 64×64 box (commands M H V C A Z, arcs are parts of circles).
+function outline(d) {
+  const shapes = [];
+  let points = [];
+  let x = 0;
+  let y = 0;
+  const line = (nx, ny) => { points.push([nx, ny]); x = nx; y = ny; };
+  for (const [, command, rest] of d.matchAll(/([MHVCAZ])([^MHVCAZ]*)/g)) {
+    const n = rest.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (command === 'M') { points = []; line(n[0], n[1]); }
+    else if (command === 'H') line(n[0], y);
+    else if (command === 'V') line(x, n[0]);
+    else if (command === 'Z') shapes.push(points);
+    else if (command === 'C') {
+      const [x0, y0] = [x, y];
+      for (let step = 1; step <= 24; step += 1) {
+        const t = step / 24;
+        const u = 1 - t;
+        const at = (a, b, c, e) => u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * e;
+        line(at(x0, n[0], n[2], n[4]), at(y0, n[1], n[3], n[5]));
+      }
+    } else {
+      const [r, , , , sweep, ex, ey] = n; // every arc here is half a circle: its centre is midway
+      const [cx, cy] = [(x + ex) / 2, (y + ey) / 2];
+      const from = Math.atan2(y - cy, x - cx);
+      for (let step = 1; step <= 96; step += 1) {
+        const angle = from + (sweep ? 1 : -1) * Math.PI * step / 96;
+        line(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
+      }
+    }
+  }
+  return shapes;
+}
+const mark = outline(logoPath);
+
+// How much of every pixel the mark covers, 0…1: `lines` rows of samples in each pixel, exact along the row.
+function coverage(size, scale, lines = 8) {
+  const cover = new Float32Array(size * size);
+  const place = value => ((value - 32) * scale + 32) / 64 * size;
+  for (let row = 0; row < size * lines; row += 1) {
+    const y = (row + 0.5) / lines;
+    const cuts = [];
+    for (const shape of mark) {
+      for (let index = 0; index < shape.length; index += 1) {
+        const [x1, y1] = shape[index].map(place);
+        const [x2, y2] = shape[(index + 1) % shape.length].map(place);
+        if ((y1 <= y) !== (y2 <= y)) cuts.push(x1 + (y - y1) / (y2 - y1) * (x2 - x1));
+      }
+    }
+    cuts.sort((a, b) => a - b);
+    for (let index = 0; index + 1 < cuts.length; index += 2) {
+      for (let px = Math.floor(cuts[index]); px < Math.min(size, cuts[index + 1]); px += 1) {
+        cover[Math.floor(row / lines) * size + px] += Math.max(0, Math.min(px + 1, cuts[index + 1]) - Math.max(px, cuts[index])) / lines;
+      }
+    }
+  }
+  return cover;
+}
+
+// The mask moved by (dx, dy) and blurred, as in `logoCutFilter`.
+function moved(cover, size, dx, dy, sigma) {
+  const reach = Math.ceil(sigma * 3) + 2;
+  const pass = (from, shift, step) => {
+    const weights = Array.from({ length: reach * 2 + 1 }, (_, index) => Math.exp(-((index - reach + shift) ** 2) / (2 * sigma * sigma)));
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    return from.map((_, at) => {
+      const [px, py] = [at % size, Math.floor(at / size)];
+      let sum = 0;
+      for (let index = 0; index < weights.length; index += 1) {
+        const offset = index - reach;
+        const [sx, sy] = step === 1 ? [px + offset, py] : [px, py + offset];
+        if (sx >= 0 && sy >= 0 && sx < size && sy < size) sum += from[sy * size + sx] * weights[index];
+      }
+      return sum / total;
+    });
+  };
+  return pass(pass(cover, dx, 1), dy, size);
 }
 
 function roundedInside(x, y, size, radius) {
@@ -38,39 +109,26 @@ function roundedInside(x, y, size, radius) {
 }
 
 // mode: 'rounded' (any purpose), 'full' (maskable and Apple: the system cuts the shape), 'badge' (white mark only)
-function draw(size, mode, markScale = 1) {
+function draw(size, mode, scale = 1) {
   const pixels = Buffer.alloc(size * size * 4);
+  const cover = coverage(size, scale);
+  const unit = size / 64 * scale;
+  const low = mode === 'badge' ? null : moved(cover, size, 0.4 * unit, 1.1 * unit, 1.15 * unit);
+  const high = mode === 'badge' ? null : moved(cover, size, -0.25 * unit, -0.65 * unit, 0.35 * unit);
   const samples = 4;
   for (let py = 0; py < size; py += 1) {
     for (let px = 0; px < size; px += 1) {
-      let background = 0;
-      let mark = 0;
-      for (let sy = 0; sy < samples; sy += 1) {
-        for (let sx = 0; sx < samples; sx += 1) {
-          const x = px + (sx + 0.5) / samples;
-          const y = py + (sy + 0.5) / samples;
-          const inside = mode === 'full' || (mode === 'rounded' && roundedInside(x, y, size, size * 0.225));
-          if (inside) background += 1;
-          const mx = 32 + ((x / size) * 64 - 32) / markScale;
-          const my = 32 + ((y / size) * 64 - 32) / markScale;
-          if (markDistance(mx, my) <= 0 && (inside || mode === 'badge')) mark += 1;
-        }
+      const at = py * size + px;
+      if (mode === 'badge') { pixels.set([255, 255, 255, Math.round(255 * Math.min(1, cover[at]))], at * 4); continue; }
+      let inside = 0;
+      for (let sample = 0; sample < samples * samples; sample += 1) {
+        if (mode === 'full' || roundedInside(px + (sample % samples + 0.5) / samples, py + (Math.floor(sample / samples) + 0.5) / samples, size, size * 0.225)) inside += 1;
       }
-      const total = samples * samples;
-      const offset = (py * size + px) * 4;
-      const [r, g, b] = gradient((px + py) / (2 * size));
-      const markShare = mark / total;
-      if (mode === 'badge') {
-        pixels.set([255, 255, 255, Math.round(255 * markShare)], offset);
-        continue;
-      }
-      const alpha = background / total;
-      pixels.set([
-        Math.round(r + (ink[0] - r) * markShare / Math.max(alpha, 1e-6)),
-        Math.round(g + (ink[1] - g) * markShare / Math.max(alpha, 1e-6)),
-        Math.round(b + (ink[2] - b) * markShare / Math.max(alpha, 1e-6)),
-        Math.round(255 * alpha)
-      ].map(value => Math.max(0, Math.min(255, value))), offset);
+      const lay = (color, over, share) => color.map((value, channel) => value + (over[channel] - value) * Math.max(0, Math.min(1, share)));
+      let color = lay(gradient((px + py) / (2 * size)), ink, cover[at]);
+      color = lay(color, [0x01, 0x16, 0x1a], cover[at] * (1 - low[at]) * 0.65);
+      color = lay(color, [0x7f, 0xf3, 0xea], cover[at] * (1 - high[at]) * 0.35);
+      pixels.set([...color.map(Math.round), Math.round(255 * inside / (samples * samples))], at * 4);
     }
   }
   return png(size, pixels);
@@ -106,12 +164,15 @@ function png(size, pixels) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const files = [
-  ['icon-192.png', draw(192, 'rounded')],
-  ['icon-512.png', draw(512, 'rounded')],
-  ['icon-maskable-512.png', draw(512, 'full', 0.72)],
-  ['apple-touch-icon.png', draw(180, 'full', 0.86)],
-  ['badge-96.png', draw(96, 'badge', 1.15)]
-];
-for (const [name, bytes] of files) await writeFile(path.join(root, 'src', name), bytes);
-console.log(`Wrote ${files.map(([name]) => name).join(', ')}`);
+export const iconFiles = () => ({
+  'icon-192.png': () => draw(192, 'rounded'),
+  'icon-512.png': () => draw(512, 'rounded'),
+  'icon-maskable-512.png': () => draw(512, 'full', 0.84),
+  'apple-touch-icon.png': () => draw(180, 'full'),
+  'badge-96.png': () => draw(96, 'badge', 1.3)
+});
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  for (const [name, make] of Object.entries(iconFiles())) await writeFile(path.join(root, 'src', name), make());
+  console.log(`Wrote ${Object.keys(iconFiles()).join(', ')}`);
+}
