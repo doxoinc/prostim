@@ -1,5 +1,6 @@
 // One project across the three parts of dotop: its post in the feed, its code and AI tasks in
 // ИИ-мир, and its way to Steam. Shared by the browser and the server.
+import { recorderTag } from './bugs.js';
 
 export const steamStatuses = [
   ['none', 'Без Steam'],
@@ -264,8 +265,9 @@ export function taskFromFeedback(project, comments) {
   return `Отзывы игроков о «${project.title}» после демо и в комментариях.\n\n${groups}\n\nИсправь баги, оцени просьбы и сделай те, что подходят игре. В конце ответа коротко перечисли, что сделано по каждому пункту, — это станет обновлением для игроков.`;
 }
 
-export function demoTaskPrompt(project) {
-  return `Собери веб-версию «${project.title}» (HTML5 / WebGL), чтобы в неё можно было играть в браузере с телефона и компьютера, и опубликуй её туда, где проект уже настроен: GitHub Pages, itch.io (butler), Netlify, Vercel или Cloudflare Pages. Если ничего не настроено — опиши по шагам, что нужно сделать. В конце ответа напиши ссылку на играбельную версию отдельной строкой.`;
+export function demoTaskPrompt(project, origin = 'https://dotop.app') {
+  const build = `Собери веб-версию «${project.title}» (HTML5 / WebGL), чтобы в неё можно было играть в браузере с телефона и компьютера, и опубликуй её туда, где проект уже настроен: GitHub Pages, itch.io (butler), Netlify, Vercel или Cloudflare Pages. Если ничего не настроено — опиши по шагам, что нужно сделать. В конце ответа напиши ссылку на играбельную версию отдельной строкой.`;
+  return [build, 'Чтобы игроки могли прислать баг вместе с записью игры, добавь в head страницы, раньше других скриптов, эту строку:', recorderTag(origin)].join('\n');
 }
 
 const demoHosts = /https:\/\/(?:[\w-]+\.)*(?:github\.io|itch\.io|itch\.zone|netlify\.app|vercel\.app|pages\.dev|gitlab\.io|surge\.sh|glitch\.me)(?:\/[^\s)<>"'«»]*)?/giu;

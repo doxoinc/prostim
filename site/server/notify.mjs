@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'tip', 'tester-request', 'tester-accepted', 'test-declined', 'case-status'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'bug', 'bug-replay', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'tip', 'tester-request', 'tester-accepted', 'test-declined', 'case-status'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -76,6 +76,8 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'check-fix': return `Проверь исправление по своему отзыву в «${title}»${quote}`;
     case 'fixed': return `«${title}»: твой отзыв вышел в обновлении — +50 искр${quote}`;
     case 'review': return more ? `${who} и ещё ${more} оценили демо «${title}»` : `${who} оценивает демо «${title}»${quote}`;
+    case 'bug': return more ? `${who} и ещё ${more} нашли баги в «${title}»` : `${who} находит баг в «${title}»${quote}`;
+    case 'bug-replay': return more ? `${who} и ещё ${more} прислали баги с записью игры «${title}»` : `${who} присылает баг с записью игры «${title}»${quote}`;
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;

@@ -47,6 +47,8 @@ import { serveWisp } from './wisp.mjs';
 import { createLinuxFiles } from './linux.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
+import { cleanDevice, cleanRecord, createReplays, RECORD_BYTES } from './replays.mjs';
+import { bugKindNames, hasRecorder, recorderTask, replayTask, replayText } from '../src/bugs.js';
 import { createLive, tabId } from './live.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -321,7 +323,7 @@ function projectView(project, meId) {
     votes: (project.seedVotes || 0) + project.votes.length - Number(voted),
     saves: project.saves.length,
     stats: cleanStats(D.feedStats[project.id]),
-    demoBlocked: Boolean(project.demoBlocked),
+    demoBlocked: Boolean(project.demoBlocked), demoRecords: Boolean(project.demoRecords),
     playtest: project.playtest?.open !== false || project.ownerId === meId ? playtestView(project, meId) : null,
     demoRating: demoRating(project.comments.filter(comment => !comment.hidden)),
     ...notesView(project, meId),
@@ -346,6 +348,7 @@ function projectView(project, meId) {
       accepted: Boolean(comment.accepted), taskId: project.ownerId === meId ? comment.taskId || '' : '', tasked: Boolean(comment.taskId),
       kind: commentKind(comment), label: comment.label || '', review: comment.review || null, resolved: comment.resolved || '',
       ...(comment.retest ? { retest: comment.retest.state } : {}),
+      ...(comment.replay || comment.device ? { replay: replays.view(comment, Boolean(meId && (comment.userId === meId || project.ownerId === meId))) } : {}),
       // Everyone sees which comments the author paid for: that is what makes others look closer.
       ...(comment.tip ? { tip: comment.tip.amount } : {}),
       ...(meId && (comment.userId === meId || project.ownerId === meId) ? {
@@ -793,6 +796,8 @@ function updateTask(task, patch, events = []) {
     const answer = [...task.events, ...events].reverse().find(event => event.kind === 'done')?.text || '';
     const project = D.projects.find(item => item.id === task.projectId);
     if (task.purpose === 'demo') task.demoUrl = cleanDemoUrl(demoUrlFromText(answer));
+    // GitHub Pages shows a new version a minute or more after the push.
+    if (project?.demo && ['recorder', 'demo'].includes(task.purpose)) for (const wait of [90, 300, 900]) setTimeout(() => { if (!project.demoRecords) checkRecorder(project).catch(() => {}); }, wait * 1000).unref();
     if (project) {
       const demo = task.purpose === 'demo' && task.demoUrl;
       if (demo) project.demoDraft = { url: task.demoUrl, taskId: task.id, at: Date.now() };
@@ -2469,6 +2474,12 @@ async function cleanStorage(label, options) {
     console.warn('task file sweep failed:', error.message);
   }
   try {
+    const removed = await replays.sweep();
+    if (removed) console.log(`Удалено старых записей игр: ${removed}`);
+  } catch (error) {
+    console.warn('replay sweep failed:', error.message);
+  }
+  try {
     const removed = await sweepUploads(options);
     if (removed) console.log(`Удалено файлов без ссылок: ${removed}`);
   } catch (error) {
@@ -3233,9 +3244,29 @@ async function syncAllSteam() {
 // A demo is shown inside the post; if its site forbids being framed, the post opens it in a new tab.
 function checkDemo(project, request) {
   if (!project.demo) return;
-  embeddable(project.demo, process.env, siteOrigin(request)).then(ok => {
+  const url = project.demo;
+  embeddable(url, process.env, siteOrigin(request)).then(ok => {
     if (ok === false) { project.demoBlocked = true; db.save(); }
   }).catch(() => {});
+  checkRecorder(project);
+}
+
+// Whether the page of the demo has the line that records bugs (src/replay.js): the author is offered to add it.
+// The player says the same when the game answers it, so a page this look could not reach is found out later.
+async function checkRecorder(project) {
+  const url = project.demo;
+  project.recorderAt = Date.now();
+  const page = await safeFetch(url, { env: process.env, accept: 'text/html', maxBytes: 256 * 1024, truncate: true, timeout: 6000 }).catch(() => null);
+  if (!page || project.demo !== url) return Boolean(project.demoRecords);
+  setRecorder(project, hasRecorder(page.bytes));
+  return Boolean(project.demoRecords);
+}
+
+function setRecorder(project, on) {
+  if (Boolean(project.demoRecords) === on) return;
+  if (on) project.demoRecords = true; else delete project.demoRecords;
+  db.save();
+  liveSync.project(project.id, [project.ownerId]);
 }
 
 function requireProject(id) {
@@ -3460,9 +3491,102 @@ on('DELETE', '/api/projects/:id/comments/:cid', async ({ user, params }) => {
   }
   project.comments = project.comments.filter(item => item.id !== comment.id && item.replyTo !== comment.id);
   if (project.pinnedComment === comment.id) project.pinnedComment = '';
+  if (comment.replay) await replays.drop([comment.replay]);
   db.save();
   return { project: projectView(project, user.id) };
 });
+
+/* «Сломалось»: a bug from the player, with the recording of the game when its page has src/replay.js */
+
+const replays = createReplays({ D, db, storeUpload });
+const bugLimit = limiter(12, 60 * 60 * 1000);
+
+on('POST', '/api/projects/:id/bugs', async ({ request, user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
+  const own = project.ownerId === user.id;
+  if (!own && blockedBy(project.ownerId, user.id)) fail(403, 'Автор ограничил комментарии для тебя');
+  if (!own && privacyOf(D.users[project.ownerId]).comments === 'following' && !follows(project.ownerId, user.id)) fail(403, 'Автор принимает комментарии только от тех, на кого подписан');
+  const kind = Object.hasOwn(bugKindNames, body.kind) ? body.kind : '';
+  const words = cleanText(body.text, 1000);
+  const record = cleanRecord(body.record);
+  if (!kind && !words && !record) fail(400, 'Выбери, что сломалось, или опиши словами');
+  if (!bugLimit(user.id)) fail(429, 'Слишком часто, подожди немного');
+  let kept = null;
+  if (record) {
+    let shot = '';
+    if (record.shot && sniffMedia(record.shot)?.[0] === 'image') {
+      const name = `i-${randomUUID().slice(0, 18)}.${sniffMedia(record.shot)[1]}`;
+      await storeUpload(name, record.shot);
+      D.uploads[name] = { userId: user.id, type: 'image', size: record.shot.length, createdAt: Date.now() };
+      shot = `/uploads/${name}`;
+    }
+    kept = await replays.keep(record, { projectId: project.id, userId: user.id, shot });
+    if (!project.demoRecords) project.demoRecords = true;
+  }
+  const about = kept || cleanDevice(body.device);
+  const text = [bugKindNames[kind] || '', words].filter(Boolean).join('. ') || 'Сломалось во время игры';
+  // The author's own find goes straight to the AI: no need to write to oneself under the post.
+  if (own && body.task === true) {
+    const { workspace } = linkedWorkspace(project, user);
+    const lines = [`Баг в «${project.title}», который я заметил сам${about.device ? ` (${about.device})` : ''}:`, `«${text}»`, '', kept ? '' : 'Разберись, в чём причина, и исправь. Проверь, что игра запускается и баг больше не повторяется.'];
+    const task = createTask(user, workspace.id, { prompt: promptWithReplays(lines.join('\n').trim(), [kept].filter(Boolean), request), mode: 'edit' }, { projectId: project.id });
+    if (kept) kept.taskId = task.id;
+    db.save();
+    return { task, workspaceId: workspace.id, project: projectView(project, user.id) };
+  }
+  const comment = { id: randomUUID(), userId: user.id, text, createdAt: Date.now(), likes: [], label: 'bug', ...(kept ? { replay: kept.key } : about.device ? { device: about.device } : {}) };
+  project.comments.push(comment);
+  if (!own) {
+    analytics.bump(project.id, 'comments');
+    notifier.notify(project.ownerId, { type: kept ? 'bug-replay' : 'bug', actorId: user.id, projectId: project.id, snippet: text, url: `/#/project/${project.id}` });
+  }
+  db.save();
+  return { project: projectView(project, user.id), comment: comment.id };
+});
+
+// The recording itself, for whoever has its key: the game's page in the player, and the author's program
+// (src/replay-run.mjs) on another address. No cookies are read here. ?text — the same as plain text.
+on('GET', '/api/replays/:key', async ({ response, params, query }) => {
+  const headers = { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'private, max-age=600' };
+  const found = await replays.read(params.key);
+  if (!found) { response.writeHead(404, { ...headers, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' }); response.end(JSON.stringify({ error: 'Запись не найдена' })); return null; }
+  const plain = query.has('text');
+  const out = Buffer.from(plain ? replayText(found.about, found.tape) : JSON.stringify(found.tape));
+  const encoding = response.encoding || '';
+  const packed = encoding ? compress(out, encoding, 5) : out;
+  response.writeHead(200, { ...headers, 'Content-Type': plain ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8', Vary: 'Accept-Encoding', ...(encoding ? { 'Content-Encoding': encoding } : {}), 'Content-Length': packed.length });
+  response.end(packed);
+  return null;
+});
+
+// The game in the player answered: its page has the recorder. Only the author's own word counts.
+on('POST', '/api/projects/:id/recorder', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  if (body.found === true) setRecorder(project, true);
+  else if (project.demo) await checkRecorder(project);
+  return { project: projectView(project, user.id) };
+});
+
+on('POST', '/api/projects/:id/recorder-task', async ({ request, user, params }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  if (!project.demo) fail(400, 'Сначала добавь в пост веб-версию игры');
+  const { workspace, device } = linkedWorkspace(project, user);
+  const mode = MODES.indexOf(device?.allow || 'edit') >= 2 ? 'full' : 'edit';
+  const task = createTask(user, workspace.id, { prompt: recorderTask(project, siteOrigin(request)), mode }, { projectId: project.id, purpose: 'recorder' });
+  db.save();
+  return { task, workspaceId: workspace.id };
+});
+
+const PROMPT_MAX = 8000;
+function promptWithReplays(prompt, list, request) {
+  const block = replayTask(list.map(item => ({ ...item, handle: D.users[item.userId]?.handle || '' })), siteOrigin(request));
+  return block ? `${prompt.slice(0, PROMPT_MAX - block.length - 2)}\n\n${block}` : prompt;
+}
+const replaysOf = comments => comments.map(comment => replays.get(comment.replay)).filter(Boolean).slice(0, 8);
 
 // "О чём пишут": Claude retells the thread when ANTHROPIC_API_KEY is set, otherwise a plain digest.
 // Kept until the thread grows.
@@ -4167,14 +4291,14 @@ on('POST', '/api/projects/:id/link', async ({ user, params, body }) => {
 });
 
 // A player's comment, or the whole discussion, becomes a task for the AI on the author's computer.
-on('POST', '/api/projects/:id/comments/:cid/task', async ({ user, params, body }) => {
+on('POST', '/api/projects/:id/comments/:cid/task', async ({ request, user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const comment = requireComment(project, params.cid);
   const { workspace } = linkedWorkspace(project, user);
   const name = personRef(comment.userId, comment.name);
   const prompt = cleanText(body.prompt, 8000) || taskFromComment(project, { ...comment, handle: name.handle, name: name.name });
-  const task = createTask(user, workspace.id, { prompt, mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: [comment.id] });
+  const task = createTask(user, workspace.id, { prompt: promptWithReplays(prompt, replaysOf([comment]), request), mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: [comment.id] });
   comment.taskId = task.id;
   if (comment.userId && comment.userId !== user.id && !comment.taskedAt) {
     comment.taskedAt = Date.now();
@@ -4184,7 +4308,7 @@ on('POST', '/api/projects/:id/comments/:cid/task', async ({ user, params, body }
   return { task, workspaceId: workspace.id, project: projectView(project, user.id) };
 });
 
-on('POST', '/api/projects/:id/feedback-task', async ({ user, params, body }) => {
+on('POST', '/api/projects/:id/feedback-task', async ({ request, user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const { workspace } = linkedWorkspace(project, user);
@@ -4193,7 +4317,7 @@ on('POST', '/api/projects/:id/feedback-task', async ({ user, params, body }) => 
   if (!chosen.length) fail(400, 'Выбери отзывы игроков');
   const view = chosen.map(comment => ({ ...comment, ...personRef(comment.userId, comment.name), kind: commentKind(comment) }));
   const prompt = cleanText(body.prompt, 8000) || taskFromFeedback(project, view);
-  const task = createTask(user, workspace.id, { prompt, mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: chosen.map(comment => comment.id) });
+  const task = createTask(user, workspace.id, { prompt: promptWithReplays(prompt, replaysOf(chosen), request), mode: body.mode === 'read' ? 'read' : 'edit' }, { projectId: project.id, feedback: chosen.map(comment => comment.id) });
   for (const comment of chosen) {
     comment.taskId = task.id;
     if (comment.userId && !comment.taskedAt) {
@@ -4231,12 +4355,12 @@ on('POST', '/api/projects/:id/triage', async ({ request, user, params, body }) =
 });
 
 // A web build through the agent: it builds the demo and publishes it where the project is set up.
-on('POST', '/api/projects/:id/demo-task', async ({ user, params }) => {
+on('POST', '/api/projects/:id/demo-task', async ({ request, user, params }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const { workspace, device } = linkedWorkspace(project, user);
   const mode = MODES.indexOf(device?.allow || 'edit') >= 2 ? 'full' : 'edit';
-  const task = createTask(user, workspace.id, { prompt: demoTaskPrompt(project), mode }, { projectId: project.id, purpose: 'demo' });
+  const task = createTask(user, workspace.id, { prompt: demoTaskPrompt(project, siteOrigin(request)), mode }, { projectId: project.id, purpose: 'demo' });
   db.save();
   return { task, workspaceId: workspace.id };
 });
@@ -5590,7 +5714,9 @@ on('GET', '/api/agent/tasks/:id/project', async ({ device, params, query, reques
     likes: (comment.likes || []).length, replyTo: comment.replyTo || '', resolved: comment.resolved || '', tasked: Boolean(comment.taskId),
     ...(comment.voice ? { voice: true } : {}), ...(comment.images?.length ? { images: comment.images.length } : {}),
     ...(comment.ai ? { ai: { summary: comment.ai.summary || '', priority: comment.ai.priority || '', tags: comment.ai.tags || [] } } : {}),
-    ...(comment.test ? { test: { title: comment.test.title || '', note: cut(comment.test.note, 600), platform: comment.test.platform || '', ...testTally(comment.test.results) } } : {})
+    ...(comment.test ? { test: { title: comment.test.title || '', note: cut(comment.test.note, 600), platform: comment.test.platform || '', ...testTally(comment.test.results) } } : {}),
+    // The recording of the game: how to read it and how to run it again (src/replay-run.mjs).
+    ...(replays.get(comment.replay) ? { replay: { key: comment.replay, read: `${siteOrigin(request)}/api/replays/${comment.replay}?text`, run: `${siteOrigin(request)}/replay-run.mjs`, ms: replays.get(comment.replay).ms, device: replays.get(comment.replay).device, errors: replays.get(comment.replay).errors } } : {})
   }));
   return {
     project: {
@@ -6428,7 +6554,9 @@ const server = http.createServer(async (request, response) => {
       const needsBody = ['POST', 'PATCH', 'DELETE'].includes(request.method) && !['/api/projects', '/api/uploads', '/api/files', '/api/agent/reply', '/api/agent/events', '/api/payments/cryptobot', '/api/payments/nowpayments', '/api/payments/creem', '/api/payments/telegram'].includes(pathname) && !(request.method === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(pathname)) && !/^\/api\/agent\/(tasks\/[^/]+\/(shots|images)|preview\/[^/]+)$/.test(pathname);
       // Updates carry up to twenty blocks of text: their JSON is larger than any other form on the site.
       const wideBody = ['/api/agent/updates', '/api/agent/post'].includes(pathname) || /^\/api\/projects\/[^/]+\/updates(\/[^/]+)?$/.test(pathname);
-      const body = formPost ? await readForm(request) : needsBody ? await readJson(request, wideBody ? 256 * 1024 : 64 * 1024) : {};
+      // A bug from the player brings the recording of the whole game with it.
+      const bugBody = /^\/api\/projects\/[^/]+\/bugs$/.test(pathname);
+      const body = formPost ? await readForm(request) : needsBody ? await readJson(request, bugBody ? RECORD_BYTES : wideBody ? 256 * 1024 : 64 * 1024) : {};
       const user = isAgent ? null : currentUser(request);
       const lang = requestLang(request);
       if (user && lang && user.lang !== lang) { user.lang = lang; db.save(); }
@@ -6447,6 +6575,13 @@ const server = http.createServer(async (request, response) => {
   }
   // The deployed commit (GIT_COMMIT on AWS, RENDER_GIT_COMMIT on Render): a deploy check asks this, not the whole bundle.
   if (pathname === '/healthz') return sendJson(response, 200, { ok: true, commit: deployedCommit(), video: (await videos.available()) ? 'ffmpeg' : 'none' });
+  // The recorder goes into the pages of other people's games (src/replay.js): any site may load it, and the CDN
+  // keeps it, so a game opens at the same speed when this server restarts.
+  if (pathname === '/replay.js' || pathname === '/replay-run.mjs') {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return serveFile(request, response, path.join(staticRoot, pathname.slice(1)), 'public, max-age=600, s-maxage=600, stale-while-revalidate=86400, stale-if-error=604800');
+  }
   if (pathname === '/agent.mjs') return serveFile(request, response, agentFile);
   if (pathname === '/box-boot.sh') return serveFile(request, response, path.join(root, 'agent', 'box-boot.sh'));
   if (pathname === '/android.sh') return serveFile(request, response, path.join(root, 'agent', 'android.sh'));
@@ -6464,7 +6599,7 @@ const server = http.createServer(async (request, response) => {
   if (pathname.startsWith('/uploads/')) {
     const name = pathname.slice('/uploads/'.length);
     // Task files and task pictures are private: they have routes of their own that check who asks.
-    if (!/^[\w.-]+$/.test(name) || name.startsWith('f-') || name.startsWith('s-')) return sendJson(response, 404, { error: 'Файл не найден' });
+    if (!/^[\w.-]+$/.test(name) || name.startsWith('f-') || name.startsWith('s-') || name.startsWith('r-')) return sendJson(response, 404, { error: 'Файл не найден' });
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || '');
     const headers = { 'Cache-Control': 'public, max-age=31536000, immutable', 'Accept-Ranges': 'bytes' };
     // Video comes in slices of up to 4 MB: the player asks for the rest itself, and the server never

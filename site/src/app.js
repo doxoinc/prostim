@@ -17,6 +17,8 @@ import { canMorph, morph } from './morph.js';
 import { hudWait, hudDone, hudFail, hudClear, hudAside, hudBusy } from './hud.js';
 import { tapFx, drawIn, rollNumber } from './touch.js';
 import { installBars } from './bars.js';
+import { createBugs } from './bug-player.js';
+import { recorderTag } from './bugs.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
@@ -4850,6 +4852,8 @@ async function finishAuth(created) {
   window.scrollTo?.(0, 0);
   showDone(created ? `Добро пожаловать, ${me?.name || ''}!` : 'С возвращением!');
   offerOnboarding.done = false;
+  // A bug found before signing in goes first: the person came here to send it.
+  if (bugs.resume()) return;
   if (remote?.account?.onboarding) offerOnboarding();
 }
 
@@ -8481,7 +8485,7 @@ function renderEditor() {
 
 /* What is in an open sheet changed: it goes to its new height in one move instead of jumping there. A post and its
    pages, publishing and the game window have a height of their own. */
-const ownHeight = kind => postSteps.has(kind) || kind === 'publish' || kind === 'player';
+const ownHeight = kind => postSteps.has(kind) || kind === 'publish' || kind === 'player' || kind === 'replay';
 let sheetEase = null;
 
 function sheetHeight() {
@@ -10882,6 +10886,9 @@ document.addEventListener('click', async event => {
   else if (action === 'demo-apply') { target.disabled = true; hubCall(id, 'demo', { url: target.dataset.url }, 'Демо в посте обновлено — подписчики узнают'); }
   else if (action === 'demo-dismiss') hubCall(id, 'demo', { dismiss: true });
   else if (action === 'review-demo') openReview(id);
+  else if (action === 'bug-open') bugs.open(id);
+  else if (action === 'recorder-open') openRecorder(id);
+  else if (action === 'bug-replay') bugs.replay(target.dataset.project, id);
   else if (action === 'fb-filter') { feedbackFilter = target.dataset.kind || 'all'; rerenderHub(id); }
   else if (action === 'fb-sort') { feedbackSort = target.dataset.sort === 'new' ? 'new' : 'priority'; rerenderHub(id); }
   else if (action === 'triage-run') runTriage(id, target.dataset.all === '1');
@@ -13222,7 +13229,7 @@ const sameWords = (left, right) => { const norm = value => String(value || '').t
 function hubFeedbackHtml(project) {
   const pid = escapeHtml(project.id);
   const all = playerFeedback(project);
-  if (!all.length) return `${flowHtml([['play', 'Веб-демо'], ['users', 'Играют'], ['star', 'Отзывы']])}<p class="hub-hint center">${project.demo ? 'Отзывов пока нет' : 'Добавь веб-демо — отзывы придут прямо из ленты'}</p>`;
+  if (!all.length) return `${flowHtml([['play', 'Веб-демо'], ['users', 'Играют'], ['star', 'Отзывы']])}<p class="hub-hint center">${project.demo ? 'Отзывов пока нет' : 'Добавь веб-демо — отзывы придут прямо из ленты'}</p>${recorderRowHtml(project)}`;
   const pool = feedbackOpenOnly ? all.filter(comment => !comment.resolved || comment.retest === 'repeated') : all;
   const count = key => pool.filter(comment => comment.kind === key).length;
   const aiMode = all.some(comment => comment.ai);
@@ -13255,12 +13262,12 @@ function hubFeedbackHtml(project) {
     const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? 'Без текста' : '');
     const flag = comment.resolved ? `<span class="comment-flag ${comment.retest === 'verified' ? 'ok' : ''}">${retestLabel(comment)}</span>` : comment.tasked ? `<span class="comment-flag ai">${icon('sparkle')}У ИИ</span>` : comment.accepted ? `<span class="comment-flag ok">${icon('check')}Помог</span>` : '';
     const marks = aiMode ? (comment.ai ? '' : '<span class="ai-tag fresh">Не разобран</span>') : kindLabels[comment.kind] ? `<span class="kind-chip ${comment.label ? '' : 'auto'} ${escapeHtml(comment.kind)}">${kindLabels[comment.kind]}</span>` : '';
-    return `<button class="fb-row ${comment.ai?.noise ? 'noise' : ''}" data-action="comment-menu" data-id="${escapeHtml(comment.id)}" data-project="${pid}"><span class="fb-main"><span class="fb-top"><b>${escapeHtml(comment.name)}</b>${comment.review ? starsHtml(comment.review.stars, 'small') : ''}${marks}${flag}<small>${escapeHtml(timeAgo(comment.createdAt) || '')}</small></span>${comment.ai && !comment.ai.noise ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>${comment.ai.summary && !sameWords(comment.ai.summary, comment.text) ? `<span class="fb-gist">${escapeHtml(comment.ai.summary)}</span>` : ''}` : comment.ai ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>` : ''}<span class="fb-text">${escapeHtml(text)}</span>${comment.review?.tags?.length ? `<span class="fb-marks">${comment.review.tags.map(tag => escapeHtml(reviewTagNames[tag] || tag)).join(' · ')}</span>` : ''}</span>${icon('more')}</button>`;
+    return `<button class="fb-row ${comment.ai?.noise ? 'noise' : ''}" data-action="comment-menu" data-id="${escapeHtml(comment.id)}" data-project="${pid}"><span class="fb-main"><span class="fb-top"><b>${escapeHtml(comment.name)}</b>${comment.review ? starsHtml(comment.review.stars, 'small') : ''}${marks}${comment.replay?.ms ? `<span class="fb-replay" title="С записью игры">${icon('play')}</span>` : ''}${flag}<small>${escapeHtml(timeAgo(comment.createdAt) || '')}</small></span>${comment.ai && !comment.ai.noise ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>${comment.ai.summary && !sameWords(comment.ai.summary, comment.text) ? `<span class="fb-gist">${escapeHtml(comment.ai.summary)}</span>` : ''}` : comment.ai ? `<span class="fb-ai-tags">${aiTagsHtml(comment)}</span>` : ''}<span class="fb-text">${escapeHtml(text)}</span>${comment.review?.tags?.length ? `<span class="fb-marks">${comment.review.tags.map(tag => escapeHtml(reviewTagNames[tag] || tag)).join(' · ')}</span>` : ''}</span>${icon('more')}</button>`;
   }).join('') : '<p class="hub-hint">Здесь пусто — попробуй другой фильтр.</p>';
   const aiBatch = aiMode && !['ai:new', 'ai:noise'].includes(feedbackFilter);
   const batch = (aiBatch || feedbackFilter !== 'all') && project.workspaceId && !['ai:new', 'ai:noise'].includes(feedbackFilter) ? openFeedbackOf(project, feedbackFilter) : [];
   const batchButton = batch.length >= (aiBatch ? 1 : 2) ? `<button class="btn ${aiBatch ? 'btn-primary' : 'btn-ghost'} btn-block fb-batch" data-action="fb-task" data-id="${pid}" data-kind="${escapeHtml(feedbackFilter)}">${icon('sparkle')} ${aiBatch ? `В работу ИИ: ${batch.length} ${plural(batch.length, 'отзыв', 'отзыва', 'отзывов')}${feedbackFilter === 'ai:all' ? '' : ` · ${escapeHtml((aiTagInfo[feedbackFilter.slice(3)]?.many || '').toLowerCase())}`}` : `Отдать ИИ ${batch.length} ${plural(batch.length, 'открытый', 'открытых', 'открытых')} одной задачей`}</button>` : aiBatch && !project.workspaceId && batch.length === 0 && openFeedbackOf({ ...project, workspaceId: 'x' }, feedbackFilter).length ? '<p class="hub-hint">Чтобы отдать отзывы в работу ИИ, свяжи пост с папкой в ИИ-мире.</p>' : '';
-  return `${summary}${triageCardHtml(project)}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div>${helpersBlock}`;
+  return `${summary}${recorderRowHtml(project)}${triageCardHtml(project)}<div class="hub-group"><h4>Все отзывы</h4>${filters}<div class="fb-list">${rows}</div>${batchButton}</div>${helpersBlock}`;
 }
 
 function openFeedbackTask(projectId, kind) {
@@ -13287,6 +13294,31 @@ function openFeedbackTask(projectId, kind) {
       button.disabled = false;
       toast(error.message, 'error');
     }
+  });
+}
+
+// The line that turns recordings on: the AI adds it to the game's page, or the author copies it.
+function recorderRowHtml(project) {
+  if (!project.demo || project.demoBlocked || project.demoRecords) return '';
+  return `<button class="hub-notice as-button recorder-row" data-action="recorder-open" data-id="${escapeHtml(project.id)}">${icon('bug')}<span><b>Баги с записью игры</b><small>Игрок нажмёт «Сломалось» — ты увидишь, как это было</small></span>${icon('chevronRight')}</button>`;
+}
+
+function openRecorder(projectId) {
+  const project = projectById(projectId);
+  if (!project) return;
+  const line = recorderTag(location.origin);
+  const sheet = openLayer(`<div class="crop recorder-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Баги с записью игры</b><span></span></div>${flowHtml([['bug', '«Сломалось»'], ['play', 'Точный повтор'], ['sparkle', 'ИИ чинит'], ['check', 'Игрок проверил']])}<p class="hub-hint center">Одна строка в <code translate="no">&lt;head&gt;</code> веб-версии, раньше других скриптов. Вне dotop она ничего не делает.</p><div class="code-line"><code translate="no">${escapeHtml(line)}</code><button class="icon-btn" data-action="copy" data-copy="${escapeHtml(line)}" aria-label="Скопировать">${icon('copy')}</button></div>${project.workspaceId ? `<button class="btn btn-grad btn-block" data-recorder="task">${icon('sparkle')} Пусть добавит ИИ</button>` : ''}<button class="btn btn-ghost btn-block" data-recorder="check">${icon('refresh')} Проверить</button></div>`, 'recorder');
+  sheet.querySelector('.recorder-sheet').addEventListener('click', async event => {
+    const button = event.target.closest('[data-recorder]');
+    if (!button) return;
+    button.disabled = true;
+    const task = button.dataset.recorder === 'task';
+    const result = await hubCall(projectId, task ? 'recorder-task' : 'recorder', {});
+    button.disabled = false;
+    if (!result) return;
+    if (task) { closeLayer(); showDone('Задача у ИИ — придёт уведомление'); }
+    else if (result.project.demoRecords) { closeLayer(); showDone('Запись включена'); }
+    else toast('На странице игры этой строки пока нет');
   });
 }
 
@@ -16024,7 +16056,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', tip: 'sparkle', 'tester-request': 'users', 'tester-accepted': 'check', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
+const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', bug: 'bug', 'bug-replay': 'bug', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', tip: 'sparkle', 'tester-request': 'users', 'tester-accepted': 'check', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -17693,10 +17725,11 @@ function openPlayer(id) {
     ? `<div class="player-blocked">${icon('gamepad')}<b>${isolated && !project.demoBlocked ? 'Демо откроется в отдельной вкладке' : 'Сайт демо не разрешает встраивать себя'}</b><p>${isolated && !project.demoBlocked ? 'Страница сейчас в быстром режиме для Linux на двух ядрах — чужие сайты внутрь неё не встраиваются.' : 'Открой его в отдельной вкладке — там всё работает.'}</p><a class="btn btn-grad" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${icon('external')} Открыть демо</a></div>`
     : `<iframe src="${escapeHtml(url)}" title="Демо: ${escapeHtml(project.title)}" allow="autoplay; fullscreen; gamepad; pointer-lock; accelerometer; gyroscope" allowfullscreen sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-orientation-lock" referrerpolicy="no-referrer"></iframe>`;
   const extra = [
-    online && !isMine(project.handle) ? `<button class="btn btn-grad btn-sm" data-action="review-demo" data-id="${escapeHtml(id)}">${icon('star')} ${myReview(project) ? 'Изменить отзыв' : 'Оценить'}</button>` : '',
-    steam ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(steam.url)}" target="_blank" rel="noopener noreferrer" data-action="post-link" data-id="${escapeHtml(id)}">${icon('gamepad')} В желаемое Steam</a>` : '',
-    online && !isMine(project.handle) ? `<button class="btn btn-ghost btn-sm" data-action="watch" data-id="${escapeHtml(id)}">${icon('bell')} ${watchingList().includes(id) ? 'Следишь' : 'Следить'}</button>` : '',
-    `<button class="btn btn-ghost btn-sm" data-action="vote" data-id="${escapeHtml(id)}" aria-pressed="${state.votes.includes(id)}">${icon('up')} Поддержать</button>`
+    online ? bugs.button(id) : '',
+    online && !isMine(project.handle) ? `<button class="btn btn-grad btn-sm" data-action="review-demo" data-id="${escapeHtml(id)}">${icon('star')} ${myReview(project) ? 'Мой отзыв' : 'Оценить'}</button>` : '',
+    steam ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(steam.url)}" target="_blank" rel="noopener noreferrer" data-action="post-link" data-id="${escapeHtml(id)}" aria-label="В желаемое Steam">${icon('gamepad')} <span class="more-word">В желаемое Steam</span></a>` : '',
+    online && !isMine(project.handle) ? `<button class="btn btn-ghost btn-sm" data-action="watch" data-id="${escapeHtml(id)}" aria-label="${watchingList().includes(id) ? 'Следишь' : 'Следить'}">${icon('bell')} <span class="more-word">${watchingList().includes(id) ? 'Следишь' : 'Следить'}</span></button>` : '',
+    `<button class="btn btn-ghost btn-sm" data-action="vote" data-id="${escapeHtml(id)}" aria-pressed="${state.votes.includes(id)}" aria-label="Поддержать">${icon('up')} <span class="more-word">Поддержать</span></button>`
   ].join('');
   showDialog(`<div class="player"><div class="player-bar"><span class="player-title"><b id="modal-title">${ownText(project.title)}</b><small>${escapeHtml(host)}</small></span><button class="icon-btn" data-action="player-full" aria-label="Во весь экран">${icon('monitor')}</button><a class="icon-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="Открыть в новой вкладке">${icon('external')}</a></div><div class="player-frame">${frame}</div><div class="player-foot"><span>Понравилось?</span>${extra}</div></div>`, { kind: 'player', id });
   // The keyboard goes to the game at once (Space, arrows), not to the page under the dialog.
@@ -17736,6 +17769,20 @@ document.addEventListener('keyup', forwardPlayerKey, true);
 window.addEventListener?.('message', event => {
   const frame = playerFrame();
   if (frame && event.source === frame.contentWindow && event.data?.type === 'dotop:escape') closeAnimated();
+  bugs.hear(event);
+});
+
+/* «Сломалось»: a bug with the recording of the game (src/bug-player.js) */
+
+const bugs = createBugs({
+  icon, escapeHtml, ownText, openLayer, closeLayer, showDialog, apiCall, replaceProject, projectById, isMine, toast, showDone, haptic, translateText, needLogin, projectComments, uploadUrl,
+  changed(projectId) { rerenderComments(projectId); rerenderHub(projectId); },
+  // The game answered: its page has the recorder. The author's post learns it at once.
+  onRecorder() {
+    const project = dialogContext?.kind === 'player' ? projectById(dialogContext.id) : null;
+    if (!project || !online || !isMine(project.handle) || project.demoRecords) return;
+    apiCall('POST', `/api/projects/${encodeURIComponent(project.id)}/recorder`, { found: true }).then(result => replaceProject(result.project)).catch(() => {});
+  }
 });
 
 /* Demo reviews: stars, quick marks and a few words, right after playing */
@@ -17935,7 +17982,7 @@ function commentHtml(project, comment, reply = false) {
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
     ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? `<small>${retestLabel(comment)}</small>` : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${comment.tip ? `<span class="tip-mark" title="Награда от автора">${icon('sparkle')}+${Number(comment.tip) || 0}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${bugs.cardHtml(project, comment)}${comment.tip ? `<span class="tip-mark" title="Награда от автора">${icon('sparkle')}+${Number(comment.tip) || 0}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.
