@@ -17,13 +17,13 @@ const levelNames = ['Новичок', 'Исследователь', 'Созда�
 // From level 5 the ring glows, from level 14 it also shimmers, the last tier is a spinning rainbow.
 export const levelTiers = [
   { from: 1, color: '#eef1e8', name: 'Белое' },
-  { from: 2, color: '#e0f5f1', name: 'Пенное' },
-  { from: 3, color: '#c3ebe3', name: 'Мятное' },
-  { from: 5, color: '#a3dfda', name: 'Ледяное' },
-  { from: 7, color: '#85ced1', name: 'Аквамариновое' },
-  { from: 10, color: '#66bfcf', name: 'Бирюзовое' },
-  { from: 14, color: '#4aaac6', name: 'Лазурное' },
-  { from: 19, color: '#3a90b8', name: 'Морское' },
+  { from: 2, color: '#dcf8f3', name: 'Пенное' },
+  { from: 3, color: '#b2f2e4', name: 'Мятное' },
+  { from: 5, color: '#78e6da', name: 'Ледяное' },
+  { from: 7, color: '#2bd0cf', name: 'Аквамариновое' },
+  { from: 10, color: '#22bfdf', name: 'Бирюзовое' },
+  { from: 14, color: '#1fa2dc', name: 'Лазурное' },
+  { from: 19, color: '#2f84d2', name: 'Морское' },
   { from: 25, color: '#f7c65a', name: 'Золотое' },
   { from: 35, color: '#ffffff', name: 'Радужное' }
 ];

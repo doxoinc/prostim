@@ -1939,7 +1939,7 @@ const houseCards = {
 //         the Steam logo; ribbons in Steam blues.
 // ИИ-мир — violet: a dot grid with our sparkles drifting, ribbons from violet to pink and cyan, the sparkle mark.
 // Plus — pearl in everything: a nacre sheen, pastel pearl ribbons, the crown on a pearl tile, pearl title and button.
-const PEARL_STOPS = [[0, '#f2fffd'], [0.22, '#c5ecea'], [0.45, '#e2f1ff'], [0.68, '#b9e8dd'], [0.86, '#e4fbf4'], [1, '#f2fffd']];
+const PEARL_STOPS = [[0, '#f2fffd'], [0.22, '#b6f1ee'], [0.45, '#e2f1ff'], [0.68, '#a6efdc'], [0.86, '#e4fbf4'], [1, '#f2fffd']];
 const promoRibbons = {
   steam: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 34, stops: [[0, '#1a9fff', 0.55], [0.5, '#66c0f4', 0.85], [1, '#1a9fff', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
@@ -1955,8 +1955,8 @@ const promoRibbons = {
     { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#e9a93f', 0.2], [0.35, '#f7b955', 0.95], [0.75, '#fbdc9a', 0.95], [1, '#e9a93f', 0.4]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' }
   ],
   boost: [
-    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#5fb6d6', 0.55], [0.5, '#a8ecd8', 0.9], [1, '#85ced1', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
-    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#5fb6d6', 0.2], [0.4, '#85ced1', 0.95], [0.75, '#a8ecd8', 0.9], [1, '#5fb6d6', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#1fb0d8', 0.55], [0.5, '#8ff0d8', 0.9], [1, '#2bd0cf', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#1fb0d8', 0.2], [0.4, '#2bd0cf', 0.95], [0.75, '#8ff0d8', 0.9], [1, '#1fb0d8', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
   ],
   pc: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#3b82f6', 0.55], [0.5, '#67e8f9', 0.9], [1, '#3b82f6', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },

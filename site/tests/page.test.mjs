@@ -45,7 +45,7 @@ test('the site wears one accent, Aqua Splash, with text on it that can be read; 
   const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
   const root = css.match(/^:root \{ --hot: (#\w{6}); --hot-ink: (#\w{6});[^\n]*--grad: linear-gradient\(120deg, (#\w{6}), (#\w{6}) 48%, (#\w{6})\)/m);
   assert.ok(root, 'the accent is set in one place');
-  assert.equal(root[1], '#85ced1');
+  assert.equal(root[1], '#2bd0cf');
   const light = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
   const contrast = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
   for (const shade of [root[1], root[3], root[4], root[5]]) assert.ok(contrast(shade, root[2]) >= 7, `${shade} under its ink`);
