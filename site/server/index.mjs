@@ -6359,7 +6359,8 @@ async function shellPage(source, origin) {
 
 // robots.txt, the map of the site, the posts and the pages about dotop.
 async function serveOpenPage(request, response, page) {
-  if (page.location) { response.writeHead(page.status, { Location: page.location }); return response.end(); }
+  // Without a word on it CloudFront keeps a redirect for a day, and an address that has a page of its own by then still leads away.
+  if (page.location) { response.writeHead(page.status, { Location: page.location, 'Cache-Control': 'no-cache' }); return response.end(); }
   if (page.script) response.setHeader('Content-Security-Policy', String(response.getHeader('Content-Security-Policy')).replace("script-src 'self'", `script-src 'self' ${page.script}`));
   const raw = Buffer.from(page.text);
   const encoding = encodingFor(request);

@@ -146,6 +146,7 @@ test('the server: text at /, the open pages, a policy that lets the one script r
     assert.equal((await get('/project/none')).status, 404);
     assert.deepEqual([(await get('/en')).status, (await get('/en/')).headers.get('location'), (await get('/og-en.png')).status], [200, '/en', 200]);
     assert.equal((await get('/en/project/forest-light')).status, 200);
+    assert.equal((await get('/en/')).headers.get('cache-control'), 'no-cache');
     assert.match((await get('/robots.txt')).headers.get('content-type'), /^text\/plain/);
     assert.match((await get('/sitemap.xml')).headers.get('content-type'), /^application\/xml/);
     assert.equal((await get('/api/ping')).headers.get('x-robots-tag'), 'noindex');
