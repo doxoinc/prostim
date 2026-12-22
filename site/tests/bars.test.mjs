@@ -6,9 +6,9 @@ import { trackBars } from '../src/bars.js';
 const read = name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8');
 const SCREEN = 800;
 // Goes from one place to another the way a finger does: in small steps.
-const go = (track, from, to, end = 9000) => {
+const go = (track, from, to, end = 9000, finger = 0) => {
   const steps = Math.max(1, Math.ceil(Math.abs(to - from) / 20));
-  for (let step = 1; step <= steps; step += 1) track.move(from + (to - from) * step / steps, end, SCREEN);
+  for (let step = 1; step <= steps; step += 1) track.move(from + (to - from) * step / steps, end, SCREEN, finger);
   return track.folded;
 };
 
@@ -28,13 +28,30 @@ test('the feed: a small pull up opens the bars, and falling back on the same pos
   const feed = trackBars({ snaps: true });
   feed.move(0, 9000, SCREEN);
   assert.equal(go(feed, 0, 800), true, 'the next post');
-  feed.rest();
   assert.equal(go(feed, 800, 780), false, 'the finger pulls a little');
   assert.equal(go(feed, 780, 800), false, 'the post falls back');
-  feed.rest();
   assert.equal(go(feed, 800, 1600), true, 'the next post again');
-  feed.rest();
+  assert.equal(go(feed, 1600, 1660), true);
+  assert.equal(go(feed, 1660, 1600), true, 'a small pull down that falls back leaves them small');
   assert.equal(go(feed, 1600, 800), false, 'one post back');
+});
+
+test('the feed, leafed without a pause: a few posts back up, then the bars fold with the very next post down', () => {
+  const feed = trackBars({ snaps: true });
+  feed.move(0, 20000, SCREEN);
+  assert.equal(go(feed, 0, 8000, 20000), true, 'ten posts down');
+  assert.equal(go(feed, 8000, 5600, 20000), false, 'three back up');
+  assert.equal(go(feed, 5600, 5620, 20000), true, 'not only once the tenth is reached again');
+  assert.equal(go(feed, 5620, 6400, 20000), true);
+  assert.equal(go(feed, 6400, 6385, 20000), false);
+  assert.equal(go(feed, 6385, 5600, 20000), false);
+  assert.equal(go(feed, 5600, 5580, 20000), false, 'pulled up a little there');
+  assert.equal(go(feed, 5580, 5600, 20000), false, 'and fell back');
+  assert.equal(go(feed, 5600, 5630, 20000), true);
+  assert.equal(go(feed, 5630, 5800, 20000), true);
+  assert.equal(go(feed, 5800, 5700, 20000), true, 'the post falls back by itself');
+  assert.equal(go(feed, 5700, 5680, 20000, 1), true, 'a finger already goes for the next one');
+  assert.equal(go(feed, 5680, 5660, 20000, -1), false, 'a finger that pulls the same way means it');
 });
 
 test('the rubber band at the end of a page and a card that went away above do not open the bars', () => {
@@ -42,8 +59,11 @@ test('the rubber band at the end of a page and a card that went away above do no
   page.move(1000, 2000, SCREEN);
   assert.equal(go(page, 1000, 2060, 2000), true);
   assert.equal(go(page, 2060, 2000, 2000), true, 'the page springs back by itself');
-  assert.equal(page.move(1200, 2000, SCREEN), true, 'the list was put a whole screen higher in one step');
-  assert.equal(page.move(1190, 2000, SCREEN), false, 'a real move still counts from there');
+  assert.equal(page.move(1200, 1200, SCREEN), true, 'the card above is gone: the list is a whole screen shorter');
+  assert.equal(page.move(1190, 1200, SCREEN), false, 'a real move still counts from there');
+  const feed = trackBars({ snaps: true });
+  feed.move(1600, 9000, SCREEN);
+  assert.equal(feed.move(2300, 9000, SCREEN), true, 'a quick flick that comes as one big step is a move like any other');
 });
 
 /* What made people tap twice on an iPhone. */
