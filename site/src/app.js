@@ -13,6 +13,9 @@ import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVide
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { steamEstimate, applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
 import { uiLang, uiLocale, setUiLang, guessLang, loadEnglish, watchTranslation, translateTree, translateText, pluralFor } from './i18n.js';
+import { canMorph, morph } from './morph.js';
+import { hudWait, hudDone, hudFail, hudClear, hudAside, hudBusy } from './hud.js';
+import { installTapTicks, tapFx, drawIn, rollNumber } from './touch.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
@@ -38,19 +41,20 @@ try {
 }
 let state = loadState(storage);
 
-/* The language: chosen in Settings, or by the browser the first time. With English the page is hidden for a moment
-   while the dictionary loads (from the cache after the first visit), then shown translated — no Russian flash. */
+/* The language: chosen in Settings, or by the browser the first time. With English the first page waits for the
+   dictionary (from the cache after the first visit) with its grey outline on screen, then comes translated: no
+   Russian flash, and no empty screen either. */
 const LANG_KEY = 'dotop-lang';
 let savedLang = null;
 try { savedLang = storage.getItem(LANG_KEY); } catch {}
 setUiLang(savedLang || guessLang(globalThis.navigator?.languages || (globalThis.navigator?.language ? [globalThis.navigator.language] : [])));
 if (document.documentElement) document.documentElement.lang = uiLang();
+let wordsReady = null; // the dictionary on its way; the page is drawn when it is here, or after three seconds without it
 if (uiLang() === 'en' && document.documentElement?.style) {
-  const page = document.documentElement;
-  page.style.visibility = 'hidden';
-  const show = () => { page.style.visibility = ''; };
-  const fallback = setTimeout(show, 3000);
-  loadEnglish().then(() => { watchTranslation(page); clearTimeout(fallback); show(); }).catch(show);
+  wordsReady = Promise.race([
+    loadEnglish().then(() => watchTranslation(document.documentElement)).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 3000))
+  ]).then(() => { wordsReady = null; });
 }
 function askConfirm(message) {
   return confirm(translateText(message));
@@ -176,6 +180,11 @@ const serverNow = () => Date.now() + clockOffset;
 // A read that gets no answer at all (a weak signal, a network switching) is asked again twice, a little later
 // each time; a change (POST and the rest) is not, so nothing is done twice.
 const GET_RETRIES = [600, 1800];
+// A new version of dotop goes out: for a few seconds the network in front of the server answers for it, with a page
+// of its own (the server's own errors are JSON). A read is asked again for longer than that takes, and the screen
+// stays as it is meanwhile.
+const RESTART_RETRIES = [500, 1000, 1500, 2500, 4000];
+const restarting = response => [502, 503, 504].includes(response.status) && !/json/i.test(response.headers?.get?.('content-type') || '');
 
 // The first answer is asked for by src/start.js while this code is still loading: taken once, and only when it is
 // the very same question, in the same language, and fresh.
@@ -187,6 +196,11 @@ function takeEarly(method, path) {
 }
 
 async function apiCall(method, path, body) {
+  const settle = ringFor(method, path);
+  try { return await askServer(method, path, body); } finally { settle(); }
+}
+
+async function askServer(method, path, body) {
   let early = takeEarly(method, path);
   let response;
   for (let attempt = 0; ; attempt += 1) {
@@ -199,6 +213,10 @@ async function apiCall(method, path, body) {
         headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
         body: method === 'GET' ? undefined : JSON.stringify(body ?? {})
       });
+      if (method === 'GET' && restarting(response) && attempt < RESTART_RETRIES.length) {
+        await new Promise(resolve => setTimeout(resolve, RESTART_RETRIES[attempt]));
+        continue;
+      }
       break;
     } catch {
       if (method === 'GET' && attempt < GET_RETRIES.length && globalThis.navigator?.onLine !== false) {
@@ -219,7 +237,7 @@ async function apiCall(method, path, body) {
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok) {
-    const error = new Error(data.error || `Ошибка ${response.status}`);
+    const error = new Error(data.error || (restarting(response) ? 'Сервер обновляется — попробуй через пару секунд' : `Ошибка ${response.status}`));
     error.status = response.status;
     if (response.status === 401 && me) { me = null; render(); }
     throw error;
@@ -372,8 +390,8 @@ function patchProject(id, before = null) {
   const project = projectById(id);
   if (!project) return;
   if (before && cardFields.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(project[key] ?? null))) redrawCards(id);
-  document.querySelectorAll?.(`[data-rail="${id}"]`).forEach(element => { element.innerHTML = railInner(project); });
-  document.querySelectorAll?.(`[data-post-actions="${id}"]`).forEach(bar => { bar.outerHTML = postActionsHtml(project); });
+  document.querySelectorAll?.(`[data-rail="${id}"]`).forEach(element => paint(element, railInner(project)));
+  document.querySelectorAll?.(`[data-post-actions="${id}"]`).forEach(bar => redrawBar(bar, project));
   patchNotes(id);
   patchComments(id);
 }
@@ -469,7 +487,7 @@ function applyUser(user) {
   const onProfile = profileOnScreen(user.handle);
   document.querySelectorAll?.('[data-rail]').forEach(element => {
     const project = projectById(element.dataset.rail);
-    if (project?.handle === user.handle) element.innerHTML = railInner(project);
+    if (project?.handle === user.handle) paint(element, railInner(project));
   });
   if (isMine(user.handle)) renderChrome(section || 'feed', route());
   if (onProfile) redrawPage();
@@ -586,17 +604,66 @@ function persist() {
   }
 }
 
-function toast(text) {
+/* The line at the top: a hint, news, an error, a result with something to read in it. It stays as long as it takes
+   to read, not longer, and lets every tap through to what is under it. kind: 'ok', 'error' or nothing. What was done with a
+   tap and needs no reading is shown in the middle instead, showDone(). */
+let toastGone;
+function toast(text, kind = '') {
   if (!text) return;
   clearTimeout(toastTimer);
-  // A modal dialog sits above everything else: the toast goes inside the topmost open one, or it would
-  // be hidden behind it (a payment error under the Plus window said nothing).
-  const openDialogs = () => { try { return [commentMenuHost, layer, modal]; } catch { return [modal]; } };
-  const host = openDialogs().find(dialog => dialog?.open) || document.body;
-  if (toastElement.parentNode !== host) host.appendChild?.(toastElement);
+  clearTimeout(toastGone);
+  if (kind === 'error') { hudClear(); haptic('error'); }
   toastElement.textContent = text;
+  if (toastElement.dataset) toastElement.dataset.kind = kind;
+  // Over every window: a popover shown last stands on top of an open dialog (a payment error under the Plus
+  // window said nothing). A browser without them gets it inside the topmost window.
+  try {
+    if (typeof toastElement.showPopover === 'function') {
+      toastElement.popover = 'manual';
+      if (toastElement.matches(':popover-open')) toastElement.hidePopover();
+      toastElement.showPopover();
+    } else {
+      const host = [commentMenuHost, layer, modal].find(dialog => dialog?.open) || document.body;
+      if (toastElement.parentNode !== host) host.appendChild?.(toastElement);
+    }
+  } catch {}
+  toastElement.classList.add('open');
+  void toastElement.offsetWidth; // it starts from above, not from where it stands
   toastElement.classList.add('visible');
-  toastTimer = setTimeout(() => toastElement.classList.remove('visible'), 3200);
+  toastTimer = setTimeout(hideToast, Math.min(4200, Math.max(1500, 700 + String(text).length * 42)));
+}
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastElement.classList.remove('visible');
+  toastGone = setTimeout(() => {
+    toastElement.classList.remove('open');
+    try { toastElement.hidePopover?.(); } catch {}
+  }, 260);
+}
+
+/* Something was done: published, saved, created, bought, deleted. The ring in the middle of the screen closes into a
+   tick (src/hud.js) with a word under it. Longer words, and a browser without it, get the line at the top. */
+function showDone(text, mark = 'check') {
+  if (!text) { hudClear(); return; }
+  if (Date.now() - lastHaptic > 250) haptic(mark === 'bin' ? 'warn' : 'success');
+  if (translateText(text).length > 76 || !hudDone(text, mark)) { hudClear(); toast(text, 'ok'); }
+}
+
+// The ring comes by itself when an answer to what was just tapped takes longer than a glance. What goes on quietly
+// (likes, messages, marks of what was read, files with a bar of their own) does not call it.
+const QUIET_WRITES = /\/(messages|comments|vote|save|follow|watch|repost|read|views?|events|visit|typing|taste|feed-prefs|ai-prefs|onboarding|push|demo-check|link-preview|uploads|tasks|git|preview|terminal|steps?|answer|like)(\/|\?|$)/;
+const RING_AFTER = 260;
+let gestureAt = 0;
+for (const name of ['click', 'submit']) document.addEventListener?.(name, event => { if (event.isTrusted) gestureAt = Date.now(); }, { capture: true });
+function ringFor(method, path) {
+  if (method === 'GET' || Date.now() - gestureAt > 1200 || QUIET_WRITES.test(path)) return () => {};
+  let shown = false;
+  const timer = setTimeout(() => { if (!hudBusy()) shown = hudWait(); }, RING_AFTER);
+  return () => {
+    clearTimeout(timer);
+    // Whoever asked says what came of it now; if nobody does, the ring goes.
+    if (shown) setTimeout(() => { if (hudBusy()) hudClear(); }, 350);
+  };
 }
 
 function route() {
@@ -771,12 +838,22 @@ function renderKeepingInput() {
   const values = [];
   for (const element of main.querySelectorAll?.('input[name], textarea[name]') || []) if (element.type !== 'file' && element.type !== 'radio' && element.type !== 'checkbox') values.push([element.name, element.value]);
   const focused = document.activeElement?.name;
-  render();
+  keepTyped = true;
+  try { render(); } finally { keepTyped = false; }
   for (const [name, value] of values) {
     const element = main.querySelector?.(`[name="${name}"]`);
     if (element && 'value' in element && !element.value && value) element.value = value;
   }
-  if (focused) main.querySelector?.(`[name="${focused}"]`)?.focus?.();
+  if (focused && document.activeElement?.name !== focused) main.querySelector?.(`[name="${focused}"]`)?.focus?.();
+}
+
+/* A part of the screen drawn again from fresh data. The same page changes only where the new HTML differs
+   (src/morph.js): pictures stay decoded, nothing blinks or jumps while a message, a balance or a dropped
+   connection brings the data again. Another page comes whole. */
+let keepTyped = false; // renderKeepingInput: what is being typed stays
+function paint(element, html, same = true) {
+  if (same && canMorph(element)) morph(element, html, { typing: keepTyped, prepare: translateTree });
+  else element.innerHTML = html;
 }
 
 /* Messages */
@@ -881,19 +958,21 @@ function render(force = true) {
     screenStale = false;
     const changedPage = key !== renderedView;
     const waited = Boolean(main.querySelector?.('.skel'));
-    if (view === 'steam') main.innerHTML = renderSteam(current.page);
-    else if (view === 'ai') main.innerHTML = renderAi(current);
-    else if (view === 'search') main.innerHTML = renderSearch();
-    else if (view === 'inbox') main.innerHTML = renderInbox(current.page);
-    else if (view === 'activity') main.innerHTML = renderActivity();
-    else if (view === 'settings') main.innerHTML = renderSettings();
-    else if (view === 'sparks') main.innerHTML = renderSparksPage();
-    else if (view === 'earn') main.innerHTML = renderEarn(current.page);
-    else if (view === 'help') main.innerHTML = renderHelp(current.page);
-    else if (view === 'admin') main.innerHTML = renderAdmin(current.page);
-    else if (view === 'me') main.innerHTML = online && !me ? renderAuthPage() : renderProfile(myHandle(), current.page);
-    else if (view === 'u') main.innerHTML = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
-    else main.innerHTML = renderFeed();
+    let html;
+    if (view === 'steam') html = renderSteam(current.page);
+    else if (view === 'ai') html = renderAi(current);
+    else if (view === 'search') html = renderSearch();
+    else if (view === 'inbox') html = renderInbox(current.page);
+    else if (view === 'activity') html = renderActivity();
+    else if (view === 'settings') html = renderSettings();
+    else if (view === 'sparks') html = renderSparksPage();
+    else if (view === 'earn') html = renderEarn(current.page);
+    else if (view === 'help') html = renderHelp(current.page);
+    else if (view === 'admin') html = renderAdmin(current.page);
+    else if (view === 'me') html = online && !me ? renderAuthPage() : renderProfile(myHandle(), current.page);
+    else if (view === 'u') html = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
+    else html = renderFeed();
+    paint(main, html, !changedPage && view !== 'feed');
     renderedView = key;
     afterRender(view, changedPage, current, waited && !main.querySelector?.('.skel'));
     // A look at someone's profile counts in their statistics.
@@ -960,18 +1039,20 @@ function renderChrome(view, current) {
   if (view === 'ai') {
     // ИИ-мир: its name, then the rarer things at the top right — spending and the bell. The way back to the feed
     // is «Главная» in the bottom bar.
-    topbar.innerHTML = `<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`;
+    paint(topbar, `<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`);
   } else if (isService) {
-    topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed' && feedMode === 'help'
+    paint(topbar, `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed' && feedMode === 'help'
       ? `<a href="#/feed" data-action="feed-main">${label}</a>${helpTabHtml(true)}` : id === 'feed' && view === 'feed'
       ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}${SERVICES_BAR}</a>${helpTabHtml()}`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}${id === view ? SERVICES_BAR : ''}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}</nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}${id === view ? SERVICES_BAR : ''}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}</nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`);
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
     const title = thread ? thread.name : view === 'u' ? `@${current.page}` : view === 'me' && online && !me ? 'Вход' : sectionTitles[view];
     // Search left the bottom bar for the magnifier at the top: it has a way back like the other pages opened from there.
     const back = thread || view === 'u' || view === 'settings' || view === 'sparks' || view === 'earn' || view === 'admin' || view === 'activity' || view === 'search';
+    // Help goes back to the page it was opened from (a «?» anywhere).
+    const backLink = view === 'help' ? `<a class="top-back" href="${escapeHtml(helpReturn || (current.page ? '#/help' : '#/feed'))}" aria-label="Назад">${icon('chevronLeft')}</a>` : '';
     const gear = `<a class="top-bell" href="#/settings" aria-label="Настройки">${icon('gear')}</a>`;
     const end = view === 'activity' ? (online && me ? `<button class="top-bell" data-action="notify-settings" aria-label="Настройки уведомлений">${icon('gear')}</button>` : '')
       : view === 'me' && (!online || me) ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : view === 'settings' ? '' : bellHtml();
@@ -980,13 +1061,13 @@ function renderChrome(view, current) {
     const ownBar = view === 'me' && online && me;
     const start = ownBar ? `<span class="top-start">${sparkPillHtml()}</span>` : '';
     const ownEnd = ownBar ? `<span class="top-actions">${searchButtonHtml()}${bellHtml()}${gear}</span>` : '';
-    topbar.innerHTML = `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : ''}${start}${ownBar ? '' : `<span class="top-title">${escapeHtml(title)}</span>`}${ownEnd || end}`;
+    paint(topbar, `${back ? `<button class="top-back" data-action="back" aria-label="Назад">${icon('chevronLeft')}</button>` : backLink}${start}${ownBar ? '' : `<span class="top-title">${escapeHtml(title)}</span>`}${ownEnd || end}`);
   }
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
-  dock.innerHTML = `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
+  paint(dock, `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
     ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}</button>`
-    : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`;
+    : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`);
   slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
 }
 
@@ -1164,8 +1245,8 @@ function forgetBars(scope) {
   for (const key of [...tabsSeen.keys()]) if (key.startsWith(`${scope}:`)) tabsSeen.delete(key);
 }
 
-/* The slide of the underline under Лента, Помочь and Steam. The top bar is drawn anew on every render, so the
-   underline is a new element each time. It rests under its word by CSS from its first frame and slides only when
+/* The slide of the underline under Лента, Помочь and Steam. It stands inside the link of the section, so another
+   section has an underline of its own. It rests under its word by CSS from its first frame and slides only when
    the section changed: a render while it slides (a list that came, a tab inside the section) goes on from where the
    slide was. The words are put into the reader's language before they are measured: «Помочь» is wider than Help. */
 let servicesBarMove = null; // { from, to, at }: the slide under way
@@ -1247,6 +1328,8 @@ function afterRender(view, changedPage, current, waited = false) {
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
   if (barsView !== view) { forgetBars('main'); barsView = view; }
   slideBars(main);
+  if (changedPage || waited) drawIn(main);
+  showSparks();
   feedObserver?.disconnect();
   feedObserver = null;
   adObserver?.disconnect();
@@ -1899,7 +1982,7 @@ async function loadGuestPage(order) {
     }
   } catch (error) {
     order.loading = false;
-    if (start === remote && order === feedOrder) toast(error.message);
+    if (start === remote && order === feedOrder) toast(error.message, 'error');
   }
 }
 
@@ -3394,12 +3477,12 @@ function tagline(project) {
 }
 
 
-function railButton(action, id, iconName, count, on, label, pop) {
+function railButton(action, id, iconName, count, on, label) {
   const pressed = action === 'vote' || action === 'save' ? `aria-pressed="${on}"` : '';
-  return `<button class="rail-btn ${on ? 'on' : ''} ${pop ? 'pop' : ''}" data-action="${action}" data-id="${id}" ${pressed} aria-label="${label}"><span class="rail-icon">${icon(iconName)}</span>${count === '' ? '' : `<b>${count}</b>`}</button>`;
+  return `<button class="rail-btn ${on ? 'on' : ''}" data-action="${action}" data-id="${id}" ${pressed} aria-label="${label}"><span class="rail-icon">${icon(iconName)}</span>${count === '' ? '' : `<b>${count}</b>`}</button>`;
 }
 
-function railInner(project, pop = '') {
+function railInner(project) {
   const id = escapeHtml(project.id);
   const handle = escapeHtml(project.handle);
   const voted = state.votes.includes(project.id);
@@ -3408,18 +3491,18 @@ function railInner(project, pop = '') {
   // The «+» is for following only, as in TikTok and Instagram: once followed it goes, so a tap on the avatar's corner
   // never unfollows by chance. Unfollowing is the profile's «Подписаны».
   const follow = isMine(project.handle) || followed ? '' : `<button class="rail-follow ${followed ? 'on' : ''}" data-action="follow" data-handle="${handle}" aria-pressed="${followed}" aria-label="${followed ? 'Отписаться' : 'Подписаться'}">${icon(followed ? 'check' : 'plus')}</button>`;
-  return `<div class="rail-author"><button class="rail-avatar" data-action="profile" data-handle="${handle}" aria-label="Автор: ${escapeHtml(project.author)}">${ringAvatar(project, '', userByHandle(project.handle), true)}</button>${follow}</div>${railButton('vote', id, 'up', voteCount(project), voted, voted ? 'Убрать «Нравится»' : 'Нравится', pop === 'vote')}${railButton('comments', id, 'comment', commentCount(project), false, 'Комментарии')}${railButton('save', id, 'bookmark', '', saved, saved ? 'Убрать из сохранённого' : 'Сохранить', pop === 'save')}${railButton('share', id, 'share', '', false, 'Поделиться')}${railButton('post-menu', id, 'more', '', false, 'Ещё')}`;
+  return `<div class="rail-author"><button class="rail-avatar" data-action="profile" data-handle="${handle}" aria-label="Автор: ${escapeHtml(project.author)}">${ringAvatar(project, '', userByHandle(project.handle), true)}</button>${follow}</div>${railButton('vote', id, 'up', voteCount(project), voted, voted ? 'Убрать «Нравится»' : 'Нравится')}${railButton('comments', id, 'comment', commentCount(project), false, 'Комментарии')}${railButton('save', id, 'bookmark', '', saved, saved ? 'Убрать из сохранённого' : 'Сохранить')}${railButton('share', id, 'share', '', false, 'Поделиться')}${railButton('post-menu', id, 'more', '', false, 'Ещё')}`;
 }
 
-function syncRails(pop = {}) {
+function syncRails() {
   document.querySelectorAll('[data-rail]').forEach(element => {
     const project = projectById(element.dataset?.rail);
-    if (project) element.innerHTML = railInner(project, pop.id === project.id ? pop.action : '');
+    if (project) paint(element, railInner(project));
   });
 }
 
-function refresh(pop = {}) {
-  if (document.body.dataset.view === 'feed') syncRails(pop);
+function refresh() {
+  if (document.body.dataset.view === 'feed') syncRails();
   else render();
   syncPostActions();
   document.querySelectorAll?.('#feed-grid .grid-save:not([hidden])').forEach(paintGridSave);
@@ -3478,6 +3561,15 @@ function burst(media, event) {
   setTimeout(() => mark.remove(), 800);
 }
 
+// What the finger did shows on the button itself, wherever it stands: beside the post, in the open post, in the menu
+// of a held tile (that one is drawn again a moment later: syncPeekMenu).
+function playFlag(action, id, on, before = '') {
+  const kind = action === 'vote' ? (on ? 'up' : 'down') : on ? 'drop' : 'out';
+  const buttons = [...(document.querySelectorAll?.(`[data-action="${action}"][data-id="${cssId(id)}"]`) || [])].filter(button => button.offsetWidth);
+  for (const button of buttons) if (!button.closest('.peek-menu')) tapFx(button, kind, before);
+  if (buttons.some(button => button.closest('.peek-menu'))) setTimeout(() => document.querySelectorAll(`.peek-menu [data-action="${action}"]`).forEach(button => tapFx(button, kind)), 0);
+}
+
 async function toggleProjectFlag(action, id, { onlyOn = false } = {}) {
   if (needLogin('Чтобы поддерживать и сохранять проекты, войди в аккаунт')) return;
   const key = action === 'vote' ? 'votes' : 'saved';
@@ -3485,10 +3577,12 @@ async function toggleProjectFlag(action, id, { onlyOn = false } = {}) {
   state[key] = toggleMembership(state[key], id);
   persist();
   const on = state[key].includes(id);
-  if (on) haptic('tap');
+  haptic('tap');
+  const before = document.querySelector?.(`[data-rail="${cssId(id)}"] [data-action="${action}"] > b`)?.textContent || '';
   trackSignal(projectById(id), on ? action : action === 'vote' ? 'unvote' : 'unsave');
-  refresh({ action, id });
-  if (action === 'save' && state.saved.includes(id)) toast('Сохранено в профиле');
+  refresh();
+  playFlag(action, id, on, before);
+  if (action === 'save' && state.saved.includes(id)) toast('Сохранено в профиле', 'ok');
   if (!online) return;
   try {
     const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/${action === 'vote' ? 'vote' : 'save'}`);
@@ -3497,8 +3591,20 @@ async function toggleProjectFlag(action, id, { onlyOn = false } = {}) {
   } catch (error) {
     state[key] = toggleMembership(state[key], id);
     refresh();
-    toast(error.message);
+    toast(error.message, 'error');
   }
+}
+
+// The «+» on the author's picture turns into a tick for a moment before it goes.
+function playFollow(handle) {
+  if (typeof document.createElement !== 'function') return;
+  document.querySelectorAll?.('[data-rail]').forEach(rail => {
+    if (projectById(rail.dataset.rail)?.handle !== handle || !rail.offsetWidth) return;
+    const tick = htmlElement(`<span class="rail-followed" aria-hidden="true">${icon('check')}</span>`);
+    if (!tick) return;
+    rail.querySelector('.rail-author')?.appendChild(tick);
+    setTimeout(() => tick.remove(), 1000);
+  });
 }
 
 async function toggleFollow(handle, target) {
@@ -3508,6 +3614,7 @@ async function toggleFollow(handle, target) {
   trackSignal(projects().find(project => project.handle === handle) || { handle }, state.follows.includes(handle) ? 'follow' : 'unfollow');
   if (target?.closest?.('dialog') && target.classList?.contains('follow-pill')) target.outerHTML = followPill(handle, 'small');
   refresh();
+  if (state.follows.includes(handle)) playFollow(handle);
   if (!online) return;
   try {
     const onScreen = route().section === 'project' ? route().page : activeView?.id || '';
@@ -3518,7 +3625,7 @@ async function toggleFollow(handle, target) {
   } catch (error) {
     state.follows = toggleMembership(state.follows, handle);
     refresh();
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -3596,7 +3703,7 @@ function playtestsRowHtml() {
 function creatorsHtml() {
   const authors = authorsList();
   if (!authors.length) return `<p class="muted-line">Авторов не нашли</p>`;
-  return authors.map(project => `<div class="creator"><button class="creator-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, 'lg', userByHandle(project.handle), true)}<b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small class="creator-sub">@${escapeHtml(project.handle)}</small></button>${followPill(project.handle, 'small', true)}</div>`).join('');
+  return authors.map(project => `<div class="creator"><button class="creator-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, 'lg', userByHandle(project.handle), true)}<b><span>${escapeHtml(project.author)}</span>${plusBadge(userByHandle(project.handle))}</b><small class="creator-sub">@${escapeHtml(project.handle)}</small></button>${followPill(project.handle, 'small', true)}</div>`).join('');
 }
 
 /* Inbox */
@@ -3799,7 +3906,7 @@ async function saveChatEdit(threadId, text) {
   try {
     remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/edit`, { id: editing.id, text })).threads;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
     // The hour has passed or the message is gone: there is nothing left to change.
     if (error.status === 403 || error.status === 404) stopChatEdit(false);
     return true;
@@ -3832,7 +3939,7 @@ async function deleteChatMessage(threadId, messageId, scope) {
   const y = window.scrollY || 0;
   try {
     remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/delete`, { id: messageId, for: scope === 'all' ? 'all' : 'me' })).threads;
-  } catch (error) { toast(error.message); return; }
+  } catch (error) { toast(error.message, 'error'); return; }
   if (chatEdit?.id === messageId) stopChatEdit(true);
   if (chatReply?.id === messageId) chatReply = null;
   if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
@@ -3913,7 +4020,7 @@ async function openMessagePrompt(threadId, messageId) {
       location.hash = `#/ai/w/${encodeURIComponent(result.workspaceId)}`;
     } catch (error) {
       send.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   });
   load();
@@ -4062,7 +4169,7 @@ async function reactTo(threadId, messageId, emoji) {
   try {
     remote.threads = (await inboxCall('POST', `/api/messages/${encodeURIComponent(threadId)}/react`, { id: messageId, emoji })).threads;
     if (!patchChat(threadId)) { render(); window.scrollTo?.(0, y); }
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 function closeReactBar() {
@@ -4399,7 +4506,7 @@ async function enterAccount(message) {
   go('#/me');
   render();
   window.scrollTo?.(0, 0);
-  toast(message);
+  showDone(message);
 }
 
 async function switchAccount(handle, signedOut = false) {
@@ -4465,7 +4572,7 @@ async function finishAuth(created) {
   resumeApplication();
   render();
   window.scrollTo?.(0, 0);
-  toast(created ? `Добро пожаловать, ${me?.name || ''}!` : 'С возвращением!');
+  showDone(created ? `Добро пожаловать, ${me?.name || ''}!` : 'С возвращением!');
   offerOnboarding.done = false;
   if (remote?.account?.onboarding) offerOnboarding();
 }
@@ -4739,11 +4846,13 @@ function renderProfile(handle, tab) {
   const person = personFor(handle) || (owned[0] ? { handle, name: owned[0].author, initials: owned[0].initials, color: owned[0].color } : null);
   if (!person) return `<div class="page">${emptyState('user', 'Автор не найден', '<a class="btn btn-ghost" href="#/feed">В ленту</a>')}</div>`;
   const myRating = remote?.myRatings?.[handle];
+  const projectsWord = count => plural(count, 'проект', 'проекта', 'проектов');
+  const followsWord = count => plural(count, 'подписка', 'подписки', 'подписок');
   const stats = online
-    ? [[person.projects ?? owned.length, 'проектов'], [person.followers ?? 0, 'подписчиков', 'people', 'followers'], [person.following ?? 0, 'подписок', 'people', 'following'], ...(person.help ? [[person.help.points, 'помощь', 'help-info', '', person.help.title]] : [])]
+    ? [[person.projects ?? owned.length, projectsWord], [person.followers ?? 0, count => plural(count, 'подписчик', 'подписчика', 'подписчиков'), 'people', 'followers'], [person.following ?? 0, followsWord, 'people', 'following'], ...(person.help ? [[person.help.points, 'помощь', 'help-info', '', person.help.title]] : [])]
     : mine
-      ? [[owned.length, 'проектов'], [state.follows.length, 'подписок'], [state.saved.length, 'сохранено']]
-      : [[owned.length, 'проектов'], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'нравится'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
+      ? [[owned.length, projectsWord], [state.follows.length, followsWord], [state.saved.length, 'сохранено']]
+      : [[owned.length, projectsWord], [owned.reduce((sum, project) => sum + voteCount(project), 0), 'нравится'], [owned.reduce((sum, project) => sum + commentCount(project), 0), 'комментариев']];
   const actions = mine
     ? online
       ? `<button class="btn btn-ghost btn-sm btn-square look-btn" data-action="look" aria-label="Оформление профиля">${icon('palette')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button><button class="btn btn-ghost btn-sm btn-square" data-action="profile-menu" aria-label="Изменить профиль и заявка в Steam" aria-haspopup="menu">${icon('pen')}</button>`
@@ -4795,7 +4904,7 @@ function renderProfile(handle, tab) {
   const title = ownHead
     ? `<h1><button class="name-switch" data-action="accounts" aria-label="@${escapeHtml(me.handle)}: сменить аккаунт" aria-haspopup="dialog">${nameHtml(me.handle, person)}${icon('chevronDown')}</button>${statusHtml(person)}${plusBadge(person, true)}</h1>`
     : `<h1>${nameHtml(person.name || person.author, person)}${statusHtml(person)}${plusBadge(person, true)}</h1><p class="handle">@${escapeHtml(handle === 'me' ? 'вы' : handle)}</p>`;
-  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}${title}${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
+  return `<div class="page narrow profile"><div class="profile-head ${person.look ? 'has-look' : ''}" ${person.look?.accent ? `style="--look:${person.look.accent}"` : ''}>${lookBannerHtml(person.look, 'profile-banner')}${profileAvatarHtml(person, handle)}${title}${accountAgeHtml(person)}${badges ? `<div class="profile-badges">${badges}</div>` : ''}${person.bio ? `<p class="bio">${escapeHtml(person.bio)}</p>` : ''}<div class="stats">${stats.map(([value, word, ...rest]) => [value, typeof word === 'function' ? word(value) : word, ...rest]).map(([value, label, action, list, hint]) => action && online ? `<button class="stat-btn" data-action="${action}" data-handle="${escapeHtml(handle)}" ${list ? `data-list="${list}"` : ''} ${hint ? `title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}: ${value} · ${hint}`)}"` : ''}><b>${value}</b>${escapeHtml(label)}</button>` : `<span><b>${value}</b>${label}</span>`).join('')}</div><div class="profile-actions ${mine ? '' : 'other'}">${actions}</div></div>${tabBar}<div class="ptab-panel">${content}</div>${footer}</div>`;
 }
 
 function openRate(handle) {
@@ -4957,7 +5066,7 @@ function openLookEditor() {
       draw();
     } catch (error) {
       progress.textContent = '';
-      toast(error.message);
+      toast(error.message, 'error');
     }
     input.value = '';
   });
@@ -4971,10 +5080,10 @@ function openLookEditor() {
       closeDialog();
       render();
       haptic('success');
-      toast('Профиль оформлен');
+      showDone('Профиль оформлен');
     } catch (error) {
       if (button) button.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   };
   sheet.querySelector('.look-save').addEventListener('click', () => {
@@ -5082,7 +5191,7 @@ async function openPeople(handle, list = 'followers') {
     const result = await apiCall('GET', `/api/users/${encodeURIComponent(handle)}/people?list=${list === 'following' ? 'following' : 'followers'}`);
     if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, result.people || []);
   } catch (error) {
-    if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, { error: error.message }); else toast(error.message);
+    if (dialogContext?.kind === 'people' && dialogContext.id === handle) draw(list, { error: error.message }); else toast(error.message, 'error');
   }
 }
 
@@ -5235,7 +5344,7 @@ function steamLinkHtml(className = 'btn btn-glass', label = `${studio.name} в S
 
 function studioCardHtml() {
   const official = online ? userByHandle('dotop') || userByHandle('prostim') : null;
-  return `<section class="block studio-card"><div class="studio-head"><span class="studio-mark">${logoMark}</span><div><h2>${escapeHtml(studio.name)}</h2><p>${escapeHtml(studio.tagline)} · ${escapeHtml(studio.country)}</p></div></div><div class="studio-facts"><span class="accent-fact">${icon('percent')} ${feePercent} с выплаты Steam</span><span>${icon('check')} Работаем по договору</span><span>${icon('coins')} Счёт и выплаты в Молдове</span><span>${icon('users')} Отвечаем в чате</span></div>${studio.team.length ? `<div class="studio-people">${studio.team.map(person => `<span>${avatar(person)}<b>${escapeHtml(person.name)}</b><small>${escapeHtml(person.role)}</small></span>`).join('')}</div>` : ''}<div class="hero-actions">${steamLinkHtml('btn btn-ghost')}<a class="btn btn-ghost" href="#/steam/studio">${icon('users')} Кто мы</a>${official ? `<a class="btn btn-ghost" href="#/inbox/prostim">${icon('inbox')} Написать</a>` : ''}</div></section>`;
+  return `<section class="block studio-card"><div class="studio-head"><span class="studio-mark">${logoMark}</span><div><h2>${escapeHtml(studio.name)}</h2><p>${escapeHtml(studio.tagline)} · ${escapeHtml(studio.country)}</p></div></div><div class="studio-facts"><span class="accent-fact">${icon('percent')} ${feePercent} с выплаты Steam</span><span>${icon('check')} Работаем по договору</span><span>${icon('coins')} Счёт и выплаты в Молдове</span><span>${icon('users')} Отвечаем в чате</span></div>${studio.team.length ? `<div class="studio-people">${studio.team.map(person => `<span>${avatar(person)}<b>${escapeHtml(person.name)}</b><small>${escapeHtml(person.role)}</small></span>`).join('')}</div>` : ''}<div class="hero-actions">${steamLinkHtml('btn btn-ghost')}${official ? `<a class="btn btn-ghost" href="#/inbox/prostim">${icon('inbox')} Написать</a>` : ''}</div></section>`;
 }
 
 /* The publisher's side for the author: where each application stands, what the publisher asked to change
@@ -5315,11 +5424,11 @@ async function applicationCall(path, body, okText = '') {
     const list = remote.applications || [];
     const at = list.findIndex(item => item.id === application.id);
     if (at >= 0) list[at] = application;
-    if (okText) toast(okText);
+    if (okText) showDone(okText);
     if (modal.open && at >= 0) openApplicationSheet(at);
     else render();
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -5331,14 +5440,14 @@ async function requestToAi(applicationId, requestId, button) {
     const at = list.findIndex(item => item.id === application.id);
     if (at >= 0) list[at] = application;
     closeAnimated();
-    toast('Задача ушла в ИИ-мир — открываю папку проекта');
+    showDone('Задача ушла в ИИ-мир — открываю папку проекта');
     ai.chat = { ...(ai.chat || {}), [workspaceId]: '' };
     await loadWorkspace(workspaceId, { force: true }).catch(() => {});
     go(`#/ai/w/${workspaceId}`);
   } catch (error) {
     if (button) button.disabled = false;
-    if (/свяжи/.test(error.message)) toast(error.message);
-    else toast(error.message);
+    if (/свяжи/.test(error.message)) toast(error.message, 'error');
+    else toast(error.message, 'error');
   }
 }
 
@@ -5357,7 +5466,7 @@ async function submitOrder(form, data, submit) {
     const { order } = await apiCall('POST', '/api/orders', { offer: form.dataset.offer, projectId: String(data.get('projectId') || ''), note: String(data.get('note') || '').trim() });
     remote.orders = [order, ...(remote.orders || [])];
     closeAnimated();
-    toast('Заказ у издателя — цену и сроки напишем в чат');
+    showDone('Заказ у издателя — цену и сроки напишем в чат');
     render();
   } catch (error) {
     if (submit) submit.disabled = false;
@@ -5369,7 +5478,7 @@ async function payOrder(id, anchor) {
   try {
     await buy(anchor, `/api/orders/${encodeURIComponent(id)}/pay`);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -5378,10 +5487,10 @@ async function cancelOrder(id) {
   try {
     const { order } = await apiCall('POST', `/api/orders/${encodeURIComponent(id)}/cancel`, {});
     remote.orders = (remote.orders || []).map(item => (item.id === order.id ? order : item));
-    toast('Заказ отменён');
+    showDone('Заказ отменён');
     render();
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -5868,7 +5977,7 @@ async function loadBox(quiet = false, anyPage = false) {
   if (moved || cameOnline) refreshWorkspaces();
   // The sign-in that was waiting has come through: the steps give way to «Вход выполнен».
   const waited = ai.signIn && (ai.box?.accounts || []).find(item => item.engine === ai.signIn.engine);
-  if (waited?.signedIn) { toast(`Вход в ${accountNames[waited.engine]} выполнен`); ai.signIn = null; }
+  if (waited?.signedIn) { showDone(`Вход в ${accountNames[waited.engine]} выполнен`); ai.signIn = null; }
   if (ai.box?.box?.status !== 'running') ai.signIn = null;
   const current = route();
   if (current.section === 'ai' && current.page === 'connect' && connectMethod(current.extra) === 'box') renderKeepingInput();
@@ -6387,9 +6496,9 @@ async function addFilesToPhone(id, input) {
   const folder = ai.details.get(id) || ai.workspaces.find(item => item.id === id);
   try {
     const added = await addPhoneFiles(folder?.key, files);
-    toast(`Добавлено файлов: ${added}`);
+    showDone(`Добавлено файлов: ${added}`);
     await loadTree(id, true);
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 // A folder of a phone: its files are added and taken off on the phone itself; elsewhere the site says where they are.
@@ -7037,7 +7146,7 @@ async function openPreview(workspaceId, port, page = '') {
     else location.href = url;
   } catch (error) {
     tab?.close?.();
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -7056,7 +7165,7 @@ async function openPhonePreview(workspaceId, page = '') {
     layer.innerHTML = `<div class="phone-preview-bar"><button class="icon-btn" data-action="phone-preview-close" aria-label="Закрыть">${icon('close')}</button><b>Превью</b><button class="icon-btn" data-action="phone-preview-reload" aria-label="Обновить">${icon('refresh')}</button></div><iframe title="Превью" src="${escapeHtml(url)}" allow="fullscreen; gamepad; autoplay"></iframe>`;
     document.body.appendChild(layer);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -7432,7 +7541,7 @@ async function renameChat(form) {
     const detail = ai.details.get(workspaceId);
     if (detail) detail.chats = workspace.chats;
     closeAnimated();
-    toast('Чат переименован');
+    showDone('Чат переименован');
     renderKeepingInput();
   } catch (error) {
     formError(form, error.message);
@@ -7452,12 +7561,12 @@ async function deleteChat(workspaceId, chatId) {
       ai.chat = { ...(ai.chat || {}), [workspaceId]: workspace.chat || '' };
       ai.details.set(workspaceId, workspace);
     }
-    toast('Чат удалён');
+    showDone('Чат удалён', 'bin');
     if (modal.open && dialogContext?.kind === 'chats') openChatPicker(workspaceId);
     renderKeepingInput();
   } catch (error) {
     closeCommentSwipe();
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -7847,7 +7956,7 @@ function ownKeysHtml() {
   }).join('');
   const used = cloud.ownRequests ? `<p class="fine">В этом месяце на своём ключе: ${cloud.ownRequests} обращений к модели, около $${cloud.ownUsd.toFixed(2)} по ценам провайдера.</p>` : '';
   const saved = Object.values(cloud.own || {}).some(Boolean);
-  return `<details class="own-keys" id="own-keys" ${ai.ownKeyOpen || ai.ownKeysShow ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('key')}</span><div><b>Свои ключи и модели</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div><span class="own-keys-add">${icon('plus')} Добавить</span>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
+  return `<details class="own-keys" id="own-keys" ${ai.ownKeyOpen || ai.ownKeysShow ? 'open' : ''}><summary class="own-keys-head"><span class="own-keys-mark">${icon('key')}</span><div><b>Свои ключи и модели</b><small>${saved ? 'Подключён' : 'Anthropic, OpenAI, DeepSeek, Gemini или своя модель — платишь провайдеру сам'}</small></div><span class="own-keys-add">${icon('plus')}<span>Добавить</span></span>${icon('chevronDown')}</summary>${rows}${used}<p class="fine">${icon('lock')} Ключ хранится зашифрованным, целиком его не покажем даже тебе.</p></details>`;
 }
 
 // The balance and Plus live in «Расходы»; «Подключить» only says when the dotop cloud is closed to this region.
@@ -8104,7 +8213,10 @@ function showDialog(content, context = null) {
   modal.classList.toggle('scrolled', modal.scrollTop > 8);
   if (!wasOpen) forgetBars('modal');
   slideBars(modal);
+  if (!wasOpen || shownKind !== modal.dataset.kind) drawIn(modal);
+  shownKind = modal.dataset.kind;
 }
+let shownKind = '';
 
 function isPhone() {
   return Boolean(window.matchMedia?.('(max-width: 760px)').matches);
@@ -8406,7 +8518,7 @@ async function startPlusTrial(button) {
     if (remote?.account) Object.assign(remote.account, { plusUntil: result.plusUntil, plusTrial: false, plusTrialNow: true });
     watchPlusEnd();
     closeLayer();
-    toast('Плюс включён на 24 часа — пробуй');
+    showDone('Плюс включён на 24 часа — пробуй');
     const after = paywallAfter;
     paywallAfter = null;
     await reloadAll({ rerender: false });
@@ -8414,7 +8526,7 @@ async function startPlusTrial(button) {
     after?.();
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -8600,7 +8712,7 @@ async function payTest(paymentId, button) {
     await afterPayment(payment);
   } catch (error) {
     if (button) button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -8613,7 +8725,7 @@ async function afterPayment(payment) {
   if (resume) {
     await reloadAll({ rerender: false });
     openGift(resume.projectId, resume.giftId, resume.options);
-    toast(`Готово: +${String(payment.description).replace(/ для dotop$/, '')} — теперь можно подарить`);
+    showDone(`Готово: +${String(payment.description).replace(/ для dotop$/, '')} — теперь можно подарить`, 'coin');
     return;
   }
   await reloadAll({ rerender: false });
@@ -8623,11 +8735,11 @@ async function afterPayment(payment) {
   if (payment.kind === 'promotion') {
     const promotion = (remote?.promotions || []).find(item => item.paymentId === payment.id);
     if (promotion) openProject(promotion.projectId);
-    toast('Готово: пост продвигается в ленте');
-  } else if (payment.kind === 'cloud') toast(`Баланс пополнен на ${usd(payment.amount)}`);
-  else if (payment.kind === 'sparks') toast(`Готово: +${String(payment.description).replace(/ для dotop$/, '')}`);
-  else if (payment.kind === 'service') toast('Оплачено — издатель берёт заказ в работу');
-  else toast('Плюс подключён — лента без рекламы');
+    showDone('Готово: пост продвигается в ленте');
+  } else if (payment.kind === 'cloud') showDone(`Баланс пополнен на ${usd(payment.amount)}`);
+  else if (payment.kind === 'sparks') showDone(`Готово: +${String(payment.description).replace(/ для dotop$/, '')}`, 'coin');
+  else if (payment.kind === 'service') showDone('Оплачено — издатель берёт заказ в работу');
+  else showDone('Плюс подключён — лента без рекламы');
 }
 
 // Back from the payment page: ask the server (it asks the provider; PayPal: captures) until the payment settles.
@@ -9302,8 +9414,15 @@ function startPublishJob({ editing, fields, video, steam, snapshot }) {
     closeDialog();
     if (route().section !== 'feed') go('#/feed');
   }
+  // The ring in the middle fills as the files go up. A short job ends in it; a long one goes on in the bar, and
+  // the ring flies up there.
+  if (hudWait(editing ? 'Сохраняем…' : 'Публикуем…', { progress: () => jobShare(job) })) {
+    job.ring = true;
+    setTimeout(() => { if (job.ring && job.status === 'running') { job.ring = false; hudAside(); renderPublishBar(); } }, JOB_RING);
+  }
   runPublishJob(job);
 }
+const JOB_RING = 2600;
 
 function itemShare(item) {
   const part = Math.max(0, Math.min(1, Number(item.progress) || 0));
@@ -9365,6 +9484,7 @@ function renderPublishBar() {
   for (const element of [...host.children]) if (!publishJobs.some(job => job.id === element.dataset.job)) element.remove();
   for (const job of publishJobs) {
     let element = host.querySelector(`[data-job="${job.id}"]`);
+    if (job.ring) { element?.remove(); continue; } // it is shown in the middle of the screen for now
     if (!element || element.dataset.state !== job.status) {
       const fresh = htmlElement(publishBarHtml(job));
       // A new state (done, failed) swaps the bar's content without sliding it in again.
@@ -9415,9 +9535,11 @@ async function runPublishJob(job) {
   } catch (error) {
     if (job.cancelled) return;
     job.status = 'error';
+    job.ring = false;
     job.error = error.message || 'Не получилось опубликовать';
     renderPublishBar();
     haptic('warn');
+    hudFail('Не получилось');
   }
 }
 
@@ -9430,6 +9552,7 @@ function releaseJobFiles(job) {
 
 function finishPublishJob(job) {
   job.status = 'done';
+  job.ring = false;
   if (!postDraft) forgetPublishDraft();
   const id = job.projectId;
   if (job.editing) {
@@ -9447,9 +9570,11 @@ function finishPublishJob(job) {
       render();
     }
   }
+  showDone(jobText(job));
+  // The new post is on the screen already: the bar has nothing to add. Elsewhere it stays a moment with «Смотреть».
+  const seen = job.editing || document.querySelector?.('.feed-item')?.dataset?.project === id;
   renderPublishBar();
-  haptic('success');
-  setTimeout(() => dropPublishJob(job, { quiet: true }), 6000);
+  setTimeout(() => dropPublishJob(job, { quiet: true }), seen ? 0 : 4500);
 }
 
 function dropPublishJob(job, { quiet = false } = {}) {
@@ -9458,6 +9583,7 @@ function dropPublishJob(job, { quiet = false } = {}) {
   publishJobs.splice(index, 1);
   if (job.status !== 'done') {
     job.cancelled = true;
+    if (job.ring) hudClear();
     for (const item of job.items) { item.cancelled = true; item.request?.abort?.(); item.cancel?.(); }
     if (!postDraft) forgetPublishDraft();
     if (!quiet) toast(job.editing ? 'Изменения не сохранены' : 'Публикация отменена');
@@ -9699,7 +9825,7 @@ async function addBackdropImage(file) {
     postDraft.theme.image = await uploadBlob(blob, 'image', () => {});
     postDraft.theme.imageMode ||= 'cover';
     postDraft.theme.imageDim ||= 'mid';
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(error.message, 'error'); }
   delete postDraft.backdropUploading;
   renderPageEditor();
   savePublishDraft();
@@ -9837,7 +9963,7 @@ async function addPageMedia(file, type) {
     }, null, { onServer: progress => { const node = label(); if (node) node.innerHTML = `${icon('refresh')} Сервер сжимает… ${Math.round(progress * 100)}%`; } });
   } catch (error) {
     block.error = error.message;
-    toast(error.message);
+    toast(error.message, 'error');
   }
   delete block.uploading;
   renderPageEditor();
@@ -10032,7 +10158,7 @@ async function openGitHub(form) {
     if (!loaded.length) throw new Error('В корне нет текстовых файлов');
     if (requestVersion !== connectionVersion || !form.isConnected) return;
     setFiles(loaded, { name: `${owner}/${repository}`, type: 'github', label: 'GitHub · чтение' });
-    toast('Репозиторий открыт');
+    showDone('Репозиторий открыт');
   } catch (error) {
     status.textContent = error.name === 'TimeoutError' ? 'GitHub не ответил, попробуй ещё раз' : error.message;
   } finally {
@@ -10067,9 +10193,9 @@ function copyByCommand(text) {
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
-    toast('Скопировано');
+    showDone('Скопировано');
   } catch {
-    if (copyByCommand(text)) { toast('Скопировано'); return; }
+    if (copyByCommand(text)) { showDone('Скопировано'); return; }
     showDialog(`<div class="sheet-body"><h2 id="modal-title">Скопируй вручную</h2><textarea class="field" rows="4" readonly aria-label="Текст">${escapeHtml(text)}</textarea></div>`);
   }
 }
@@ -10087,7 +10213,7 @@ async function shareProject(id) {
     if (navigator.share) await navigator.share({ title: project.title, url });
     else {
       await navigator.clipboard.writeText(url);
-      toast('Ссылка скопирована');
+      showDone('Ссылка скопирована');
     }
     trackSignal(project, 'share');
   } catch (error) {
@@ -10109,6 +10235,7 @@ function sendPrompt(text) {
 }
 
 function formError(form, message) {
+  hudClear();
   haptic('error');
   const element = form.querySelector?.('.form-error');
   if (element) element.textContent = message; else toast(message);
@@ -10244,7 +10371,7 @@ document.addEventListener('click', async event => {
   else if (action === 'pay-test') payTest(id, target);
   else if (action === 'plus-pay') {
     target.disabled = true;
-    buy(target, '/api/plus', {}, { title: plusPlan.title, amount: remote?.account?.plusPrice || plusPlan.price }).then(payment => { target.disabled = false; if (payment) closeLayer(); }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/plus', {}, { title: plusPlan.title, amount: remote?.account?.plusPrice || plusPlan.price }).then(payment => { target.disabled = false; if (payment) closeLayer(); }).catch(error => { target.disabled = false; toast(error.message, 'error'); });
   }
   else if (action === 'pay-method') payChoose(target.dataset.method);
   else if (action === 'pay-back') payBack();
@@ -10275,14 +10402,14 @@ document.addEventListener('click', async event => {
   } else if (action === 'reset-taste') {
     if (!askConfirm('Сбросить то, что лента узнала о твоих интересах?')) return;
     if (online && me) {
-      try { remote.taste = cleanTaste((await apiCall('DELETE', '/api/me/taste')).taste); } catch (error) { toast(error.message); return; }
+      try { remote.taste = cleanTaste((await apiCall('DELETE', '/api/me/taste')).taste); } catch (error) { toast(error.message, 'error'); return; }
     } else {
       localTaste = emptyTaste();
       saveTaste();
     }
     feedOrder = null;
     render();
-    toast('Интересы сброшены');
+    showDone('Интересы сброшены');
   } else if (action === 'back') {
     if (history.length > 1) history.back();
     else location.hash = route().section === 'inbox' ? '#/inbox' : '#/feed';
@@ -10447,7 +10574,7 @@ document.addEventListener('click', async event => {
   else if (action === 'help-info') openHelpInfo(target.dataset.handle);
   else if (action === 'fb-task') openFeedbackTask(id, target.dataset.kind);
   else if (action === 'hub-repo-check') { target.disabled = true; hubCall(id, 'repo-check', {}, 'Репозиторий проверен'); }
-  else if (action === 'hub-steam') hubCall(id, 'steam', { status: target.dataset.status }).then(result => { if (result?.releaseBoost) toast('Поздравляем с релизом! Пост сутки продвигается бесплатно'); });
+  else if (action === 'hub-steam') hubCall(id, 'steam', { status: target.dataset.status }).then(result => { if (result?.releaseBoost) showDone('Поздравляем с релизом! Пост сутки продвигается бесплатно'); });
   else if (action === 'hub-check') {
     const project = projectById(id);
     const checklist = { ...(project?.steam?.checklist || {}) };
@@ -10464,7 +10591,7 @@ document.addEventListener('click', async event => {
   else if (action === 'sparks-buy') {
     if (needLogin('Чтобы купить искры, войди в аккаунт')) return;
     target.disabled = true;
-    buy(target, '/api/sparks/buy', { sparks: Number(target.dataset.sparks) }, { title: `Искры · ${Number(target.dataset.sparks)}`, amount: sparkPacks.find(pack => pack.sparks === Number(target.dataset.sparks))?.price }).catch(error => toast(error.message)).finally(() => { target.disabled = false; });
+    buy(target, '/api/sparks/buy', { sparks: Number(target.dataset.sparks) }, { title: `Искры · ${Number(target.dataset.sparks)}`, amount: sparkPacks.find(pack => pack.sparks === Number(target.dataset.sparks))?.price }).catch(error => toast(error.message, 'error')).finally(() => { target.disabled = false; });
   }
   else if (action === 'sparks-sheet') openSparks();
   else if (action === 'shop-buy') shopBuy(target);
@@ -10515,7 +10642,7 @@ document.addEventListener('click', async event => {
   else if (action === 'push-off') disablePush();
   else if (action === 'push-test') {
     target.disabled = true;
-    apiCall('POST', '/api/push/test').then(result => toast(result.delivered ? 'Отправили — проверь уведомление' : 'Не дошло: выключи и включи уведомления заново')).catch(error => toast(error.message)).finally(() => { target.disabled = false; });
+    apiCall('POST', '/api/push/test').then(result => toast(result.delivered ? 'Отправили — проверь уведомление' : 'Не дошло: выключи и включи уведомления заново')).catch(error => toast(error.message, 'error')).finally(() => { target.disabled = false; });
   }
   else if (action === 'install-app') installApp();
   else if (action === 'ask-push-yes') { document.querySelector('.push-ask')?.remove?.(); enablePush(); }
@@ -10597,7 +10724,7 @@ document.addEventListener('click', async event => {
     const label = document.querySelector('[data-ready-pct]');
     if (label) label.textContent = `${pct}%`;
     document.querySelector('.ready-cta')?.classList.toggle('show', pct === 100);
-    if (pct === 100 && on) toast('Можно подавать заявку 🎉');
+    if (pct === 100 && on) showDone('Можно подавать заявку 🎉');
   } else if (action === 'application') openApplication(id || '');
   else if (action === 'application-back') {
     authFlow = null;
@@ -10650,7 +10777,7 @@ document.addEventListener('click', async event => {
       await writable.write(content);
       await writable.close();
       file.originalContent = content;
-      toast('Сохранено в папку');
+      showDone('Сохранено в папку');
     } catch {
       toast('Нет разрешения на запись');
     } finally {
@@ -10662,7 +10789,7 @@ document.addEventListener('click', async event => {
   } else if (action === 'readme') {
     const readme = `# ${source.name}\n\n## О проекте\n\nОпишите, какую задачу решает проект.\n\n## Файлы\n\n${files.map(file => `- ${file.path}`).join('\n')}\n\n## Запуск\n\nДобавьте проверенную команду запуска.\n`;
     download('README-draft.md', readme, 'text/markdown;charset=utf-8');
-    toast('Черновик README скачан');
+    showDone('Черновик README скачан');
   } else if (action === 'open-demo') openDemo();
   else if (action === 'toggle-task') {
     completeTasks = toggleMembership(completeTasks, Number(target.dataset.index));
@@ -10681,13 +10808,13 @@ document.addEventListener('click', async event => {
     try {
       await startEmailCode(authFlow.purpose, authFlow.fields);
       toast('Отправили новый код');
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
     tickAuthResend();
     clearInterval(authResendTimer);
     authResendTimer = setInterval(tickAuthResend, 1000);
   } else if (action === 'lock-now') lockNow();
   else if (action === 'lock-code') {
-    if (await chooseLockCode()) toast('Код сохранён');
+    if (await chooseLockCode()) showDone('Код сохранён');
     rerenderSettings();
   } else if (action === 'logout') { if (askConfirm('Выйти из аккаунта на этом устройстве?')) signOutHere(); }
   else if (action === 'agent-orb') {
@@ -10720,7 +10847,7 @@ document.addEventListener('click', async event => {
       closeDialog();
       render();
       toast('Оценка убрана');
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'trust-info') openTrustInfo(target.dataset.handle);
   else if (action === 'edit-project') openPublish(id);
   else if (action === 'remove-task-file') {
@@ -10748,7 +10875,7 @@ document.addEventListener('click', async event => {
     }
   } else if (action === 'send-sticker') {
     const form = document.querySelector('#dm-form');
-    if (form) try { await sendChat(form.dataset.id, { sticker: id }); } catch (error) { toast(error.message); }
+    if (form) try { await sendChat(form.dataset.id, { sticker: id }); } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'react') {
     closeReactBar();
     await reactTo(route().page, id, target.dataset.emoji);
@@ -10764,7 +10891,7 @@ document.addEventListener('click', async event => {
     else openReport('message', id);
   } else if (action === 'activity-retry') {
     activity.loaded = false;
-    main.innerHTML = renderActivity();
+    paint(main, renderActivity());
     loadActivity();
   } else if (action === 'contrib-retry') {
     contribCache.delete(target.dataset.handle);
@@ -10843,7 +10970,7 @@ document.addEventListener('click', async event => {
       if (detail && workspace) Object.assign(detail, { chats: workspace.chats });
       toast(files ? `Перенесено в проект: ${files} ${plural(files, 'файл', 'файла', 'файлов')}` : 'Переносить нечего: чат ничего не изменил');
       render();
-    } catch (error) { toast(error.message); target.disabled = false; }
+    } catch (error) { toast(error.message, 'error'); target.disabled = false; }
   }
   else if (action === 'chat-open') openChat(target.dataset.workspace, id);
   else if (action === 'guide-fix') guideTo(target.dataset.href, target.dataset.target, target.dataset.say || '');
@@ -10877,8 +11004,8 @@ document.addEventListener('click', async event => {
       await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}`);
       dropProject(id);
       if (modal.open) closeDialog({ all: true });
-      toast('Проект удалён');
-    } catch (error) { toast(error.message); }
+      showDone('Проект удалён', 'bin');
+    } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'toggle-sound') {
     setFeedSound(!soundOn(), target.closest?.('.scene'));
     haptic('tap');
@@ -10913,7 +11040,7 @@ document.addEventListener('click', async event => {
     if (field) { field.value = ai.draft; field.focus?.(); }
   } else if (action === 'ask-allow') {
     target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = true; });
-    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(target.dataset.task)}/asks/${encodeURIComponent(target.dataset.ask)}`, { allow: target.dataset.allow === '1', always: target.dataset.always === '1' }); } catch (error) { toast(error.message); target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = false; }); }
+    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(target.dataset.task)}/asks/${encodeURIComponent(target.dataset.ask)}`, { allow: target.dataset.allow === '1', always: target.dataset.always === '1' }); } catch (error) { toast(error.message, 'error'); target.closest?.('.ask-actions')?.querySelectorAll?.('button').forEach(button => { button.disabled = false; }); }
   } else if (action === 'copy-answer' || action === 'prompt-edit') {
     const task = [...ai.details.values()].flatMap(detail => detail.tasks || []).find(item => item.id === id);
     if (!task) return;
@@ -10942,7 +11069,7 @@ document.addEventListener('click', async event => {
       ai.sending = false;
       render();
       scrollRunsToEnd();
-    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message); }
+    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message, 'error'); }
   } else if (action === 'run-plan') {
     const detail = ai.details.get(id);
     if (!detail || ai.sending) return;
@@ -10960,14 +11087,14 @@ document.addEventListener('click', async event => {
       ai.sending = false;
       render();
       scrollRunsToEnd();
-    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message); }
+    } catch (error) { ai.sending = false; target.disabled = false; toast(error.message, 'error'); }
   } else if (action === 'open-preview') {
     // From the terminal (the folder's id) or from a task's step (the task's folder).
     const workspaceId = target.dataset.task ? [...ai.details.values()].find(detail => (detail.tasks || []).some(task => task.id === target.dataset.task))?.id : id;
     if (workspaceId) await openPreview(workspaceId, target.dataset.port || '', target.dataset.path || '');
   } else if (action === 'term-stop') {
     const term = terminalOf(id);
-    if (term.running && term.running !== 'starting') await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/terminal/stop`, { runId: term.running }).catch(error => toast(error.message));
+    if (term.running && term.running !== 'starting') await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/terminal/stop`, { runId: term.running }).catch(error => toast(error.message, 'error'));
   } else if (action === 'term-clear') {
     terminalOf(id).text = '';
     termRedrawForm(id);
@@ -10982,9 +11109,9 @@ document.addEventListener('click', async event => {
       // The files and the changes of the folder are read again.
       const folder = [...ai.details.values()].find(detail => (detail.tasks || []).some(item => item.id === id));
       if (folder) { ai.trees.delete(folder.id); ai.git.delete(folder.id); }
-      toast(undo ? 'Изменения задачи вернулись' : 'Папка откачена');
+      showDone(undo ? 'Изменения задачи вернулись' : 'Папка откачена');
       render();
-    } catch (error) { toast(error.message); target.disabled = false; }
+    } catch (error) { toast(error.message, 'error'); target.disabled = false; }
   } else if (action === 'mini-window') {
     // No await before the window opens: Safari opens it only inside the tap.
     const opened = result => { if (result === 'opened') toast('Мини-окно открыто: можно уйти из Safari — задача не остановится. Окошко можно спрятать к краю экрана'); };
@@ -10992,7 +11119,7 @@ document.addEventListener('click', async event => {
     try { Promise.resolve(miniToggle(id, miniRunFor(id))).then(opened, failed); } catch (error) { failed(error); }
   } else if (action === 'cancel-task') {
     target.disabled = true;
-    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message); target.disabled = false; }
+    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`); } catch (error) { toast(error.message, 'error'); target.disabled = false; }
   } else if (action === 'tree-dir') {
     const key = `${id}:${target.dataset.path}`;
     if (ai.expanded.has(key)) ai.expanded.delete(key); else ai.expanded.add(key);
@@ -11008,10 +11135,10 @@ document.addEventListener('click', async event => {
       const result = await apiCall('PUT', `/api/workspaces/${encodeURIComponent(file.id)}/file`, { path: file.path, content: file.content, baseHash: file.hash });
       Object.assign(file, { hash: result.hash, original: file.content });
       ai.git.delete(file.id);
-      toast('Сохранено на компьютере');
+      showDone('Сохранено на компьютере');
       render();
     } catch (error) {
-      toast(error.message);
+      toast(error.message, 'error');
       target.disabled = false;
     }
   } else if (action === 'refresh-git') loadGit(id, true);
@@ -11026,21 +11153,21 @@ document.addEventListener('click', async event => {
     try {
       await apiCall('POST', '/api/github/disconnect');
       if (remote?.account) remote.account.github = null;
-      toast('GitHub отключён от dotop');
-    } catch (error) { toast(error.message); }
+      showDone('GitHub отключён от dotop');
+    } catch (error) { toast(error.message, 'error'); }
     renderKeepingInput();
   }
   else if (action === 'refresh-tree') loadTree(id, true);
   else if (action === 'linux-open') {
     if (target.closest('.engine-picker, .engines-sheet')) closeDialog();
-    try { (await loadLinux()).openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id }); } catch (error) { toast(error.message); }
+    try { (await loadLinux()).openLinux({ api: apiCall, accountId: remote?.account?.id || me?.id }); } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'phone-link') {
     target.disabled = true;
     try {
       await linkPhone(apiCall, remote?.account?.id, deviceKind() === 'desktop' ? 'Браузер' : isIos() ? 'iPhone' : 'Телефон');
       toast(`Этот ${phoneWord()} — компьютер: создай проект`);
       await refreshWorkspaces();
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
     renderKeepingInput();
   } else if (action === 'phone-unlink') {
     if (!askConfirm(`Выключить ИИ на этом ${phoneWord() === 'браузер' ? 'браузере' : 'телефоне'}? Задачи сюда приходить не будут; файлы проектов останутся в браузере — включишь снова, и они вернутся.`)) return;
@@ -11059,7 +11186,7 @@ document.addEventListener('click', async event => {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'phone-preview-close') document.querySelector('.phone-preview')?.remove();
   else if (action === 'phone-preview-reload') { const frame = document.querySelector('.phone-preview iframe'); if (frame) frame.src = frame.src; }
   else if (action === 'remove-share') {
@@ -11067,7 +11194,7 @@ document.addEventListener('click', async event => {
       const { workspace } = await apiCall('DELETE', `/api/workspaces/${encodeURIComponent(id)}/shares/${encodeURIComponent(target.dataset.handle)}`);
       Object.assign(ai.details.get(id), { shares: workspace.shares });
       render();
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'cloud-topup') openCloudTopup();
   else if (action === 'topup-amount') {
     topup.amount = Number(target.dataset.amount);
@@ -11081,7 +11208,7 @@ document.addEventListener('click', async event => {
     // Any sum: a method that can't carry it (the card below $1) is greyed out in the payment view.
     if (!(amount >= 0.01 && amount <= 500)) { toast(amount > 500 ? 'Сумма — до $500' : 'Введи сумму'); modal.querySelector?.('.topup-own input')?.focus?.(); return; }
     target.disabled = true;
-    buy(target, '/api/cloud/topup', { amount }, { title: 'Пополнение баланса', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message); });
+    buy(target, '/api/cloud/topup', { amount }, { title: 'Пополнение баланса', amount }).then(() => { target.disabled = false; }).catch(error => { target.disabled = false; toast(error.message, 'error'); });
   } else if (action === 'device-menu') {
     const rect = target.getBoundingClientRect?.();
     openDeviceMenu(id, rect ? { x: rect.right, y: rect.bottom + 6 } : null);
@@ -11099,8 +11226,8 @@ document.addEventListener('click', async event => {
       const { cloud } = await apiCall('DELETE', `/api/cloud/keys/${provider}`);
       remote.cloud = { ...remote.cloud, ...cloud };
       render();
-      toast('Ключ убран');
-    } catch (error) { toast(error.message); }
+      showDone('Ключ убран', 'bin');
+    } catch (error) { toast(error.message, 'error'); }
   } else if (action === 'revoke-device') {
     if (!askConfirm('Отвязать компьютер? Агент на нём перестанет получать задачи, пока его не привяжут заново.')) return;
     try {
@@ -11114,7 +11241,7 @@ document.addEventListener('click', async event => {
       if (route().page === 'connect') render();
       else go('#/ai');
       toast(result.stopping ? 'Облачный ПК сохраняет файлы и выключается' : 'Компьютер отвязан');
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
   }
 });
 
@@ -11175,7 +11302,7 @@ document.addEventListener('submit', async event => {
         authFlow = null;
         await reloadAll({ rerender: false });
         openAccountSheet();
-        toast('Почта привязана');
+        showDone('Почта привязана');
       } else await finishAuth(authFlow.purpose === 'register');
     } catch (error) {
       formError(form, error.message);
@@ -11207,7 +11334,7 @@ document.addEventListener('submit', async event => {
       await apiCall('POST', '/api/me/password', { current: String(data.get('current') || ''), password: String(data.get('password') || '') });
       await reloadAll({ rerender: false });
       openAccountSheet();
-      toast('Пароль сохранён');
+      showDone('Пароль сохранён');
     } catch (error) {
       formError(form, error.message);
       if (submit) submit.disabled = false;
@@ -11256,6 +11383,7 @@ document.addEventListener('submit', async event => {
       if (mediaBusyNow()) { startPublishJob({ editing, fields, video: value('video'), steam: editing ? null : postDraft.steam || null, snapshot: publishSnapshot() }); return; }
       if (submit) submit.disabled = true;
       draft.saving = true;
+      hudWait(editing ? 'Сохраняем…' : 'Публикуем…');
       try {
         if (publishMedia.some(item => !item.url)) {
           showWizardStep(1);
@@ -11294,7 +11422,7 @@ document.addEventListener('submit', async event => {
       redrawCards(savedId);
       refresh();
       openProject(savedId);
-      toast('Сохранено ✓');
+      showDone('Сохранено');
       return;
     }
     pinnedProjectId = savedId;
@@ -11303,8 +11431,7 @@ document.addEventListener('submit', async event => {
     feedScrollTop = 0;
     go('#/feed');
     render();
-    toast('Опубликовано ✓');
-    haptic('success');
+    showDone('Опубликовано');
   } else if (form.id === 'report-form') {
     if (!data.get('reason')) { formError(form, 'Выбери причину'); return; }
     if (submit) submit.disabled = true;
@@ -11313,7 +11440,7 @@ document.addEventListener('submit', async event => {
       hideReported(form.dataset.kind, form.dataset.id, form.dataset.project);
       // A reported post leaves the screen with its sheets; a reported comment goes, and the post stays.
       closeDialog({ all: form.dataset.kind === 'project' });
-      toast('Спасибо. Жалоба у модераторов, автор не узнает, кто её отправил');
+      showDone('Спасибо. Жалоба у модераторов, автор не узнает, кто её отправил');
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'note-form') {
     if (!data.get('kind')) { formError(form, 'Выбери, о чём пометка'); return; }
@@ -11325,7 +11452,7 @@ document.addEventListener('submit', async event => {
       const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(form.dataset.id)}/notes`, { kind: data.get('kind'), text: value('text'), source });
       replaceProject(project);
       openProject(project.id);
-      toast('Пометка на проверке: её оценят другие читатели');
+      showDone('Пометка на проверке: её оценят другие читатели');
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'update-form') {
     if (!value('title')) { formError(form, 'Напиши, что нового'); return; }
@@ -11344,13 +11471,13 @@ document.addEventListener('submit', async event => {
         postDraft = null;
         replaceProject(project);
         if (payload.kind === 'major') navigateToUpdate(project.id, updateId); else openProject(project.id);
-        toast('Обновление сохранено');
+        showDone('Обновление сохранено');
       } else {
         const { project } = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/updates`, { ...payload, feedbackIds, taskId: form.dataset.task || '' });
         postDraft = null;
         replaceProject(project);
         openProject(project.id);
-        toast(project.watchers ? `Обновление ушло ${project.watchers} подписчикам проекта` : 'Обновление опубликовано');
+        showDone(project.watchers ? `Обновление ушло ${project.watchers} подписчикам проекта` : 'Обновление опубликовано');
       }
     } catch (error) { formError(form, error.message); if (submit) submit.disabled = false; }
   } else if (form.id === 'comment-form') {
@@ -11362,7 +11489,7 @@ document.addEventListener('submit', async event => {
         const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/comments`, { text: value('text'), replyTo: value('replyTo') });
         replaceProject(result.project);
         freshComment = result.comment || '';
-      } catch (error) { toast(error.message); return; }
+      } catch (error) { toast(error.message, 'error'); return; }
     } else {
       state.comments[id] ||= [];
       state.comments[id].push({ name: 'Вы', text: value('text'), time: 'сейчас' });
@@ -11418,7 +11545,7 @@ document.addEventListener('submit', async event => {
     if (!value('title') || !value('text')) return;
     let topic;
     if (online) {
-      try { topic = (await apiCall('POST', '/api/topics', { title: value('title'), category: data.get('category'), text: value('text') })).topic; remote.topics.unshift(topic); } catch (error) { toast(error.message); return; }
+      try { topic = (await apiCall('POST', '/api/topics', { title: value('title'), category: data.get('category'), text: value('text') })).topic; remote.topics.unshift(topic); } catch (error) { toast(error.message, 'error'); return; }
     } else {
       topic = { id: newId('topic'), title: value('title'), category: data.get('category'), author: 'Вы', replies: [value('text')] };
       state.topics.unshift(topic);
@@ -11434,7 +11561,7 @@ document.addEventListener('submit', async event => {
       try {
         const { topic } = await apiCall('POST', `/api/topics/${encodeURIComponent(id)}/replies`, { text: value('text') });
         remote.topics = remote.topics.map(item => item.id === topic.id ? topic : item);
-      } catch (error) { toast(error.message); return; }
+      } catch (error) { toast(error.message, 'error'); return; }
     } else {
       state.replies[id] ||= [];
       state.replies[id].push({ name: 'Вы', text: value('text') });
@@ -11450,7 +11577,7 @@ document.addEventListener('submit', async event => {
     if (!value('text')) return;
     stopDictation();
     if (chatEdit?.threadId === form.dataset.id) { await saveChatEdit(form.dataset.id, value('text')); return; }
-    try { await sendChat(form.dataset.id, { text: value('text') }); } catch (error) { toast(error.message); return; }
+    try { await sendChat(form.dataset.id, { text: value('text') }); } catch (error) { toast(error.message, 'error'); return; }
     document.querySelector('#dm-form input')?.focus?.();
   } else if (form.classList?.contains('own-key-form')) {
     const provider = form.dataset.provider;
@@ -11466,7 +11593,7 @@ document.addEventListener('submit', async event => {
       ai.ownKeyOpen = '';
       const service = cloud.own?.[provider]?.host || '';
       toast(`Ключ сохранён — движок «${provider === 'custom' ? service || 'Своя модель' : ownEngineNames[provider] || provider} · свой ключ» появится в задачах`);
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
     finally { ai.ownKeySaving = false; render(); }
   } else if (form.id === 'github-form') await openGitHub(form);
   else if (form.id === 'prompt-form') {
@@ -11485,8 +11612,8 @@ document.addEventListener('submit', async event => {
       updateUser(result.me);
       closeDialog();
       render();
-      toast('Профиль обновлён');
-    } catch (error) { toast(error.message); }
+      showDone('Профиль обновлён');
+    } catch (error) { toast(error.message, 'error'); }
   } else if (form.id === 'rate-form') {
     const handle = form.dataset.handle;
     const score = Number(data.get('score'));
@@ -11498,8 +11625,8 @@ document.addEventListener('submit', async event => {
       reviewsCache.delete(handle);
       closeDialog();
       render();
-      toast('Спасибо, оценка сохранена');
-    } catch (error) { toast(error.message); }
+      showDone('Спасибо, оценка сохранена');
+    } catch (error) { toast(error.message, 'error'); }
   } else if (form.id === 'task-form') await submitTask(form);
   else if (form.dataset?.termForm) await runTerminal(form);
   else if (form.dataset?.previewForm) {
@@ -11518,7 +11645,7 @@ document.addEventListener('submit', async event => {
     });
     if (!Object.keys(answers).length) { toast('Выбери вариант или напиши ответ'); return; }
     if (submit) submit.disabled = true;
-    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(form.dataset.task)}/asks/${encodeURIComponent(form.dataset.askForm)}`, { answers }); } catch (error) { toast(error.message); if (submit) submit.disabled = false; }
+    try { await apiCall('POST', `/api/tasks/${encodeURIComponent(form.dataset.task)}/asks/${encodeURIComponent(form.dataset.askForm)}`, { answers }); } catch (error) { toast(error.message, 'error'); if (submit) submit.disabled = false; }
   }
   else if (form.id === 'sign-in-form') {
     // The code from claude.ai goes to Claude Code inside the cloud computer; the server does not keep it.
@@ -11528,7 +11655,7 @@ document.addEventListener('submit', async event => {
       await apiCall('POST', `/api/devices/${encodeURIComponent(form.dataset.id)}/sign-in/code`, { code: value('sign-in-code') });
       ai.signIn = null;
       ai.signInError = '';
-      toast('Вход в Claude выполнен');
+      showDone('Вход в Claude выполнен');
     } catch (error) { ai.signInError = error.message; ai.signInErrorEngine = 'claude'; }
     ai.signInSending = false;
     await loadBox(true);
@@ -11540,8 +11667,8 @@ document.addEventListener('submit', async event => {
       const { workspace } = await apiCall('POST', `/api/workspaces/${encodeURIComponent(id)}/shares`, { handle: value('handle'), role: value('role') });
       Object.assign(ai.details.get(id), { shares: workspace.shares });
       render();
-      toast('Доступ открыт');
-    } catch (error) { toast(error.message); }
+      showDone('Доступ открыт');
+    } catch (error) { toast(error.message, 'error'); }
   }
 });
 
@@ -11689,7 +11816,7 @@ document.addEventListener('change', async event => {
       const url = await uploadBlob(blob, 'image');
       const field = document.querySelector('#dm-form input[name="text"]');
       await sendChat(target.dataset.chatImage, { image: url, text: field?.value.trim() || '' });
-    } catch (error) { toast(error.message); }
+    } catch (error) { toast(error.message, 'error'); }
   }
   else if (target.dataset?.taskFiles && target.files?.length) { addTaskFiles(target.dataset.taskFiles, target.files); target.value = ''; }
   else if (target.dataset?.peBackdrop && target.files?.[0]) { const file = target.files[0]; target.value = ''; await addBackdropImage(file); }
@@ -12736,7 +12863,7 @@ async function runTriage(id, all) {
     feedbackFilter = 'ai:all';
     rerenderHub(id);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
     loadTriage(id);
   }
 }
@@ -12829,7 +12956,7 @@ function openFeedbackTask(projectId, kind) {
       toast('Задача ушла в ИИ-мир. Когда агент закончит, придёт уведомление');
     } catch (error) {
       button.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   });
 }
@@ -12853,10 +12980,10 @@ async function hubCall(id, path, body, done = '') {
     const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/${path}`, body);
     if (result.project) replaceProject(result.project);
     rerenderHub(id);
-    if (done) toast(done);
+    if (done) showDone(done);
     return result;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
     return null;
   }
 }
@@ -12867,7 +12994,7 @@ async function hubSteamTexts(id, button) {
   try {
     steamTexts.set(id, await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/steam-texts`));
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
   rerenderHub(id);
 }
@@ -12898,7 +13025,7 @@ function playtestFactsHtml(test) {
 function potCardHtml(project) {
   const left = potLeft(project);
   if (!online || !left || isMine(project.handle)) return '';
-  return `<button class="pot-card" data-action="help-comment" data-id="${escapeHtml(project.id)}"><span class="help-ico">${icon('comment')}</span><span class="help-text"><b>Заметил недочёт? Напиши</b><small>Автор награждает за полезные комментарии</small></span>${rewardPill(left, 'до ')}</button>`;
+  return `<button class="pot-card" data-action="help-comment" data-id="${escapeHtml(project.id)}"><span class="help-ico">${icon('comment')}</span><span class="help-text"><b>Заметил недочёт?</b><small>Автор награждает за полезные комментарии</small></span>${rewardPill(left, 'до ')}</button>`;
 }
 
 // On the post, for players: what to test, the reward and one button.
@@ -13009,7 +13136,7 @@ function openPotEditor(projectId) {
       closeLayer();
       rerenderHub(projectId);
       haptic('success');
-      toast(amount ? 'Бюджет виден на посте' : 'Искры вернулись на баланс');
+      showDone(amount ? 'Бюджет виден на посте' : 'Искры вернулись на баланс');
     } catch (error) {
       send.disabled = false;
       form.querySelector('.form-error').textContent = error.message;
@@ -13055,16 +13182,16 @@ async function sendJoin(projectId, body, button) {
       closeLayer();
       if (route().section === 'earn' || route().section === 'feed') syncCards(projectId);
       haptic('success');
-      toast('Заявка у автора — ответ придёт в уведомления');
+      showDone('Заявка у автора — ответ придёт в уведомления');
       return;
     }
     if (result.project.playtest?.workspaceId) refreshWorkspaces().catch(() => {});
     openPlaytest(projectId);
     haptic('success');
-    toast('Ты в тестерах — вот задание');
+    showDone('Ты в тестерах — вот задание');
   } catch (error) {
     if (button) button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -13119,7 +13246,7 @@ function openPlaytest(projectId) {
         shot.url = await uploadBlob(file.type === 'image/gif' ? file : await imageToBlob(file, 1800), 'image');
       } catch (error) {
         shots.splice(shots.indexOf(shot), 1);
-        toast(error.message);
+        toast(error.message, 'error');
       }
       drawShots();
     }
@@ -13144,7 +13271,7 @@ function openPlaytest(projectId) {
       closeLayer();
       rerenderOpenProject(projectId);
       if (route().section === 'earn') renderKeepingInput();
-      toast(test.bounty ? `Отчёт у автора. За принятие — ${test.bounty} искр` : 'Отчёт отправлен без фиксированной награды');
+      showDone(test.bounty ? `Отчёт у автора. За принятие — ${test.bounty} искр` : 'Отчёт отправлен без фиксированной награды');
       haptic('success');
     } catch (failure) {
       button.disabled = false;
@@ -13255,7 +13382,7 @@ function openPlaytestEditor(projectId) {
       closeLayer();
       hubTab = 'testers';
       rerenderHub(projectId);
-      toast(current ? 'Задание обновлено' : 'Набор открыт: пост помечен в ленте «Ищут тестеров»');
+      showDone(current ? 'Задание обновлено' : 'Набор открыт: пост помечен в ленте «Ищут тестеров»');
     } catch (error) {
       button.disabled = false;
       form.querySelector('.form-error').textContent = error.message;
@@ -13301,7 +13428,7 @@ function openTestReview(projectId, reportId) {
     if (!result) { for (const item of buttons) item.disabled = false; return; }
     if (remote?.account) remote.account.sparkLog = result.sparkLog;
     if (sheet.open && box.isConnected) closeLayer();
-    toast(decision === 'accept' ? 'Тестер получил твою награду' : 'Тестеру отправлено объяснение');
+    showDone(decision === 'accept' ? 'Тестер получил твою награду' : 'Тестеру отправлено объяснение');
   });
 }
 
@@ -13359,10 +13486,10 @@ async function playtestCall(projectId, path, body, done) {
     applySparkBalance(result);
     rerenderHub(projectId);
     rerenderOpenProject(projectId);
-    if (done) toast(typeof done === 'function' ? done(result) : done);
+    if (done) showDone(typeof done === 'function' ? done(result) : done);
     return result;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
     return null;
   }
 }
@@ -13527,7 +13654,7 @@ function openCaseDialog(row, role) {
       await apiCall('POST', `/api/test-cases/${encodeURIComponent(row.id)}/${reviewer ? 'decision' : 'appeal'}`, { version: row.version, reason, decision });
       if (me?.handle !== viewer) return;
       if (form.isConnected && sheet.open) closeLayer();
-      toast(reviewer ? 'Решение сохранено' : 'Обращение отправлено');
+      showDone(reviewer ? 'Решение сохранено' : 'Обращение отправлено');
       await reloadAll();
       if (route().section === 'admin') rerenderAdmin();
     } catch (error) {
@@ -13606,7 +13733,7 @@ function renderEarn(page) {
       ${!tasks.length && !pots.length ? `<div class="earn-empty"><b>Свободных заданий пока нет</b><a class="text-link" href="#/search">Посмотреть проекты</a></div>${playableGamesHtml(all.filter(visibleInFeed))}` : ''}
       ${earnRulesHtml()}`;
   }
-  return `<div class="page narrow earn-page">${subnav('earn', tabs, active)}${body}<p class="earn-notice">${icon('shield')} Искры действуют внутри dotop. Вывода в деньги нет.</p></div>`;
+  return `<div class="page narrow earn-page">${subnav('earn', tabs, active)}${body}</div>`;
 }
 
 /* Supporting a post: gifts in sparks that everyone sees, the author's goal, who supported, the author's
@@ -13749,7 +13876,7 @@ function openGift(projectId, giftId, options = {}) {
       rerenderSupport(projectId);
       if (route().section === 'earn') renderKeepingInput();
       haptic('success');
-      toast(reward ? `Спасибо! Награда «${reward.title}» за тобой — автор напишет в чат` : `${custom ? `${price} ${plural(price, 'искра', 'искры', 'искр')}` : gift.label} у автора — спасибо за поддержку`);
+      showDone(reward ? `Спасибо! Награда «${reward.title}» за тобой — автор напишет в чат` : `${custom ? `${price} ${plural(price, 'искра', 'искры', 'искр')}` : gift.label} у автора — спасибо за поддержку`, 'coin');
     } catch (error) {
       button.disabled = false;
       dialog.querySelector('.form-error').textContent = error.message;
@@ -13830,7 +13957,7 @@ function openFunding(projectId) {
       rerenderSupport(projectId);
       if (route().section === 'earn') renderKeepingInput();
       haptic('success');
-      toast('Сохранено');
+      showDone('Сохранено');
     } catch (error) {
       button.disabled = false;
       form.querySelector('.form-error').textContent = error.message;
@@ -13875,7 +14002,7 @@ function openFundingRequest(projectId) {
       if (result.threads) remote.threads = result.threads;
       closeLayer();
       haptic('success');
-      toast('Заявка отправлена — она во «Входящих», в папке «Финансирование»');
+      showDone('Заявка отправлена — она во «Входящих», в папке «Финансирование»');
     } catch (error) {
       button.disabled = false;
       form.querySelector('.form-error').textContent = error.message;
@@ -13956,7 +14083,7 @@ function drawGuide() {
       haptic('success');
       await refreshWorkspaces().catch(() => {});
       go(`#/ai/w/${encodeURIComponent(result.workspaceId)}`);
-      toast('Проект создан — напиши первую задачу, когда будешь готов');
+      showDone('Проект создан — напиши первую задачу, когда будешь готов');
     } catch (error) {
       guideBusy = false;
       button.disabled = false;
@@ -14018,10 +14145,10 @@ function openCommentTask(projectId, commentId) {
       replaceProject(result.project);
       closeLayer();
       rerenderComments(projectId);
-      toast('Задача ушла в ИИ-мир, автору комментария — 10 искр');
+      showDone('Задача ушла в ИИ-мир, автору комментария — 10 искр');
     } catch (error) {
       event.currentTarget.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   });
 }
@@ -14046,6 +14173,20 @@ function steamBadgeHtml(project) {
 }
 
 /* Sparks and Plus across the three parts */
+
+// Sparks that came or went are counted on the screen, not swapped: the balance rolls from what was last seen.
+let sparksShown = null;
+function showSparks() {
+  if (!online || !me || typeof document.querySelectorAll !== 'function') return;
+  const now = sparksBalance();
+  const before = sparksShown?.handle === me.handle ? sparksShown.balance : now;
+  const places = [...document.querySelectorAll('.spark-hero > div > b, .spark-pill > b')];
+  if (!places.length) return;
+  sparksShown = { handle: me.handle, balance: now };
+  if (before === now) return;
+  for (const place of places) rollNumber(place, before, now);
+  document.querySelectorAll('.spark-hero .coin-body').forEach(coin => coin.animate?.([{ transform: 'rotateX(8deg) rotateY(-384deg)' }, { transform: 'rotateX(8deg) rotateY(-24deg)' }], { duration: 900, easing: 'cubic-bezier(.2, .8, .2, 1)' }));
+}
 
 function applySparkBalance(result) {
   if (!remote?.account || !Number.isFinite(result.sparks)) return;
@@ -14073,10 +14214,10 @@ async function boostGift(projectId, pay, button) {
     await apiCall('POST', '/api/promotions', { projectId, plan: 'day', pay });
     await reloadAll({ rerender: false });
     openProject(projectId);
-    toast('Пост продвигается сутки');
+    showDone('Пост продвигается сутки');
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -14103,7 +14244,7 @@ function openSparks() {
   const log = sparkLogHtml();
   const cheapest = Math.min(sparkPrices.boostDay, ...sparkItems.map(item => item.price));
   const shopHint = balance >= cheapest ? 'Хватает на покупку — загляни' : `Самое доступное — от ${cheapest} искр`;
-  showDialog(`<div class="sheet-body sparks">${coinHtml('lg')}<h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p>${remote?.account?.reserved ? `<p class="hub-hint">В резерве для тестеров ещё ${remote.account.reserved} искр.</p>` : ''}<p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
+  showDialog(`<div class="sheet-body sparks">${coinHtml('lg')}<h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок.</p>${remote?.account?.reserved ? `<p class="hub-hint">В резерве для тестеров ещё ${remote.account.reserved} искр.</p>` : ''}<p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks"><span>${icon('box')} Магазин искр</span><small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
 }
 
 // A spark as a coin with a thickness: it turns once when it appears and leans toward the pointer.
@@ -14170,7 +14311,7 @@ function renderSparksPage() {
   const plusRow = `<div class="shop-item"><span class="shop-art shop-icon plus">${icon('crown')}</span><span class="shop-text"><b>Неделя Плюса</b><small>${hasPlusNow() ? 'Продлит твой Плюс на 7 дней' : 'Без рекламы, все темы и украшения'}</small></span><button class="btn ${afford(sparkPrices.plusWeek) ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="plus-sparks" ${afford(sparkPrices.plusWeek) ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.plusWeek}</button></div>`;
   const boostRow = `<div class="shop-item"><span class="shop-art shop-icon boost">${icon('megaphone')}</span><span class="shop-text"><b>День продвижения</b><small>${mine.length ? 'Твой пост в рекламе ленты сутки · до 300 показов' : 'Сначала опубликуй проект'}</small></span><button class="btn ${afford(sparkPrices.boostDay) && mine.length ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="shop-boost" ${afford(sparkPrices.boostDay) && mine.length ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.boostDay}</button></div>`;
   const log = sparkLogHtml();
-  return `<div class="page narrow sparks-page"><section class="spark-hero">${coinHtml('lg')}<div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')} · видишь только ты</span></div></section>${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
+  return `<div class="page narrow sparks-page"><section class="spark-hero">${coinHtml('lg')}<div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')}</span></div></section>${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
 }
 
 // Sparks for money: three packs; the bigger ones give a little more for a dollar.
@@ -14191,11 +14332,11 @@ async function shopBuy(button) {
   try {
     applyShopResult(await apiCall('POST', '/api/shop/buy', { item: item.key }));
     haptic('success');
-    toast(`«${item.title}» теперь твоё`);
+    showDone(`«${item.title}» теперь твоё`);
     render();
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -14208,11 +14349,11 @@ async function shopWear(button) {
     const result = await apiCall('POST', '/api/me/look', { [item.slot]: worn ? '' : item.id });
     updateUser(result.me);
     haptic('tap');
-    toast(worn ? 'Снято' : `«${item.title}» в профиле`);
+    showDone(worn ? 'Снято' : `«${item.title}» в профиле`);
     render();
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -14231,10 +14372,10 @@ async function plusForSparks(button) {
     await reloadAll({ rerender: false });
     closeDialog();
     render();
-    toast('Плюс на неделю включён');
+    showDone('Плюс на неделю включён');
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -14503,7 +14644,7 @@ async function finishOnboarding(skip) {
   } catch (error) {
     sheet?.removeAttribute('aria-busy');
     for (const button of buttons) button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
     return;
   }
   if (sheet && !sheet.isConnected) return;
@@ -14516,7 +14657,7 @@ async function finishOnboarding(skip) {
   await reloadAll({ rerender: false });
   if (route().section !== 'feed') go('#/feed');
   render();
-  if (!skip) toast('Лента настроена под тебя — дальше она будет учиться сама');
+  if (!skip) showDone('Лента настроена под тебя — дальше она будет учиться сама');
 }
 
 /* Comments: sorting and threads */
@@ -14537,14 +14678,17 @@ const readSetting = (key, fallback) => { try { return storage.getItem(key) ?? fa
 let dataSaver = readSetting(SAVER_KEY, '0') === '1';
 
 /* Haptics: a short tick under the finger. Android vibrates through the Vibration API. Safari on iPhone has
-   no such API, but toggling an <input type="checkbox" switch> ticks the Taptic Engine (iOS 18 and newer),
-   so a hidden switch is clicked for each tick. Off in the settings — off everywhere. */
+   no such API, but toggling an <input type="checkbox" switch> ticks the Taptic Engine (iOS 18 and newer):
+   a tap on a button that ticks lands on such a switch (src/touch.js, the only way since iOS 26.5), and up to
+   iOS 26.4 a hidden one is also clicked by the code, for a tick without a tap and for the second and third of a
+   row. Off in the settings — off everywhere. */
 
 const HAPTICS_KEY = 'prostim-haptics';
 let hapticsOn = readSetting(HAPTICS_KEY, '1') !== '0';
 const hapticPatterns = { select: [5], tap: [9], soft: [4], heavy: [16], success: [9, 70, 14], warn: [14, 60, 14], error: [24, 50, 24, 50, 24] };
 const iosTicks = { select: 1, tap: 1, soft: 1, heavy: 1, success: 2, warn: 2, error: 3 };
 let lastHaptic = 0;
+let fingerTick = 0; // when a tap last ticked by itself (installTapTicks)
 
 const appleTouch = () => /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const hapticsSupported = () => typeof navigator.vibrate === 'function' || appleTouch();
@@ -14571,7 +14715,7 @@ function haptic(kind = 'tap') {
   lastHaptic = now;
   try {
     if (appleTouch()) {
-      iosTick();
+      if (now - fingerTick > 90) iosTick(); // the finger has just given itself this one
       for (let index = 1; index < (iosTicks[kind] || 1); index += 1) setTimeout(iosTick, index * 95);
     } else navigator.vibrate?.(hapticPatterns[kind] || hapticPatterns.tap);
   } catch {}
@@ -14586,9 +14730,23 @@ const hapticActions = {
 };
 
 // Navigation: the tab bar, the three parts at the top and the tabs inside a part tick softly.
+const TICKING_NAV = '#dock a, #dock button, .services a, .subnav a, .ws-tabs button, .seg button';
 document.addEventListener?.('click', event => {
-  if (event.target?.closest?.('#dock a, #dock button, .services a, .subnav a, .ws-tabs button, .seg button')) haptic('select');
+  if (event.target?.closest?.(TICKING_NAV)) haptic('select');
 }, { capture: true });
+
+// On an iPhone the tap itself turns the switch that ticks. A button that sends a form is left as it is: the form
+// goes by the click's own path.
+if (appleTouch()) installTapTicks({
+  wants(target) {
+    if (!hapticsOn) return null;
+    const host = target?.closest?.('button, a');
+    if (!host || host.disabled || (host.localName === 'button' && host.type === 'submit' && host.form)) return null;
+    if (host.localName === 'a' && !/^#/.test(host.getAttribute('href') || '')) return null;
+    return Object.hasOwn(hapticActions, host.dataset.action || '') || host.matches(TICKING_NAV) ? host : null;
+  },
+  felt() { fingerTick = Date.now(); }
+});
 
 // Switches in the settings and elsewhere.
 document.addEventListener?.('change', event => {
@@ -14641,9 +14799,8 @@ function helpBlockHtml(block) {
 let helpQuery = '';
 const helpMatch = (article, query) => String(query || '').toLowerCase().split(/\s+/).filter(Boolean).every(word => helpText(article).includes(word));
 
-// The page help was opened from (a «?» anywhere): «Назад» at the top of help goes back there.
+// The page help was opened from (a «?» anywhere): the arrow in the top bar goes back there.
 let helpReturn = '';
-const helpBackHtml = () => `<a class="kb-close" href="${escapeHtml(helpReturn || '#/feed')}" aria-label="Назад">${icon('chevronLeft')}<span>Назад</span></a>`;
 
 function renderHelp(id) {
   const article = helpById(id);
@@ -14655,12 +14812,12 @@ function renderHelp(id) {
       const any = items.some(item => found.includes(item));
       return `<section class="kb-sec" data-help-sec ${any ? '' : 'hidden'}><h2>${icon(section.icon)}${escapeHtml(section.title)}</h2><div class="kb-links">${items.map(item => `<a class="kb-link" href="#/help/${item.id}" data-help-text="${escapeHtml(helpText(item))}" ${found.includes(item) ? '' : 'hidden'}><span class="kb-link-mark">${icon(item.icon)}</span><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml(item.lead)}</small></span>${icon('chevronRight')}</a>`).join('')}</div></section>`;
     }).join('');
-    return `<div class="page kb-page">${helpBackHtml()}<div class="kb-hero"><span class="kb-mark">${icon('question')}</span><h1>Справка dotop</h1><label class="kb-search">${icon('search')}<input type="search" name="kb-search" value="${escapeHtml(helpQuery)}" placeholder="Поиск: Android, искры, Steam…" aria-label="Поиск по справке" autocomplete="off"></label></div><p class="kb-empty" ${found.length ? 'hidden' : ''}>Ничего не нашлось</p><div class="kb-secs">${sections}</div></div>`;
+    return `<div class="page kb-page"><div class="kb-hero"><span class="kb-mark">${icon('question')}</span><h1>Справка dotop</h1><label class="kb-search">${icon('search')}<input type="search" name="kb-search" value="${escapeHtml(helpQuery)}" placeholder="Поиск: Android, искры, Steam…" aria-label="Поиск по справке" autocomplete="off"></label></div><p class="kb-empty" ${found.length ? 'hidden' : ''}>Ничего не нашлось</p><div class="kb-secs">${sections}</div></div>`;
   }
   const nav = helpSections.map(section => `<div class="kb-group"><b>${icon(section.icon)}${escapeHtml(section.title)}</b>${inSection(section.id).map(item => `<a href="#/help/${item.id}" class="${item.id === article.id ? 'on' : ''}" ${item.id === article.id ? 'aria-current="page"' : ''}>${escapeHtml(item.title)}</a>`).join('')}</div>`).join('');
   const next = inSection(article.section).filter(item => item.id !== article.id);
   const section = helpSections.find(item => item.id === article.section);
-  return `<div class="page kb-page">${helpBackHtml()}<div class="kb-layout"><nav class="kb-nav" aria-label="Статьи справки">${nav}</nav><article class="kb-article"><a class="kb-back" href="#/help">${icon('chevronLeft')} Справка · ${escapeHtml(section?.title || '')}</a><span class="kb-art-mark">${icon(article.icon)}</span><h1>${escapeHtml(article.title)}</h1><p class="lead">${escapeHtml(article.lead)}</p>${article.blocks.map(helpBlockHtml).join('')}${next.length ? `<div class="kb-next"><b>Ещё в разделе</b>${next.map(item => `<a class="link-pill" href="#/help/${item.id}">${icon(item.icon)}${escapeHtml(item.title)}</a>`).join('')}</div>` : ''}</article></div></div>`;
+  return `<div class="page kb-page"><div class="kb-layout"><nav class="kb-nav" aria-label="Статьи справки">${nav}</nav><article class="kb-article"><a class="kb-back" href="#/help">${icon('chevronLeft')} Справка · ${escapeHtml(section?.title || '')}</a><span class="kb-art-mark">${icon(article.icon)}</span><h1>${escapeHtml(article.title)}</h1><p class="lead">${escapeHtml(article.lead)}</p>${article.blocks.map(helpBlockHtml).join('')}${next.length ? `<div class="kb-next"><b>Ещё в разделе</b>${next.map(item => `<a class="link-pill" href="#/help/${item.id}">${icon(item.icon)}${escapeHtml(item.title)}</a>`).join('')}</div>` : ''}</article></div></div>`;
 }
 
 // Typing filters the list in place, without a redraw, so the cursor stays where it is.
@@ -14717,7 +14874,7 @@ async function signOutHere() {
   resetAccountState();
   await reloadAll();
   go('#/feed');
-  toast('Ты вышел из аккаунта');
+  showDone('Ты вышел из аккаунта');
 }
 
 // The lock screen (lock.js): what it shows of the AI, and its settings.
@@ -14733,13 +14890,13 @@ function lockSettingsHtml() {
 
 async function chooseLockWay(way) {
   if (way === 'pin' && !lockSettings().pin) {
-    if (await chooseLockCode()) toast('Код сохранён');
+    if (await chooseLockCode()) showDone('Код сохранён');
   } else saveLockSettings({ way });
   rerenderSettings();
 }
 
 function rerenderSettings() {
-  if (route().section === 'settings') main.innerHTML = renderSettings();
+  if (route().section === 'settings') paint(main, renderSettings());
 }
 
 async function savePrivacy(patch) {
@@ -14748,9 +14905,9 @@ async function savePrivacy(patch) {
   try {
     const result = await apiCall('PATCH', '/api/me', { privacy: patch });
     updateUser(result.me);
-    toast('Сохранено');
+    toast('Сохранено', 'ok');
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -14939,7 +15096,7 @@ async function loadAdmin() {
 function rerenderAdmin() {
   if (route().section !== 'admin') return;
   const scroll = window.scrollY;
-  main.innerHTML = renderAdmin(route().page);
+  paint(main, renderAdmin(route().page));
   loadTestCases();
   window.scrollTo?.(0, scroll);
 }
@@ -14954,11 +15111,11 @@ async function adminCall(method, path, body, okText = 'Сохранено') {
       adminState.data = result;
     }
     if (result.check) adminState.checks[result.check.method] = result.check;
-    if (okText) toast(okText);
+    if (okText) showDone(okText);
     rerenderAdmin();
     return result;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
     rerenderAdmin();
     return null;
   }
@@ -15047,7 +15204,7 @@ async function loadVisits(period) {
     const result = await apiCall('GET', `/api/admin/visits?period=${encodeURIComponent(period)}${zone ? `&zone=${encodeURIComponent(zone)}` : ''}`);
     if (adminState.data && adminState.visitPeriod === period) adminState.data.visits = result.visits;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
   adminState.visitsLoading = false;
   rerenderAdmin();
@@ -15234,7 +15391,7 @@ async function submitAdmin(form, data, submit) {
       if (result?.granted && result.granted.handle === me?.handle) await reloadAll({ rerender: false });
     } else if (form.id === 'admin-code-form') {
       const result = await adminCall('POST', '/api/admin/codes', { code: value('code'), kind: value('kind'), amount: Number(value('amount')), maxUses: Number(value('maxUses')), days: Number(value('days')), note: value('note') }, '');
-      if (result) toast(`Код ${result.codes[0]?.code || ''} создан`);
+      if (result) showDone(`Код ${result.codes[0]?.code || ''} создан`);
     } else if (form.id === 'admin-ref-form') {
       await adminCall('POST', '/api/admin/referral', { friend: { kind: value('friendKind'), amount: Number(value('friendAmount')) }, inviter: { kind: value('inviterKind'), amount: Number(value('inviterAmount')) } });
     } else if (form.id === 'admin-add-form') {
@@ -15270,7 +15427,7 @@ async function adminAction(action, target) {
   else if (action === 'admin-check') {
     target.disabled = true;
     const result = await adminCall('POST', '/api/admin/payments/check', { method: target.dataset.method }, '');
-    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже');
+    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже', result.check.ok ? 'ok' : 'error');
   } else if (action === 'admin-clear') {
     // Two taps: the first one asks.
     if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно убрать?'; return; }
@@ -15279,7 +15436,7 @@ async function adminAction(action, target) {
   } else if (action === 'admin-signin-check') {
     target.disabled = true;
     const result = await adminCall('POST', '/api/admin/signin/check', { provider: target.dataset.method }, '');
-    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже');
+    if (result?.check) toast(result.check.ok ? 'Работает' : 'Не работает — см. ниже', result.check.ok ? 'ok' : 'error');
   } else if (action === 'admin-signin-clear') {
     if (target.dataset.armed !== '1') { target.dataset.armed = '1'; target.textContent = 'Точно убрать?'; return; }
     delete adminState.checks[`signin-${target.dataset.method}`];
@@ -15380,7 +15537,7 @@ function loadPicture(src) {
 async function openCropper({ file, aspect = 1, round = false, size = 640, title = 'Кадрирование', onDone }) {
   const url = URL.createObjectURL(file);
   let image;
-  try { image = await loadPicture(url); } catch (error) { URL.revokeObjectURL(url); toast(error.message); return; }
+  try { image = await loadPicture(url); } catch (error) { URL.revokeObjectURL(url); toast(error.message, 'error'); return; }
   const dialog = openLayer(`<div class="crop"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${escapeHtml(title)}</b><button class="btn btn-grad btn-sm crop-done">Готово</button></div><div class="crop-stage ${round ? 'round' : ''}" style="aspect-ratio:${aspect}"><img class="crop-image" src="${url}" alt="" draggable="false"><i class="crop-grid" aria-hidden="true"></i></div><label class="crop-zoom">${icon('minus')}<input type="range" min="1" max="4" step="0.01" value="1" aria-label="Масштаб">${icon('plus')}</label><p class="fine">Двигай фото пальцем или мышью. Масштаб — ползунком, колёсиком или двумя пальцами.</p><button class="btn btn-grad btn-block crop-done crop-foot-done">Готово</button></div>`, 'crop');
   const stage = dialog.querySelector('.crop-stage');
   const picture = dialog.querySelector('.crop-image');
@@ -15575,7 +15732,7 @@ function noticeRowHtml(item) {
   const href = String(item.url || '#/activity').replace(/^\//, '');
   const kind = noticeIcons[item.type] || 'bell';
   const face = actor ? avatar(actor, 'lg') : `<span class="notice-mark">${icon(kind)}</span>`;
-  return `<a class="notice-row ${item.read ? '' : 'unread'}" href="${escapeHtml(href)}"><span class="notice-face">${face}<i class="notice-kind kind-${escapeHtml(item.type)}">${icon(kind)}</i></span><span class="notice-text">${escapeHtml(item.text)}<small>${escapeHtml(timeAgo(item.at) || '')}</small></span>${project ? `<span class="notice-thumb">${scene(project, 0, 'still')}</span>` : ''}</a>`;
+  return `<a class="notice-row ${item.read ? '' : 'unread'}" href="${escapeHtml(href)}"><span class="notice-face">${face}${face.includes('notice-mark') ? '' : `<i class="notice-kind kind-${escapeHtml(item.type)}">${icon(kind)}</i>`}</span><span class="notice-text">${escapeHtml(item.text)}<small>${escapeHtml(timeAgo(item.at) || '')}</small></span>${project ? `<span class="notice-thumb">${scene(project, 0, 'still')}</span>` : ''}</a>`;
 }
 
 function renderActivity() {
@@ -15621,7 +15778,7 @@ async function checkPush() {
   } catch { pushState.subscribed = false; }
   pushState.checked = true;
   const banner = document.querySelector('#push-banner');
-  if (banner) banner.innerHTML = pushBannerHtml();
+  if (banner) paint(banner, pushBannerHtml());
 }
 
 async function loadActivity() {
@@ -15640,17 +15797,25 @@ async function loadActivity() {
   activity.loaded = true;
   activity.loading = false;
   if (route().section === 'activity') {
-    main.innerHTML = renderActivity();
+    paint(main, renderActivity());
     renderChrome('activity', route());
   }
   checkPush();
 }
 
+// News rang: the bell swings.
+function ringBell() {
+  if (!motionOk()) return;
+  document.querySelectorAll?.('a.top-bell[href="#/activity"] > svg').forEach(bell => bell.animate?.([0, 16, -13, 9, -6, 3, 0].map(turn => ({ transform: `rotate(${turn}deg)`, transformOrigin: '50% 12%' })), { duration: 760, easing: 'ease-in-out' }));
+}
+
 function onNotify(data) {
   if (!remote) return;
+  const more = (Number(data.unread) || 0) > (remote.activity?.unread || 0);
   remote.activity = { unread: Number(data.unread) || 0 };
   if (route().section === 'activity') loadActivity();
   else renderChrome(document.body.dataset.section || 'feed', route());
+  if (more) ringBell();
 }
 
 function urlBase64ToBytes(value) {
@@ -15686,10 +15851,10 @@ async function enablePush(button = null) {
     if (remote.account) remote.account.pushDevices = result.devices;
     pushState.subscribed = true;
     pushState.checked = true;
-    toast('Уведомления включены 🔔');
+    showDone('Уведомления включены 🔔');
     return true;
   } catch (error) {
-    toast(error.message || 'Не получилось включить уведомления');
+    toast(error.message || 'Не получилось включить уведомления', 'error');
     return false;
   } finally {
     if (button) button.disabled = false;
@@ -15709,14 +15874,14 @@ async function disablePush() {
     pushState.subscribed = false;
     toast('Уведомления на этом устройстве выключены');
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
   refreshPushViews();
 }
 
 function refreshPushViews() {
   const banner = document.querySelector('#push-banner');
-  if (banner) banner.innerHTML = pushBannerHtml();
+  if (banner) paint(banner, pushBannerHtml());
   if (dialogContext?.kind === 'notify') openNotifySettings();
 }
 
@@ -15744,7 +15909,7 @@ async function installApp() {
   installPrompt.prompt?.();
   const choice = await installPrompt.userChoice?.catch?.(() => null);
   installPrompt = null;
-  if (choice?.outcome === 'accepted') toast('dotop установлен');
+  if (choice?.outcome === 'accepted') showDone('dotop установлен');
   refreshPushViews();
 }
 
@@ -15769,7 +15934,7 @@ function openNotifySettings() {
 async function saveNotifyPref(key, on) {
   if (!remote?.account) return;
   remote.account.notify = { ...(remote.account.notify || {}), [key]: on };
-  try { await apiCall('PATCH', '/api/me', { notify: { [key]: on } }); } catch (error) { toast(error.message); }
+  try { await apiCall('PATCH', '/api/me', { notify: { [key]: on } }); } catch (error) { toast(error.message, 'error'); }
 }
 
 /* Lists the server keeps for me */
@@ -15898,7 +16063,7 @@ function openReleaseRewards(projectId, updateId) {
       if (sheet.open && form.isConnected) closeLayer();
       if (modal.open && dialogContext?.kind === 'update-page' && dialogContext.id === projectId && dialogContext.update === updateId) openUpdatePage(projectId, updateId);
       else if (route().section === 'earn') render();
-      toast(`Участники получили по ${result.split.each} искр`);
+      showDone(`Участники получили по ${result.split.each} искр`);
     } catch (error) {
       form.removeAttribute('aria-busy');
       form.querySelector('.form-error').textContent = error.message;
@@ -16323,7 +16488,7 @@ function accountStatsBody(stats) {
     statTile('eye', 'Просмотры', total.views, before.views),
     statTile('users', 'Зрители', total.viewers, before.viewers),
     `<div class="st-tile"><small>${icon('user')}<span>Подписчики</span></small><b>${statCount(total.followers)}</b><em class="st-delta ${net > 0 ? 'up' : net < 0 ? 'down' : ''}">${net ? `${net > 0 ? '+' : '−'}${statCount(Math.abs(net))}` : 'без изменений'}</em></div>`,
-    statTile('heart', 'Вовлечённость', rate(total), rate(before), statPercent, true),
+    statTile('heart', 'Отклик', rate(total), rate(before), statPercent, true),
     statTile('refresh', 'Возвращения', total.returns, before.returns),
     statTile('user', 'Профиль', total.profileViews, before.profileViews),
     statTile('up', 'Лайки', total.likes, before.likes),
@@ -16440,8 +16605,14 @@ function postActionsHtml(project) {
 function syncPostActions() {
   document.querySelectorAll?.('[data-post-actions]').forEach(bar => {
     const project = projectById(bar.dataset.postActions);
-    if (project) bar.outerHTML = postActionsHtml(project);
+    if (project) redrawBar(bar, project);
   });
+}
+function redrawBar(bar, project) {
+  const fresh = canMorph(bar) ? htmlElement(postActionsHtml(project)) : null;
+  if (!fresh || fresh.className.trim() !== bar.className.trim()) { bar.outerHTML = postActionsHtml(project); return; }
+  bar.setAttribute('style', fresh.getAttribute('style') || '');
+  paint(bar, fresh.innerHTML);
 }
 
 function postSectionHtml(title, body, hint = '') {
@@ -16541,7 +16712,8 @@ async function submitFork(form) {
       try { await downloadForkCode(project.id, deviceId, status); } catch (failure) { codeError = failure.message; }
     }
     navigateToProject(project.id);
-    toast(codeError ? `Версия создана, но код не скачался: ${codeError}` : deviceId ? 'Версия готова, код у тебя на компьютере' : 'Версия создана');
+    if (codeError) toast(`Версия создана, но код не скачался: ${codeError}`, 'error');
+    else showDone(deviceId ? 'Версия готова, код у тебя на компьютере' : 'Версия создана');
   } catch (failure) {
     if (error) error.textContent = failure.message;
     if (button) { button.disabled = false; button.innerHTML = `${icon('branch')} Сделать версию`; }
@@ -16563,7 +16735,7 @@ async function submitForkCode(form) {
   try {
     await downloadForkCode(form.dataset.id, deviceId, text => { if (button) button.innerHTML = forkBusy(text); });
     openProject(form.dataset.id);
-    toast('Код скачан и связан с версией');
+    showDone('Код скачан и связан с версией');
   } catch (failure) {
     if (error) error.textContent = failure.message;
     if (button) { button.disabled = false; button.innerHTML = `${icon('download')} Скачать`; }
@@ -16596,7 +16768,7 @@ async function toggleWatch(id, button) {
     else if (dialogContext?.kind === 'post-menu') closeDialog();
     else if (button?.isConnected) button.innerHTML = `${icon('bell')} ${result.watching ? 'Следишь' : 'Следить'}`;
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -16661,7 +16833,7 @@ function pickCapsule(file) {
     try {
       updateCapsule.url = await uploadBlob(blob, 'image');
     } catch (error) {
-      toast(error.message);
+      toast(error.message, 'error');
     }
     updateCapsule.uploading = false;
     redrawCapsule();
@@ -16674,7 +16846,7 @@ async function deleteUpdate(id, updateId) {
     replaceProject((await apiCall('DELETE', `/api/projects/${encodeURIComponent(id)}/updates/${encodeURIComponent(updateId)}`)).project);
     openProject(id);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -16835,7 +17007,7 @@ async function setPref(key, kind, id = '') {
   const next = withFeedPref(feedPrefs(), key, kind);
   if (online && me) {
     remote.feedPrefs = next;
-    try { remote.feedPrefs = cleanFeedPrefs((await apiCall('POST', '/api/me/feed-prefs', next)).feedPrefs); } catch (error) { toast(error.message); }
+    try { remote.feedPrefs = cleanFeedPrefs((await apiCall('POST', '/api/me/feed-prefs', next)).feedPrefs); } catch (error) { toast(error.message, 'error'); }
   } else {
     localFeedPrefs = next;
     try { storage.setItem(PREFS_KEY, JSON.stringify(next)); } catch {}
@@ -16933,7 +17105,7 @@ async function rateNote(projectId, noteId, value) {
     replaceProject(project);
     patchProject(projectId, before);
     if (note.status !== 'shown' && project.notes?.find(item => item.id === noteId)?.status === 'shown') toast('Пометку сочли полезной — теперь её видят все');
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 async function deleteNote(projectId, noteId) {
@@ -16943,8 +17115,8 @@ async function deleteNote(projectId, noteId) {
     const { project } = await apiCall('DELETE', `/api/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`);
     replaceProject(project);
     patchProject(projectId, before);
-    toast('Пометка удалена');
-  } catch (error) { toast(error.message); }
+    showDone('Пометка удалена', 'bin');
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 function openNotesAbout() {
@@ -16986,7 +17158,7 @@ async function toggleBlock(handle) {
     await reloadAll();
     toast(blocked ? `@${handle} разблокирован` : `@${handle} заблокирован`);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -17052,7 +17224,7 @@ async function shareTo(id, handle, button) {
     if (label) label.textContent = 'Отправлено';
     trackSignal(projectById(id), 'share');
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
   button.classList.remove('sending');
 }
@@ -17067,7 +17239,7 @@ async function toggleRepost(id) {
     toast(result.reposted ? 'Репост: пост увидят твои подписчики' : 'Репост убран');
     if (dialogContext?.kind === 'share') openShare(id); else closeDialog();
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -17284,12 +17456,12 @@ function openReview(id, afterPlay = false) {
     try {
       const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/comments`, { text: sheet.querySelector('textarea').value, review: { stars, tags: [...picked] } });
       replaceProject(result.project);
-      toast('Спасибо! Отзыв ушёл автору');
+      showDone('Спасибо! Отзыв ушёл автору');
       if (route().section === 'project') openProject(id);
       else closeDialog();
     } catch (error) {
       button.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   });
 }
@@ -17691,7 +17863,7 @@ function openRemoveWorkspace(workspaceId) {
       ai.details.delete(workspaceId);
       ai.workspaces = ai.workspaces.filter(item => item.id !== workspaceId);
       closeAnimated();
-      toast(result.deletedFiles ? 'Проект и его файлы удалены' : 'Проект удалён из ИИ-мира');
+      showDone(result.deletedFiles ? 'Проект и его файлы удалены' : 'Проект удалён из ИИ-мира', 'bin');
       go('#/ai');
       refreshWorkspaces();
     } catch (error) {
@@ -17787,7 +17959,7 @@ async function labelComment(projectId, id, label) {
     rerenderHub(projectId);
     toast(label ? `Помечено: «${kindLabels[label]}»` : 'Пометка снята');
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -17832,11 +18004,11 @@ async function openCommentPrompt(projectId, commentId) {
       const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(commentId)}/task`, { prompt: field.value, mode });
       replaceProject(result.project);
       closeLayer();
-      toast('Задача ушла агенту — открываю папку проекта');
+      showDone('Задача ушла агенту — открываю папку проекта');
       location.hash = `#/ai/w/${encodeURIComponent(result.workspaceId)}`;
     } catch (error) {
       send.disabled = false;
-      toast(error.message);
+      toast(error.message, 'error');
     }
   });
 }
@@ -17886,16 +18058,22 @@ function rerenderComments(id) {
 async function likeComment(projectId, id, button) {
   if (needLogin('Чтобы ставить ♥, войди в аккаунт')) return;
   const comment = projectById(projectId)?.comments?.find(item => item.id === id);
+  const paintLike = (liked, likes) => {
+    if (comment) Object.assign(comment, { liked, likes });
+    if (!button?.isConnected) return;
+    button.classList.toggle('on', liked);
+    button.setAttribute('aria-pressed', String(liked));
+    button.innerHTML = `${icon('heart')}${likes ? `<b>${likes}</b>` : ''}`;
+  };
+  // The heart answers at once; the server's count comes after it.
+  const was = { liked: Boolean(comment?.liked), likes: Number(comment?.likes) || 0 };
+  if (comment) { paintLike(!was.liked, Math.max(0, was.likes + (was.liked ? -1 : 1))); tapFx(button, was.liked ? 'out' : 'drop'); }
   try {
     const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(id)}/like`);
-    if (comment) Object.assign(comment, { liked: result.liked, likes: result.likes });
-    if (button?.isConnected) {
-      button.classList.toggle('on', result.liked);
-      button.setAttribute('aria-pressed', String(result.liked));
-      button.innerHTML = `${icon('heart')}${result.likes ? `<b>${result.likes}</b>` : ''}`;
-    }
+    if (!comment || comment.liked !== result.liked || comment.likes !== result.likes) paintLike(result.liked, result.likes);
   } catch (error) {
-    toast(error.message);
+    if (comment) paintLike(was.liked, was.likes);
+    toast(error.message, 'error');
   }
 }
 
@@ -17904,12 +18082,12 @@ async function commentAction(method, projectId, id, path, body) {
     const result = await apiCall(method, `/api/projects/${encodeURIComponent(projectId)}/comments/${encodeURIComponent(id)}${path ? `/${path}` : ''}`, body);
     replaceProject(result.project);
     applySparkBalance(result);
-    if (result.bounty === 'paid') { toast('Тестер получил твою награду'); reloadAll({ rerender: false }); }
+    if (result.bounty === 'paid') { showDone('Тестер получил твою награду'); reloadAll({ rerender: false }); }
     refresh();
     rerenderComments(projectId);
     rerenderHub(projectId);
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -17925,7 +18103,7 @@ async function showDigest(id, button) {
     host.innerHTML = `<div class="digest-card">${icon('sparkle')}<div><b>О чём пишут${digest.source === 'ai' ? ' <i class="ai-tag">ИИ</i>' : ''}</b><p>${escapeHtml(digest.summary)}</p>${digest.points?.length ? `<ul>${digest.points.map(point => `<li>${escapeHtml(point)}</li>`).join('')}</ul>` : ''}${toAi}</div></div>`;
   } catch (error) {
     button.disabled = false;
-    toast(error.message);
+    toast(error.message, 'error');
   }
   host.classList.remove('loading');
 }
@@ -17996,7 +18174,7 @@ async function finishVoice() {
     rerenderComments(project.id);
     toast('Голосовой комментарий отправлен');
   } catch (error) {
-    toast(error.message);
+    toast(error.message, 'error');
   }
 }
 
@@ -18033,6 +18211,27 @@ if (typeof window.addEventListener === 'function') {
   });
 }
 
+/* The start. The page comes with a small outline (src/start.css), the styles and the code after it. Nothing is drawn
+   over the outline before the styles are here: buttons and links in the browser's own look for a moment, then
+   sliding into ours, is what a broken page looks like. For the same reason the first screen appears without
+   transitions (`data-booting`, set by start.js): only what a person does afterwards moves. */
+const stylesReady = () => { const link = document.querySelector?.('link[rel="stylesheet"][href*="styles"]'); return !link || !link.isConnected || Boolean(link.sheet); };
+function stylesLoaded() {
+  const link = document.querySelector('link[rel="stylesheet"][href*="styles"]');
+  return new Promise(resolve => {
+    link.addEventListener('load', resolve, { once: true });
+    link.addEventListener('error', resolve, { once: true });
+    setTimeout(resolve, 5000);
+  });
+}
+function startMotion() {
+  const root = document.documentElement;
+  if (!root?.hasAttribute?.('data-booting')) return;
+  const go = () => root.removeAttribute('data-booting');
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(go, 300);
+}
+
 async function boot() {
   applyTheme();
   if (isIos() && isStandalone()) document.documentElement?.classList?.add?.('ios-app');
@@ -18043,12 +18242,15 @@ async function boot() {
     const first = route();
     document.body.dataset.section = ['project', ''].includes(first.section) ? 'feed' : first.section;
     document.body.dataset.view = ['feed', 'project', ''].includes(first.section) ? 'feed' : 'page';
+    if (!stylesReady()) await stylesLoaded();
     main.innerHTML = routeSkeleton(first);
     online = await loadFirst();
     if (online && me && !location.search?.includes('auth_error=')) resumeApplication();
     else if (online) guestApplicationDraft();
   }
+  if (wordsReady) await wordsReady;
   render();
+  startMotion();
   initLock({ tasks: lockTasks, haptic, signOut: signOutHere, store: storage });
   onMiniChange(shown => { for (const button of document.querySelectorAll?.('.run-mini') || []) button.setAttribute('aria-pressed', String(button.dataset.id === shown)); });
   miniAuto(miniAutoTask);

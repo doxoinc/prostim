@@ -7,10 +7,19 @@
    the others dotop shows do allow it, but only to a request that asks the CORS way, which a plain <img> does
    not: a picture refused for that is asked again that way.
 
+   That move is a second page after the first, so it is made once: the wish is also left for the service worker
+   (src/sw.js), which from then on answers / with the isolated page itself.
+
    A classic script in the head, before the app: it moves the page before anything else starts. */
 (function () {
   var KEY = 'dotop-isolate';
   var TRIED = 'dotop-isolate-at';
+  try {
+    if (self.caches && self.isSecureContext) {
+      var wanted = localStorage.getItem(KEY) === '1';
+      caches.open('dotop-flags').then(function (flags) { return wanted ? flags.put('/isolate-pages', new Response('1')) : flags.delete('/isolate-pages'); }).catch(function () {});
+    }
+  } catch (error) {}
   try {
     if (location.pathname === '/' && !self.crossOriginIsolated && localStorage.getItem(KEY) === '1') {
       // Once in a few seconds at most: an /app that comes back here (an old server) does not loop.

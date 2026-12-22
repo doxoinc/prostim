@@ -176,6 +176,8 @@ function isolateNext(count) {
     if (count > 1) localStorage.setItem(ISOLATE_KEY, '1');
     else localStorage.removeItem(ISOLATE_KEY);
   } catch {}
+  // The service worker answers / with the isolated page by this mark (src/sw.js).
+  globalThis.caches?.open('dotop-flags').then(flags => (count > 1 ? flags.put('/isolate-pages', new Response('1')) : flags.delete('/isolate-pages'))).catch(() => {});
 }
 function cpusFailed(why) {
   try { localStorage.setItem(CPUS_FAILED_KEY, String(Date.now())); } catch {}

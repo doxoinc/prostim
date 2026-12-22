@@ -49,6 +49,8 @@ test('store links are recognised by domain, and colours pick readable text', () 
   assert.equal(inkFor('#0f1110'), '#f4f6ef');
   assert.equal(inkFor('#ff8a3d'), '#141714', 'dark text on orange reads better than white');
   assert.match(themeVars({ bg: '#f5efe6' }), /--page-accent:#141714/, 'light pages get a dark default accent');
+  for (const plain of [{}, { accent: '#f2f1ee' }]) assert.match(themeVars(plain), /--page-accent:var\(--text\);--page-accent-ink:var\(--surface\)/, 'a page without colours of its own is seen in the light theme too');
+  assert.match(themeVars({ bg: '#101014', accent: '#f2f1ee' }), /--page-accent:#f2f1ee/);
   assert.equal(themeClass({ bg: '#f5efe6', font: 'serif' }), 'pf-serif themed is-light');
   assert.deepEqual(fontFamiliesFor({ theme: { font: 'display' }, page: [{ font: 'mono' }, { font: 'sans' }] }), ['display', 'mono']);
 });

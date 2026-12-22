@@ -4,6 +4,8 @@
 :root[data-theme="light"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); }
 @media (prefers-color-scheme: light) { :root[data-theme="auto"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); } }
 body { margin: 0; background: var(--s-bg); }
+/* The first screen stands in its place at once: no button slides from the browser's own look into ours. */
+:root[data-booting] *, :root[data-booting] *::before, :root[data-booting] *::after { transition: none !important; }
 .skip-link { position: fixed; top: -80px; }
 .start i { display: block; border-radius: 8px; background: var(--s-on); }
 .start::before { content: ""; position: fixed; inset: 0 auto 0 0; width: calc(var(--s-dock) - 1px); border-right: 1px solid var(--s-line); }

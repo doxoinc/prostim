@@ -3,11 +3,11 @@
 // Pages always come from the network first, so a deploy is picked up on the next visit; the code of a page is
 // named by its contents (/assets/…, server/assets.mjs), so what is kept is never out of date.
 
-const SHELL_CACHE = 'prostim-shell-v11';
+const SHELL_CACHE = 'prostim-shell-v12';
 const ASSET_CACHE = 'dotop-assets';
 const MEDIA_CACHE = 'prostim-media';
 const MEDIA_LIMIT = 240;
-const SHELL = ['/', '/isolate.js', '/start.js', '/start.css', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+const SHELL = ['/', '/isolate.js', '/start.js', '/start.css', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/morph.js', '/hud.js', '/touch.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
 
 // Filled in by the server: every file of this version, and the ones a page cannot start without.
 const ASSETS = [];
@@ -33,17 +33,52 @@ self.addEventListener('activate', event => {
   })());
 });
 
-// A page is kept as / or /app: the same page, but /app comes with the headers of a cross-origin isolated page
-// (src/isolate.js), and a page offline keeps the ones it was opened with.
+/* A page of dotop: from the network, so a new version is there on the next visit, but never a blank screen while
+   waiting for it. A connection that does not answer within PAGE_WAIT, and a server that is starting again (502, 503,
+   504 from the network in front of it), get the page kept from the last visit: the app inside asks for the data
+   itself, and goes on asking.
+
+   The page is kept as / or /app: the same page, but /app comes with the headers of a cross-origin isolated page
+   (src/isolate.js), and a page offline keeps the ones it was opened with. A browser whose Linux runs on several
+   CPUs (src/linux.js leaves ISOLATE_MARK here) gets those headers at / at once, instead of opening / only to be
+   sent on to /app: two pages, one after another, with a white moment before each. */
+const PAGE_WAIT = 1500;
+const FLAG_CACHE = 'dotop-flags';
+const ISOLATE_MARK = '/isolate-pages';
+
+async function pageFirst(event) {
+  const { request } = event;
+  const { pathname } = new URL(request.url);
+  const cache = await caches.open(SHELL_CACHE);
+  const isolated = pathname === '/app' || (pathname === '/' && Boolean(await caches.open(FLAG_CACHE).then(flags => flags.match(ISOLATE_MARK)).catch(() => null)));
+  const page = isolated ? '/app' : '/';
+  const kept = async () => (await cache.match(page, { ignoreSearch: true })) || (isolated ? await cache.match('/', { ignoreSearch: true }) : undefined);
+  const fresh = (isolated && pathname === '/' ? fetch('/app', { credentials: 'same-origin' }) : fetch(request)).then(response => {
+    if (response.ok && response.type === 'basic') cache.put(page, response.clone()).catch(() => {});
+    return response;
+  });
+  // Also when the kept page has answered: the new one is for the next visit.
+  event.waitUntil(fresh.catch(() => {}));
+  const late = new Promise(resolve => setTimeout(resolve, PAGE_WAIT));
+  try {
+    const first = await Promise.race([fresh, late]);
+    if (first && first.status < 500) return first;
+    return (await kept()) || first || await fresh;
+  } catch (error) {
+    const cached = await kept();
+    if (cached) return cached;
+    throw error;
+  }
+}
+
 async function networkFirst(request) {
   const cache = await caches.open(SHELL_CACHE);
-  const page = request.mode === 'navigate' ? (new URL(request.url).pathname === '/app' ? '/app' : '/') : null;
   try {
     const response = await fetch(request);
-    if (response.ok && response.type === 'basic') cache.put(page || request, response.clone()).catch(() => {});
+    if (response.ok && response.type === 'basic') cache.put(request, response.clone()).catch(() => {});
     return response;
   } catch (error) {
-    const cached = page ? (await cache.match(page, { ignoreSearch: true })) || (await cache.match('/', { ignoreSearch: true })) : await cache.match(request);
+    const cached = await cache.match(request);
     if (cached) return cached;
     throw error;
   }
@@ -84,6 +119,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.pathname.startsWith('/assets/')) return event.respondWith(assetFirst(request));
+  if (request.mode === 'navigate' && ['/', '/app', '/index.html'].includes(url.pathname)) return event.respondWith(pageFirst(event));
   event.respondWith(networkFirst(request));
 });
 

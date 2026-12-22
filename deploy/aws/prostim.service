@@ -4,6 +4,8 @@ Description=про.стим web server
 After=network-online.target
 Wants=network-online.target
 RequiresMountsFor=/var/lib/prostim
+# People asking while it starts must not count as attempts to start it (prostim.socket).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

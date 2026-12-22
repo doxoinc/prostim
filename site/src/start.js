@@ -10,6 +10,8 @@
   var section = hash[0] || 'feed';
   var page = hash[1] || '';
   document.documentElement.setAttribute('data-start', section === 'feed' || section === 'project' ? 'feed' : 'page');
+  // Until the first screen is drawn nothing slides or fades into its look (start.css; app.js takes it away).
+  document.documentElement.setAttribute('data-booting', '');
 
   var theme = 'auto';
   try { theme = localStorage.getItem('prostim-theme') || 'auto'; } catch (error) {}
@@ -18,6 +20,10 @@
   var font = document.createElement('link');
   font.rel = 'stylesheet';
   font.crossOrigin = 'anonymous';
+  // Safari shows nothing at all until every stylesheet of the page is here, one added by a script too: the white
+  // second at the start was this one. A stylesheet for print holds nothing up, and turns into one for the screen.
+  font.media = 'print';
+  font.onload = function () { font.media = 'all'; };
   font.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap';
   document.head.appendChild(font);
 

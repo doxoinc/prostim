@@ -1,0 +1,15 @@
+# The port of про.стим, held by systemd itself (installed by deploy/aws/deploy.sh). The server gets it handed over at
+# every start (LISTEN_FDS in site/server/index.mjs): while a new version starts, what people ask waits in the queue of
+# the port instead of getting «502» from CloudFront.
+[Unit]
+Description=про.стим web server port
+
+[Socket]
+ListenStream=0.0.0.0:8080
+Backlog=1024
+NoDelay=true
+# A server that fails to start is started again by its own unit; the port stays open meanwhile.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

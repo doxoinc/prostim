@@ -295,8 +295,11 @@ export function inkFor(hex) {
 // CSS custom properties for a themed page; nested components read --text, --surface-* and --brand.
 export function themeVars(theme) {
   const clean = cleanTheme(theme);
+  // A page without colours of its own wears those of the theme around it: white on dark, black on light. The white
+  // of the palette means the same: on a white page it would not be seen.
+  const plain = !clean.bg && (!clean.accent || clean.accent === DEFAULT_ACCENT);
   const accent = clean.accent || (isLightColor(clean.bg) ? '#141714' : DEFAULT_ACCENT);
-  const vars = [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
+  const vars = plain ? ['--page-accent:var(--text)', '--page-accent-ink:var(--surface)'] : [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
   if (clean.bg) vars.push(`--page-bg:${clean.bg}`, `--page-ink:${inkFor(clean.bg)}`);
   return vars.join(';');
 }

@@ -6354,7 +6354,13 @@ const securityHeaders = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob: data:; connect-src 'self' https://api.github.com; frame-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
 
+// Answers being written now, and whether this server is on its way out (see the end of the file).
+let answering = 0;
+let closing = false;
 const server = http.createServer(async (request, response) => {
+  answering += 1;
+  response.once('close', () => { answering -= 1; });
+  if (closing) response.setHeader('Connection', 'close');
   for (const [name, value] of Object.entries(securityHeaders)) response.setHeader(name, value);
   response.encoding = encodingFor(request);
   const url = new URL(request.url, 'http://localhost');
@@ -6556,7 +6562,12 @@ server.on('upgrade', (request, socket, head) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
+// On AWS systemd keeps the port itself (deploy/aws/prostim.socket) and hands it over: while a new version starts,
+// what people ask waits in the port's queue for a second or two instead of getting «502».
+const givenPort = Number(process.env.LISTEN_FDS) > 0 && Number(process.env.LISTEN_PID) === process.pid;
+delete process.env.LISTEN_FDS;
+delete process.env.LISTEN_PID;
+server.listen(...(givenPort ? [{ fd: 3 }] : [PORT, HOST]), () => {
   // How full the storage is, right in the Render logs; unused files are swept a minute after start and every 6 hours.
   storageReport('при старте');
   setTimeout(() => cleanStorage('после чистки'), 60 * 1000).unref?.();
@@ -6572,9 +6583,22 @@ server.listen(PORT, HOST, () => {
   if (mailer.kind === 'smtp' && process.env.RENDER) console.log('Письма идут по SMTP: на бесплатном плане Render порты 25, 465 и 587 закрыты — нужен платный план или RESEND_API_KEY / BREVO_API_KEY.');
 });
 
+// Going out (a new version is deployed): no new questions from here on, the ones being answered get up to three
+// seconds, the data is written, and the open channels of the pages end — they come back to the new server by
+// themselves (`retry` in openStream).
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
+    if (closing) return;
+    closing = true;
+    server.close();
+    server.closeIdleConnections?.();
+    const channels = [browserStreams, agentStreams].reduce((sum, list) => sum + [...list.values()].reduce((count, item) => count + (item instanceof Set ? item.size : 1), 0), 0);
+    const until = Date.now() + 3000;
+    while (answering > channels && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
     try { await db.flush(); } catch { process.exit(1); }
     process.exit(0);
   });
 }
+
+// Something nobody waited for failed: it goes to the log with its place in the code, and the server keeps working.
+process.on('unhandledRejection', error => console.error('unhandledRejection:', error));
