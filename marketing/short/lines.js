@@ -24,7 +24,7 @@ export function lines({ w, p }) {
   add([[['Компьютер', w('nopc', 0)]], [['не\u00a0нужен', w('nopc', 1)]]], p('nopc').start, p('nopc').end + 0.22, steel);
   add([[['Обновление', w('out', 0)]], [['вышло', w('out', 1)]]], p('out').start, w('all', 0) - 0.18, { veil: DAY });
   add([[['У\u00a0всех\u00a0уже', w('all', 1)]], [['новая\u00a0версия', w('all', 4)]]], w('all', 1), w('helper', 0) - 0.28, { veil: DAY });
-  add([[['Тому,', w('helper', 1)], ['кто', w('helper', 2)]], [['помог,\u00a0—', w('helper', 3)]]], w('helper', 1), w('reward', 0) - 0.2);
+  add([[['Тому,', w('helper', 1)], ['кто', w('helper', 2)]], [['помог,\u00a0—', w('helper', 3)]]], w('helper', 1), w('reward', 0) - 0.2, { veil: DAY });
   add([[['награда', w('reward', 0) + 0.06]]], p('reward').start, p('reward').end + 0.16, { size: 150 });
   add([[['Играют', w('play', 0)]]], p('play').start, w('hint', 0) - 0.3, { size: 136, veil: DAY });
   add([[['Подсказывают', w('hint', 0)]]], p('hint').start, w('back', 0) - 0.3, { size: 136, veil: DAY });

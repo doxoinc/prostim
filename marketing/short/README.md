@@ -24,7 +24,7 @@ ln -s ../promo/node_modules node_modules     # three and puppeteer-core come fro
 node capture.mjs                             # needs an empty local dotop, see the head of the file
 node voice.mjs && node sfx.mjs && node mix.mjs
 node still.mjs 1.2,15.4,30 12                # out/stills.jpg
-node render.mjs                              # out/dotop-short.mp4
+node render.mjs                              # out/dotop-short.mp4, and dotop-short-post.mp4 to upload
 ```
 
 `assets/`, `voice/` and `out/` are not in git. `voice/` holds the take (`take.mp3`) and its words' times (`words.txt`,
