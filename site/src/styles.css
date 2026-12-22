@@ -93,6 +93,7 @@ input::placeholder, textarea::placeholder { color: var(--dim); }
 .dock-brand { display: flex; align-items: center; gap: 10px; padding: 4px 12px 24px; font-size: 21px; font-weight: 800; letter-spacing: -.06em; }
 .brand-mark { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px; background: #f2f1ee; color: #0b0b0c; }
 .brand-mark svg { width: 22px; height: 22px; }
+.dock-pill { display: none; }
 .dock-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 50px; padding: 0 14px; border-radius: 14px; color: var(--dim); font-size: 15px; font-weight: 600; transition: background-color .18s, color .18s; }
 .dock-item .i { font-size: 25px; }
 @media (hover: hover) { .dock-item:hover { background: var(--surface); color: var(--text); } }
@@ -1258,23 +1259,24 @@ div.viewer { display: flex; flex-direction: column; height: 100%; min-height: 60
   body.bars-fold #dock { transform: translateY(2px) scale(.845); }
   .dock-brand { display: none; }
   /* Icons only, in the middle of the bar, each in its own slot: the «+» and the others never move. The chosen one is a
-     little bigger with a pill behind it; the pill slides over from the item chosen before (slideTabs in app.js). The
+     little bigger with a pill behind it; the pill flows over from the item chosen before (placeDockPill in app.js). The
      words stay for screen readers: the owner wants no captions under the icons. */
   .dock-item { flex: 1 1 0; width: auto; min-width: 0; min-height: 0; flex-direction: column; justify-content: center; gap: 0; padding: 0; border-radius: 99px; color: var(--text); transition: color .25s; }
-  .dock-item:not(.dock-publish)::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--sec, var(--text)) 17%, transparent); opacity: 0; transform: scaleX(.5); transition: opacity .25s, transform .45s var(--ease); }
+  .dock-pill { display: block; position: absolute; z-index: -1; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 10px) / 5); opacity: 0; transform: translateX(calc(var(--at, 0) * 100%)); transition: transform .46s cubic-bezier(.3, .8, .25, 1); pointer-events: none; }
+  .dock-pill > b { position: absolute; inset: 0; border-radius: 99px; background: color-mix(in srgb, var(--sec, var(--text)) 17%, transparent); transition: background-color .3s; }
+  #dock.marked .dock-pill { opacity: 1; }
+  #dock.mark-cut .dock-pill { transition: none; }
   .dock-item .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @media (hover: hover) { .dock-item:hover { background: none; color: var(--dim); } }
   .dock-item.active { color: var(--text); }
   @media (hover: hover) { .dock-item.active:hover { color: var(--text); } }
-  .dock-item.active:not(.dock-publish)::before { opacity: 1; transform: none; }
   .dock-item > :is(.i, .lvl, .dock-avatar) { flex: none; transition: transform .35s var(--ease); }
   .dock-item .i { font-size: 25px; }
   .dock-item.active:not(.dock-publish) > .i { transform: scale(1.08); }
   /* The finger is answered at once, before the page has changed. */
   .dock-item:active > :is(.i, .lvl, .dock-avatar) { transform: scale(.86) !important; transition-duration: .08s; }
-  .dock-item:active:not(.dock-publish)::before { opacity: 1; transform: none; transition-duration: .08s; }
   /* Keep five equal slots. Name the one action whose meaning changes with the service. */
-  .dock-publish { order: 0; flex: 0 0 auto; align-self: center; width: 50px; height: 34px; min-height: 34px; margin: 0 calc(10% - 25px); border-radius: 12px; }
+  .dock-publish { transition: none; order: 0; flex: 0 0 auto; align-self: center; width: 50px; height: 34px; min-height: 34px; margin: 0 calc(10% - 25px); border-radius: 12px; }
   @media (hover: hover) { .dock-publish:hover { background: transparent; } }
   .badge { top: 4px; left: calc(50% + 4px); box-sizing: border-box; min-width: 17px; height: 17px; padding: 0 4px; border: 0; }
   #topbar { left: 0; height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) 56px 0; }
@@ -2039,10 +2041,9 @@ body.ptr-loading .ptr .i { display: none; }
 @keyframes ll-ring { from { transform: scale(1); opacity: .85; } to { transform: scale(2.3); opacity: 0; } }
 
 /* Moving between sections */
-.route-in { animation: route-in .38s var(--ease) both; }
-.route-fade { animation: fade-in .3s ease both; }
+.route-in { animation: route-in .34s var(--ease) both; }
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes route-in { from { opacity: 0; transform: translateX(calc(var(--dir, 0) * 36px)) translateY(calc((1 - var(--dir, 0) * var(--dir, 0)) * 10px)); } }
+@keyframes route-in { from { transform: translateX(calc(var(--dir, 0) * 26px)); } }
 
 @media (max-width: 760px) {
   .money-split { padding: 24px 18px 0; border-radius: 24px; }
@@ -5105,6 +5106,8 @@ a.device-row > .i:last-child { font-size: 18px; color: var(--muted); }
 @media (hover: hover) { .top-layout:hover { color: var(--text); background: var(--surface-2); } }
 .top-layout .i { stroke-width: 2; }
 #feed, .feed-grid { touch-action: pan-y; }
+/* A pinch may begin with a finger on a bar: over the feed it never enlarges the page itself. */
+body[data-view="feed"] :is(#dock, #topbar, main), body[data-view="feed"] :is(#dock, #topbar) :is(a, button) { touch-action: pan-y; }
 body.feed-grid-on #topbar::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(var(--bg) 62%, rgba(12, 14, 13, 0)); pointer-events: none; }
 .feed-grid { position: fixed; top: 0; bottom: 0; left: var(--dock-w); right: 0; overflow-x: hidden; overflow-y: auto; will-change: transform; overscroll-behavior: contain; scrollbar-width: none; padding: calc(var(--top-h) + 6px) 16px 32px; background: var(--bg); }
 .feed-grid::-webkit-scrollbar { display: none; }
@@ -5176,10 +5179,20 @@ dialog.peek-host::backdrop { background: transparent; }
 .grid-inner > .empty { grid-column: 1 / -1; }
 /* Grid → feed: the copy of the grid dissolves under the feed while the post grows out of its tile */
 .grid-ghost, .grid-preview { z-index: 0; pointer-events: none; }
-/* A pinch under way (gridMorph and the others in app.js): tiles follow the fingers without delay, each on its
-   own layer, and the titles step aside while the tiles move */
-.feed-grid.morphing .grid-tile { transition: none; will-change: transform; }
-.grid-meta { transition: opacity .22s; }
+/* The grid as it will be, over the grid as it is (gridMorph) */
+.grid-layer { overflow: hidden; pointer-events: none; will-change: opacity; }
+.grid-layer > div { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.grid-layer .grid-tile { position: absolute; transition: none; aspect-ratio: auto; }
+.grow-still { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.grow-still img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Under it the post's own picture is there at once: fading in as well, it would let the dark through. */
+.scene:has(+ .grow-still) img.full { opacity: 1 !important; transition: none !important; animation: none !important; }
+/* A pinch between the feed and the grid (feedToGridMorph, gridToFeedMorph in app.js): tiles follow the fingers without
+   delay, and the titles step aside while they move. Only the tiles in sight get layers of their own, from there: a
+   layer for each of a long grid's tiles is more than a phone can hold. */
+.feed-grid.morphing .grid-tile { transition: none; }
+.grid-meta, .tile-badge, .tile-count { transition: opacity .22s; }
+.grid-preview .grid-tile img { transition: none; }
 .feed-grid.morphing .grid-meta { opacity: 0; transition: opacity .1s; }
 /* A tile's corners: why to look now on the left (a test task, «Новое», «Обновление»), what is inside on the
    right (a video, how many photos). Glass pills, small enough for three columns on a phone. */
@@ -7157,7 +7170,7 @@ body[data-section="earn"] .top-title { max-width: 100%; }
 .feed, .help-strip, body[data-view="feed"] #topbar { --gold: #ffc46b; }
 .pot-picks button.on, .help-way:first-child .help-ico { background: #ffc46b; }
 
-/* One screen turns into the next (softly in app.js). The bars are pictures of their own: they stay put while the page
+/* A picture grows into its post, a part of a window turns into the next (softly in app.js). The bars are pictures of their own: they stay put while the page
    under them changes. Taps go through to the new page at once. They carry the name only while a change plays: a named
    element is cut off from the page behind it, and the glass of the top bar would have nothing to blur. */
 @media (prefers-reduced-motion: no-preference) {
@@ -7167,13 +7180,9 @@ body[data-section="earn"] .top-title { max-width: 100%; }
 ::view-transition { pointer-events: none; }
 ::view-transition-group(topbar), ::view-transition-group(dock) { animation-duration: .01s; z-index: 5; }
 ::view-transition-old(topbar), ::view-transition-new(topbar), ::view-transition-old(dock), ::view-transition-new(dock) { animation-duration: .16s; }
-html[data-vt="page"]::view-transition-old(root) { animation: vt-out .16s ease-out both; }
-html[data-vt="page"]::view-transition-new(root) { animation: vt-in .42s var(--spring) both, vt-fade .2s ease-out both; }
 html[data-vt="part"]::view-transition-old(root), html[data-vt="part"]::view-transition-new(root) { animation-duration: .2s; }
 /* The page's own entrance is played by the transition, not twice. */
-html[data-vt] :is(.route-in, .route-fade) { animation: none; }
-@keyframes vt-out { to { opacity: 0; transform: translateX(calc(var(--dir, 0) * -18px)); } }
-@keyframes vt-in { from { transform: translateX(calc(var(--dir, 0) * 28px)) translateY(calc((1 - var(--dir, 0) * var(--dir, 0)) * 10px)); } }
+html[data-vt] .route-in { animation: none; }
 @keyframes vt-fade { from { opacity: 0; } }
 /* A post from a small picture: the sheet comes up, the picture grows into its gallery. */
 html[data-vt="post"] dialog#modal { view-transition-name: sheet; animation: none; }

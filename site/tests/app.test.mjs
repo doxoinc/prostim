@@ -2439,6 +2439,61 @@ test('a change of screen goes on without view transitions too', async () => {
   assert.equal(done, 1);
 });
 
+test('a step of the grid ends once, and a redraw that comes under the fingers waits for its end', () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  app.context.log = [];
+  run(`gridMorph = () => ({ commit() { log.push('commit'); }, cancel() { log.push('cancel'); } }); paint = where => { if (where === main) log.push('drawn'); }; feedLayout = 2;`);
+  run('step = startMorph(2, 3, null); render();');
+  assert.deepEqual([...app.context.log], []);
+  run('step.commit(); step.commit(); step.cancel();');
+  assert.deepEqual([...app.context.log], ['commit', 'drawn']);
+  // Another page does not wait: the step is taken back first.
+  app.context.log.length = 0;
+  run('step = startMorph(2, 3, null);');
+  app.navigate('#/steam');
+  assert.deepEqual([...app.context.log], ['cancel', 'drawn']);
+  assert.equal(run('liveMorph'), null);
+  assert.equal(run('feedLayout'), 2);
+  // Left while the step of a button still moves: the layout is the chosen one on the way back.
+  app.navigate('#/feed');
+  run('step = startMorph(2, 3, null); settling = step; step.target = 1;');
+  app.navigate('#/steam');
+  assert.deepEqual([run('feedLayout'), run('gridColumns')], [3, 3]);
+});
+
+test('the places of the bars are kept while another one is open, and thrown away when they are out of date', () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  for (const [key, kept] of [['feed:all', true], ['steam///', true], ['ai///', true], ['me///', true], ['ai/w/p-1/', false], ['settings///', false], ['inbox/t-1//', false]]) assert.equal(run(`KEPT_PAGES.test('${key}')`), kept, key);
+  const keep = (key, more = '') => run(`keptPages.set('${key}', { nodes: 'nodes', stamp: pageStamp('${key}'), scroll: 600, order: feedOrder, seen: new Map(), ${more} })`);
+  keep('steam///');
+  assert.equal(run(`takeBack('steam///')`).scroll, 600);
+  assert.equal(run(`takeBack('steam///')`), null); // taken once
+  keep('steam///', `stamp: 'someone else|1|en|'`);
+  assert.equal(run(`takeBack('steam///')`), null);
+  keep('feed:all');
+  assert.ok(run(`takeBack('feed:all')`));
+  // A feed in a new order, and one that has to open on a certain post, are drawn anew.
+  keep('feed:all', `order: { key: 'old' }`);
+  assert.equal(run(`takeBack('feed:all')`), null);
+  keep('feed:all');
+  assert.equal(run(`feedJump = { id: 'x' }; const page = takeBack('feed:all'); feedJump = null; page`), null);
+});
+
+test('the bottom bar has one mark, which moves from place to place and never shows on pages without an icon', () => {
+  const app = createApp();
+  const run = code => runInContext(code, app.context);
+  const classes = new Set();
+  const at = [];
+  app.context.bar = { classList: { add: name => classes.add(name), remove: name => classes.delete(name) }, style: { setProperty: (name, value) => at.push(value) }, querySelector: () => null, offsetWidth: 1 };
+  run(`dockAt = -1; for (const name of ['classList', 'style', 'querySelector', 'offsetWidth']) dock[name] = bar[name];`);
+  run('placeDockPill(0); placeDockPill(4); placeDockPill(4);');
+  assert.deepEqual([at, [...classes]], [['0', '4'], ['marked']]);
+  run('placeDockPill(-1);');
+  assert.deepEqual([...classes], []);
+});
+
 test('the answer asked for before the code came is taken once, and only for the same question', () => {
   const app = createApp();
   const take = (first, path = '/api/bootstrap?inbox=preview') => { app.context.dotopFirst = first; app.context.path = path; return runInContext(`takeEarly('GET', path)`, app.context); };

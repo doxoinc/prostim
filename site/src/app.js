@@ -932,6 +932,15 @@ const openBars = installBars({
 
 function render(force = true) {
   const current = route();
+  // Fingers are on the grid: what is drawn stays until they are off, or the step would hang half way.
+  gridLanding?.();
+  let chosen = 0;
+  if (liveMorph) {
+    if (current.section === 'feed' && renderedView.startsWith('feed:')) { redrawWaits = true; return; }
+    // The button was pressed and the page left before the step was over: its layout is chosen all the same.
+    if (settling === liveMorph && liveMorph.target === 1) chosen = liveMorph.to;
+    liveMorph.cancel();
+  }
   if (online && remote?.feedCursor !== undefined && !acceptsGuestPage(current) &&
       !(current.section === 'project' && projectById(current.page))) {
     loadCatalogue();
@@ -953,6 +962,7 @@ function render(force = true) {
     if (next !== feedCategory) { feedCategory = next; feedScrollTop = 0; }
   }
   if (view === 'inbox' && current.page) markRead(current.page);
+  const scrolledTo = window.scrollY || 0; // before the page takes the shape of the next one, which may not scroll at all
   document.body.dataset.section = view;
   document.body.dataset.view = view === 'feed' ? 'feed' : 'page';
   document.body.classList?.toggle?.('feed-grid-on', view === 'feed' && feedLayout > 1);
@@ -969,8 +979,12 @@ function render(force = true) {
     const changedPage = key !== renderedView;
     if (changedPage) openBars();
     const waited = Boolean(main.querySelector?.('.skel'));
+    if (changedPage) putAside(scrolledTo);
+    if (chosen) { feedLayout = chosen; if (chosen > 1) gridColumns = chosen; } // what was put aside is of the old one and will be drawn anew
+    const back = changedPage ? takeBack(key) : null;
     let html;
-    if (view === 'steam') html = renderSteam(current.page);
+    if (back && view === 'feed') html = null; // the feed as it was left: its posts, its video, its place
+    else if (view === 'steam') html = renderSteam(current.page);
     else if (view === 'ai') html = renderAi(current);
     else if (view === 'search') html = renderSearch();
     else if (view === 'inbox') html = renderInbox(current.page);
@@ -983,14 +997,60 @@ function render(force = true) {
     else if (view === 'me') html = online && !me ? renderAuthPage() : renderProfile(myHandle(), current.page);
     else if (view === 'u') html = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
     else html = renderFeed();
-    paint(main, html, !changedPage && view !== 'feed');
+    if (back) main.replaceChildren(back.nodes);
+    if (html !== null) paint(main, html, Boolean(back) || (!changedPage && view !== 'feed'));
     renderedView = key;
-    afterRender(view, changedPage, current, waited && !main.querySelector?.('.skel'));
+    afterRender(view, changedPage, current, waited && !main.querySelector?.('.skel'), back);
     // A look at someone's profile counts in their statistics.
     if (changedPage && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
   }
   if (current.section === 'project') openProjectRoute(current, landing);
   else if (view === 'feed') offerOnboarding();
+}
+
+/* The places of the bars — the feed, Steam, ИИ-мир, the inbox, one's own profile — are put aside when another one is
+   opened and come back as they were left: the same posts, the video where it stopped, the same place on the page.
+   Drawn anew each time, a page came up from black, its pictures were decoded again and its drawings started over: it
+   looked as if the site restarted. The pages other than the feed then take in what has changed since (paint). */
+const KEPT_PAGES = /^(feed:|(steam|ai|inbox|me)\/\/\/$)/;
+const keptPages = new Map(); // the page (renderedView) → { nodes, stamp, order, scroll, seen }
+const pageStamp = key => [myHandle(), online ? 1 : 0, document.documentElement?.lang || '', key.startsWith('feed:') ? feedLayout : ''].join('|');
+
+function putAside(scroll) {
+  if (!KEPT_PAGES.test(renderedView) || !main.firstElementChild || typeof main.replaceChildren !== 'function' || main.querySelector('.skel')) return;
+  const page = { stamp: pageStamp(renderedView), scroll, order: null, seen: null };
+  if (renderedView.startsWith('feed:')) {
+    endView();
+    feedResizeObserver?.disconnect();
+    page.order = feedOrder;
+    page.seen = new Map();
+    main.querySelectorAll('.feed-item').forEach(item => {
+      delete item.dataset.observed;
+      if (item.dataset.project) page.seen.set(item.dataset.project, projectById(item.dataset.project));
+      item.querySelectorAll('video').forEach(video => { video.pause(); releaseVideo(video); });
+    });
+  }
+  page.nodes = document.createDocumentFragment();
+  page.nodes.append(...main.childNodes);
+  keptPages.set(renderedView, page);
+}
+
+function takeBack(key) {
+  const page = keptPages.get(key);
+  keptPages.delete(key);
+  return page && page.stamp === pageStamp(key) && (!key.startsWith('feed:') || (feedOrder && page.order === feedOrder && feedOrder.key === feedKey() && !feedJump && !gridFocus)) ? page : null;
+}
+
+// What happened while the feed was aside: posts that are gone or changed, ads after Plus, counts and buttons.
+function catchUpFeed(seen) {
+  const plus = hasPlusNow();
+  removeFeedItems(item => (item.dataset.project && !projectById(item.dataset.project)) || (plus && item.classList.contains('is-boosted')));
+  document.querySelectorAll('#feed-grid .grid-tile[data-id]').forEach(tile => { if (!projectById(tile.dataset.id)) tile.remove(); });
+  for (const [id, before] of seen) {
+    const project = projectById(id);
+    if (project && before && project !== before && cardFields.some(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(project[key] ?? null))) redrawCards(id);
+  }
+  syncRails();
 }
 
 // #/project/<id> opens the post; #/project/<id>/updates — all its updates; #/project/<id>/update/<uid> — the
@@ -1081,10 +1141,34 @@ function renderChrome(view, current) {
   }
   const items = dockItems(view, current, isService);
   dock.dataset.service = isService ? view : lastService;
-  paint(dock, `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
+  paint(dock, `<i class="dock-pill" aria-hidden="true"><b></b></i><a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
     ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}</button>`
     : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : item.main ? 'data-action="feed-main"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`);
-  slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
+  placeDockPill(items.findIndex(item => item.active));
+}
+
+/* The mark behind the chosen icon of the bottom bar: one for all three bars, so it flows from ИИ-мир to the feed and on.
+   It stands in the bar for good and only its place changes (--at, in slots); the move itself is a transition in
+   styles.css, which turns round half way by itself when another icon is tapped. */
+let dockAt = -1;
+function placeDockPill(at) {
+  if (at === dockAt || !dock.style?.setProperty) return;
+  const shown = dockAt >= 0;
+  const far = Math.min(2, Math.abs(at - dockAt));
+  dockAt = at;
+  if (at < 0) { dock.classList.remove('marked'); return; }
+  if (shown) {
+    dock.style.setProperty('--at', String(at));
+    // On the way it draws out a little, the more the farther it goes, and gathers again in its new place.
+    if (motionOk()) dock.querySelector('.dock-pill > b')?.animate?.([{ transform: 'none' }, { transform: `scale(${1 + 0.14 * far}, .9)`, offset: 0.4 }, { transform: 'none' }], { duration: 460, easing: 'ease-in-out' });
+  } else {
+    // From a page that has no icon of its own: it comes up in its place instead of flying in.
+    dock.classList.add('mark-cut');
+    dock.style.setProperty('--at', String(at));
+    void dock.offsetWidth;
+    dock.classList.remove('mark-cut');
+  }
+  dock.classList.add('marked');
 }
 
 // The bottom bar (the left rail on a computer) belongs to the service on screen: the feed keeps its own (home,
@@ -1131,7 +1215,7 @@ const helpButtonHtml = () => (online ? `<button class="top-help" data-action="fe
 
 let servicesBarX = null;
 
-/* A bar whose chosen item is the wide one (on a phone: the project's sections, the bottom bar — its label shows,
+/* A bar whose chosen item is the wide one (on a phone: the project's sections — its label shows,
    the others are icons). Each render draws the bar anew, so a CSS transition would never be seen, and a page that
    draws itself again a moment later (a list that came) would cut it. So the move is played on the new bar: from
    the item chosen before to the new one, and a bar drawn again while it moves goes on from where it was. */
@@ -1217,15 +1301,8 @@ function slideTabs(bar, name, chosen = 'on') {
     const shift = Math.round(fromBox.left + fromBox.width / 2 - (box.left + box.width / 2));
     play(items[now], [{ transform: `translateX(${shift}px) scaleX(${(fromBox.width / box.width).toFixed(3)})` }, { transform: 'none' }], { pseudoElement: '::after' });
   }
-  // A pill drawn behind the item (the bottom bar) slides over from the one chosen before; the items stay put.
-  const [glow, dim] = [style(items[now], '::before'), style(items[from], '::before')];
-  if (glow.content !== 'none' && glow.opacity !== dim.opacity) {
-    const centre = item => item.offsetLeft + item.offsetWidth / 2; // in the bar's own points: it may be folded, that is scaled
-    const shift = Math.round(centre(items[from]) - centre(items[now]));
-    play(items[now], [{ opacity: glow.opacity, transform: `translateX(${shift}px)` }, { opacity: glow.opacity, transform: glow.transform }], { pseudoElement: '::before' });
-  }
-  // Its icon jumps a little up to its size (the bottom bar's chosen one is bigger); the one before goes back down.
-  const mark = item => item.querySelector(':scope > .i, :scope > .lvl, :scope > .dock-avatar');
+  // Its icon jumps a little up to its size; the one before goes back down.
+  const mark = item => item.querySelector(':scope > .i');
   const [grown, plain] = [mark(items[now]), mark(items[from])];
   if (grown) {
     const size = style(grown).transform;
@@ -1291,18 +1368,16 @@ function placeServicesBar() {
   if (slide) slide.currentTime = now - move.at;
 }
 
-/* One screen turns into the next: the old picture leaves while the new one arrives, the bars stay where they are.
-   The browser takes a picture of the page before the change and plays both (View Transitions); where it cannot, or
-   motion is off, the change is made at once and the page fades in by itself (animateRoute). `hero` is an element
-   that travels: a small picture that opens a post grows into the post's gallery. */
+/* A small picture that opens a post grows into the post's gallery (`hero` is that picture), and a part of a window turns
+   into the next. The browser takes a picture of the page before the change and plays both (View Transitions); where it
+   cannot, or motion is off, the change is made at once. Not for going from page to page: see animateRoute. */
 const canSoften = () => typeof document.startViewTransition === 'function' && motionOk() && !document.hidden;
 let softening = null;
 
-function softly(update, { kind = 'page', dir = 0, hero = null, heroTo = '' } = {}) {
+function softly(update, { kind = 'part', hero = null, heroTo = '' } = {}) {
   if (!canSoften()) { update(); return false; }
   const root = document.documentElement;
   root.dataset.vt = kind;
-  root.style.setProperty('--dir', String(dir));
   if (hero) hero.style.viewTransitionName = 'hero';
   let target = null;
   const view = document.startViewTransition(() => {
@@ -1328,29 +1403,28 @@ function endSoftening() {
 
 const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, admin: 5.6, help: 5.7, u: 6 };
 
-// New content slides in from the side we are moving to; inside a section it just fades up.
+/* The next page is there at once, whole: no fading. Two pages over one another, or one coming up from the dark, is what
+   looks like a flicker on a phone. The places of the bars just change, the mark in the bar moves over; a page one goes
+   deeper into comes a little from the side. A page with something pinned to the screen in it does not move: what is
+   pinned would move along. */
 function animateRoute(before, after) {
-  if (!before || before.key === after.key || typeof document.createElement !== 'function') return;
-  const target = after.view === 'feed' ? document.querySelector('#feed') : main.firstElementChild;
-  if (!target?.classList) return;
-  const dir = before.view === after.view ? 0 : Math.sign((routeOrder[after.view] ?? 3) - (routeOrder[before.view] ?? 3));
-  // Pages with pinned composers only fade: a moving parent would drag fixed elements along for a moment.
-  const name = target.querySelector?.('.chat-composer, .workspace, .composer') ? 'route-fade' : 'route-in';
-  target.style.setProperty('--dir', String(dir));
-  target.classList.remove('route-in', 'route-fade');
-  void target.offsetWidth;
-  target.classList.add(name);
-  target.addEventListener('animationend', () => target.classList.remove(name), { once: true });
+  if (!before?.key || before.key === after.key || before.view === after.view || typeof document.createElement !== 'function') return;
+  if (after.view === 'feed' || (KEPT_PAGES.test(before.key) && KEPT_PAGES.test(after.key))) return;
+  const target = main.firstElementChild;
+  if (!target?.classList || target.querySelector?.('.chat-composer, .workspace, .composer, .wizard-bar')) return;
+  target.style.setProperty('--dir', String(Math.sign((routeOrder[after.view] ?? 3) - (routeOrder[before.view] ?? 3)) || 1));
+  target.classList.add('route-in');
+  target.addEventListener('animationend', () => target.classList.remove('route-in'), { once: true });
 }
 
-function afterRender(view, changedPage, current, waited = false) {
+function afterRender(view, changedPage, current, waited = false, back = null) {
   endView();
   // What was waited for comes up softly in the place of its grey outline.
   if (waited && motionOk() && !softening) main.firstElementChild?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
   if (barsView !== view) { forgetBars('main'); barsView = view; }
   slideBars(main);
-  if (changedPage || waited) drawIn(main);
+  if ((changedPage && !back) || waited) drawIn(main);
   showSparks();
   feedObserver?.disconnect();
   feedObserver = null;
@@ -1364,10 +1438,10 @@ function afterRender(view, changedPage, current, waited = false) {
   if (view === 'activity') loadActivity();
   if (view === 'earn' || view === 'admin') loadTestCases();
   if (view !== 'feed') {
-    if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, 0); }
+    if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, back?.scroll || 0); }
     return;
   }
-  if (feedLayout > 1) { setupFeedGrid(); return; }
+  if (feedLayout > 1) { setupFeedGrid(Boolean(back)); if (back) catchUpFeed(back.seen); return; }
   const feed = document.querySelector('#feed');
   if (!feed) return;
   sizeFeed(feed);
@@ -1381,10 +1455,11 @@ function afterRender(view, changedPage, current, waited = false) {
     if (item) {
       feed.scrollTop = item.offsetTop;
       feedScrollTop = feed.scrollTop;
-      if (jump.rect) requestAnimationFrame(() => growFromTile(item, jump.rect));
+      if (jump.rect) growFromTile(item, jump.rect, jump.still); // at once: a frame later the whole post would have flashed first
     }
   }
-  feed.addEventListener('scroll', () => {
+  if (back) catchUpFeed(back.seen);
+  else feed.addEventListener('scroll', () => {
     feedScrollTop = feed.scrollTop;
     if (modeMenuOpen()) toggleModeMenu(false);
     // Decorative animations pause while the feed moves, so scrolling keeps the full frame rate.
@@ -1392,8 +1467,10 @@ function afterRender(view, changedPage, current, waited = false) {
     clearTimeout(scrollIdleTimer);
     scrollIdleTimer = setTimeout(() => document.body.classList.remove('scrolling'), 180);
   }, { passive: true });
-  feed.addEventListener('wheel', onFeedWheel, { passive: true });
-  feed.addEventListener('wheel', onPinchWheel, { passive: false });
+  if (!back) {
+    feed.addEventListener('wheel', onFeedWheel, { passive: true });
+    feed.addEventListener('wheel', onPinchWheel, { passive: false });
+  }
   if (typeof IntersectionObserver === 'function' && feed.querySelectorAll) {
     feed.classList.add('io');
     markNextAds(feed);
@@ -2204,7 +2281,7 @@ function renderFeedGrid() {
 // the feed then renders takes that one's tiles as they are, pictures loaded, scrolled to the same place.
 let gridAdopt = null;
 
-function setupFeedGrid() {
+function setupFeedGrid(back = false) {
   const grid = document.querySelector('#feed-grid');
   if (!grid) return;
   if (gridAdopt) {
@@ -2214,6 +2291,10 @@ function setupFeedGrid() {
     const mine = grid.querySelector?.('.grid-inner');
     if (inner && mine) { mine.replaceWith(inner); gridScrollTop = preview.scrollTop; }
     preview.remove?.();
+    // The titles stepped aside for the way here: now they come up.
+    grid.classList.add('morphing');
+    void grid.offsetWidth;
+    grid.classList.remove('morphing');
   }
   fillGrid(grid);
   grid.scrollTop = gridScrollTop;
@@ -2224,10 +2305,11 @@ function setupFeedGrid() {
     if (tile) {
       grid.scrollTop = Math.max(0, tile.offsetTop - (grid.clientHeight - tile.offsetHeight) / 2);
       gridScrollTop = grid.scrollTop;
-      if (focus.rect) requestAnimationFrame(() => shrinkToTile(grid, tile, focus.rect));
+      if (focus.rect) shrinkToTile(grid, tile, focus.rect);
     }
   }
   watchGridTiles(grid);
+  if (back) return;
   grid.addEventListener('wheel', onPinchWheel, { passive: false });
   grid.addEventListener('pointerover', event => hoverTile(grid, event));
   grid.addEventListener('pointerleave', stopTileVideo);
@@ -2398,6 +2480,9 @@ function setFeedLayout(next, point = null) {
   stopTileVideo();
   const layout = Math.max(1, Math.min(maxLayout(), next));
   if (layout === feedLayout || route().section !== 'feed') return;
+  // The button makes the very step a pinch makes, from beginning to end.
+  const morph = layout > 1 && motionOk() ? startMorph(feedLayout, layout, point) : null;
+  if (morph) { settleMorph(morph, 1); return; }
   haptic('select');
   if (feedLayout === 1) {
     gridFocus = currentFeedEntry();
@@ -2411,7 +2496,7 @@ function setFeedLayout(next, point = null) {
   if (layout === 1) {
     const grid = document.querySelector('#feed-grid');
     const tile = (point && tileAtPoint(point)) || firstVisibleTile(grid);
-    feedJump = tile ? { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect() } : null;
+    feedJump = tile ? { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect(), still: stillOf(tile) } : null;
     const ghost = gridGhost(feedJump?.rect);
     feedLayout = 1;
     render();
@@ -2424,28 +2509,33 @@ function setFeedLayout(next, point = null) {
 function openFromGrid(tile) {
   finishMorphNow();
   if (!tile?.dataset?.id || tile.isConnected === false) return;
-  feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect?.() || null };
+  feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: tile.getBoundingClientRect?.() || null, still: stillOf(tile) };
   const ghost = gridGhost(feedJump.rect);
   feedLayout = 1;
   render();
   dissolveGhost(ghost);
 }
 
-// Grid → feed, like opening a photo: a copy of the grid stays under the feed for a moment and dissolves,
-// growing a little toward the opened tile, while the post grows out of that tile on top of it.
+// Grid → feed, like opening a photo: the grid stays under the feed for a moment and dissolves, growing a little toward
+// the opened tile, while the post grows out of that tile on top of it. It is the very grid, not a copy: Safari decodes
+// the pictures of a copy anew, and for a moment there was nothing in their places.
 function gridGhost(rect) {
   const grid = document.querySelector('#feed-grid');
-  if (!grid || !motionOk() || typeof grid.cloneNode !== 'function' || typeof grid.animate !== 'function') return null;
+  if (!grid || !motionOk() || typeof grid.animate !== 'function') return null;
   const box = grid.getBoundingClientRect();
-  const ghost = grid.cloneNode(true);
-  ghost.removeAttribute('id');
-  ghost.classList.add('grid-ghost');
-  ghost.setAttribute('aria-hidden', 'true');
-  ghost.style.transform = '';
-  ghost.style.transition = '';
-  document.body.append(ghost);
-  ghost.scrollTop = grid.scrollTop;
-  return { ghost, origin: rect ? `${Math.round(rect.left + rect.width / 2 - box.left)}px ${Math.round(rect.top + rect.height / 2 - box.top)}px` : '50% 50%' };
+  const top = grid.scrollTop;
+  grid.removeAttribute('id');
+  grid.classList.add('grid-ghost');
+  grid.setAttribute('aria-hidden', 'true');
+  grid.style.transform = grid.style.transition = '';
+  document.body.append(grid);
+  grid.scrollTop = top;
+  return { ghost: grid, origin: rect ? `${Math.round(rect.left + rect.width / 2 - box.left)}px ${Math.round(rect.top + rect.height / 2 - box.top)}px` : '50% 50%' };
+}
+
+// Where a tile stands on the screen by the layout alone, whatever is being done to it (pressed, on its way).
+function placeOfTile(tile, grid, view) {
+  return { left: view.left + tile.offsetLeft, top: view.top + tile.offsetTop - grid.scrollTop, width: tile.offsetWidth, height: tile.offsetHeight };
 }
 
 function dissolveGhost(entry) {
@@ -2531,10 +2621,28 @@ function coverTransform(from, to, radius) {
   return { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, clipPath: `inset(${cropY}px ${cropX}px round ${radius / scale}px)` };
 }
 
+// The picture of a tile, once it is there. The post that grows out of the tile wears it until its own has come: the same
+// element, already drawn, so nothing is empty in between.
+const stillOf = tile => { const image = tile?.querySelector?.('.scene img'); return image?.complete && image.naturalWidth ? image : null; };
+
+function coverWithStill(media, still) {
+  const scene = still && media.querySelector('.scene');
+  if (!scene) return;
+  const cover = document.createElement('div');
+  cover.className = 'grow-still';
+  cover.append(still);
+  scene.after(cover);
+  const own = scene.querySelector('img.full, img:not(.low), video');
+  const seen = own?.decode ? own.decode() : own && own.readyState < 2 ? new Promise(done => { own.addEventListener('loadeddata', done, { once: true }); }) : null;
+  const drop = () => { const fade = cover.animate({ opacity: [1, 0] }, { duration: 160, fill: 'forwards' }); fade.onfinish = () => cover.remove(); };
+  Promise.race([Promise.resolve(seen).catch(() => {}), new Promise(done => setTimeout(done, 2500))]).then(drop);
+}
+
 // Grid → feed: the post grows out of its tile to the full screen; its title and buttons fade in after.
-function growFromTile(item, rect) {
+function growFromTile(item, rect, still) {
   const media = item.querySelector?.('.card-media');
   if (!media || typeof media.animate !== 'function' || !motionOk()) return;
+  coverWithStill(media, still);
   const to = media.getBoundingClientRect();
   const start = coverTransform(rect, to, 12);
   media.animate([{ ...start, transformOrigin: '50% 50%' }, { transform: 'none', clipPath: `inset(0px 0px round ${parseFloat(getComputedStyle(media).borderTopLeftRadius) || 0}px)`, transformOrigin: '50% 50%' }], { duration: LAYOUT_MS, easing: LAYOUT_EASE });
@@ -2715,7 +2823,8 @@ function zoomEnd(gesture) {
   if (morph.p >= 1) { settleMorph(morph, 1); return; }
   const first = gesture.track[0];
   const last = gesture.track.at(-1);
-  const speed = first && last && last.at > first.at ? ((last.p - first.p) / (last.at - first.at)) * 1000 : 0;
+  // Fingers that rested before they let go have no speed any more.
+  const speed = first && last && last.at > first.at && Date.now() - last.at < 90 ? ((last.p - first.p) / (last.at - first.at)) * 1000 : 0;
   // Where it would come to rest if it went on as fast as the fingers: past the middle, the step is taken.
   settleMorph(morph, morph.p + speed * 0.12 >= 0.45 ? 1 : 0, speed);
 }
@@ -2756,10 +2865,36 @@ function finishMorphNow() {
   if (morph.target === 1) morph.commit(); else morph.cancel();
 }
 
+/* The step under way. It ends once, one way or the other, and what the page wanted to draw meanwhile is drawn then: a
+   feed drawn anew under the fingers left the step hanging half way, with nothing to finish it. */
+let liveMorph = null;
+let redrawWaits = false;
+
 function startMorph(from, to, point) {
-  if (from > 1 && to > 1) return gridMorph(from, to, point);
-  if (from === 1) return feedToGridMorph(to);
-  return gridToFeedMorph(point);
+  const morph = from > 1 && to > 1 ? gridMorph(from, to, point) : from === 1 ? feedToGridMorph(to) : gridToFeedMorph(point);
+  if (!morph) return null;
+  liveMorph = morph;
+  morph.to = to;
+  for (const end of ['commit', 'cancel']) {
+    const run = morph[end];
+    morph[end] = () => {
+      if (liveMorph !== morph) return;
+      liveMorph = null;
+      if (settling === morph) settling = null;
+      const waits = redrawWaits;
+      redrawWaits = false;
+      run.call(morph);
+      if (waits && !(end === 'commit' && morph.switches)) render(); // a step that changes the page has just drawn it
+    };
+  }
+  return morph;
+}
+
+// How far a list has scrolled by itself since a step began. Two fingers also scroll, and on an iPhone the browser may
+// put back the place it had before the step: what is drawn stands still all the same, and is put right at the end.
+function driftOf(box) {
+  const top = box.scrollTop;
+  return { now: () => box.scrollTop - top, undo() { if (Math.abs(box.scrollTop - top) > 0.5) box.scrollTop = top; } };
 }
 
 function setGridClass(grid, layout) {
@@ -2769,65 +2904,101 @@ function setGridClass(grid, layout) {
 
 const onScreen = (rect, view, margin = 0) => rect.bottom > view.top - margin && rect.top < view.bottom + margin;
 
-// 2 ↔ 3 ↔ 4 columns: the next layout is laid out at once, scrolled so the point under the fingers stays put,
-// and each tile is drawn on the way from its old place and size to the new one. Tiles that only the new
-// layout shows fade in; titles hide while the tiles move.
+// 2 ↔ 3 ↔ 4 columns, the way the iPhone's photos do it: two whole layers, the grid as it is and the grid as it will be,
+// grow or shrink together around the tile under the fingers, which is the same tile in both, and the second comes up
+// over the first. (Each tile on its own way to its new place flew across the others, and was a layer of its own to a
+// phone.) The grid itself is not touched before the step is taken, so taking it back leaves nothing to put right.
+let gridLanding = null; // the second layer after its step: it stays until the grid's own pictures are drawn
 function gridMorph(from, to, point) {
+  gridLanding?.();
   const grid = document.querySelector('#feed-grid');
-  if (!grid?.getBoundingClientRect) return null;
+  const inner = grid?.querySelector?.('.grid-inner');
+  const anchor = inner && ((point && tileAtPoint(point)) || firstVisibleTile(grid));
+  if (!anchor) return null;
   const view = grid.getBoundingClientRect();
-  const anchor = (point && tileAtPoint(point)) || firstVisibleTile(grid);
-  const was = anchor?.getBoundingClientRect();
-  const before = new Map();
-  grid.querySelectorAll('.grid-tile').forEach(tile => {
-    const rect = tile.getBoundingClientRect();
-    if (onScreen(rect, view, view.height)) before.set(tile.dataset.key, rect);
-  });
+  const was = placeOfTile(anchor, grid, view);
+  const start = placeOfTile(inner, grid, view);
   const scrollBefore = grid.scrollTop;
-  grid.classList.add('morphing');
+  // The next layout is tried on for a moment, to learn where everything will stand; nobody sees it.
   setGridClass(grid, to);
   fillGrid(grid);
-  if (anchor && was) {
-    const now = anchor.getBoundingClientRect();
-    const y = point ? point.y : was.top;
-    grid.scrollTop = Math.max(0, grid.scrollTop + now.top - (y - (y - was.top) * (now.height / was.height)));
-  }
+  const next = placeOfTile(anchor, grid, view);
+  const y = point ? point.y : was.top;
+  const top = Math.max(0, Math.min(grid.scrollHeight - grid.clientHeight, grid.scrollTop + next.top - (y - (y - was.top) * (next.height / was.height)))); // the point under the fingers stays put
+  const shift = grid.scrollTop - top;
+  const now = { ...next, top: next.top + shift };
   const tiles = [];
   grid.querySelectorAll('.grid-tile').forEach(tile => {
-    const now = tile.getBoundingClientRect();
-    const old = before.get(tile.dataset.key);
-    if (!onScreen(now, view) && !(old && onScreen(old, view))) return;
-    tile.style.transformOrigin = old ? '0 0' : '50% 50%';
-    tile.style.willChange = 'transform, opacity';
-    tiles.push(old ? { tile, dx: old.left - now.left, dy: old.top - now.top, scale: old.width / now.width } : { tile, fresh: true });
+    const place = placeOfTile(tile, grid, view);
+    place.top += shift;
+    if (place.top + place.height > view.top - view.height * 0.3 && place.top < view.bottom + view.height * 0.3) tiles.push({ tile, place });
   });
-  const clear = () => tiles.forEach(({ tile }) => { tile.style.transform = tile.style.transformOrigin = tile.style.opacity = tile.style.willChange = ''; });
+  setGridClass(grid, from);
+  grid.scrollTop = scrollBefore;
+  const layer = document.createElement('div');
+  const plane = document.createElement('div');
+  layer.className = `feed-grid cols-${to} grid-layer`;
+  layer.setAttribute('aria-hidden', 'true');
+  layer.append(plane);
+  for (const { tile, place } of tiles) {
+    const twin = tile.cloneNode(true);
+    twin.classList.remove('pressing');
+    Object.assign(twin.style, { left: `${place.left - view.left}px`, top: `${place.top - view.top}px`, width: `${place.width}px`, height: `${place.height}px` });
+    twin.querySelectorAll('img').forEach(image => { image.loading = 'eager'; image.decoding = 'sync'; });
+    plane.append(twin);
+  }
+  layer.style.opacity = '0';
+  document.body.append(layer);
+  const drift = driftOf(grid);
+  inner.style.transformOrigin = '0 0';
+  inner.style.willChange = 'transform';
+  const clear = () => { inner.style.transform = inner.style.transformOrigin = inner.style.willChange = ''; };
   return {
     dir: to > from ? 1 : -1, p: 0,
     apply(p) {
       this.p = p;
-      const rest = 1 - p;
-      for (const entry of tiles) {
-        if (entry.fresh) {
-          entry.tile.style.opacity = String(easeInOut(p * 1.3 - 0.2));
-          entry.tile.style.transform = `scale(${(0.9 + 0.1 * p).toFixed(4)})`;
-        } else entry.tile.style.transform = `translate(${(entry.dx * rest).toFixed(2)}px, ${(entry.dy * rest).toFixed(2)}px) scale(${(1 + (entry.scale - 1) * rest).toFixed(4)})`;
-      }
+      const between = key => was[key] + (now[key] - was[key]) * p;
+      const [left, upper, width] = [between('left'), between('top'), between('width')];
+      // A layer drawn so that its own copy of the tile lies on that place.
+      const lay = (box, tile, moved = 0) => {
+        const scale = width / tile.width;
+        return `translate(${(left + (box.left - tile.left) * scale - box.left).toFixed(2)}px, ${(upper + (box.top - tile.top) * scale - box.top + moved).toFixed(2)}px) scale(${scale.toFixed(5)})`;
+      };
+      inner.style.transform = lay(start, was, drift.now());
+      plane.style.transform = lay(view, now);
+      layer.style.opacity = easeInOut((p - 0.1) / 0.75).toFixed(3);
     },
     commit() {
       clear();
-      grid.classList.remove('morphing');
+      setGridClass(grid, to);
+      grid.scrollTop = top;
       feedLayout = to;
       gridColumns = to;
       gridScrollTop = grid.scrollTop;
       document.querySelector('.layout-controls')?.replaceWith?.(htmlElement(layoutButtonHtml()));
       haptic('select');
+      layer.style.opacity = '1';
+      const leave = () => {
+        if (gridLanding !== leave) return;
+        gridLanding = null;
+        grid.removeEventListener('scroll', scrolled);
+        layer.remove();
+      };
+      // It goes softly: a picture that Safari draws a moment late is not missed.
+      const fade = () => {
+        const animation = gridLanding === leave && layer.animate?.({ opacity: [1, 0] }, { duration: 140, easing: 'ease-in', fill: 'forwards' });
+        if (animation) animation.onfinish = leave; else leave();
+      };
+      const scrolled = () => { if (Math.abs(grid.scrollTop - top) > 1) leave(); };
+      gridLanding = leave;
+      grid.addEventListener('scroll', scrolled, { passive: true });
+      const pictures = tiles.map(({ tile }) => tile.querySelector('.scene img')).filter(image => image?.complete && image.naturalWidth);
+      Promise.race([Promise.all(pictures.map(image => image.decode?.().catch(() => {}))), new Promise(done => setTimeout(done, 500))]).then(() => requestAnimationFrame(fade));
     },
     cancel() {
       clear();
-      setGridClass(grid, from);
-      grid.scrollTop = scrollBefore;
-      grid.classList.remove('morphing');
+      drift.undo();
+      layer.remove();
     }
   };
 }
@@ -2865,6 +3036,7 @@ function feedToGridMorph(to) {
   document.body.classList.add('zooming');
   media.style.transformOrigin = '50% 50%';
   media.style.willChange = 'transform';
+  const drift = driftOf(feed);
   const reset = () => {
     media.style.transform = media.style.clipPath = media.style.opacity = media.style.transformOrigin = media.style.willChange = '';
     parts.forEach(part => { part.style.opacity = part.style.willChange = ''; });
@@ -2876,7 +3048,7 @@ function feedToGridMorph(to) {
     apply(p) {
       this.p = p;
       const size = 1 + (1 / scale - 1) * p;
-      media.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p).toFixed(2)}px) scale(${size.toFixed(4)})`;
+      media.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p + drift.now()).toFixed(2)}px) scale(${size.toFixed(4)})`;
       media.style.clipPath = `inset(${(cropY * clamp01(p)).toFixed(2)}px ${(cropX * clamp01(p)).toFixed(2)}px round ${(cardRadius * (1 - clamp01(p)) + tileRadius * scale * clamp01(p)).toFixed(2)}px)`;
       media.style.opacity = String(1 - easeInOut((p - 0.55) / 0.4));
       parts.forEach(part => { part.style.opacity = String(clamp01(1 - p * 3)); });
@@ -2898,6 +3070,7 @@ function feedToGridMorph(to) {
     },
     cancel() {
       reset();
+      drift.undo();
       overlay.remove();
     }
   };
@@ -2925,6 +3098,7 @@ function gridToFeedMorph(point) {
   tile.style.transformOrigin = '50% 50%';
   tile.style.willChange = 'transform';
   others.forEach(other => { other.style.willChange = 'transform, opacity'; });
+  const drift = driftOf(grid);
   const reset = () => {
     tile.style.transform = tile.style.clipPath = tile.style.zIndex = tile.style.transformOrigin = tile.style.willChange = '';
     others.forEach(other => { other.style.opacity = other.style.transform = other.style.willChange = ''; });
@@ -2934,7 +3108,7 @@ function gridToFeedMorph(point) {
     dir: -1, p: 0, switches: true, growsOn: true,
     apply(p) {
       this.p = p;
-      tile.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p).toFixed(2)}px) scale(${(1 + (scale - 1) * p).toFixed(4)})`;
+      tile.style.transform = `translate(${(dx * p).toFixed(2)}px, ${(dy * p + drift.now()).toFixed(2)}px) scale(${(1 + (scale - 1) * p).toFixed(4)})`;
       tile.style.clipPath = `inset(${(cropY * clamp01(p)).toFixed(2)}px ${(cropX * clamp01(p)).toFixed(2)}px round ${(radius * (1 - clamp01(p))).toFixed(2)}px)`;
       for (const other of others) {
         other.style.opacity = String(1 - easeInOut(p * 1.2));
@@ -2952,15 +3126,14 @@ function gridToFeedMorph(point) {
       return { left, top, width, height, right: left + width, bottom: top + height };
     },
     commit() {
-      feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: this.shown() };
-      const ghost = gridGhost(feedJump.rect);
-      reset();
+      feedJump = { id: tile.dataset.id, nth: Number(tile.dataset.nth) || 0, rect: this.shown(), still: stillOf(tile) };
+      const ghost = gridGhost(feedJump.rect); // it goes on as it looks now
       haptic('select');
       feedLayout = 1;
       render();
       dissolveGhost(ghost);
     },
-    cancel() { reset(); }
+    cancel() { reset(); drift.undo(); }
   };
 }
 
@@ -2975,30 +3148,48 @@ function feedCardBox(view) {
   return { left, top, width, height, right: left + width, bottom: top + height };
 }
 
+const middleOf = touches => ({ x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2 });
+
+/* A touch belongs to the element it began on until the finger is off, also when that element has left the page: then
+   nothing of it reaches the document. A step of the grid does change the page under the fingers, so the moves and the
+   end of a pinch are listened to on the very elements the fingers came down on. */
+function followFingers(touches, moved, over) {
+  const under = new Set([...touches].map(touch => touch.target));
+  const each = change => under.forEach(element => {
+    element[change]?.('touchmove', moved, { passive: true });
+    element[change]?.('touchend', over);
+    element[change]?.('touchcancel', over);
+  });
+  each('addEventListener');
+  return () => each('removeEventListener');
+}
+
+function endPinch() {
+  if (!pinch) return;
+  const { gesture, leave } = pinch;
+  pinch = null;
+  leave();
+  pinchQuietUntil = Date.now() + 450;
+  zoomEnd(gesture);
+}
+
 document.addEventListener('touchstart', event => {
-  // A pinch whose last touches never came back (the page under it changed) is over.
-  if (event.touches.length < 2 && pinch) { const { gesture: stale } = pinch; pinch = null; zoomEnd(stale); }
-  if (event.touches.length !== 2 || !pinchArea(event.target)) return;
+  // A pinch whose end never came (a call, the switcher of apps) is over.
+  if (event.touches.length < 2) endPinch();
+  // One finger may come down on a bar that floats over the feed: it is the same pinch.
+  if (event.touches.length !== 2 || pinch || ![...event.touches].some(touch => pinchArea(touch.target))) return;
   releaseFeedHold();
   pullState = null;
   setPull(0);
-  const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
-  pinch = { base: touchGap(event.touches), gesture: zoomStart(point) };
+  const base = touchGap(event.touches);
+  const leave = followFingers(event.touches, move => {
+    if (pinch && move.touches.length === 2) zoomMove(pinch.gesture, touchGap(move.touches) / base, middleOf(move.touches));
+  }, end => { if (end.touches.length < 2) endPinch(); });
+  pinch = { leave, gesture: zoomStart(middleOf(event.touches)) };
 }, { passive: true });
-// The feed and the grid have touch-action: pan-y, so the browser leaves pinching to the page and this
-// listener can stay passive: scrolling never waits for it.
-document.addEventListener('touchmove', event => {
-  if (!pinch || event.touches.length !== 2) return;
-  const point = { x: (event.touches[0].clientX + event.touches[1].clientX) / 2, y: (event.touches[0].clientY + event.touches[1].clientY) / 2 };
-  zoomMove(pinch.gesture, touchGap(event.touches) / pinch.base, point);
-}, { passive: true });
-['touchend', 'touchcancel'].forEach(name => document.addEventListener(name, event => {
-  if (pinch) pinchQuietUntil = Date.now() + 450;
-  if (!pinch || event.touches.length >= 2) return;
-  const { gesture } = pinch;
-  pinch = null;
-  zoomEnd(gesture);
-}));
+// The feed and the grid have touch-action: pan-y, so the browser leaves pinching to the page and these
+// listeners can stay passive: scrolling never waits for them.
+document.addEventListener('visibilitychange', () => { if (document.hidden) endPinch(); });
 document.addEventListener('click', event => {
   if (Date.now() > pinchQuietUntil) return;
   event.preventDefault();
@@ -3025,13 +3216,16 @@ function onPinchWheel(event) {
 }
 
 let gesture = null;
+// Over the feed Safari must not enlarge the page itself, wherever the fingers are: a pinch that began on a bar left the
+// whole page a little enlarged, and nothing on it brought it back.
+const feedInFront = () => document.body.dataset.view === 'feed' && !modal.open;
 document.addEventListener('gesturestart', event => {
-  if (!pinchArea(event.target)) return;
+  if (!pinchArea(event.target)) { if (feedInFront()) event.preventDefault(); return; }
   event.preventDefault();
   gesture = pinch ? null : zoomStart({ x: event.clientX, y: event.clientY });
 }, { passive: false });
 document.addEventListener('gesturechange', event => {
-  if (!gesture && !pinch) return;
+  if (!gesture && !pinch) { if (feedInFront()) event.preventDefault(); return; }
   event.preventDefault();
   if (pinch || !gesture) return; // a touch screen already handles it with touches
   zoomMove(gesture, event.scale, { x: event.clientX, y: event.clientY });
@@ -10728,9 +10922,9 @@ document.addEventListener('click', async event => {
     if (results) results.innerHTML = searchResults();
   }
   else if (action === 'feed-step') stepFeed(Number(target.dataset.direction));
-  else if (action === 'feed-layout') setFeedLayout(feedLayout > 1 ? 1 : gridColumns);
+  else if (action === 'feed-layout') { finishMorphNow(); setFeedLayout(feedLayout > 1 ? 1 : gridColumns); } // pressed again on the way: back from where the first step leads
   else if (action === 'feed-reels') setFeedLayout(1);
-  else if (action === 'feed-grid-step') setFeedLayout(feedLayout === 1 ? gridColumns : feedLayout < maxLayout() ? feedLayout + 1 : 2);
+  else if (action === 'feed-grid-step') { finishMorphNow(); setFeedLayout(feedLayout === 1 ? gridColumns : feedLayout < maxLayout() ? feedLayout + 1 : 2); }
   else if (action === 'grid-open') { stopTileVideo(); openFromGrid(target); }
   else if (action === 'step') {
     openStep = id;
@@ -12526,12 +12720,8 @@ window.addEventListener('hashchange', event => {
     return;
   }
   // Back from a post to the page under it: nothing under the sheet changes, the sheet goes down by itself.
-  const view = Object.hasOwn(sectionTitles, next.section) ? next.section : 'feed';
-  const dir = before.view === view || closed ? 0 : Math.sign((routeOrder[view] ?? 3) - (routeOrder[before.view] ?? 3));
-  if (closed || !before.key || !softly(show, { dir })) {
-    show();
-    animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
-  }
+  show();
+  if (!closed) animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
 });
 
 // The small picture a post is opened from, noted on the tap itself.
@@ -14616,8 +14806,8 @@ function applyFeedMode(mode) {
   endView();
   feedOrder = null;
   feedScrollTop = 0;
-  const tabs = ['following', 'foryou', 'discover', 'help'];
-  softly(() => { render(); document.querySelector('#feed')?.scrollTo?.({ top: 0 }); }, { dir: Math.sign(tabs.indexOf(mode) - tabs.indexOf(was)) });
+  render();
+  document.querySelector('#feed')?.scrollTo?.({ top: 0 });
   if (mode !== 'help' && mode !== lastMain) toast(`Лента: ${feedModeLabel()}`);
 }
 

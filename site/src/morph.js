@@ -7,7 +7,7 @@
    A few things belong to the screen and not to the data, and stay: a picture that has already come («loaded»), the
    entrance of a page that is still playing, and, when `typing` is set, an opened <details> and what is being typed. */
 
-const STAYS = ['loaded', 'ready', 'image-unavailable', 'route-in', 'route-fade'];
+const STAYS = ['loaded', 'ready', 'image-unavailable', 'route-in'];
 const PICTURE_STAYS = STAYS.slice(0, 3); // said of the picture inside: only while it is the same one
 // Set on a picture by src/isolate.js: it was asked for again the way an isolated page needs.
 const PICTURE_MARKS = ['crossorigin', 'data-cors'];
