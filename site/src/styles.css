@@ -49,8 +49,9 @@ h1, h2, h3, p { margin: 0; }
 input::placeholder, textarea::placeholder { color: var(--dim); }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 /* Safari gives the focus to the whole page when a button in it is tapped, and back to it when a sheet closes: a ring
-   round the page showed as a white line above the bottom bar. */
-main:focus-visible { outline: none; }
+   round the page showed as a white line above the bottom bar. A game gets it too, to hear the keys: white lines
+   stood above and under it. */
+:is(main, iframe):focus-visible { outline: none; }
 .i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .skip-link { position: fixed; z-index: 100; left: 16px; top: -80px; padding: 10px 16px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
