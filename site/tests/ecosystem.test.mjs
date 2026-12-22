@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSteam, repoChecks, steamReadiness, publisherShouldNotice, taskFromComment, taskFromDigest, taskFromFeedback, demoTaskPrompt, demoUrlFromText, promptFromComment, updateFromTask, cleanPlaytest, cleanTestResults, testReportText, testTally, playtestDraft, PLAYTEST_STEPS } from '../src/ecosystem.js';
+import { cleanSteam, repoChecks, steamReadiness, publisherShouldNotice, taskFromComment, taskFromComments, taskFromFeedback, supportOn, cleanFunding, demoTaskPrompt, demoUrlFromText, promptFromComment, updateFromTask, cleanPlaytest, cleanTestResults, testReportText, testTally, playtestDraft, PLAYTEST_STEPS } from '../src/ecosystem.js';
 
 test('a repository file list says what a Steam release already has', () => {
   const checks = repoChecks([
@@ -41,12 +41,21 @@ test('a publisher notices only games people hold on to, and only once', () => {
   assert.equal(publisherShouldNotice({ category: 'games' }, strong, { watchers: 1, saves: 1 }), false, 'nobody waits for it');
 });
 
-test('drafts between the parts: a comment as a task, a digest as a task, a task as an update', () => {
+test('support shows only after the author turns it on; a fund set up before the switch counts as on', () => {
+  for (const nothing of [undefined, null, {}, { raised: 40, people: 2 }, { investors: true }]) assert.equal(supportOn(nothing), false, JSON.stringify(nothing));
+  for (const old of [{ goal: 500 }, { link: 'https://boosty.to/x' }, { text: 'Звук' }, { rewards: [{ id: 'r' }] }]) assert.equal(supportOn(old), true, JSON.stringify(old));
+  assert.equal(supportOn({ on: false, goal: 500 }), false, 'the switch wins');
+  assert.equal(supportOn({ on: true }), true);
+  assert.equal(cleanFunding({ on: true, goal: 0 }).on, true);
+  assert.equal(cleanFunding({ on: false, goal: 500 }).on, false);
+});
+
+test('drafts between the parts: a comment as a task, all the comments as a plan, a task as an update', () => {
   const project = { title: 'Маяк' };
   assert.match(taskFromComment(project, { handle: 'vera', text: 'Вылетает на втором уровне' }), /^Игрок @vera пишет в комментариях к «Маяк»:\n«Вылетает на втором уровне»/);
-  const digestTask = taskFromDigest(project, { summary: '3 комментария.', points: ['Жалобы и баги: 1'] }, [{ text: 'Баг!' }, { voice: 'x' }]);
-  assert.match(digestTask, /• Жалобы и баги: 1/);
-  assert.match(digestTask, /— Баг!/);
+  const plan = taskFromComments(project, [{ text: 'Баг!' }, { voice: 'x' }, { text: '🔥🔥', ai: { tags: [], noise: 'reaction' } }]);
+  assert.match(plan, /^Разбери отзывы игроков о «Маяк»/);
+  assert.match(plan, /— Баг!$/, 'a bare reaction the AI put aside stays out of the plan');
   const update = updateFromTask({ prompt: 'Исправь вылет на втором уровне. Проверь сохранения', events: [{ kind: 'text', text: 'Смотрю' }, { kind: 'done', text: 'Исправил проверку пустого инвентаря.' }] }, [{ subject: 'Fix crash on level 2' }, { subject: 'Add test' }]);
   assert.equal(update.title, 'Исправь вылет на втором уровне');
   assert.equal(update.text, 'Исправил проверку пустого инвентаря.\n\nИзменения:\n• Fix crash on level 2\n• Add test');

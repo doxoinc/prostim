@@ -6,7 +6,7 @@ import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } f
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runState, runPillHtml, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
-import { GIFT_CUSTOM_MAX, releaseSplit, SPARK_PAIR_LIMIT, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, potAmounts, POT_MAX, tipAmounts, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
+import { GIFT_CUSTOM_MAX, supportOn, releaseSplit, SPARK_PAIR_LIMIT, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, potAmounts, POT_MAX, tipAmounts, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, threadComments, playerReviews, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
@@ -431,8 +431,7 @@ function patchComments(id) {
     [...zone.children].forEach(child => { if (child !== form) child.remove(); });
     [...fresh.children].forEach(child => { if (child.id !== 'comment-form') zone.insertBefore(child, form); });
   } else zone.replaceChildren(...fresh.children);
-  const count = zone.previousElementSibling?.matches?.('.sheet-sub') ? zone.previousElementSibling.querySelector('span') : dialogContext?.kind === 'comments' ? modal.querySelector?.('.sheet-title span') : null;
-  if (count) count.textContent = commentCount(project);
+  drawCommentHead(zone, project);
 }
 
 // Feed posts taken out without the feed jumping: a post above the one on screen takes its height with it.
@@ -1940,7 +1939,7 @@ const houseCards = {
 //         the Steam logo; ribbons in Steam blues.
 // ИИ-мир — violet: a dot grid with our sparkles drifting, ribbons from violet to pink and cyan, the sparkle mark.
 // Plus — pearl in everything: a nacre sheen, pastel pearl ribbons, the crown on a pearl tile, pearl title and button.
-const PEARL_STOPS = [[0, '#ffc9e6'], [0.22, '#dccbff'], [0.45, '#bfe6ff'], [0.68, '#c8ffe8'], [0.86, '#fff0c4'], [1, '#ffc9e6']];
+const PEARL_STOPS = [[0, '#fff6ee'], [0.22, '#ffdfd2'], [0.45, '#f8eadb'], [0.68, '#ffd2c6'], [0.86, '#fdeedd'], [1, '#fff6ee']];
 const promoRibbons = {
   steam: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 34, stops: [[0, '#1a9fff', 0.55], [0.5, '#66c0f4', 0.85], [1, '#1a9fff', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
@@ -1952,12 +1951,12 @@ const promoRibbons = {
     { d: 'M-60 120 C 40 40 120 200 200 120 S 360 40 460 130', width: 16, stops: [[0, '#b9a3ff', 0], [0.5, '#e0d4ff', 0.75], [1, '#67e8f9', 0]], move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
   ],
   sparks: [
-    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#ff7a2e', 0.5], [0.5, '#ffd36e', 0.9], [1, '#ffb03b', 0.5]], move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
-    { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#ff5f3d', 0.2], [0.35, '#ffb03b', 0.95], [0.75, '#ffe08a', 0.95], [1, '#ff7a2e', 0.4]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' }
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#f59a4f', 0.5], [0.5, '#fbdc9a', 0.9], [1, '#f7b955', 0.5]], move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
+    { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#f59a4f', 0.2], [0.35, '#f7b955', 0.95], [0.75, '#fbdc9a', 0.95], [1, '#f59a4f', 0.4]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' }
   ],
   boost: [
-    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#ff2e63', 0.55], [0.5, '#ff7ab0', 0.9], [1, '#ffb03b', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
-    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#ff2e63', 0.2], [0.4, '#ff5f3d', 0.95], [0.75, '#ffb03b', 0.9], [1, '#ff7ab0', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#f23f5d', 0.55], [0.5, '#ff9a80', 0.9], [1, '#f4633f', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#f23f5d', 0.2], [0.4, '#f4633f', 0.95], [0.75, '#ff9a80', 0.9], [1, '#f23f5d', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
   ],
   pc: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#3b82f6', 0.55], [0.5, '#67e8f9', 0.9], [1, '#3b82f6', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
@@ -8757,7 +8756,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}${purse.sharesHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub with-rate">Комментарии <span>${commentCount(project)}</span>${ratePillHtml(project)}</h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}${purse.sharesHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub with-rate">Комментарии <span>${commentCount(project)}</span>${aiSlotHtml(project)}${ratePillHtml(project)}</h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
@@ -9249,7 +9248,7 @@ function loopTrack(track, start = 0, onChange = null) {
 function openComments(id) {
   const project = projectById(id);
   if (project) freshProject(id);
-  if (project) showDialog(`<div class="sheet-body"><h2 id="modal-title" class="sheet-title with-rate">Комментарии <span>${commentCount(project)}</span>${ratePillHtml(project)}</h2>${commentsHtml(project)}</div>`, { kind: 'comments', id });
+  if (project) showDialog(`<div class="sheet-body"><h2 id="modal-title" class="sheet-title with-rate">Комментарии <span>${commentCount(project)}</span>${aiSlotHtml(project)}${ratePillHtml(project)}</h2>${commentsHtml(project)}</div>`, { kind: 'comments', id });
 }
 
 function chipRadio(name, options, checked) {
@@ -10888,7 +10887,6 @@ document.addEventListener('click', async event => {
   }
   else if (action === 'hub-open') { hubTab = target.dataset.tab || 'steam'; navigateToProject(id); }
   else if (action === 'hub-link') hubCall(id, 'link', { workspaceId: target.dataset.workspace || '' }, target.dataset.workspace ? 'Пост связан с папкой в ИИ-мире' : 'Связь убрана');
-  else if (action === 'hub-digest-task') hubDigestTask(id);
   else if (action === 'hub-demo-task') hubDemoTask(id, target);
   else if (action === 'demo-apply') { target.disabled = true; hubCall(id, 'demo', { url: target.dataset.url }, 'Демо в посте обновлено — подписчики узнают'); }
   else if (action === 'demo-dismiss') hubCall(id, 'demo', { dismiss: true });
@@ -10907,11 +10905,15 @@ document.addEventListener('click', async event => {
   else if (action === 'fb-sort') { feedbackSort = target.dataset.sort === 'new' ? 'new' : 'priority'; rerenderHub(id); }
   else if (action === 'triage-run') runTriage(id, target.dataset.all === '1');
   else if (action === 'triage-models') openTriageModels(id);
+  else if (action === 'hub-plan-task') hubPlanTask(id);
+  else if (action === 'comment-triage') commentTriage(id, target);
+  else if (action === 'triage-sheet') openTriage(id);
+  else if (action === 'comment-kind') { commentPick = { id, key: target.dataset.kind || 'ai:all' }; rerenderComments(id); }
   else if (action === 'triage-pick') {
     triagePick = { provider: target.dataset.provider, model: target.dataset.model || '' };
     try { storage.setItem(TRIAGE_PICK_KEY, JSON.stringify(triagePick)); } catch {}
-    closeLayer();
-    rerenderHub(id);
+    if (triageFromSheet) openTriage(id);
+    else { closeLayer(); rerenderHub(id); }
   }
   // Straight to the keys, as a step: closing the post first sent the page back to the feed instead.
   else if (action === 'triage-keys') { event.preventDefault(); closeLayer(); stepInto('#/ai/connect/pc'); }
@@ -11017,7 +11019,6 @@ document.addEventListener('click', async event => {
   else if (action === 'reply-cancel') { const projectId = replyTarget?.projectId; replyTarget = null; if (projectId) rerenderComments(projectId); }
   else if (action === 'pin-comment') commentAction('POST', target.dataset.project, id, 'pin');
   else if (action === 'delete-comment') { if (askConfirm('Удалить комментарий? Ответы на него тоже пропадут.')) commentAction('DELETE', target.dataset.project, id, ''); }
-  else if (action === 'digest') showDigest(id, target);
   else if (action === 'voice-rec') { if (hasPlusNow()) startVoice(id); else openPaywall('voice', () => { rerenderComments(id); startVoice(id); }); }
   else if (action === 'profile-card') { const rect = target.getBoundingClientRect?.(); openProfileCard(target.dataset.handle, rect ? { x: rect.left, y: rect.bottom + 6 } : null); }
   else if (action === 'look') openLookEditor();
@@ -12979,7 +12980,7 @@ function hubCodeHtml(project) {
   }
   const task = linked.lastTask;
   const last = task ? `<div class="hub-task"><span class="hub-task-state ${escapeHtml(task.status)}"></span><span><b>${escapeHtml(task.prompt.split('\n')[0].slice(0, 90))}</b><small>${escapeHtml(statusNames[task.status] || task.status)} · ${timeAgo(task.createdAt) || ''}</small></span></div>` : '<p class="hub-hint">Задач пока не было.</p>';
-  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-tiles">${hubTile('play', 'Веб-демо', `data-action="hub-demo-task" data-id="${pid}"`, project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо')}${commentCount(project) ? hubTile('sparkle', 'План правок', `data-action="hub-digest-task" data-id="${pid}"`, 'План по всем отзывам') : ''}${hubTile('close', 'Отвязать', `data-action="hub-link" data-id="${pid}" data-workspace=""`, 'Отвязать папку')}</div>`;
+  return `<a class="hub-ws" href="#/ai/w/${encodeURIComponent(linked.id)}"><span class="ws-head-icon">${icon('folder')}<i class="presence ${linked.device?.online ? 'on' : ''}"></i></span><span><b>${escapeHtml(linked.name)}</b><small>${escapeHtml(linked.device?.name || '')} · ${linked.device?.online ? 'в сети' : 'не в сети'} · задач: ${linked.taskCount || 0}</small></span>${icon('chevronRight')}</a>${last}<div class="hub-tiles">${hubTile('play', 'Веб-демо', `data-action="hub-demo-task" data-id="${pid}"`, project.demo ? 'Обновить веб-демо' : 'Собрать веб-демо')}${commentCount(project) ? hubTile('sparkle', 'План правок', `data-action="hub-plan-task" data-id="${pid}"`, 'План по всем отзывам') : ''}${hubTile('close', 'Отвязать', `data-action="hub-link" data-id="${pid}" data-workspace=""`, 'Отвязать папку')}</div>`;
 }
 
 function projectReadiness(project) {
@@ -13129,6 +13130,65 @@ function aiShown(list, filter) {
   return list.filter(comment => comment.ai?.tags?.includes(key));
 }
 
+/* The same sorting right in the comments of one's own post: one button, then the tags to look at. «Все» keeps the
+   talk and puts aside memes and bare reactions; they stay a tap away under «Скрыто». */
+let commentPick = { id: '', key: 'ai:all' };
+
+const byPlayer = comment => Boolean(comment.id) && !comment.mine && !comment.byAuthor;
+
+// A thread stays while anything in it fits: its first comment or an answer of a player.
+function aiThreads(threads, filter) {
+  const talk = ({ comment, replies }) => !comment.ai?.noise || replies.some(reply => byPlayer(reply) && !reply.ai?.noise);
+  if (filter === 'ai:all') return threads.filter(talk);
+  if (filter === 'ai:noise') return threads.filter(thread => !talk(thread));
+  return threads.filter(({ comment, replies }) => aiShown([comment, ...replies].filter(byPlayer), filter).length);
+}
+
+function commentAi(project, threads) {
+  const players = online && me && isMine(project.handle) ? threads.flatMap(({ comment, replies }) => [comment, ...replies]).filter(byPlayer) : [];
+  if (!players.some(comment => comment.text)) return { button: '', chips: '', threads };
+  const pid = escapeHtml(project.id);
+  const waiting = players.filter(comment => comment.text && !comment.ai).length;
+  const sorted = players.some(comment => comment.ai);
+  const job = triageInfo[project.id]?.job;
+  const running = job?.status === 'running';
+  const label = running ? `${job.done} из ${job.total}` : !sorted ? 'Разобрать' : waiting ? `Новые: ${waiting}` : '';
+  const button = `<button class="comment-ai ${running ? 'running' : ''}" data-action="${running || (sorted && !waiting) ? 'triage-sheet' : 'comment-triage'}" data-id="${pid}" aria-label="Разобрать комментарии с ИИ" title="Разобрать комментарии с ИИ">${icon('sparkle')}${label ? `<span>${label}</span>` : ''}</button>`;
+  if (!sorted) return { button, chips: '', threads };
+  const count = key => aiThreads(threads, key).length;
+  const tags = feedbackTags.map(([key, many]) => [`ai:${key}`, many, count(`ai:${key}`)]);
+  const rows = [['ai:all', 'Все', count('ai:all')], ...tags, ['ai:noise', 'Скрыто', count('ai:noise')]].filter(([key, , value]) => value || key === 'ai:all');
+  const picked = commentPick.id === project.id && rows.some(([key]) => key === commentPick.key) ? commentPick.key : 'ai:all';
+  const chips = rows.length > 1 ? `<div class="fb-kinds comment-kinds" role="radiogroup" aria-label="Что показать">${rows.map(([key, name, value]) => `<button role="radio" aria-checked="${key === picked}" class="${key === picked ? 'on' : ''}" data-action="comment-kind" data-id="${pid}" data-kind="${key}">${name} <b>${value}</b></button>`).join('')}</div>` : '';
+  return { button, chips, threads: aiThreads(threads, picked) };
+}
+
+// The free model sorts at one tap; one that costs shows its price first.
+async function commentTriage(id, button) {
+  const info = triageInfo[id] ||= {};
+  if (!info.loaded) {
+    if (button) button.disabled = true;
+    await loadTriage(id, true);
+    if (button) button.disabled = false;
+  }
+  if (info.pending && info.job?.status !== 'running' && triageChoice(info)?.option.free) await runTriage(id, false);
+  else openTriage(id);
+}
+
+function openTriage(id) {
+  const project = projectById(id);
+  if (project) openLayer(`<div class="crop triage-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Комментарии</b><span></span></div><div class="triage-body" data-triage="${escapeHtml(id)}">${triageCardHtml(project)}</div></div>`, 'triage');
+}
+
+// Everywhere the sorting shows: the author's panel, the comments (what is being typed stays) and the open sheet.
+function showTriage(id) {
+  rerenderHub(id);
+  patchComments(id);
+  const project = projectById(id);
+  const box = layer?.open && layer.dataset.kind === 'triage' ? layer.querySelector?.('.triage-body') : null;
+  if (project && box?.dataset.triage === id) box.innerHTML = triageCardHtml(project);
+}
+
 async function loadTriage(id, quiet = false) {
   const info = triageInfo[id] ||= {};
   if (info.loading) return;
@@ -13139,7 +13199,7 @@ async function loadTriage(id, quiet = false) {
     Object.assign(info, { loaded: true, error: error.message });
   }
   info.loading = false;
-  if (!quiet) rerenderHub(id);
+  if (!quiet) showTriage(id);
 }
 
 // The model to sort with: the one picked before if it still works, else the cheapest that does.
@@ -13188,9 +13248,11 @@ function triageCardHtml(project) {
 }
 
 // The models to sort with, as the person can use them now; the ones that cannot run say why.
+let triageFromSheet = false; // the choice goes back to the sheet it was opened from
 function openTriageModels(id) {
   const info = triageInfo[id];
   if (!info?.models) return;
+  triageFromSheet = Boolean(layer?.open && layer.dataset.kind === 'triage');
   const current = triageChoice(info);
   const rows = info.models.map(option => {
     const title = option.free ? option.name : option.own ? `${option.name} · ${option.host || 'свой ключ'}` : option.provider === 'custom' ? option.name : `${option.name} · облако dotop`;
@@ -13212,7 +13274,9 @@ async function runTriage(id, all) {
     const result = await apiCall('POST', `/api/projects/${encodeURIComponent(id)}/triage`, { provider: choice.option.provider, model: choice.model?.id || '', all });
     info.job = result.job;
     feedbackFilter = 'ai:all';
-    rerenderHub(id);
+    commentPick = { id, key: 'ai:all' };
+    if (layer?.open && layer.dataset.kind === 'triage') closeLayer();
+    showTriage(id);
   } catch (error) {
     toast(error.message, 'error');
     loadTriage(id);
@@ -13224,10 +13288,10 @@ async function onTriageEvent(data) {
   if (!data?.projectId) return;
   const info = triageInfo[data.projectId] ||= { loaded: false };
   info.job = { ...(info.job || {}), ...data };
-  if (data.status === 'running') { rerenderHub(data.projectId); return; }
+  if (data.status === 'running') { showTriage(data.projectId); return; }
   await reloadAll({ rerender: false });
   await loadTriage(data.projectId, true);
-  rerenderHub(data.projectId);
+  showTriage(data.projectId);
   if (data.status === 'done') toast(data.missed ? `Разобрано, кроме ${data.missed} — их можно разобрать ещё раз` : 'Отзывы разобраны — смотри теги и фильтры');
 }
 
@@ -13264,7 +13328,7 @@ function hubFeedbackHtml(project) {
   }).join('');
   const helpersBlock = `<div class="hub-group"><h4>Кто помог</h4><div class="helpers">${helperRows}</div>${helpers.length > 3 ? `<button class="text-link inline" data-action="fb-helpers" data-id="${pid}">${helpersAll ? 'Свернуть' : `Все ${helpers.length}`}</button>` : ''}</div>`;
   const aiChip = (key, label, value, extra = '') => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} ${extra}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${value}</b></button>`;
-  const aiFilters = aiMode ? `<div class="fb-kinds ai" role="radiogroup" aria-label="Теги ИИ">${aiChip('ai:all', 'Все', aiShown(pool, 'ai:all').length)}${feedbackTags.map(([key, many, , , color]) => [key, many, color, aiShown(pool, `ai:${key}`).length]).filter(([key, , , value]) => value || feedbackFilter === `ai:${key}`).map(([key, many, color, value]) => aiChip(`ai:${key}`, `<i class="dot" style="--tag:${color}"></i>${many}`, value)).join('')}${aiShown(pool, 'ai:new').length ? aiChip('ai:new', 'Не разобраны', aiShown(pool, 'ai:new').length, 'new') : ''}${aiShown(pool, 'ai:noise').length ? aiChip('ai:noise', 'Шум', aiShown(pool, 'ai:noise').length, 'noise') : ''}</div><div class="fb-tools"><div class="seg fb-sort" role="radiogroup" aria-label="Порядок"><button role="radio" class="${feedbackSort === 'priority' ? 'on' : ''}" aria-checked="${feedbackSort === 'priority'}" data-action="fb-sort" data-id="${pid}" data-sort="priority">Сначала важные</button><button role="radio" class="${feedbackSort === 'new' ? 'on' : ''}" aria-checked="${feedbackSort === 'new'}" data-action="fb-sort" data-id="${pid}" data-sort="new">Сначала новые</button></div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button></div>` : '';
+  const aiFilters = aiMode ? `<div class="fb-kinds ai" role="radiogroup" aria-label="Теги ИИ">${aiChip('ai:all', 'Все', aiShown(pool, 'ai:all').length)}${feedbackTags.map(([key, many, , , color]) => [key, many, color, aiShown(pool, `ai:${key}`).length]).filter(([key, , , value]) => value || feedbackFilter === `ai:${key}`).map(([key, many, color, value]) => aiChip(`ai:${key}`, `${color ? `<i class="dot" style="--tag:${color}"></i>` : ''}${many}`, value)).join('')}${aiShown(pool, 'ai:new').length ? aiChip('ai:new', 'Не разобраны', aiShown(pool, 'ai:new').length, 'new') : ''}${aiShown(pool, 'ai:noise').length ? aiChip('ai:noise', 'Шум', aiShown(pool, 'ai:noise').length, 'noise') : ''}</div><div class="fb-tools"><div class="seg fb-sort" role="radiogroup" aria-label="Порядок"><button role="radio" class="${feedbackSort === 'priority' ? 'on' : ''}" aria-checked="${feedbackSort === 'priority'}" data-action="fb-sort" data-id="${pid}" data-sort="priority">Сначала важные</button><button role="radio" class="${feedbackSort === 'new' ? 'on' : ''}" aria-checked="${feedbackSort === 'new'}" data-action="fb-sort" data-id="${pid}" data-sort="new">Сначала новые</button></div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button></div>` : '';
   const filters = aiMode ? aiFilters : `<div class="fb-kinds" role="radiogroup" aria-label="Что показать"><button role="radio" aria-checked="${feedbackFilter === 'all'}" class="${feedbackFilter === 'all' ? 'on' : ''}" data-action="fb-filter" data-id="${pid}" data-kind="all">Все <b>${pool.length}</b></button>${feedbackKinds.filter(([key]) => count(key) || feedbackFilter === key).map(([key, label]) => `<button role="radio" aria-checked="${feedbackFilter === key}" class="${feedbackFilter === key ? 'on' : ''} kind-${key}" data-action="fb-filter" data-id="${pid}" data-kind="${key}">${label} <b>${count(key)}</b></button>`).join('')}</div><button class="fb-open ${feedbackOpenOnly ? 'on' : ''}" data-action="fb-open" data-id="${pid}" aria-pressed="${feedbackOpenOnly}"><i class="toggle" aria-hidden="true"></i>Только неучтённые</button>`;
   const rows = shown.length ? shown.map(comment => {
     const text = comment.text || (comment.voice ? 'Голосовой комментарий' : comment.review ? 'Без текста' : '');
@@ -13368,8 +13432,8 @@ async function hubSteamTexts(id, button) {
   rerenderHub(id);
 }
 
-async function hubDigestTask(id) {
-  const result = await hubCall(id, 'digest-task', { mode: 'read' });
+async function hubPlanTask(id) {
+  const result = await hubCall(id, 'plan-task', { mode: 'read' });
   if (result?.task) toast('Отзывы ушли в ИИ-мир: агент составит план правок');
 }
 
@@ -13455,7 +13519,7 @@ function openHelp(projectId) {
       : seats ? way('playtest-join', 'users', test.approve ? 'Подать заявку в тестеры' : 'Пройти тест по шагам', `${escapeHtml(test.title)} · ${seats} ${plural(seats, 'место', 'места', 'мест')}${test.access === 'repo' ? ' · с кодом' : ''}`, testPill(test)) : '';
   const potWay = way('help-comment', 'comment', 'Написать, что не так', left ? 'Посмотри видео или поиграй. Автор награждает сам' : 'Если правка выйдет, придут искры', rewardPill(left, 'до '));
   const demo = project.demo ? way('play-demo', demoKind(project).icon, 'Попробовать и оценить', 'Прямо в браузере') : '';
-  const gift = way('support-open', 'gift', 'Поддержать искрами', project.funding?.goal ? supportProgress(project.funding).sum : 'Подарок автору');
+  const gift = supportOn(project.funding) ? way('support-open', 'gift', 'Поддержать искрами', project.funding.goal ? supportProgress(project.funding).sum : 'Подарок автору') : '';
   openLayer(`<div class="crop help-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Помочь проекту</b><span></span></div><div class="help-project"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)}</small></span></div><div class="help-ways">${testWay}${potWay}${demo}${gift}</div><button class="help-foot" data-action="help-spend">${icon('sparkle')}<span>Искры меняются на Плюс, продвижение и оформление</span>${icon('chevronRight')}</button></div>`, 'help');
 }
 
@@ -14069,7 +14133,7 @@ function earnAuthorHtml(all) {
     const updates = (project.updates || []).filter(update => !update.split && releaseCandidates(project, update.id).length);
     const tool = (iconName, label, action, on = false) => `<button class="icon-btn ${on ? 'on' : ''}" data-action="${action}" data-id="${pid}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
     return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b>${test?.open ? `<small><span title="Отчёты">${icon('doc')}${test.reports}</span><span title="В резерве">${test.money ? centsText(test.reserved) : `${icon('sparkle')}${test.reserved || 0}`}</span></small>` : ''}</span></button>
-      ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('gift', 'Бюджет наград', 'pot-edit', Boolean(potLeft(project)))}${tool('coins', 'Сбор средств', 'funding-edit', Boolean(project.funding?.goal))}</div>
+      ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('gift', 'Бюджет наград', 'pot-edit', Boolean(potLeft(project)))}${tool('coins', 'Сбор средств', 'funding-edit', supportOn(project.funding))}</div>
       ${testRequestsHtml(project)}${pendingReviewHtml(project)}
       ${updates.map(update => `<button class="earn-link" data-action="release-rewards" data-id="${pid}" data-update="${escapeHtml(update.id)}" aria-label="Наградить за «${escapeHtml(update.title)}»">${icon('gift')}<span>${escapeHtml(update.title)}</span><em>Наградить</em></button>`).join('')}</section>`;
   }).join('');
@@ -14080,16 +14144,17 @@ function earnAuthorHtml(all) {
 
 function earnSupportHtml(all) {
   const list = all.filter(project => !isMine(project.handle) && visibleInFeed(project) &&
-    (project.funding?.investors || project.funding?.goal > (project.funding?.raised || 0)));
+    (project.funding?.investors || (supportOn(project.funding) && project.funding.goal > (project.funding.raised || 0))));
   return `<div class="flow-row earn-flow">${flowHtml([['sparkle', 'Подарок'], ['user', 'Автору'], ['rocket', 'Развитие']])}${helpLink('support')}</div>
     ${list.map(project => {
       const pid = escapeHtml(project.id);
       const funding = project.funding;
       const progress = supportProgress(funding);
+      const asks = supportOn(funding) && funding.goal;
       return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b><small>@${escapeHtml(project.handle)}</small></span></button></div>
         ${funding.text ? `<p>${escapeHtml(funding.text)}</p>` : ''}
-        ${funding.goal ? `<p>${progress.sum}${progress.people}</p>${progress.bar}` : ''}
-        <div class="earn-actions">${funding.goal ? `<button class="btn btn-sm btn-ghost" data-action="support-open" data-id="${pid}">${icon('sparkle')} Подарить</button>` : ''}
+        ${asks ? `<p>${progress.sum}${progress.people}</p>${progress.bar}` : ''}
+        <div class="earn-actions">${asks ? `<button class="btn btn-sm btn-ghost" data-action="support-open" data-id="${pid}">${icon('sparkle')} Подарить</button>` : ''}
         ${funding.investors ? `<button class="btn btn-sm btn-ghost" data-action="funding-request" data-id="${pid}">${icon('briefcase')} Финансирование</button>` : ''}</div></section>`;
     }).join('') || '<p class="earn-empty">Пока нет открытых сборов или запросов на финансирование.</p>'}`;
 }
@@ -14146,10 +14211,9 @@ function supportSectionHtml(project) {
   const funding = project.funding || {};
   const mine = isMine(project.handle);
   const pid = escapeHtml(project.id);
-  const anything = Number(funding.raised) || Number(funding.goal) || funding.link || funding.investors || funding.text || (funding.rewards || []).length;
-  // The author sees the block only once there is something in it, or a quiet way to start.
-  if (mine && !anything) {
-    return postSectionHtml('', `<button class="support-setup" data-action="funding-edit" data-id="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить сбор</b><small>Искры, деньги, инвесторы</small></span>${icon('chevronRight')}</button>`);
+  // Nothing asks for support until the author turns it on; until then the author has a quiet way to start.
+  if (!supportOn(funding)) {
+    return mine ? postSectionHtml('', `<button class="support-setup" data-action="funding-edit" data-id="${pid}" data-support="${pid}"><span class="row-mark">${icon('coins')}</span><span><b>Включить сбор</b><small>Искры, деньги, инвесторы</small></span>${icon('chevronRight')}</button>`) : '';
   }
   const { sum, people, bar } = supportProgress(funding);
   const rewards = (funding.rewards || []).length;
@@ -14159,8 +14223,8 @@ function supportSectionHtml(project) {
   const faces = supporters.length ? `<button class="support-faces mini" data-action="supporters" data-id="${pid}" aria-label="Кто поддержал">${supporters.map((person, index) => `<span style="--i:${index}">${avatar(person, 'sm')}</span>`).join('')}</button>` : '';
   const action = mine
     ? `<button class="icon-btn support-edit" data-action="funding-edit" data-id="${pid}" aria-label="Настроить сбор">${icon('pen')}</button>`
-    : `<button class="support-open" data-action="support-open" data-id="${pid}">${icon('sparkle')} Поддержать</button>`;
-  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('sparkle')}</span><span class="support-line"><b>Сбор на проект</b>${shown ? `<small>${shown}</small>` : ''}</span>${faces}${action}${bar}</div></section>`;
+    : `<button class="support-open" data-action="support-open" data-id="${pid}">Поддержать</button>`;
+  return `<section class="post-section support-section"><div class="support-summary support-row" data-support="${pid}"><span class="support-mark">${icon('gift')}</span><span class="support-line"><b>Сбор на проект</b>${shown ? `<small>${shown}</small>` : ''}</span>${faces}${action}${bar}</div></section>`;
 }
 
 // The gift the panel opens with: the biggest one the balance covers, or the smallest.
@@ -14285,7 +14349,7 @@ function openFunding(projectId) {
   const project = projectById(projectId);
   if (!project || !isMine(project.handle)) return;
   const funding = project.funding || {};
-  const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо dotop. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах работают всегда: их видно на посте, и они приходят тебе на баланс.</p></form></div>`, 'funding');
+  const dialog = openLayer(`<div class="crop funding-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">Поддержка проекта</b><span></span></div><form class="form fund-form"><label class="toggle-row"><input type="checkbox" name="on" ${supportOn(funding) || !supportOn({ ...funding, on: null }) ? 'checked' : ''}><span>${icon('gift')}<b>Показывать «Поддержать» в посте</b></span><i class="toggle" aria-hidden="true"></i></label><label class="pt-label">Цель в искрах · 0 — без цели<input class="field" name="goal" type="number" min="0" max="1000000" step="50" inputmode="numeric" value="${Number(funding.goal) || 0}"></label><div class="fund-quick">${[500, 1000, 5000, 10000].map(value => `<button type="button" data-goal="${value}">${number.format(value)}</button>`).join('')}</div><label class="pt-label">На что собираешь<input class="field" name="text" maxlength="200" value="${escapeHtml(funding.text || '')}" placeholder="Например: звук и музыка для второй главы"></label><label class="pt-label">Твоя страница для денег<input class="field" name="link" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" value="${escapeHtml(funding.link || '')}" placeholder="https://boosty.to/… · Patreon · PayPal · CloudTips"></label><p class="pt-note">Деньги идут тебе напрямую, мимо dotop. Ссылка — только https.</p><label class="toggle-row"><input type="checkbox" name="investors" ${funding.investors ? 'checked' : ''}><span>${icon('briefcase')}<b>Ищу инвестиции</b><small>Гости увидят кнопку «Связаться по инвестициям», письмо придёт в чат</small></span><i class="toggle" aria-hidden="true"></i></label><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('check')} Сохранить</button><p class="support-note">Подарки в искрах приходят тебе на баланс.</p></form></div>`, 'funding');
   dialog.querySelectorAll('[data-goal]').forEach(button => button.addEventListener('click', () => { dialog.querySelector('[name="goal"]').value = button.dataset.goal; haptic('select'); }));
   const rewardsBox = document.createElement('section');
   rewardsBox.className = 'fund-rewards rw-editor';
@@ -14333,7 +14397,7 @@ function openFunding(projectId) {
     button.disabled = true;
     try {
       const rewards = [...form.querySelectorAll('.fund-reward')].map(row => ({ id: row.dataset.rewardId || '', title: row.querySelector('[name="r-title"]').value, text: row.querySelector('[name="r-text"]').value, sparks: Number(row.querySelector('[name="r-sparks"]').value) || 0, limit: Number(row.querySelector('[name="r-limit"]').value) || 0, kind: row.querySelector('[data-kind]:checked')?.value || 'digital' })).filter(item => item.title.trim());
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding`, { goal: Number(data.get('goal')) || 0, text: data.get('text'), link, investors: data.get('investors') === 'on', rewards });
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/funding`, { on: data.get('on') === 'on', goal: Number(data.get('goal')) || 0, text: data.get('text'), link, investors: data.get('investors') === 'on', rewards });
       replaceProject(result.project);
       closeLayer();
       rerenderSupport(projectId);
@@ -15119,7 +15183,7 @@ function haptic(kind = 'tap') {
 const hapticActions = {
   vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'feed-layout': 'select', 'feed-reels': 'select', 'feed-grid-step': 'select', 'grid-open': 'tap', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
   'comment-accept': 'success', 'playtest-join': 'tap', 'help-project': 'tap', 'tip-comment': 'tap', 'pot-edit': 'tap', 'feed-help': 'select', 'feed-main': 'select', 'playtest-answer': 'success', 'pin-comment': 'tap', 'plus-trial': 'tap',
-  'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
+  'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select', 'comment-kind': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'
 };
 
@@ -18026,6 +18090,7 @@ function commentHtml(project, comment, reply = false) {
   const help = person?.help?.level >= 2 && !comment.byAuthor ? `<span class="help-title" title="Помощь авторам: ${person.help.points}">${escapeHtml(person.help.title)}</span>` : '';
   const label = comment.label && kindLabels[comment.label]
     ? commentTagHtml(comment.label)
+    : ownProject && comment.ai ? commentAiTagsHtml(comment.ai)
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   // A bug with a recording shows its whole way beside the recording; the rest say in a word how far they got.
   const helped = !comment.byAuthor && !comment.replay?.key && (comment.accepted || comment.tasked || comment.resolved)
@@ -18061,6 +18126,13 @@ const labelInfo = {
 // The type of a comment: a small coloured tag; a guess from the words is shown only to the author, dimmed.
 function commentTagHtml(kind, guess = false) {
   return `<span class="ctag kind-${escapeHtml(kind)} ${guess ? 'guess' : ''}" ${guess ? 'title="Определено по тексту"' : ''}>${icon(labelInfo[kind]?.[0] || 'comment')}${kindLabels[kind] || 'Другое'}</span>`;
+}
+
+// What the AI took from a comment, for the author: up to two tags, the important ones marked.
+function commentAiTagsHtml(ai) {
+  if (ai.noise) return '';
+  const tags = ai.tags.slice(0, 2).map(tag => `<span class="ctag kind-${tag === 'bug' ? 'bug' : 'ai'}">${icon(aiTagInfo[tag]?.icon || 'tag')}${escapeHtml(aiTagInfo[tag]?.one || tag)}</span>`).join('');
+  return `${ai.priority === 'high' ? `<span class="ctag kind-high">${escapeHtml(aiPriorityNames.high)}</span>` : ''}${tags}`;
 }
 
 /* The comment menu: hold a comment (or right-click it, or tap ···) */
@@ -18471,6 +18543,19 @@ function reviewLineHtml(review) {
 
 /* The rating: stars and reviews of players. A sheet of its own, so the comments stay a talk. */
 
+// The AI sorting sits in the heading, where a player has «Оценить»; the heading is outside the list, so each
+// redraw of the list brings the button along.
+const aiSlotHtml = project => `<span class="ai-slot">${commentAi(project, sortComments(threadComments(projectComments(project)), commentSort)).button}</span>`;
+
+function drawCommentHead(zone, project) {
+  const head = zone.previousElementSibling;
+  if (!head?.matches?.('.with-rate')) return;
+  const count = head.querySelector('span');
+  if (count) count.textContent = commentCount(project);
+  const slot = head.querySelector('.ai-slot');
+  if (slot) slot.outerHTML = aiSlotHtml(project);
+}
+
 function ratePillHtml(project) {
   const rating = demoRatingText(project);
   if (!rating && (!online || !project.demo || isMine(project.handle))) return '';
@@ -18513,7 +18598,8 @@ const isReviewReply = (project, comment) => Boolean(comment?.replyTo && projectC
 function commentsInner(project) {
   const all = threadComments(projectComments(project)).filter(comment => !hiddenLocally.has(`c:${comment.id}`));
   const pid = escapeHtml(project.id);
-  const threads = sortComments(all, commentSort);
+  const every = sortComments(all, commentSort);
+  const { chips: aiChips, threads } = commentAi(project, every);
   const list = threads.length
     ? threads.map(({ comment, replies }) => {
       const long = replies.length > THREAD_SHOWN + 1;
@@ -18526,13 +18612,13 @@ function commentsInner(project) {
         : long ? `<button class="thread-more" data-action="thread-close" data-id="${cid}" data-project="${pid}" aria-expanded="true">${icon('chevronUp')} Свернуть ответы</button>` : '';
       return `<div class="thread" data-thread="${cid}">${commentHtml(project, comment)}${shown.map(reply => commentHtml(project, reply, true)).join('')}${toggle}</div>`;
     }).join('')
-    : `<p class="comments-empty">${icon('comment')} Будь первым</p>`;
-  const sorter = threads.length > 1 ? `<div class="comment-sort" role="radiogroup" aria-label="Порядок комментариев">${commentSorts.map(([key, label]) => `<button role="radio" aria-checked="${key === commentSort}" class="${key === commentSort ? 'on' : ''}" data-action="comment-sort" data-sort="${key}" data-id="${pid}">${label}</button>`).join('')}</div>` : '';
-  const digest = online && all.length >= 3 ? `<div class="digest" data-digest="${pid}"><button class="digest-btn" data-action="digest" data-id="${pid}">${icon('sparkle')}<span><b>О чём пишут</b></span>${icon('chevronRight')}</button></div>` : '';
+    : every.length ? '<p class="comments-empty">Здесь пусто</p>' : `<p class="comments-empty">${icon('comment')} Будь первым</p>`;
+  const sorter = every.length > 1 ? `<div class="comment-sort" role="radiogroup" aria-label="Порядок комментариев">${commentSorts.map(([key, label]) => `<button role="radio" aria-checked="${key === commentSort}" class="${key === commentSort ? 'on' : ''}" data-action="comment-sort" data-sort="${key}" data-id="${pid}">${label}</button>`).join('')}</div>` : '';
   const replying = replyTarget?.projectId === project.id ? replyTarget : null;
   const voice = online && me && typeof MediaRecorder === 'function' ? `<button type="button" class="cbtn ${hasPlusNow() ? '' : 'locked'}" data-action="voice-rec" data-id="${pid}" aria-label="${hasPlusNow() ? 'Записать голосовой комментарий' : 'Голосовые комментарии — в Плюсе'}">${icon('mic')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button>` : '';
   const placeholder = online && !me ? 'Войди, чтобы комментировать' : replying ? 'Твой ответ…' : 'Комментарий…';
-  return `${digest}${sorter}<div class="comments">${list}</div><form id="comment-form" data-id="${pid}" class="composer sticky comment-composer">${replying ? `<div class="reply-bar">${icon('comment')}<span>Ответ <b>${escapeHtml(replying.name)}</b></span><button type="button" data-action="reply-cancel" aria-label="Отменить ответ">${icon('close')}</button></div>` : ''}<input type="hidden" name="replyTo" value="${escapeHtml(replying?.id || '')}"><input name="text" maxlength="1200" placeholder="${escapeHtml(placeholder)}" aria-label="Комментарий" autocomplete="off">${voice}<button type="submit" aria-label="Отправить">${icon('send')}</button></form>`;
+  const tools = sorter + aiChips;
+  return `${tools}<div class="comments">${list}</div><form id="comment-form" data-id="${pid}" class="composer sticky comment-composer">${replying ? `<div class="reply-bar">${icon('comment')}<span>Ответ <b>${escapeHtml(replying.name)}</b></span><button type="button" data-action="reply-cancel" aria-label="Отменить ответ">${icon('close')}</button></div>` : ''}<input type="hidden" name="replyTo" value="${escapeHtml(replying?.id || '')}"><input name="text" maxlength="1200" placeholder="${escapeHtml(placeholder)}" aria-label="Комментарий" autocomplete="off">${voice}<button type="submit" aria-label="Отправить">${icon('send')}</button></form>`;
 }
 
 function rerenderComments(id) {
@@ -18541,8 +18627,7 @@ function rerenderComments(id) {
   const zone = modal.querySelector?.(`.comments-zone[data-comments="${id}"]`);
   if (project && zone) {
     zone.innerHTML = commentsInner(project);
-    const count = zone.previousElementSibling?.matches?.('.sheet-sub') ? zone.previousElementSibling.querySelector('span') : null;
-    if (count) count.textContent = commentCount(project);
+    drawCommentHead(zone, project);
     slideBars(modal);
   } else if (dialogContext?.kind === 'project' && dialogContext.id === id) openProject(id);
   else if (dialogContext?.kind === 'comments' && dialogContext.id === id) openComments(id);
@@ -18582,23 +18667,6 @@ async function commentAction(method, projectId, id, path, body) {
   } catch (error) {
     toast(error.message, 'error');
   }
-}
-
-async function showDigest(id, button) {
-  const host = modal.querySelector?.(`.digest[data-digest="${id}"]`);
-  if (!host) return;
-  button.disabled = true;
-  host.classList.add('loading');
-  try {
-    const digest = await apiCall('GET', `/api/projects/${encodeURIComponent(id)}/comments/summary`);
-    const project = projectById(id);
-    const toAi = project && isMine(project.handle) && project.workspaceId ? `<button class="btn btn-ghost btn-sm" data-action="hub-digest-task" data-id="${escapeHtml(id)}">${icon('sparkle')} Разобрать в ИИ-мире</button>` : '';
-    host.innerHTML = `<div class="digest-card">${icon('sparkle')}<div><b>О чём пишут${digest.source === 'ai' ? ' <i class="ai-tag">ИИ</i>' : ''}</b><p>${escapeHtml(digest.summary)}</p>${digest.points?.length ? `<ul>${digest.points.map(point => `<li>${escapeHtml(point)}</li>`).join('')}</ul>` : ''}${toAi}</div></div>`;
-  } catch (error) {
-    button.disabled = false;
-    toast(error.message, 'error');
-  }
-  host.classList.remove('loading');
 }
 
 let voiceRec = null;

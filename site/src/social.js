@@ -1,7 +1,7 @@
 import { escapeHtml } from './state.js';
 
 // The social parts of the feed, shared by the browser and the server: what a person asked the feed
-// to show more or less of, full-text search over posts, report reasons and a plain digest of comments.
+// to show more or less of, full-text search over posts and report reasons.
 
 export const reportReasons = [
   ['spam', 'Спам или реклама'],
@@ -125,44 +125,6 @@ export function searchProjects(list, query) {
   return results.sort((left, right) => right.score - left.score);
 }
 
-/* A digest of a comment thread without AI: how many, the mood, the questions and the common words */
-
-const positive = /(круто|класс|нрав|супер|топ|огон|шикар|красив|отлич|любл|кайф|лучш|молод|вау|wow|cool|❤|🔥|👍|😍|🤩|💯)/iu;
-const negative = /(баг|ошиб|не работ|вылет|краш|лаг|торм|плох|скучн|дорог|сломал|не запуск|не грузит|👎|😡|💩)/iu;
-const stopWords = new Set('это как что все так там тут для еще ещё уже очень было есть будет если когда чтобы только можно нужно вот она они оно его мне меня тебе тебя вам вас нас наш ваш мой твой свой этот эта эти тот при над под без про через после перед или либо даже тоже просто пока лишь сейчас вообще кстати спасибо привет'.split(' '));
-
-export function commentDigest(comments) {
-  const list = (comments || []).filter(comment => comment?.text);
-  const voices = (comments || []).filter(comment => comment?.voice && !comment.text).length;
-  const total = list.length + voices;
-  if (!total) return { summary: 'Комментариев пока нет', points: [] };
-  const good = list.filter(comment => positive.test(comment.text)).length;
-  const bad = list.filter(comment => negative.test(comment.text)).length;
-  const questions = list.filter(comment => comment.text.includes('?')).length;
-  const counts = new Map();
-  for (const comment of list) {
-    const seen = new Set();
-    for (const word of comment.text.toLocaleLowerCase('ru').match(/\p{L}{4,}/gu) || []) {
-      const key = stem(word);
-      if (stopWords.has(word) || seen.has(key)) continue;
-      seen.add(key);
-      const entry = counts.get(key) || { word, count: 0 };
-      entry.count += 1;
-      counts.set(key, entry);
-    }
-  }
-  const common = [...counts.values()].filter(entry => entry.count >= 2).sort((left, right) => right.count - left.count).slice(0, 4).map(entry => entry.word);
-  const forms = [total % 10 === 1 && total % 100 !== 11 ? 'комментарий' : [2, 3, 4].includes(total % 10) && ![12, 13, 14].includes(total % 100) ? 'комментария' : 'комментариев'];
-  const mood = good > bad * 2 ? 'В основном хвалят' : bad > good ? 'Больше жалоб, чем похвалы' : good || bad ? 'Мнения разделились' : 'Обсуждают спокойно';
-  const points = [
-    ...(good ? [`Хвалят: ${good}`] : []),
-    ...(bad ? [`Жалобы и баги: ${bad}`] : []),
-    ...(questions ? [`Вопросы автору: ${questions}`] : []),
-    ...(voices ? [`Голосовых: ${voices}`] : [])
-  ];
-  return { summary: `${total} ${forms[0]}. ${mood}.${common.length ? ` Чаще всего пишут про: ${common.join(', ')}.` : ''}`, points };
-}
-
 /* Feedback: what a comment is about, and quick reviews after playing a demo */
 
 export const feedbackKinds = [['bug', 'Баги'], ['idea', 'Идеи'], ['question', 'Вопросы'], ['solution', 'Решения'], ['review', 'Отзывы'], ['other', 'Другое']];
@@ -198,17 +160,17 @@ export function feedbackKind(text, review = null) {
 }
 
 /* The AI's reading of the comments for the author: tags a developer works by, and the noise put aside —
-   memes, jokes, bare reactions and spam. Each tag: key, plural for a filter, one for a comment, icon, colour. */
+   memes, jokes, bare reactions and spam. Each tag: key, plural for a filter, one for a comment, icon, and a colour for what is broken. */
 export const feedbackTags = [
   ['bug', 'Баги', 'Баг', 'bug', '#ff6b7d'],
-  ['perf', 'Производительность', 'Тормозит', 'clock', '#ffb547'],
-  ['ux', 'Удобство', 'Удобство', 'smile', '#7cc7ff'],
-  ['balance', 'Баланс', 'Баланс', 'percent', '#c9a7ff'],
-  ['idea', 'Рекомендации', 'Рекомендация', 'bulb', '#ffd23f'],
-  ['improve', 'Улучшения', 'Улучшение', 'wand', '#c4f56f'],
-  ['question', 'Вопросы', 'Вопрос', 'question', '#9fcaff'],
-  ['praise', 'Похвала', 'Похвала', 'heart', '#ff8fc7'],
-  ['critique', 'Критика', 'Критика', 'flag', '#ff8a5b']
+  ['perf', 'Производительность', 'Тормозит', 'clock', ''],
+  ['ux', 'Удобство', 'Удобство', 'smile', ''],
+  ['balance', 'Баланс', 'Баланс', 'percent', ''],
+  ['idea', 'Рекомендации', 'Рекомендация', 'bulb', ''],
+  ['improve', 'Улучшения', 'Улучшение', 'wand', ''],
+  ['question', 'Вопросы', 'Вопрос', 'question', ''],
+  ['praise', 'Похвала', 'Похвала', 'heart', ''],
+  ['critique', 'Критика', 'Критика', 'flag', '']
 ];
 export const feedbackNoise = [['joke', 'Мем или шутка'], ['reaction', 'Просто реакция'], ['spam', 'Спам']];
 export const feedbackPriorities = [['high', 'Важно'], ['medium', 'Средне'], ['low', 'Мелочь']];

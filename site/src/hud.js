@@ -37,7 +37,7 @@ function hudElement() {
   hudCard.setAttribute('role', 'status');
   hudCard.setAttribute('aria-live', 'polite');
   if ('popover' in hudCard) hudCard.popover = 'manual';
-  hudCard.innerHTML = '<div class="hud-card"><span class="hud-mark"><i class="hud-wave"></i><svg viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="hud-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2e63"/><stop offset=".55" stop-color="#ff5f3d"/><stop offset="1" stop-color="#ffb03b"/></linearGradient></defs><circle class="hud-track" cx="36" cy="36" r="30"/><g class="hud-turn"><circle class="hud-arc" cx="36" cy="36" r="30"/></g><circle class="hud-disc" cx="36" cy="36" r="32.5"/><g class="hud-sign"></g></svg></span><b class="hud-text"></b></div>';
+  hudCard.innerHTML = '<div class="hud-card"><span class="hud-mark"><i class="hud-wave"></i><svg viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="hud-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f23f5d"/><stop offset="1" stop-color="#f4633f"/></linearGradient></defs><circle class="hud-track" cx="36" cy="36" r="30"/><g class="hud-turn"><circle class="hud-arc" cx="36" cy="36" r="30"/></g><circle class="hud-disc" cx="36" cy="36" r="32.5"/><g class="hud-sign"></g></svg></span><b class="hud-text"></b></div>';
   document.body.appendChild(hudCard);
   return hudCard;
 }

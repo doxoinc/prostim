@@ -182,7 +182,7 @@ test('updates reach people who follow the project, and reposts reach the author'
   assert.deepEqual(without.updates, []);
 });
 
-test('comments: replies, likes, pins, voice, removal and a digest', async () => {
+test('comments: replies, likes, pins, voice and removal', async () => {
   const owner = await person('threadowner');
   const guest = await person('threadguest');
   const post = await project(owner, 'Обсуждение');
@@ -209,9 +209,6 @@ test('comments: replies, likes, pins, voice, removal and a digest', async () => 
   assert.equal((await fetch(`${base}${upload.body.url}`)).headers.get('content-type'), 'audio/webm');
 
   await guest('POST', `/api/projects/${post.id}/comments`, { text: 'Когда выйдет демо?' });
-  const digest = (await guest('GET', `/api/projects/${post.id}/comments/summary`)).body;
-  assert.equal(digest.source, 'auto');
-  assert.match(digest.summary, /^4 комментария/);
 
   assert.equal((await owner('DELETE', `/api/projects/${post.id}/comments/${commentId}`)).status, 200);
   const left = (await guest('GET', '/api/bootstrap')).body.projects.find(item => item.id === post.id).comments;
@@ -396,7 +393,7 @@ test('one project across the feed, ИИ-мир and Steam: links, tasks from comm
   assert.equal((await fan('POST', `/api/projects/${post.id}/comments/${comment}/task`, {})).status, 403);
 
   // the discussion as a task, the repository check, texts for Steam
-  assert.equal((await author('POST', `/api/projects/${post.id}/digest-task`, {})).body.task.mode, 'read');
+  assert.equal((await author('POST', `/api/projects/${post.id}/plan-task`, {})).body.task.mode, 'read');
   const checked = (await author('POST', `/api/projects/${post.id}/repo-check`)).body.project;
   assert.deepEqual([checked.repo.readme, checked.repo.license, checked.repo.buildFiles, checked.repo.screens], [true, true, true, false]);
   const texts = (await author('POST', `/api/projects/${post.id}/steam-texts`)).body;
@@ -896,6 +893,10 @@ test('a creator splits only unreserved sparks once per release, with one share p
   const comment = async (who, text) => (await who('POST', root + '/comments', { text })).body.comment;
   const grant = await bank('POST', '/api/admin/grant', { handle: 'bonussponsor', kind: 'sparks', amount: 100 });
   assert.equal(grant.status, 200);
+  const early = await sponsor('POST', root + '/gift', { gift: 'custom', amount: 100 });
+  assert.deepEqual([early.status, early.body.error], [403, 'Автор не включил поддержку']);
+  assert.equal(await balance(sponsor), 100, 'a refused gift costs nothing');
+  assert.equal((await owner('POST', root + '/funding', { on: true })).status, 200);
   assert.equal((await sponsor('POST', root + '/gift', { gift: 'custom', amount: 100 })).status, 200);
   assert.equal(await balance(sponsor), 0);
   const round = await owner('POST', root + '/playtest', { title: 'Порт', steps: 'Выйти в море', slots: 2, bounty: 25 });

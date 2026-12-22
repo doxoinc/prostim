@@ -964,9 +964,46 @@ test('support on a post: one row with «Поддержать» that opens the gi
   assert.doesNotMatch(html('author', { link: 'https://boosty.to/x', raised: 0, people: 0 }), /<small>/, 'no goal, nobody: just the title');
   assert.match(author, /<span class="support-sum">250 из 1\s000 искр<\/span>/, 'the author still sees the sum');
   const empty = html('fan', { goal: 0, raised: 0, people: 0 });
-  assert.match(empty, /Включить сбор/);
+  assert.match(empty, /data-support="p1".*Включить сбор/s, 'the author has a quiet way to turn it on, redrawn once saved');
+  assert.equal(html('author', { goal: 0, raised: 0, people: 0 }), '', 'a visitor sees nothing until the author turns support on');
+  assert.equal(html('author', { ...funding, on: false }), '', 'turned off: the whole block goes, whatever was raised');
+  assert.match(html('author', { on: true, raised: 0, people: 0 }), /support-open/, 'turned on without a goal: just the button');
   runInContext('online = false;', app.context);
   assert.equal(runInContext(`supportSectionHtml(${JSON.stringify({ id: 'p1', handle: 'author', funding })})`, app.context), '');
+});
+
+test('the AI sorting in the comments is the author\'s: a button in the heading, tags as filters, bare reactions put aside', () => {
+  const app = createApp();
+  const say = (id, text, ai, more = {}) => ({ id, userId: 'u2', handle: 'fan', name: 'Фан', text, createdAt: 1, likes: 0, ...(ai ? { ai: { tags: [], noise: '', priority: '', summary: '', ...ai } } : {}), ...more });
+  const post = (comments, handle = 'author') => ({ id: 'p1', title: 'Ровер', handle, comments });
+  const draw = (project, who) => {
+    runInContext(`online = true; me = { handle: '${who}', name: 'Я' }; remote = { config: {}, account: { sparks: 0 }, me: { handle: '${who}' } };`, app.context);
+    return { head: runInContext(`aiSlotHtml(${JSON.stringify(project)})`, app.context), list: runInContext(`commentsInner(${JSON.stringify(project)})`, app.context) };
+  };
+  const raw = post([say('c1', 'Замирает после прыжка'), say('c2', '🔥🔥')]);
+  const before = draw(raw, 'author');
+  assert.match(before.head, /data-action="comment-triage" data-id="p1"[^>]*>.*Разобрать/);
+  assert.doesNotMatch(before.list, /comment-kinds|О чём пишут|digest/, 'no filters yet, and no «О чём пишут»');
+  assert.doesNotMatch(draw(raw, 'fan').head, /button/, 'players have no such button');
+  assert.doesNotMatch(draw(post([]), 'author').head, /button/, 'nothing to sort');
+  assert.doesNotMatch(draw(post([say('c1', 'Спасибо', null, { handle: 'author', byAuthor: true })]), 'author').head, /button/, 'one\'s own words are not feedback');
+
+  const sorted = post([say('c1', 'Замирает после прыжка', { tags: ['bug'], priority: 'high' }), say('c2', '🔥🔥', { noise: 'reaction' }), say('c3', 'Добавь геймпад', { tags: ['idea'] })]);
+  const after = draw(sorted, 'author');
+  assert.match(after.head, /data-action="triage-sheet"/, 'all sorted: the button opens the model and «Разобрать заново»');
+  assert.match(after.list, /data-kind="ai:all">Все <b>2<\/b>/);
+  assert.match(after.list, /data-kind="ai:bug">Баги <b>1<\/b>/, 'a bug nobody marked as one');
+  assert.match(after.list, /data-kind="ai:noise">Скрыто <b>1<\/b>/);
+  assert.match(after.list, /Замирает после прыжка/);
+  assert.doesNotMatch(after.list, /🔥🔥/, 'a bare reaction is out of the way');
+  assert.match(after.list, /kind-high/, 'what matters most is marked');
+  runInContext("commentPick = { id: 'p1', key: 'ai:noise' };", app.context);
+  const noise = draw(sorted, 'author').list;
+  assert.match(noise, /🔥🔥/);
+  assert.doesNotMatch(noise, /Замирает после прыжка/);
+  const fresh = draw(post([...sorted.comments, say('c4', 'А на телефон будет?')]), 'author');
+  assert.match(fresh.head, /data-action="comment-triage"[^>]*>.*Новые: 1/);
+  assert.match(fresh.list, /class="on"[^>]*data-kind="ai:noise"/, 'the picked filter stays');
 });
 
 test('a task «в обновления поста» says what happened after it finished', () => {

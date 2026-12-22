@@ -213,10 +213,10 @@ export function taskFromComment(project, comment) {
   return `Игрок ${who} пишет в комментариях к «${project.title}»:\n«${String(comment.text || '').trim()}»\n\nРазберись, в чём причина, и исправь. Если данных мало — напиши, что уточнить у игрока.`;
 }
 
-export function taskFromDigest(project, digest, comments) {
-  const quotes = (comments || []).filter(comment => comment.text).slice(-30).map(comment => `— ${clipText(comment.text, 240)}`).join('\n');
-  const points = (digest?.points || []).map(point => `• ${point}`).join('\n');
-  return `Разбери отзывы игроков о «${project.title}» и составь план правок: сначала баги, потом просьбы.\n\nКратко: ${digest?.summary || ''}\n${points}\n\nКомментарии:\n${quotes}`;
+// A plan of fixes from everything players wrote: the bare reactions the AI put aside stay out of it.
+export function taskFromComments(project, comments) {
+  const quotes = (comments || []).filter(comment => comment.text && !comment.ai?.noise).slice(-30).map(comment => `— ${clipText(comment.text, 240)}`).join('\n');
+  return `Разбери отзывы игроков о «${project.title}» и составь план правок: сначала баги, потом просьбы.\n\nКомментарии:\n${quotes}`;
 }
 
 // A project update from a finished AI task: its request as the title, its answer and the latest commits as the text.
@@ -332,7 +332,15 @@ export const postGifts = [
 export const FUNDING_GOAL_MAX = 1000000;
 export const GIFT_TEXT = 140;
 
-// The author's settings: a goal in sparks (0 — no goal), what the support is for, a page for money, investors.
+// Support shows on a post once its author turned it on: by the switch, or — in posts saved before there was one —
+// by filling in anything of the form. Gifts that came earlier do not turn it on.
+export function supportOn(funding) {
+  if (!funding) return false;
+  if (typeof funding.on === 'boolean') return funding.on;
+  return Boolean(Number(funding.goal) || funding.link || funding.text || funding.rewards?.length);
+}
+
+// The author's settings: is it on, a goal in sparks (0 — no goal), what the support is for, a page for money, investors.
 export function cleanFunding(value) {
   const source = value && typeof value === 'object' ? value : {};
   const goal = Math.max(0, Math.min(FUNDING_GOAL_MAX, Math.round(Number(source.goal) || 0)));
@@ -341,7 +349,8 @@ export function cleanFunding(value) {
     const url = new URL(String(source.link || '').trim());
     if (url.protocol === 'https:' && url.hostname.includes('.') && url.href.length <= 300) link = url.href;
   } catch {}
-  return { goal, text: clipText(source.text, 200), link, investors: source.investors === true, rewards: cleanRewards(source.rewards) };
+  const funding = { goal, text: clipText(source.text, 200), link, investors: source.investors === true, rewards: cleanRewards(source.rewards) };
+  return { on: supportOn({ ...funding, on: source.on }), ...funding };
 }
 
 /* Rewards for support, like on Kickstarter: from so many sparks a supporter gets a digital or a physical thing

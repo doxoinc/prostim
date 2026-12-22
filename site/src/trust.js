@@ -13,18 +13,18 @@ export const trustLevels = {
 
 const levelNames = ['Новичок', 'Исследователь', 'Создатель', 'Мастер', 'Легенда'];
 
-// Avatar ring colour by level: ten tiers from white to an animated rainbow.
+// Avatar ring colour by level: one warm ramp from white through gold to scarlet, then an animated rainbow.
 // From level 5 the ring glows, from level 14 it also shimmers, the last tier is a spinning rainbow.
 export const levelTiers = [
   { from: 1, color: '#eef1e8', name: 'Белое' },
-  { from: 2, color: '#7ee081', name: 'Зелёное' },
-  { from: 3, color: '#3ddbb0', name: 'Бирюзовое' },
-  { from: 5, color: '#6cb8ff', name: 'Синее' },
-  { from: 7, color: '#b78cff', name: 'Фиолетовое' },
-  { from: 10, color: '#ff6fb5', name: 'Розовое' },
-  { from: 14, color: '#ff5d5d', name: 'Красное' },
-  { from: 19, color: '#ff9a3d', name: 'Оранжевое' },
-  { from: 25, color: '#ffd84d', name: 'Золотое' },
+  { from: 2, color: '#f2e8d2', name: 'Кремовое' },
+  { from: 3, color: '#f3dcb4', name: 'Песочное' },
+  { from: 5, color: '#f5cf92', name: 'Медовое' },
+  { from: 7, color: '#f7c06f', name: 'Янтарное' },
+  { from: 10, color: '#f9ab5c', name: 'Абрикосовое' },
+  { from: 14, color: '#fa9355', name: 'Оранжевое' },
+  { from: 19, color: '#f97a56', name: 'Коралловое' },
+  { from: 25, color: '#f25a5a', name: 'Алое' },
   { from: 35, color: '#ffffff', name: 'Радужное' }
 ];
 

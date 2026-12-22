@@ -28,8 +28,8 @@ import { guestFeedPage } from './feed-page.mjs';
 import { cashHeldFor, heldFor, paidSeats, potLeft, settledSeats, sparkWallet } from './bounties.mjs';
 import { githubRepoName, inviteTester, makeTesterRepo, refreshTesterRepo, removeTester } from './tester-repo.mjs';
 import { canAppeal, caseLocked, casePage, clearExpiredReports, declineTest, detachedHold, detachRound, submittedCase } from './test-cases.mjs';
-import { cleanFunding, folderAccess, POT_MAX, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
-import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons, threadComments } from '../src/social.js';
+import { cleanFunding, supportOn, folderAccess, POT_MAX, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromComments, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFeedPrefs, cleanLabel, cleanReview, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons, threadComments } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
@@ -45,7 +45,7 @@ import { BOX_SNAPSHOT_LIMIT, createBoxes } from './boxes.mjs';
 import { acceptWebSocket, createScreens, refuseUpgrade } from './screen.mjs';
 import { serveWisp } from './wisp.mjs';
 import { createLinuxFiles } from './linux.mjs';
-import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
+import { aiAvailable, aiCommentPrompt, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
 import { createMoney } from './money.mjs';
 import { centsText, costOf, MONEY_FUND_MAX, MONEY_OUT_MIN, payCents, payoutOk, payoutWays, SHARES_MAX, sharesTaken } from '../src/money.js';
@@ -3607,24 +3607,6 @@ function promptWithReplays(prompt, list, request) {
 }
 const replaysOf = comments => comments.map(comment => replays.get(comment.replay)).filter(Boolean).slice(0, 8);
 
-// "О чём пишут": Claude retells the thread when ANTHROPIC_API_KEY is set, otherwise a plain digest.
-// Kept until the thread grows.
-on('GET', '/api/projects/:id/comments/summary', async ({ user, params }) => {
-  const project = requireProject(params.id);
-  const comments = threadComments(project.comments.filter(comment => !comment.hidden)).map(comment => ({ ...comment, name: personRef(comment.userId, comment.name).name }));
-  const cached = project.digest;
-  if (cached && cached.count === comments.length && (cached.source === 'ai' || !aiAvailable(process.env))) return cached;
-  let digest = null;
-  if (aiAvailable(process.env) && comments.filter(comment => comment.text).length >= 3) {
-    const result = await aiCommentSummary(process.env, project, comments.filter(comment => comment.text));
-    if (result) digest = { ...result, source: 'ai' };
-  }
-  digest ||= { ...commentDigest(comments), source: 'auto' };
-  project.digest = { ...digest, count: comments.length, at: Date.now() };
-  db.save();
-  return project.digest;
-});
-
 /* Sparks: authors reward people who help them */
 
 // New sparks for help that shipped (see sparkRules): once per comment, never for one's own, and from one author
@@ -4617,14 +4599,13 @@ function applyDemo(project, url, user, request) {
   db.save();
 }
 
-on('POST', '/api/projects/:id/digest-task', async ({ user, params, body }) => {
+on('POST', '/api/projects/:id/plan-task', async ({ user, params, body }) => {
   needUser(user);
   const project = requireOwnProject(params.id, user);
   const { workspace } = linkedWorkspace(project, user);
-  const comments = project.comments.filter(comment => !comment.hidden && comment.userId !== user.id);
+  const comments = project.comments.filter(comment => !comment.hidden && comment.userId !== user.id && !comment.ai?.noise && comment.text);
   if (!comments.length) fail(400, 'Пока нечего разбирать');
-  const digest = project.digest || commentDigest(comments);
-  const task = createTask(user, workspace.id, { prompt: taskFromDigest(project, digest, comments), mode: body.mode === 'edit' ? 'edit' : 'read' }, { projectId: project.id });
+  const task = createTask(user, workspace.id, { prompt: taskFromComments(project, comments), mode: body.mode === 'edit' ? 'edit' : 'read' }, { projectId: project.id });
   db.save();
   return { task, workspaceId: workspace.id };
 });
@@ -4905,6 +4886,7 @@ on('POST', '/api/projects/:id/gift', async ({ user, params, body }) => {
     ? (amount >= 1 && amount <= GIFT_CUSTOM_MAX ? { id: 'custom', label: 'Подарок', price: amount } : fail(400, `Своя сумма — от 1 до ${GIFT_CUSTOM_MAX} искр`))
     : postGifts.find(item => item.id === body.gift) || fail(400, 'Такого подарка нет');
   if (wallet(user).sparks < gift.price) fail(403, `Нужно ${gift.price} искр, у тебя ${wallet(user).sparks}`);
+  if (!supportOn(project.funding)) fail(403, 'Автор не включил поддержку');
   const rewards = cleanFunding(project.funding).rewards;
   const reward = body.reward ? rewards.find(item => item.id === String(body.reward)) || fail(400, 'Такой награды нет') : null;
   const contact = cleanText(body.contact, 400);

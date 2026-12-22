@@ -234,11 +234,11 @@ export function updateTextFromBlocks(blocks, limit = 2000) {
 /* Kinds of updates, as Steam has them: a bug fix, a small update, a regular one, a major one with a page of
    its own, and news. The kind gives the update its mark and its colour; a major update opens as a page. */
 export const updateKinds = {
-  patch: { label: 'Исправления', short: 'Фикс', icon: 'bug', color: '#ff8a5b' },
-  small: { label: 'Небольшое обновление', short: 'Мелкое', icon: 'sparkle', color: '#7cc7ff' },
-  regular: { label: 'Обновление', short: 'Обновление', icon: 'refresh', color: '#c4f56f' },
-  major: { label: 'Крупное обновление', short: 'Крупное', icon: 'rocket', color: '#ffd23f', page: true },
-  news: { label: 'Новости', short: 'Новости', icon: 'megaphone', color: '#c9a7ff' }
+  patch: { label: 'Исправления', short: 'Фикс', icon: 'bug', color: 'var(--text)' },
+  small: { label: 'Небольшое обновление', short: 'Мелкое', icon: 'sparkle', color: 'var(--text)' },
+  regular: { label: 'Обновление', short: 'Обновление', icon: 'refresh', color: 'var(--text)' },
+  major: { label: 'Крупное обновление', short: 'Крупное', icon: 'rocket', color: 'var(--amber)', page: true },
+  news: { label: 'Новости', short: 'Новости', icon: 'megaphone', color: 'var(--text)' }
 };
 export const cleanUpdateKind = value => (Object.hasOwn(updateKinds, value) ? value : 'regular');
 // An update reads on its own page when it is major or too long to show whole in the list of updates.
@@ -300,6 +300,8 @@ export function themeVars(theme) {
   const plain = !clean.bg && (!clean.accent || clean.accent === DEFAULT_ACCENT);
   const accent = clean.accent || (isLightColor(clean.bg) ? '#141714' : DEFAULT_ACCENT);
   const vars = plain ? ['--page-accent:var(--text)', '--page-accent-ink:var(--surface)'] : [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
+  // The big buttons wear the page's colour too: the site's own coral beside it would be one colour too many.
+  if (!plain) vars.push(`--grad:linear-gradient(${accent},${accent})`, `--grad-ink:${inkFor(accent)}`, '--grad-glow:none');
   if (clean.bg) vars.push(`--page-bg:${clean.bg}`, `--page-ink:${inkFor(clean.bg)}`);
   return vars.join(';');
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { threadComments, playerReviews, cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel, noteStatus } from '../src/social.js';
+import { threadComments, playerReviews, cleanFeedPrefs, withFeedPref, searchProjects, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel, noteStatus } from '../src/social.js';
 import { commentHelp, emptyHelp, addHelp, helpSummary } from '../src/trust.js';
 import { rankFeed, hiddenByPrefs, emptyTaste } from '../src/recommend.js';
 import { normalizeUrl, cleanDemoUrl, cleanPage, linkKind, cleanFocus, pageHtml } from '../src/page.js';
@@ -73,16 +73,6 @@ test('search finds words in pages and updates, with a highlighted snippet', () =
   assert.deepEqual(searchProjects(posts, '@dan').map(item => item.project.id), ['b']);
   assert.deepEqual(searchProjects(posts, 'x'), [], 'one letter is not a query');
   assert.equal(searchProjects([{ id: 'x', title: '<b>', summary: 'тег <script>', tags: [] }], 'тег')[0].snippet.includes('<script>'), false);
-});
-
-test('a comment thread without AI gets an honest digest', () => {
-  const digest = commentDigest([
-    { text: 'Очень круто, графика огонь' }, { text: 'Графика супер, а когда демо?' }, { text: 'Вылетает на втором уровне, баг' }, { voice: '/uploads/a-1.weba' }
-  ]);
-  assert.match(digest.summary, /^4 комментария\. /);
-  assert.match(digest.summary, /графика/);
-  assert.deepEqual(digest.points, ['Хвалят: 2', 'Жалобы и баги: 1', 'Вопросы автору: 1', 'Голосовых: 1']);
-  assert.equal(commentDigest([]).summary, 'Комментариев пока нет');
 });
 
 test('store pages become drafts: Open Graph, Steam and GitHub', () => {
