@@ -7177,3 +7177,4 @@ dialog.layer { background: linear-gradient(160deg, color-mix(in srgb, var(--text
 :root[data-theme="light"] dialog.layer { background: color-mix(in srgb, var(--surface) 93%, transparent); }
 @media (prefers-color-scheme: light) { :root[data-theme="auto"] dialog.layer { background: color-mix(in srgb, var(--surface) 93%, transparent); } }
 @media (max-width: 480px) { .st-periods { gap: 2px; } .st-periods button { padding: 0 10px; } }
+@media (min-width: 561px) and (max-height: 520px) { .end-card .end-icon { display: none; } .end-card h2 { margin-top: 26px; font-size: 22px; } }
