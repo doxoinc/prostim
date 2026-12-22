@@ -41,6 +41,14 @@ function fakeProvider(answer) {
       return;
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    if (request.url.endsWith('/responses')) {
+      const again = body.input.some(item => item.type === 'function_call_output');
+      const items = again ? [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Готово: заметка записана.' }] }]
+        : [{ type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'sealed' }, { type: 'function_call', id: 'fc_1', call_id: 'g1', name: 'write_file', arguments: '{"path":"gpt.txt","content":"от GPT"}' }];
+      for (const item of items) response.write(`event: response.output_item.done\ndata: ${JSON.stringify({ type: 'response.output_item.done', item })}\n\n`);
+      response.end(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { usage: { input_tokens: 700, output_tokens: 30 } } })}\n\n`);
+      return;
+    }
     for (const event of answer(body)) response.write(`data: ${JSON.stringify(event)}\n\n`);
     response.end('data: [DONE]\n\n');
   });
@@ -86,6 +94,24 @@ test('paths stay inside the project; the conversation takes Claude\'s shape', ()
   assert.deepEqual(shaped.messages[2].content.map(block => block.type), ['tool_result', 'tool_result', 'text'], 'the results and the message heard meanwhile go together');
   const pictured = phone.phoneToAnthropic([{ role: 'user', content: [{ type: 'text', text: 'как на макете' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBOR' } }] }]);
   assert.deepEqual(pictured.messages[0].content, [{ type: 'text', text: 'как на макете' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR' } }], 'a picture takes Claude\'s shape');
+});
+
+test('the conversation takes the shape of OpenAI\'s Responses API, sealed thoughts before the calls they led to', () => {
+  const thought = { type: 'reasoning', summary: [], encrypted_content: 'sealed' };
+  const shaped = phone.phoneToResponses([
+    { role: 'system', content: 'правила' },
+    { role: 'user', content: [{ type: 'text', text: 'как на макете' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBOR' } }] },
+    { role: 'assistant', content: 'Смотрю', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.js"}' } }], thoughts: [thought] },
+    { role: 'tool', tool_call_id: 'c1', content: 'код' }
+  ]);
+  assert.equal(shaped.instructions, 'правила');
+  assert.deepEqual(shaped.input, [
+    { role: 'user', content: [{ type: 'input_text', text: 'как на макете' }, { type: 'input_image', image_url: 'data:image/png;base64,iVBOR' }] },
+    thought,
+    { role: 'assistant', content: [{ type: 'output_text', text: 'Смотрю' }] },
+    { type: 'function_call', call_id: 'c1', name: 'read_file', arguments: '{"path":"a.js"}' },
+    { type: 'function_call_output', call_id: 'c1', output: 'код' }
+  ]);
 });
 
 test('the phone is a computer: linked from the page, a project in the browser, the AI\'s task, files, preview, ZIP', async () => {
@@ -192,6 +218,28 @@ test('the phone is a computer: linked from the page, a project in the browser, t
     const inbox = /\.prostim\/inbox\/\w+-макет\.png/.exec(asked.content[0].text)[0];
     assert.equal((await owner('GET', `/api/workspaces/${workspaceId}/file?path=${encodeURIComponent(inbox)}`)).body.binary, true, 'the picture is in the project');
     assert.ok(!(await owner('GET', `/api/workspaces/${workspaceId}/tree`)).body.entries.some(entry => entry.path.startsWith('.prostim')), 'not shown in Files');
+
+    // GPT: listed on the phone before there is a key (its tile leads to the keys); with one it does the task here,
+    // without Codex, through the Responses API.
+    const gptOf = async () => (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace.device.engines.find(item => item.id === 'cloud-gpt');
+    const waiting = await gptOf();
+    assert.deepEqual([waiting.ok, waiting.needsKey], [false, true]);
+    assert.match(waiting.note, /добавь свой ключ OpenAI/);
+    assert.equal(waiting.runs, 'GPT-6.2 Sol', 'the page names the model it will run');
+    assert.equal((await owner('POST', '/api/cloud/keys/gpt', { key: 'gpt-key-1234567890abcdef', base: `http://127.0.0.1:${providerPort}/v1` })).status, 200);
+    assert.equal((await gptOf()).ok, true);
+    const byGpt = await owner('POST', `/api/workspaces/${workspaceId}/tasks`, { prompt: 'Запиши заметку', mode: 'edit', engine: 'cloud-gpt' });
+    assert.equal(byGpt.status, 200, JSON.stringify(byGpt.body));
+    const noted = await until(async () => {
+      const found = (await owner('GET', `/api/workspaces/${workspaceId}`)).body.workspace?.tasks?.find(item => item.id === byGpt.body.task.id);
+      return ['done', 'error', 'interrupted'].includes(found?.status) ? found : null;
+    }, 'GPT task finished');
+    assert.equal(noted.status, 'done', JSON.stringify(noted.events?.slice(-3)));
+    assert.equal((await owner('GET', `/api/workspaces/${workspaceId}/file?path=gpt.txt`)).body.content, 'от GPT');
+    const steps = provider.calls.filter(item => item.url === '/v1/responses');
+    assert.equal(steps.length, 2);
+    assert.deepEqual([steps[0].body.model, steps[0].body.store, steps[0].body.tools[0].type], ['gpt-6.2-sol', false, 'function']);
+    assert.deepEqual(steps[1].body.input.slice(-3).map(item => item.type), ['reasoning', 'function_call', 'function_call_output'], 'its sealed thought goes back with the call');
 
     // The person edits a file from the site: the hash guards against a newer one on the phone.
     assert.equal((await owner('PUT', `/api/workspaces/${workspaceId}/file`, { path: 'style.css', content: 'h1{color:blue}', baseHash: css.hash })).status, 200);

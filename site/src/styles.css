@@ -1428,7 +1428,7 @@ body.ptr-loading .ptr { opacity: 1; transform: translateY(12px); }
 .ptr .i { stroke-width: 2.4; }
 body.ptr-ready .ptr span, body.ptr-loading .ptr span { background: var(--accent); color: var(--accent-ink); }
 body.ptr-loading .ptr .i { animation: spin .8s linear infinite; }
-body.pulling #topbar .services, body.ptr-loading #topbar .services { opacity: .15; transition: opacity .2s; }
+body:is(.pulling, .ptr-loading) #topbar .services, body[data-view="feed"]:is(.pulling, .ptr-loading) #topbar .top-title { opacity: .15; transition: opacity .2s; }
 
 
 .feed-end { background: radial-gradient(60% 45% at 50% 40%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%); }
@@ -6755,6 +6755,27 @@ details.own-keys[open] .own-keys-add { display: none; }
 .pick-tile:disabled { opacity: 1; cursor: not-allowed; background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .pick-tile:disabled .tile-mark { filter: grayscale(1); opacity: .45; }
 .pick-tile:disabled b { color: var(--muted); }
+/* The narrowest phones: the button of the model keeps its arrow instead of shrinking to a sliver, and the two buttons
+   under the picker share the row. */
+@media (max-width: 359px) {
+  .task-composer .tune-chip { flex: none; justify-content: center; width: 30px; padding: 0; }
+  .task-composer .tune-chip b { display: none; }
+  .task-composer .tune-chip > .i:last-child { display: block; }
+  .pick-foot .btn { min-width: 0; padding-inline: 12px; }
+  .pick-foot .btn:first-child .i { display: none; }
+}
+@media (max-width: 339px) {
+  .task-composer .engine-chip { min-width: 30px; padding: 0 7px; }
+  .task-composer .composer-end { gap: 2px; }
+  .task-composer .composer-end .cbtn { width: 30px; }
+}
+/* Four tiles are two rows of two; five are three and two, without an empty place at the end. */
+@media (max-width: 760px) {
+  .pick-grid:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pick-grid:has(> :nth-child(5):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pick-grid:has(> :nth-child(5):last-child) > * { grid-column: span 2; }
+  .pick-grid:has(> :nth-child(5):last-child) > :nth-child(n + 4) { grid-column: span 3; }
+}
 .engine-picker .pick-grid + .pick-note { margin-top: 8px; }
 .engine-picker :is(.pick-grid, .pick-note) + .pick-list { margin-top: 8px; }
 .engine-picker .pick-note.why + .pick-note { margin-top: 3px; }
@@ -7085,29 +7106,21 @@ body[data-section="earn"] .top-title { max-width: 100%; }
 .pt-repo .field { min-width: 0; text-overflow: ellipsis; }
 .pt-approve input:disabled { opacity: .5; }
 
-/* The third tab on top of the feed: it fits beside the others down to 320 px */
-.services .help-tab { color: color-mix(in srgb, var(--gold) 80%, var(--dim)); }
-body[data-view="feed"] .services .help-tab { color: var(--gold); }
-body[data-view="feed"] .services .help-tab.active { color: #fff; }
+/* «Помочь»: a gold hand beside the switch of the grid. Two buttons on the left answer the two on the right, so Лента
+   and Steam stand in the middle. A computer has room for the word. */
+.top-help { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 44px; height: 44px; border-radius: 13px; color: var(--gold); font-size: 23px; transition: color .15s, background-color .15s; }
+.top-help:hover { background: var(--surface-2); }
+.top-help > span { display: none; }
+@media (min-width: 761px) {
+  .top-help { width: auto; height: 40px; margin-left: 8px; padding: 0 14px 0 11px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 20px; }
+  .top-help:hover { background: var(--surface-3); }
+  .top-help > span { display: inline; font-size: 14px; font-weight: 700; }
+}
 @media (max-width: 760px) {
   .help-strip { top: calc(var(--top-h) + var(--safe-t) + 4px); left: 0; max-width: calc(100% - 24px); }
-  .services { gap: 16px; }
-}
-@media (max-width: 430px) {
-  .services:has(.help-tab) { gap: 14px; }
-  .services:has(.help-tab) a { font-size: 15px; }
-}
-/* The tabs stand in the middle of the screen at every width: a narrow phone gets smaller words and closer icons,
-   not a shift to the left. */
-@media (max-width: 374px) {
-  .services:has(.help-tab) { gap: 12px; }
-  .services:has(.help-tab) a { font-size: 14px; }
-}
-@media (max-width: 350px) {
-  .services:has(.help-tab) { gap: 9px; }
-  .services:has(.help-tab) a { font-size: 13.5px; }
-  .services:has(.help-tab) ~ .top-actions { gap: 0; }
-  .services:has(.help-tab) ~ .top-actions .top-bell { width: 38px; }
+  body[data-view="feed"] .top-help { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
+  body[data-view="feed"] :is(.top-title, .top-back) { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 0 8px rgba(0, 0, 0, .35); }
+  body[data-view="feed"] .top-back { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .6)); }
 }
 @media (prefers-reduced-motion: reduce) { .help-strip, .help-way { animation: none; } }
 

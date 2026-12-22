@@ -37,7 +37,7 @@ test.before(async () => {
     server.on('exit', () => reject(new Error(text)));
   });
 });
-test.after(async () => { server.kill(); await rm(dataDir, { recursive: true, force: true }); });
+test.after(async () => { server.kill(); await new Promise(resolve => (server.exitCode === null && server.signalCode === null ? server.once('exit', resolve) : resolve())); await rm(dataDir, { recursive: true, force: true }); });
 
 test('the page names its files by their contents, and they are kept for a year', async () => {
   const page = await get('/');

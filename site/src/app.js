@@ -1037,14 +1037,19 @@ const SERVICES_BAR = '<i class="services-bar" aria-hidden="true"></i>';
 function renderChrome(view, current) {
   const isService = services.some(([id]) => id === view);
   if (view === 'ai') {
-    // ИИ-мир: its name, then the rarer things at the top right — spending and the bell. The way back to the feed
-    // is «Главная» in the bottom bar.
-    paint(topbar, `<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`);
+    // ИИ-мир: its name, then the rarer things at the top right — spending and the bell. Inside a project the arrow
+    // on the left leads to the list of projects from any place of a long chat. The way back to the feed is
+    // «Главная» in the bottom bar.
+    const inside = current.page === 'w' || current.page === 'editor';
+    paint(topbar, `${inside ? `<a class="top-back" href="#/ai" aria-label="К проектам" title="К проектам">${icon('chevronLeft')}</a>` : ''}<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`);
+  } else if (view === 'feed' && feedMode === 'help') {
+    // «Помочь» is a place of its own, one step from the feed: its name and the way back instead of the tabs, the
+    // menu of modes and the switch of the grid, which belong to the feed.
+    paint(topbar, `<button class="top-back" data-action="feed-main" aria-label="Назад в ленту" title="Назад в ленту">${icon('chevronLeft')}</button><span class="top-title">Помочь</span><span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`);
   } else if (isService) {
-    paint(topbar, `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed' && feedMode === 'help'
-      ? `<a href="#/feed" data-action="feed-main">${label}</a>${helpTabHtml(true)}` : id === 'feed' && view === 'feed'
-      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}${SERVICES_BAR}</a>${helpTabHtml()}`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}${id === view ? SERVICES_BAR : ''}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}</nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`);
+    paint(topbar, `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed'
+      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}${SERVICES_BAR}</a>`
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}${id === view ? SERVICES_BAR : ''}</a>`).join('')}</nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`);
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
@@ -1067,7 +1072,7 @@ function renderChrome(view, current) {
   dock.dataset.service = isService ? view : lastService;
   paint(dock, `<a class="dock-brand" href="#/feed" aria-label="dotop — лента"><span class="brand-mark">${logoMark}</span><span class="label">dotop</span></a>${items.map(item => item.button
     ? `<button class="dock-item ${item.center ? 'dock-publish' : ''} ${item.active ? 'active' : ''}" data-action="${item.button}" aria-label="${item.aria || item.label}">${icon(item.icon)}</button>`
-    : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`);
+    : `<a class="dock-item ${item.active ? 'active' : ''}" href="${item.href}" ${item.active ? 'aria-current="page"' : ''} ${item.home ? 'data-action="home"' : item.main ? 'data-action="feed-main"' : ''}>${item.id === 'me' && me ? ringAvatar(me, 'dock-avatar') : icon(item.icon)}<span class="label">${item.label}</span>${item.badge ? `<i class="badge" aria-label="Непрочитанных: ${item.badge}">${item.badge}</i>` : ''}</a>`).join('')}<div class="dock-foot">${online ? (me ? `@${escapeHtml(me.handle)}` : 'Гость') : 'Локальный режим'} · Молдова</div>`);
   slideTabs(dock, `dock:${dock.dataset.service}`, 'active');
 }
 
@@ -1085,7 +1090,7 @@ function dockItems(view, current, isService) {
   const aiItem = { id: 'ai', href: '#/ai', label: 'ИИ-мир', icon: 'sparkle', active: false };
   if (service === 'ai') {
     return [
-      { id: 'feed', href: '#/feed', label: 'Главная', icon: 'home', active: false },
+      { id: 'feed', href: '#/feed', label: 'Главная', icon: 'home', active: false, main: feedMode === 'help' },
       { ...aiItem, id: 'home', active: view === 'ai' && (!page || page === 'w' || page === 'editor'), home: true },
       { button: 'guide', center: true, label: 'Проект', aria: 'Новый проект в ИИ-мире', icon: 'plus' },
       { id: 'connect', href: '#/ai/connect', label: 'Подключить', icon: 'link', active: view === 'ai' && page === 'connect' },
@@ -1110,8 +1115,8 @@ function dockItems(view, current, isService) {
   ];
 }
 
-// «Помочь»: the projects that look for testers or pay for comments, one tap from anywhere on the top bar.
-const helpTabHtml = (on = false) => (online ? `<a href="#/feed" class="help-tab ${on ? 'active' : ''}" ${on ? 'aria-current="page"' : ''} data-action="feed-help">${'Помочь'}${on ? SERVICES_BAR : ''}</a>` : '');
+// «Помочь»: the projects that look for testers or pay for comments. Its button stands beside the switch of the grid.
+const helpButtonHtml = () => (online ? `<button class="top-help" data-action="feed-help" aria-label="Помочь за искры" title="Помочь за искры">${icon('helping')}<span>Помочь</span></button>` : '');
 
 let servicesBarX = null;
 
@@ -1245,10 +1250,10 @@ function forgetBars(scope) {
   for (const key of [...tabsSeen.keys()]) if (key.startsWith(`${scope}:`)) tabsSeen.delete(key);
 }
 
-/* The slide of the underline under Лента, Помочь and Steam. It stands inside the link of the section, so another
+/* The slide of the underline under Лента and Steam. It stands inside the link of the section, so another
    section has an underline of its own. It rests under its word by CSS from its first frame and slides only when
    the section changed: a render while it slides (a list that came, a tab inside the section) goes on from where the
-   slide was. The words are put into the reader's language before they are measured: «Помочь» is wider than Help. */
+   slide was. The words are put into the reader's language before they are measured. */
 let servicesBarMove = null; // { from, to, at }: the slide under way
 const SERVICES_BAR_MOVE = 400;
 
@@ -2071,7 +2076,8 @@ const GRID_WIDTH = { 2: 720, 3: 900, 4: 1080, 5: 1400, 6: 1840 };
 function renderFeed() {
   if (!feedOrder || feedOrder.key !== feedKey()) buildFeedOrder();
   // A window made narrower than 4 columns allow keeps the smallest grid it can show.
-  if (feedLayout > maxLayout()) feedLayout = gridColumns = maxLayout();
+  if (feedMode === 'help') feedLayout = 1;
+  else if (feedLayout > maxLayout()) feedLayout = gridColumns = maxLayout();
   if (feedLayout > 1) return renderFeedGrid();
   feedOrder.drawn = feedDrawCount();
   const items = feedOrder.entries.slice(0, feedOrder.drawn).map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
@@ -2092,8 +2098,9 @@ function helpStripHtml() {
    was. A tap on a tile opens the feed on that post, growing out of the tile; holding a tile opens the post. */
 
 // How many columns the grid may have: 3 on a phone or a narrow window, 4 where there is room for it, and on a
-// wide screen 6 — the smallest grid then fills the width instead of leaving empty sides.
-const maxLayout = () => { const width = globalThis.innerWidth || 0; return width >= 1600 ? 6 : width >= 1100 ? 4 : 3; };
+// wide screen 6 — the smallest grid then fills the width instead of leaving empty sides. «Помочь» has no grid: what
+// is asked and what it pays is on the whole card.
+const maxLayout = () => { if (feedMode === 'help') return 1; const width = globalThis.innerWidth || 0; return width >= 1600 ? 6 : width >= 1100 ? 4 : 3; };
 const gridIcons = { 2: 'grid', 3: 'grid9', 4: 'grid16', 5: 'grid16', 6: 'grid16' };
 const columnsText = count => `${count} ${plural(count, 'колонка', 'колонки', 'колонок')}`;
 
@@ -2105,7 +2112,7 @@ function layoutButtonHtml() {
   const label = grid ? 'Обычная лента' : 'Лента сеткой';
   const next = grid ? (feedLayout < maxLayout() ? feedLayout + 1 : 2) : gridColumns;
   const gridLabel = grid ? `Сетка · ${columnsText(feedLayout)}. Нажми — ${next > feedLayout ? 'мельче' : 'крупнее'}` : `Сетка · ${columnsText(gridColumns)}`;
-  return `<span class="layout-controls"><button class="top-layout" data-action="feed-layout" aria-label="${label}" title="${label}">${icon(grid ? 'rows' : 'grid')}</button><span class="layout-switch" role="group" aria-label="Вид ленты"><button class="${grid ? '' : 'on'}" data-action="feed-reels" aria-pressed="${!grid}" aria-label="Вертикальная лента" title="Вертикальная лента">${icon('reel')}</button><button class="${grid ? 'on' : ''}" data-action="feed-grid-step" aria-pressed="${grid}" aria-label="${gridLabel}" title="${gridLabel}">${icon(gridIcons[grid ? feedLayout : gridColumns] || 'grid')}${grid ? `<small>${feedLayout}</small>` : ''}</button></span></span>`;
+  return `<span class="layout-controls"><button class="top-layout" data-action="feed-layout" aria-label="${label}" title="${label}">${icon(grid ? 'rows' : 'grid')}</button><span class="layout-switch" role="group" aria-label="Вид ленты"><button class="${grid ? '' : 'on'}" data-action="feed-reels" aria-pressed="${!grid}" aria-label="Вертикальная лента" title="Вертикальная лента">${icon('reel')}</button><button class="${grid ? 'on' : ''}" data-action="feed-grid-step" aria-pressed="${grid}" aria-label="${gridLabel}" title="${gridLabel}">${icon(gridIcons[grid ? feedLayout : gridColumns] || 'grid')}${grid ? `<small>${feedLayout}</small>` : ''}</button></span>${helpButtonHtml()}</span>`;
 }
 
 // Posts of the feed in its order, without ads and separators; nth tells repeats of a post in later rounds apart.
@@ -5825,9 +5832,9 @@ function openEngines(workspaceId) {
   const engines = device.engines || [];
   const rows = engines.map(engine => `<div class="engine-row ${engine.ok ? 'ok' : ''}"><i class="engine-state">${icon(engine.ok ? 'check' : 'minus')}</i><span><b>${escapeHtml(engine.label)}</b><small>${engine.ok ? (engine.version ? `готов · ${escapeHtml(engine.version)}` : 'готов') : escapeHtml(engine.note || 'недоступен')}</small></span></div>`).join('');
   const outdated = agentOutdated(device);
-  const agent = `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент dotop ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с dotop и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
+  const agent = device.platform === 'phone' ? '' : `<div class="engine-agent ${outdated ? 'old' : ''}">${icon(outdated ? 'refresh' : 'check')}<span><b>Агент dotop ${escapeHtml(device.version || '—')}</b><small>${outdated ? `Есть ${escapeHtml(latestAgent())}: с ним появятся новые возможности. Настройки сохранятся, перепривязывать не нужно — выполни на компьютере:` : 'Программа на компьютере, которая связывает его с dotop и запускает Claude Code или Codex. Версия последняя.'}</small></span></div>${outdated ? codeBlock(agentUpdateCommand()) : ''}`;
   const keysNeeded = engines.some(engine => !engine.ok && /ключ|облак/i.test(`${engine.note} ${engine.label}`));
-  showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">Задачу выполняет движок на твоём компьютере. В поле задачи видны только готовые — здесь все, и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${device.platform === 'phone' && engines.some(engine => ['claude', 'codex'].includes(engine.id) && !engine.ok) ? `<button class="btn btn-primary btn-sm" data-action="linux-open">${icon('code')} Подключить Claude Code или Codex</button>` : ''}${remote?.cloud ? `<button class="btn btn-ghost btn-sm" data-action="cloud-usage">${icon('coins')} Расход и цены</button>` : ''}${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
+  showDialog(`<div class="sheet-body engines-sheet"><h2 id="modal-title">Движки на «${escapeHtml(device.name || 'компьютере')}»</h2><p class="hub-hint">В поле задачи видны только готовые движки. Здесь все и почему остальные недоступны.</p><div class="engine-list">${rows || '<p class="muted-line">Агент ещё не сообщил, что умеет этот компьютер</p>'}</div>${agent}<div class="engine-links">${device.platform === 'phone' && engines.some(engine => ['claude', 'codex'].includes(engine.id) && !engine.ok) ? `<button class="btn btn-primary btn-sm" data-action="linux-open">${icon('code')} Подключить Claude Code или Codex</button>` : ''}${remote?.cloud ? `<button class="btn btn-ghost btn-sm" data-action="cloud-usage">${icon('coins')} Расход и цены</button>` : ''}${keysNeeded ? `<a class="btn btn-ghost btn-sm" href="#/ai/connect" data-action="close-modal">${icon('lock')} Свои ключи API</a>` : ''}${hasPlusNow() ? '' : `<button class="btn btn-ghost btn-sm" data-action="plus">${icon('crown')} Облако в Плюсе</button>`}</div></div>`, { kind: 'engines', id: workspaceId });
 }
 
 // An engine on a project card: where it runs as an icon (cloud or this computer) and the short name beside it,
@@ -6785,9 +6792,9 @@ function tuneLevels(workspaceId, engine) {
 }
 
 // GPT in the cloud: the model is the one the server runs (or Codex picks); its name and price come with the prices.
-function gptModelInfo() {
-  const line = (remote?.cloud?.prices || []).find(item => !/^Claude/i.test(item.name || ''));
-  return { name: line?.name && line.name !== 'GPT (Codex)' ? line.name : 'GPT · Codex', input: line?.input, output: line?.output };
+function gptModelInfo(engine) {
+  const line = (remote?.cloud?.prices || []).find(item => /^(gpt|o\d|codex)/i.test(item.name || ''));
+  return { name: engine?.runs || (line?.name && line.name !== 'GPT (Codex)' ? line.name : 'GPT · Codex'), input: line?.input, output: line?.output };
 }
 
 // The task field has two buttons for the engine: the first says where the task runs (this computer or the
@@ -6836,7 +6843,7 @@ function tunePopHtml(detail, engine) {
   }
   const choice = cloudChoiceOf(detail, engine);
   const kind = model => model.includes('opus') ? 'самая сильная' : model.includes('sonnet') ? 'быстрее и дешевле' : 'для простых задач';
-  const gpt = gptModelInfo();
+  const gpt = gptModelInfo(reportedEngine(detail, 'cloud-gpt'));
   const models = engine === 'cloud'
     ? (choice.models.length ? `<div class="tune-models" role="radiogroup" aria-label="Модель Claude">${choice.models.map(item => `<button type="button" role="radio" aria-checked="${item.id === choice.model}" class="tune-model ${item.id === choice.model ? 'on' : ''}" data-action="tune-model" data-id="${id}" data-model="${escapeHtml(item.id)}"><b>${escapeHtml(shortModel(item.name))}</b><small>${kind(item.id)}</small><em>$${item.input} / $${item.output}</em>${item.id === choice.model ? `<i class="tune-check">${icon('check')}</i>` : ''}</button>`).join('')}</div><small class="tune-note">Цена за миллион токенов: вход / выход${choice.models[0]?.own ? ' — по твоему ключу, у Anthropic' : ''}</small>` : '<small class="tune-note">Модель выбирает Claude Code — по твоему ключу</small>')
     : `<div class="tune-models one"><span class="tune-model on static"><b>${escapeHtml(gpt.name)}</b><small>модель облака dotop</small>${gpt.input !== undefined ? `<em>$${gpt.input} / $${gpt.output}</em>` : ''}</span></div>`;
@@ -6902,17 +6909,19 @@ function openEnginePicker(workspaceId) {
   // for the person's own key opens the keys instead of standing greyed out.
   // «DeepSeek · свой ключ»: the name stays whole on the tile, whose key it is goes to the small line.
   const tileName = item => (isCloudEngine(item.id) ? cloudEngineLabel(item.label) : item.label).split(' · ');
-  const needsKeyOf = item => !item.ok && !item.outdated && Boolean(chatProviderOf(item.id));
+  const needsKeyOf = item => !item.ok && !item.outdated && (item.needsKey || Boolean(chatProviderOf(item.id)));
   const shortState = note => /вход|войд|войти/i.test(note) ? 'нет входа' : /установ/i.test(note) ? 'не установлен' : /обнов|агент/i.test(note) ? 'обнови агент' : 'недоступен';
   // Why the greyed tiles cannot run, whole, under their grid: a phone shows no tooltip.
   const whyNot = items => items.filter(item => !item.ok && !needsKeyOf(item) && item.note).map(item => `<small class="pick-note why"><b>${escapeHtml(tileName(item)[0])}</b> — ${escapeHtml(item.note)}</small>`).join('');
+  // The keys open at the row of the model that was tapped, its field ready.
+  const keysAt = item => `data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}"${item ? ` data-provider="${item.id === 'cloud' ? 'claude' : item.id.replace('cloud-', '')}"` : ''}`;
   const tile = item => {
     const [name, via] = tileName(item);
     const on = item.ok && item.id === engine;
     const needsKey = needsKeyOf(item);
-    const note = item.ok ? tileNote(item) : needsKey ? 'добавить ключ' : shortState(item.note || '');
+    const note = item.ok ? tileNote(item) : needsKey ? 'нужен ключ' : shortState(item.note || '');
     const full = item.ok ? `${via ? `${via} · ` : ''}${rowNote(item)}` : item.note || note;
-    const act = item.ok ? attrs(item.id) : needsKey ? `data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}"` : 'disabled';
+    const act = item.ok ? attrs(item.id) : needsKey ? keysAt(item) : 'disabled';
     return `<button class="pick-tile ${on ? 'on' : ''} ${needsKey ? 'needs-key' : ''}" ${act} title="${escapeHtml(`${name} — ${full}`)}" ${on ? 'aria-pressed="true"' : ''}><span class="tile-mark">${engineMarkHtml(item.id)}</span><b>${escapeHtml(name)}</b><small>${needsKey || (item.ok && via) ? icon('key') : ''}${escapeHtml(item.ok && via ? via : note)}</small>${on ? `<i class="tile-on">${icon('check')}</i>` : ''}</button>`;
   };
   const tileNote = item => item.id === 'demo' ? 'без модели' : LOCAL_API_ENGINES.includes(item.id) ? 'бесплатно' : (item.models || []).length ? `${(item.models || []).length} ${plural((item.models || []).length, 'модель', 'модели', 'моделей')}` : isCloudEngine(item.id) ? 'облако' : 'готов';
@@ -6922,9 +6931,10 @@ function openEnginePicker(workspaceId) {
   let cloudPart = '';
   if (claude) cloudPart += tile(claude);
   if (gpt) cloudPart += tile(gpt);
-  const chats = all.filter(item => chatProviderOf(item.id));
+  // A model of one's own that is not connected yet is the card under the grid, not a tile that says the same.
+  const chats = all.filter(item => chatProviderOf(item.id) && (item.ok || item.id !== 'cloud-custom'));
   cloudPart += chats.map(tile).join('');
-  const keyLink = `<div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#/ai/connect/${onCloudPc(detail) ? 'box' : 'pc'}">${icon('key')}<span><b>Свой ключ или своя модель</b><small>Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, Ollama — платишь провайдеру сам</small></span>${icon('plus')}</button></div>`;
+  const keyLink = `<div class="pick-list"><button class="pick-row pick-own" ${keysAt()}>${icon('key')}<span><b>Свой ключ или своя модель</b><small>Anthropic, OpenAI, DeepSeek, Gemini, OpenRouter, Ollama — платишь провайдеру сам</small></span>${icon('plus')}</button></div>`;
   const cloudNote = (claude?.ok || gpt?.ok) ? (choice.fresh ? '<small class="pick-note">Модель и рассуждения облака — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения можно с агентом ${CLOUD_CHOICE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   // Claude Code and Codex of the computer: the second button holds their model too (agent 0.9.0); on a cloud
   // computer a program without a sign-in leads to «Свои аккаунты».
@@ -6932,7 +6942,7 @@ function openEnginePicker(workspaceId) {
   const signIn = programs.some(item => item.login && !item.ok) ? `<div class="pick-list"><a class="pick-row pick-own" href="#/ai/connect/box" data-action="close-modal">${icon('user')}<span><b>Войти своим аккаунтом Claude или ChatGPT</b><small>Задачи пойдут по твоей подписке</small></span>${icon('chevronRight')}</a></div>` : detail.device?.platform === 'phone' && !local.some(item => ['claude', 'codex'].includes(item.id) && item.ok) ? `<small class="pick-note"><button class="text-link inline" data-action="linux-open">Подключить Claude Code или Codex</button> — Linux на этом телефоне, вход своим аккаунтом</small>` : '';
   const localNote = programs.some(item => item.ok) ? (programs.some(item => item.ok && Array.isArray(item.models)) ? '<small class="pick-note">Модель и рассуждения — второй кнопкой рядом с полем задачи</small>' : `<small class="pick-note">Выбирать модель и рассуждения для ${programs.filter(item => item.ok).map(item => programName(item.id)).join(' и ')} можно с агентом ${LOCAL_TUNE_AGENT} — <button class="text-link inline" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">как обновить</button></small>`) : '';
   const month = remote?.cloud ? `<button class="pick-usage" data-action="cloud-usage">${icon('coins')}<span>Облако в этом месяце</span><b>${moneyText(cloudMonthUsd())}</b>${icon('chevronRight')}</button>` : '';
-  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${icon(detail.device?.platform === 'phone' ? 'phone' : 'monitor')}${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-grid">${local.map(tile).join('')}</div>${whyNot(local)}${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">${icon('cloud')}Облако dotop</h3><div class="pick-grid">${cloudPart}</div>${whyNot([claude, gpt, ...chats].filter(Boolean))}${cloudNote}` : ''}<h3 class="set-title">${icon('key')}Свои модели</h3>${keyLink}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
+  showDialog(`<div class="sheet-body engine-picker"><h2 id="modal-title">Чем выполнить задачу</h2>${local.length ? `<h3 class="set-title">${icon(detail.device?.platform === 'phone' ? 'phone' : 'monitor')}${detail.device?.platform === 'phone' ? 'На телефоне' : 'На компьютере'} «${escapeHtml(detail.device?.name || '')}»</h3><div class="pick-grid">${local.map(tile).join('')}</div>${whyNot(local)}${localNote}${signIn}` : ''}${cloudPart ? `<h3 class="set-title">${icon('cloud')}Облако dotop</h3><div class="pick-grid">${cloudPart}</div>${whyNot([claude, gpt, ...chats].filter(Boolean))}${cloudNote}` : ''}${keyLink}${month}<div class="pick-foot"><button class="btn btn-ghost btn-sm" data-action="engines-info" data-id="${escapeHtml(workspaceId)}">${icon('question')} Почему не все движки</button><button class="btn btn-primary btn-sm" data-action="close-modal">Готово</button></div></div>`, { kind: 'engine-picker', id: workspaceId });
 }
 
 // Picking where the task runs closes the picker; in the cloud the second button then holds the model.
@@ -7202,7 +7212,7 @@ function workspaceHeadInner(detail) {
 }
 
 function rawWorkspaceHeadInner(detail) {
-  return `<a class="icon-btn" href="#/ai" aria-label="К проектам">${icon('chevronLeft')}</a><span class="ws-head-icon">${icon('folder')}<i class="presence ${detail.device?.online ? 'on' : ''}"></i></span><span class="ws-head-text"><b>${escapeHtml(detail.name)}</b><small>${escapeHtml(detail.device?.name || '')} · ${lastSeenText(detail.device)}${detail.branch ? ` · ${escapeHtml(detail.branch)}` : ''}${detail.role !== 'owner' ? ` · от @${escapeHtml(detail.ownerHandle)}` : ''}</small></span>`;
+  return `<span class="ws-head-icon">${icon('folder')}<i class="presence ${detail.device?.online ? 'on' : ''}"></i></span><span class="ws-head-text"><b>${escapeHtml(detail.name)}</b><small>${escapeHtml(detail.device?.name || '')} · ${lastSeenText(detail.device)}${detail.branch ? ` · ${escapeHtml(detail.branch)}` : ''}${detail.role !== 'owner' ? ` · от @${escapeHtml(detail.ownerHandle)}` : ''}</small></span>`;
 }
 
 function updateWorkspaceHead(id) {
@@ -7922,7 +7932,7 @@ const cloudOpen = () => cloudFor('claude') || cloudFor('gpt');
 
 const ownKeyProviders = [
   ['claude', 'Claude', 'Anthropic · для Claude Code', 'sk-ant-…', 'https://console.anthropic.com/settings/keys', 'console.anthropic.com'],
-  ['gpt', 'GPT', 'OpenAI · для Codex', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com'],
+  ['gpt', 'GPT', 'OpenAI · для Codex и телефона', 'sk-…', 'https://platform.openai.com/api-keys', 'platform.openai.com'],
   ['deepseek', 'DeepSeek', 'V3 и R — дёшево, без установки программ', 'sk-…', 'https://platform.deepseek.com/api_keys', 'platform.deepseek.com'],
   ['gemini', 'Gemini', 'Google · Pro и Flash, без установки программ', 'AQ.…', 'https://aistudio.google.com/apikey', 'aistudio.google.com'],
   ['custom', 'Своя модель', 'Любой API, совместимый с OpenAI: OpenRouter, Together, vLLM на своём сервере', 'Ключ API', '', '']
@@ -10378,7 +10388,10 @@ document.addEventListener('click', async event => {
   else if (action === 'home') {
     const feed = document.querySelector('#feed');
     const current = route();
-    if (current.section === 'feed' && feed) {
+    if (feedMode === 'help' && (current.section === 'feed' || target.getAttribute?.('href') === '#/feed')) {
+      event.preventDefault();
+      leaveHelpFeed();
+    } else if (current.section === 'feed' && feed) {
       event.preventDefault();
       if (feed.scrollTop > 0) feed.scrollTo?.({ top: 0, behavior: 'smooth' }); else refreshFeed();
     } else if ((current.section === 'ai' || current.section === 'steam') && !current.page) {
@@ -10421,9 +10434,13 @@ document.addEventListener('click', async event => {
   else if (action === 'funding-request') openFundingRequest(id);
   else if (action === 'own-keys-go') {
     ai.ownKeysShow = true;
+    if (target.dataset.provider) ai.ownKeyOpen = target.dataset.provider;
     closeAnimated();
     location.hash = target.dataset.href || '#/ai/connect';
-    setTimeout(() => document.getElementById('own-keys')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 400);
+    setTimeout(() => {
+      const row = target.dataset.provider && document.querySelector?.('.own-key-row.editing');
+      (row || document.getElementById('own-keys'))?.scrollIntoView?.({ block: row ? 'center' : 'start', behavior: 'smooth' });
+    }, 400);
   }
   else if (action === 'chat-retry') {
     const preview = remote?.threads?.find(item => item.id === route().page && item.preview);
@@ -10527,7 +10544,7 @@ document.addEventListener('click', async event => {
   else if (action === 'pot-edit') openPotEditor(id);
   else if (action === 'tip-comment') { closeCommentMenu(); openTip(target.dataset.project, id); }
   else if (action === 'feed-help') { event.preventDefault(); openHelpFeed(); }
-  else if (action === 'feed-main') { event.preventDefault(); setFeedMode(mainFeedMode); }
+  else if (action === 'feed-main') { event.preventDefault(); leaveHelpFeed(); }
   else if (action === 'playtest-open') openPlaytest(id);
   else if (action === 'playtest-edit') openPlaytestEditor(id);
   else if (action === 'playtest-run') runPlaytestPrompt(id);
@@ -14453,8 +14470,9 @@ function mySteamProjectsHtml() {
 const FEED_MODE_KEY = 'prostim-feed-mode';
 const feedModes = [['following', 'Подписки'], ['foryou', 'Для тебя'], ['discover', 'Открытия'], ['help', 'Помочь']];
 let feedMode = (() => { try { const saved = storage.getItem(FEED_MODE_KEY); return feedModes.some(([key]) => key === saved && key !== 'help') ? saved : 'foryou'; } catch { return 'foryou'; } })();
-// «Помочь» is a tab of its own beside «Лента»; going back there opens the mode that was on before.
+// «Помочь» is a place of its own opened from the feed; going back there opens the mode and the grid it had before.
 let mainFeedMode = feedMode;
+let mainFeedLayout = 1;
 const feedKey = () => `${feedMode}:${feedCategory}`;
 
 const feedModeHints = { following: ['users', 'Авторы и проекты, за которыми следишь'], foryou: ['sparkle', 'Рекомендации под твои интересы'], discover: ['search', 'Темы, которых ты ещё не видел'] };
@@ -14538,7 +14556,16 @@ function followingEntries(list) {
 
 function openHelpFeed() {
   if (route().section === 'feed' && !modal.open) { setFeedMode('help'); return; }
+  if (feedMode !== 'help') mainFeedLayout = feedLayout;
   feedMode = 'help';
+  feedOrder = null;
+  feedScrollTop = 0;
+  go('#/feed');
+}
+
+function leaveHelpFeed() {
+  if (route().section === 'feed' && !modal.open) { setFeedMode(mainFeedMode); return; }
+  if (feedMode === 'help') { feedMode = mainFeedMode; feedLayout = mainFeedLayout; }
   feedOrder = null;
   feedScrollTop = 0;
   go('#/feed');
@@ -14561,6 +14588,9 @@ function applyFeedMode(mode) {
   const lastMain = mainFeedMode;
   const was = feedMode;
   feedMode = mode;
+  finishMorphNow();
+  if (mode === 'help') { if (was !== 'help') mainFeedLayout = feedLayout; feedLayout = 1; }
+  else if (was === 'help') feedLayout = mainFeedLayout;
   if (mode !== 'help') {
     mainFeedMode = mode;
     try { storage.setItem(FEED_MODE_KEY, mode); } catch {}

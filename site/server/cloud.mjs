@@ -103,6 +103,9 @@ export const CHAT_PROVIDERS = {
   custom: { name: 'Своя модель', base: '', env: '', efforts: [], models: [], price: () => ({ input: 0, cached: 0, output: 0 }) }
 };
 export const CHAT_IDS = Object.keys(CHAT_PROVIDERS);
+// GPT on a phone: there is no Codex there to pick a model, so the page asks for this one (developers.openai.com,
+// 2026-12-22: the everyday model for coding and agents). CLOUD_OPENAI_MODEL and the model of an own key go first.
+const GPT_PHONE_MODEL = 'gpt-6.2-sol';
 // The engine of each chat provider on the site, and back.
 export const chatEngine = provider => `cloud-${provider}`;
 export const chatProviderOf = engine => (/^cloud-(deepseek|gemini|custom)$/.exec(String(engine || '')) || [])[1] || '';
@@ -499,7 +502,8 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const own = Boolean(user && ownKey(user.id, provider));
     if (!own && provider === 'custom') return 'Добавь адрес и ключ своей модели: «ИИ-мир → Подключить» → «Свой ключ API» → «Своя модель»';
     if (!own && isChat(provider) && !chatKey(provider)) return `${CHAT_PROVIDERS[provider].name} от dotop скоро — пока добавь свой ключ ${CHAT_PROVIDERS[provider].name}: «ИИ-мир → Подключить» → «Свой ключ API»`;
-    if (!own && !isChat(provider) && !(provider === 'gpt' ? openaiKey() : key())) return 'Облако dotop пока не включено — можно добавить свой ключ API в ИИ-мире';
+    if (!own && provider === 'gpt' && !openaiKey()) return 'GPT от dotop скоро — пока добавь свой ключ OpenAI: «ИИ-мир → Подключить» → «Свой ключ API»';
+    if (!own && provider === 'claude' && !key()) return 'Облако dotop пока не включено — можно добавить свой ключ API в ИИ-мире';
     if (blockedCountry(address)) return 'Облачный режим недоступен в твоём регионе — подключи свой Claude Code или Codex';
     if (own) return '';
     if (outOfCredit(provider)) return `Облако dotop · ${provider === 'gpt' ? 'GPT' : provider === 'claude' ? 'Claude' : CHAT_PROVIDERS[provider].name} на паузе: у ключа сервиса закончились деньги у ${PROVIDER_NAMES[provider]}. Это не твой баланс — пока выбери другой движок или добавь свой ключ`;
@@ -511,6 +515,13 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     return '';
   }
 
+  // The model GPT runs with on a phone, and its name for the page.
+  function gptPhoneModel(userId) {
+    const own = ownEntry(userId, 'gpt');
+    return own?.model || (own ? '' : env.CLOUD_OPENAI_MODEL) || env.CLOUD_OPENAI_PHONE_MODEL || GPT_PHONE_MODEL;
+  }
+  const gptPhoneName = userId => gptPhoneModel(userId).replace(/^gpt-([\d.]+)(?:-(.+))?$/i, (all, number, rest) => `GPT-${number}${rest ? ` ${rest.replace(/(^|-)(\w)/g, (part, dash, letter) => `${dash ? ' ' : ''}${letter.toUpperCase()}`)}` : ''}`);
+
   // What the agent of a computer gets: its token and where to send each model. On the owner's own key
   // the model is left to Claude Code or Codex (the owner pays for it); on ours it is the one we run.
   function access(device) {
@@ -521,7 +532,7 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     const gpt = ownGpt || Boolean(openaiKey());
     const chat = Object.fromEntries(CHAT_IDS.map(provider => [provider, Boolean(chatTarget(ownerId, provider))]));
     if (!claude && !gpt && !Object.values(chat).some(Boolean)) return null;
-    return { token: tokenFor(device), base: claude ? '/llm/anthropic' : '', model: ownClaude ? '' : model(), openai: gpt ? { base: '/llm/openai/v1', model: ownGpt ? '' : env.CLOUD_OPENAI_MODEL || '' } : null, chat: { base: '/llm/chat', ...chat } };
+    return { token: tokenFor(device), base: claude ? '/llm/anthropic' : '', model: ownClaude ? '' : model(), openai: gpt ? { base: '/llm/openai/v1', model: ownGpt ? '' : env.CLOUD_OPENAI_MODEL || '', phone: gptPhoneModel(ownerId) } : null, chat: { base: '/llm/chat', ...chat } };
   }
 
   // How a computer's cloud engines read for its owner: named after the own key when there is one, and
@@ -536,9 +547,11 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     if (engine.outdated) return { ...engine, ...(own ? { label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${own.base ? hostOf(own.base) : mine ? 'свой ключ' : 'ключ владельца'}` } : {}) };
     if (own) return { ...engine, label: `${provider === 'gpt' ? 'GPT' : 'Claude'} · ${own.base ? hostOf(own.base) : mine ? 'свой ключ' : 'ключ владельца'}` };
     // A key that was saved but cannot be read any more (the vault key changed): ask for it again by name.
-    if (user && D.cloudKeys[user.id]?.[provider] && engine.ok) return { ...engine, ok: false, note: `Свой ключ ${PROVIDER_NAMES[provider]} нужно добавить заново — сохранённый не читается. «ИИ-мир → Подключить» → «Свои ключи»` };
+    if (user && D.cloudKeys[user.id]?.[provider] && engine.ok) return { ...engine, ok: false, note: `Свой ключ ${PROVIDER_NAMES[provider]} нужно добавить заново — сохранённый не читается. «ИИ-мир → Подключить» → «Свои ключи»`, needsKey: true };
     const why = refusal(user, '', provider);
-    return why && engine.ok ? { ...engine, ok: false, note: why } : engine;
+    // A key of one's own gets it going when dotop has none for it, or ours is out of money.
+    const needsKey = !(provider === 'gpt' ? openaiKey() : key()) || outOfCredit(provider);
+    return why && engine.ok ? { ...engine, ok: false, note: why, ...(needsKey ? { needsKey: true } : {}) } : engine;
   }
 
   // A chat engine reads as its provider, with the models this person may ask it for (the agent cannot know them).
@@ -1025,5 +1038,5 @@ export function createCloud({ D, save, env, clientIp, hasPlus, paidPlus = hasPlu
     }
   }
 
-  return { handle, view, refusal, access, engineView, saveKey, removeKey, blockedCountry, available: anyKey, complete, siteModels, seal, unseal };
+  return { handle, view, refusal, access, engineView, gptPhoneName, saveKey, removeKey, blockedCountry, available: anyKey, complete, siteModels, seal, unseal };
 }

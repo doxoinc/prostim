@@ -1,7 +1,7 @@
 // A phone or tablet as a computer of its own: the page itself is the agent. It links the browser as a device
 // (POST /api/devices/phone), keeps the agent's channel to the site open while the page is open, keeps the
 // projects' files in the browser (IndexedDB) and runs the AI's loop here — the model is reached through the
-// dotop cloud (Claude, DeepSeek, Gemini or the person's own key), the code the AI writes runs in a sandbox
+// dotop cloud (Claude, GPT, DeepSeek, Gemini or the person's own key), the code the AI writes runs in a sandbox
 // (runner.html: JavaScript, Python through Pyodide). The site sees it as any other computer: tasks, chats,
 // files, questions, previews of the folder as a site.
 //
@@ -261,6 +261,8 @@ function phoneEngines() {
   return [
     ...phoneLinuxEngines(),
     { id: 'cloud', label: 'Облако dotop · Claude', version: phone.version || PHONE_VERSION_FALLBACK, ok: true, note: '' },
+    // On a computer GPT runs through Codex; here the page's own loop asks it (phoneGptTurn).
+    { id: 'cloud-gpt', label: 'Облако dotop · GPT', version: phone.version || PHONE_VERSION_FALLBACK, ok: true, note: '' },
     ...Object.entries(PHONE_CHAT_NAMES).map(([provider, name]) => ({ id: `cloud-${provider}`, label: `Облако dotop · ${name}`, version: phone.version || PHONE_VERSION_FALLBACK, ok: true, note: '' }))
   ];
 }
@@ -743,7 +745,8 @@ async function phoneTool(call, workspace, mode, emitter, command) {
   }
 }
 
-/* The model: OpenAI-style chat (DeepSeek, Gemini, one's own) or Anthropic's messages (Claude), streamed. */
+/* The model: OpenAI-style chat (DeepSeek, Gemini, one's own), OpenAI's responses (GPT) or Anthropic's messages
+   (Claude), streamed. */
 async function phoneStream(response, onEvent) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -827,6 +830,47 @@ export function phoneToAnthropic(messages) {
   return { system, messages: out };
 }
 
+// The conversation in the shape of OpenAI's Responses API: instructions, then messages, tool calls and their
+// answers as items of one list. What GPT thought before a call goes back with it (sealed by OpenAI), so it does
+// not think the same again at each step.
+export function phoneToResponses(messages) {
+  const input = [];
+  for (const item of messages) {
+    if (item.role === 'user') input.push({ role: 'user', content: (Array.isArray(item.content) ? item.content : [{ type: 'text', text: item.content }]).map(part => (part?.type === 'image_url' ? { type: 'input_image', image_url: part.image_url?.url || '' } : { type: 'input_text', text: String(part?.text || ' ') })) });
+    else if (item.role === 'tool') input.push({ type: 'function_call_output', call_id: item.tool_call_id, output: String(item.content || '') });
+    else if (item.role === 'assistant') {
+      input.push(...(item.thoughts || []));
+      if (item.content) input.push({ role: 'assistant', content: [{ type: 'output_text', text: String(item.content) }] });
+      for (const call of item.tool_calls || []) input.push({ type: 'function_call', call_id: call.id, name: call.function.name, arguments: call.function.arguments || '{}' });
+    }
+  }
+  return { instructions: messages.filter(item => item.role === 'system').map(item => item.content).join('\n\n'), input };
+}
+
+async function phoneGptTurn(target, messages, tools, signal, onText) {
+  const body = { model: target.model, ...phoneToResponses(messages), tools: tools.map(item => ({ type: 'function', name: item.function.name, description: item.function.description, parameters: item.function.parameters, strict: false })), tool_choice: 'auto', store: false, stream: true, include: ['reasoning.encrypted_content'] };
+  const response = await fetch(target.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${target.key}` }, body: JSON.stringify(body), signal });
+  if (!response.ok) throw await phoneFailed(response);
+  let text = '';
+  let reasoning = '';
+  let usage = null;
+  let failed = '';
+  const items = [];
+  await phoneStream(response, event => {
+    if (event.type === 'response.output_text.delta') { text += event.delta || ''; onText(text, reasoning); }
+    else if (event.type === 'response.reasoning_summary_text.delta') { reasoning += event.delta || ''; onText(text, reasoning); }
+    else if (event.type === 'response.output_item.done' && event.item) items.push(event.item);
+    else if (event.type === 'response.completed' || event.type === 'response.incomplete') usage = event.response?.usage || usage;
+    else if (event.type === 'response.failed') failed = event.response?.error?.message || 'Модель не ответила';
+    else if (event.type === 'error') failed = event.message || event.error?.message || 'Модель не ответила';
+  });
+  if (failed) throw new Error(phoneClip(failed, 2000));
+  const said = items.filter(item => item.type === 'message').flatMap(item => item.content || []).filter(part => part.type === 'output_text').map(part => part.text).join('');
+  const calls = items.filter(item => item.type === 'function_call' && item.name).map((item, index) => ({ id: item.call_id || `call_${Date.now().toString(36)}_${index}`, type: 'function', function: { name: item.name, arguments: item.arguments || '{}' } }));
+  const thoughts = items.filter(item => item.type === 'reasoning' && item.encrypted_content).map(item => ({ type: 'reasoning', summary: item.summary || [], encrypted_content: item.encrypted_content }));
+  return { message: { role: 'assistant', content: said || text || (calls.length ? null : ''), ...(calls.length ? { tool_calls: calls } : {}), ...(thoughts.length ? { thoughts } : {}) }, reasoning, tokens: (Number(usage?.input_tokens) || 0) + (Number(usage?.output_tokens) || 0) };
+}
+
 async function phoneClaudeTurn(target, messages, tools, signal, onText) {
   const shaped = phoneToAnthropic(messages);
   const body = { model: target.model || 'claude-sonnet-5-5', max_tokens: 16000, system: shaped.system, messages: shaped.messages, tools: tools.map(item => ({ name: item.function.name, description: item.function.description, input_schema: item.function.parameters })), stream: true };
@@ -889,16 +933,22 @@ async function phoneRunTask(command, workspace, emitter, mode) {
     return runLinuxTask({ command, workspace, mode, engine, emitter, entry: phone.tasks.get(command.taskId), accountId: phone.owner, workspaces: phone.workspaces });
   }
   const provider = /^cloud-(deepseek|gemini|custom)$/.exec(engine)?.[1] || '';
-  const claude = engine === 'cloud' || !provider;
+  const gpt = engine === 'cloud-gpt';
+  const claude = !gpt && !provider;
+  const name = claude ? 'Claude' : gpt ? 'GPT' : PHONE_CHAT_NAMES[provider];
   emitter.flush('running');
+  const open = () => Boolean(phone.cloud?.token && (claude ? phone.cloud.base : gpt ? phone.cloud.openai : phone.cloud.chat?.[provider]));
+  // A key added a moment ago: the site tells the phone about it with its next hello, so it is asked for now.
+  if (!open()) await phoneHello().catch(() => {});
   const cloud = phone.cloud;
-  if (!cloud?.token || (claude && !cloud.base) || (provider && !cloud.chat?.[provider])) {
-    await emitter.finish('error', [{ kind: 'error', text: claude ? 'Claude через облако dotop сейчас недоступен для этого телефона' : `${PHONE_CHAT_NAMES[provider]} сейчас недоступна для этого телефона`, hint: 'Пополни баланс облака или добавь свой ключ: «ИИ-мир → Подключить» → «Свой ключ API».' }]);
+  if (!open()) {
+    await emitter.finish('error', [{ kind: 'error', text: claude || gpt ? `${name} через облако dotop сейчас недоступен для этого телефона` : `${name} сейчас недоступна для этого телефона`, hint: 'Пополни баланс облака или добавь свой ключ: «ИИ-мир → Подключить» → «Свой ключ API».' }]);
     return;
   }
   const key = `${cloud.token}~${command.taskId}`;
   const target = claude
     ? { url: `${cloud.base || '/llm/anthropic'}/v1/messages`, key, model: /^[\w.:-]{1,64}$/.test(command.model || '') ? command.model : cloud.model || '' }
+    : gpt ? { url: `${cloud.openai.base || '/llm/openai/v1'}/responses`, key, model: cloud.openai.phone || cloud.openai.model || 'gpt' }
     : { url: `${cloud.chat?.base || '/llm/chat'}/${provider}/v1/chat/completions`, key, model: /^[\w.:/-]{1,80}$/.test(command.model || '') ? command.model : '' };
   const abort = new AbortController();
   const entry = phone.tasks.get(command.taskId);
@@ -914,7 +964,7 @@ async function phoneRunTask(command, workspace, emitter, mode) {
   const messages = [{ role: 'system', content: phoneSystem(workspace, mode) }, ...(Array.isArray(saved) ? saved : []), { role: 'user', content: command.prompt }];
   const fresh = messages.length - 1;
   const tools = phoneTools(mode);
-  emitter.push({ kind: 'start', engine, model: target.model || (claude ? 'Claude' : PHONE_CHAT_NAMES[provider]), sessionId, version: phone.version || PHONE_VERSION_FALLBACK, mode });
+  emitter.push({ kind: 'start', engine, model: target.model || name, sessionId, version: phone.version || PHONE_VERSION_FALLBACK, mode });
   // Pictures go with the task's message in every request; the chat keeps only their paths. DeepSeek does not
   // see pictures, and a model that refuses them gets the task without them.
   const asked = messages[fresh];
@@ -933,6 +983,7 @@ async function phoneRunTask(command, workspace, emitter, mode) {
     if (text.trim()) emitter.push({ kind: 'draft', text: phoneClip(text, 12000) });
     else if (thinking.trim()) emitter.push({ kind: 'draft', of: 'thinking', text: thinking.slice(-1500) });
   };
+  const ask = claude ? phoneClaudeTurn : gpt ? phoneGptTurn : phoneChatTurn;
   try {
     for (; steps < PHONE_STEPS; steps += 1) {
       if (emitter.cancelled) break;
@@ -940,12 +991,12 @@ async function phoneRunTask(command, workspace, emitter, mode) {
       const history = [messages[0], ...phoneTrim(messages.slice(1))];
       let turn;
       try {
-        turn = await (claude ? phoneClaudeTurn : phoneChatTurn)(target, withPictures(history), tools, abort.signal, draft);
+        turn = await ask(target, withPictures(history), tools, abort.signal, draft);
       } catch (error) {
         if (!pictures.length || emitter.cancelled || ![400, 413, 415, 422].includes(error.status)) throw error;
         pictures = [];
         emitter.push({ kind: 'notice', text: 'Модель не приняла картинки — продолжаю без них: она видит только пути к файлам' });
-        turn = await (claude ? phoneClaudeTurn : phoneChatTurn)(target, history, tools, abort.signal, draft);
+        turn = await ask(target, history, tools, abort.signal, draft);
       }
       tokens += turn.tokens;
       if (turn.reasoning.trim()) emitter.push({ kind: 'thinking', text: phoneClip(turn.reasoning, 12000) });
@@ -968,7 +1019,8 @@ async function phoneRunTask(command, workspace, emitter, mode) {
     }
   }
   over = true;
-  await phoneSetMeta(`chat:${sessionId}`, phoneTrim(messages.slice(1))).catch(() => {});
+  // GPT's sealed thoughts serve the steps of one task: the next one does not need them.
+  await phoneSetMeta(`chat:${sessionId}`, phoneTrim(messages.slice(1).map(({ thoughts, ...item }) => item))).catch(() => {});
   if (status === 'cancelled' || emitter.cancelled) { await emitter.finish('cancelled', [{ kind: 'error', text: 'Задача остановлена' }]); return; }
   if (status === 'error') { await emitter.finish('error'); return; }
   // A page the AI wrote: the chat offers to open the folder as a site (the button «Открыть превью»).

@@ -531,7 +531,7 @@ function chatList(tasks, titles = {}) {
 
 // A computer as pages see it: name, agent version, whether it is online, what it allows and its AI engines.
 function deviceView(device, userId) {
-  return device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, box: Boolean(boxes.byDevice(device.id)), online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId)) } : null;
+  return device ? { id: device.id, name: device.name, version: device.version || '', platform: device.platform, box: Boolean(boxes.byDevice(device.id)), online: agentStreams.has(device.id), lastSeen: device.lastSeen || null, allow: device.allow || 'edit', engines: deviceEngines(device).map(engine => ({ ...cloud.engineView(engine, D.users[device.ownerId], device.ownerId === userId), ...(engine.id === 'cloud-gpt' && device.platform === 'phone' ? { runs: cloud.gptPhoneName(device.ownerId) } : {}) })) } : null;
 }
 
 function workspaceView(workspace, userId, detailed = false, chatId = '') {

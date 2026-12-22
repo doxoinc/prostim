@@ -1938,8 +1938,43 @@ test('the underline stands inside the link of the section on screen, so it is un
     assert.equal(marked.length, 1, hash);
     assert.match(marked[0][1], /class="active"/, hash);
   }
-  assert.match(runInContext('online = true; helpTabHtml(true)', app.context), /class="help-tab active"[^>]*>Помочь<i class="services-bar"/);
-  assert.doesNotMatch(runInContext('helpTabHtml()', app.context), /services-bar/);
+});
+
+test('«Помочь» is a place of its own: a button beside the grid opens it, inside there is the way back and no grid', () => {
+  const app = createApp();
+  app.navigate('#/feed');
+  const top = () => app.elements.get('#topbar').innerHTML;
+  runInContext("online = true; feedLayout = 3; renderChrome('feed', route()); online = false", app.context);
+  assert.match(top(), /class="layout-controls">.*data-action="feed-help"/, 'its button is beside the switch of the grid');
+  assert.doesNotMatch(/<nav class="services".*?<\/nav>/.exec(top())[0], /Помочь/, 'and not among the tabs');
+  runInContext("applyFeedMode('help')", app.context);
+  assert.match(top(), /class="top-back" data-action="feed-main"[^>]*>.*<span class="top-title">Помочь<\/span>/);
+  assert.doesNotMatch(top(), /layout-controls|class="services"|mode-menu/, 'no grid, no tabs, no modes of the feed');
+  assert.equal(runInContext('feedLayout', app.context), 1, 'the cards are whole');
+  runInContext('setFeedLayout(3)', app.context);
+  assert.equal(runInContext('feedLayout', app.context), 1, 'a pinch does not make it a grid');
+  runInContext('leaveHelpFeed()', app.context);
+  assert.equal(runInContext('feedMode', app.context), 'foryou');
+  assert.equal(runInContext('feedLayout', app.context), 3, 'the feed is as it was left');
+  assert.match(top(), /class="services"/);
+});
+
+test('the top bar of a project in ИИ-мир leads back to the projects', () => {
+  const app = createApp();
+  const top = () => app.elements.get('#topbar').innerHTML;
+  app.navigate('#/ai');
+  assert.doesNotMatch(top(), /top-back/, 'the list of projects is the first page');
+  app.navigate('#/ai/w/w-1');
+  assert.match(top(), /<a class="top-back" href="#\/ai" aria-label="К проектам"/);
+});
+
+test('the picker shows every cloud model: one that waits for a key opens the row of its key', () => {
+  const app = createApp();
+  const engines = [{ id: 'cloud', label: 'Облако dotop · Claude', ok: true }, { id: 'cloud-gpt', label: 'Облако dotop · GPT', ok: false, needsKey: true, note: 'GPT от dotop скоро' }, { id: 'cloud-deepseek', label: 'Облако dotop · DeepSeek', ok: false, note: 'скоро' }, { id: 'cloud-custom', label: 'Облако dotop · Своя модель', ok: false, note: 'Добавь адрес' }];
+  const html = runInContext(`(() => { let shown = ''; const was = showDialog; showDialog = content => { shown = content; }; ai.details.set('w1', { id: 'w1', device: { name: 'iPhone', platform: 'phone', version: '0.24.0', engines: ${JSON.stringify(engines)} } }); openEnginePicker('w1'); showDialog = was; return shown; })()`, app.context);
+  assert.match(html, /<button class="pick-tile +needs-key" data-action="own-keys-go" data-href="#\/ai\/connect\/pc" data-provider="gpt"[^>]*>.*?<b>GPT<\/b>/);
+  assert.equal(html.match(/Своя модель|своя модель/g).length, 1, 'one\'s own model is named once: the card under the grid');
+  assert.doesNotMatch(html, /Свои модели/, 'no heading that repeats the card');
 });
 
 test('pictures of the AI engines on a project card are cut to the round corners of their tile', async () => {
@@ -2251,13 +2286,13 @@ test('ИИ-мир asks to connect once, and the picker offers own keys and model
   runInContext(`ai.details.set('w1', { id: 'w1', device: { name: 'Mac', platform: 'mac', engines: [{ id: 'claude', label: 'Claude Code', ok: true }, { id: 'cloud', label: 'Claude', ok: true }, { id: 'cloud-deepseek', label: 'DeepSeek', ok: true }] } })`, app.context);
   app.context.showDialog = html => { shown = html; };
   runInContext(`openEnginePicker('w1')`, app.context);
-  assert.match(shown, /Свои модели<\/h3><div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#\/ai\/connect\/pc">/);
+  assert.match(shown, /<div class="pick-list"><button class="pick-row pick-own" data-action="own-keys-go" data-href="#\/ai\/connect\/pc">/);
   assert.match(shown, /<div class="pick-grid"><button class="pick-tile on /, 'the engines are tiles in a grid, the chosen one marked');
   assert.match(shown, /data-engine="claude"[^>]*><span class="tile-mark"><svg[^>]*><rect width="64" height="64" fill="#F4EFE6"/, 'Claude Code wears Claude\'s mark');
   assert.match(shown, /data-engine="cloud-deepseek"[^>]*><span class="tile-mark"><svg[^>]*><rect width="64" height="64" fill="#4D6BFE"/, 'DeepSeek wears its whale');
   runInContext(`ai.details.get('w1').device.engines.push({ id: 'cloud-gemini', label: 'Gemini', ok: false, note: 'Нужен свой ключ Gemini' }, { id: 'codex', label: 'Codex', ok: false, note: 'Нет входа' })`, app.context);
   runInContext(`openEnginePicker('w1')`, app.context);
-  assert.match(shown, /class="pick-tile  needs-key" data-action="own-keys-go"[^>]*>[\s\S]*?добавить ключ/, 'a cloud model without a key opens the keys');
+  assert.match(shown, /class="pick-tile  needs-key" data-action="own-keys-go"[^>]*>[\s\S]*?нужен ключ/, 'a cloud model without a key opens the keys');
   assert.match(shown, /class="pick-tile  " disabled title="Codex — Нет входа"[^>]*>[\s\S]*?<small>нет входа<\/small>/, 'a program that cannot run is greyed with a short state');
   assert.match(shown, /<small class="pick-note why"><b>Codex<\/b> — Нет входа<\/small>/, 'and its whole reason is under the grid');
   runInContext(`ai.details.get('w1').device.engines.push({ id: 'cloud-custom', label: 'openrouter.ai · свой ключ', ok: true, models: [] })`, app.context);
