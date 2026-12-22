@@ -100,13 +100,13 @@ const projectsPage = {
   lead: { ru: 'Всё, что авторы показывают в ленте. Открой проект, чтобы сыграть, посмотреть обновления и написать отзыв.', en: 'Everything the authors show in the feed. Open a project to play it, see its updates and leave feedback.' }
 };
 
-const css = `:root{--bg:#0c0e0d;--card:#161918;--line:rgba(236,244,230,.1);--ink:#f2f4ee;--dim:#a3aaa0;--hot:#ff6a4a;color-scheme:dark}
-@media(prefers-color-scheme:light){:root{--bg:#f6f5f2;--card:#fff;--line:rgba(20,23,20,.1);--ink:#141714;--dim:#5c635a;--hot:#d9361e;color-scheme:light}}
+const css = `:root{--bg:#0c0e0d;--card:#161918;--line:rgba(236,244,230,.1);--ink:#f2f4ee;--dim:#a3aaa0;--hot:#85ced1;color-scheme:dark}
+@media(prefers-color-scheme:light){:root{--bg:#f6f5f2;--card:#fff;--line:rgba(20,23,20,.1);--ink:#141714;--dim:#5c635a;--hot:#0f7f89;color-scheme:light}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;overflow-wrap:anywhere}
 a{color:inherit}.wrap{max-width:920px;margin:0 auto;padding:0 20px}
 header .wrap{display:flex;align-items:center;gap:6px 18px;min-height:68px;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;text-decoration:none;margin-right:auto}
-.brand i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:#fff;background:linear-gradient(135deg,#ff2e63,#ff5f3d 55%,#ffb03b)}.brand svg{width:26px;height:26px}
+.brand i{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:#06282b;background:linear-gradient(135deg,#72c8de,#85ced1 50%,#84dcc4)}.brand svg{width:26px;height:26px}
 nav{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--dim)}nav a{text-decoration:none;padding:7px 0}nav a:hover,nav a[aria-current]{color:var(--ink)}
 .go{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:700;text-decoration:none}.go.alt{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 main{padding:20px 0 56px}h1{font-size:clamp(28px,5.4vw,44px);line-height:1.12;letter-spacing:-.02em;margin:14px 0 14px}h2{font-size:24px;line-height:1.25;margin:44px 0 14px;letter-spacing:-.01em}h3{font-size:18px;line-height:1.35;margin:26px 0 8px}

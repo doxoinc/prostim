@@ -300,8 +300,8 @@ export function themeVars(theme) {
   const plain = !clean.bg && (!clean.accent || clean.accent === DEFAULT_ACCENT);
   const accent = clean.accent || (isLightColor(clean.bg) ? '#141714' : DEFAULT_ACCENT);
   const vars = plain ? ['--page-accent:var(--text)', '--page-accent-ink:var(--surface)'] : [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
-  // The big buttons wear the page's colour too: the site's own coral beside it would be one colour too many.
-  if (!plain) vars.push(`--grad:linear-gradient(${accent},${accent})`, `--grad-ink:${inkFor(accent)}`, '--grad-glow:none');
+  // The big buttons wear the page's colour too: the site's own aqua beside it would be one colour too many.
+  if (!plain) vars.push(`--grad:linear-gradient(${accent},${accent})`, `--grad-ink:${inkFor(accent)}`, '--grad-glow:none', `--hot:${accent}`, `--hot-ink:${inkFor(accent)}`, `--hot-wash:${accent}`);
   if (clean.bg) vars.push(`--page-bg:${clean.bg}`, `--page-ink:${inkFor(clean.bg)}`);
   return vars.join(';');
 }

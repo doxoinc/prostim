@@ -7,7 +7,8 @@ import zlib from 'node:zlib';
 // Run `node scripts/icons.mjs` after changing the mark; the files live in src/ and are committed.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const stops = [[0, [0xff, 0x2e, 0x63]], [0.55, [0xff, 0x5f, 0x3d]], [1, [0xff, 0xb0, 0x3b]]];
+const stops = [[0, [0x72, 0xc8, 0xde]], [0.5, [0x85, 0xce, 0xd1]], [1, [0x84, 0xdc, 0xc4]]];
+const ink = [0x06, 0x28, 0x2b]; // the mark: aqua is too pale for white
 
 function gradient(t) {
   for (let index = 1; index < stops.length; index += 1) {
@@ -65,9 +66,9 @@ function draw(size, mode, markScale = 1) {
       }
       const alpha = background / total;
       pixels.set([
-        Math.round(r + (255 - r) * markShare / Math.max(alpha, 1e-6)),
-        Math.round(g + (255 - g) * markShare / Math.max(alpha, 1e-6)),
-        Math.round(b + (255 - b) * markShare / Math.max(alpha, 1e-6)),
+        Math.round(r + (ink[0] - r) * markShare / Math.max(alpha, 1e-6)),
+        Math.round(g + (ink[1] - g) * markShare / Math.max(alpha, 1e-6)),
+        Math.round(b + (ink[2] - b) * markShare / Math.max(alpha, 1e-6)),
         Math.round(255 * alpha)
       ].map(value => Math.max(0, Math.min(255, value))), offset);
     }
