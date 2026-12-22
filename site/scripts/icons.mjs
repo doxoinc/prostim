@@ -8,8 +8,8 @@ import { logoPath } from '../src/icons.js';
 // Run `node scripts/icons.mjs` after changing the mark; the files live in src/ and are committed.
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const stops = [[0, [0x22, 0xbf, 0xdf]], [0.5, [0x2b, 0xd0, 0xcf]], [1, [0x3f, 0xdf, 0xb8]]];
-const ink = [0x09, 0x5f, 0x6a]; // the mark, as .brand-mark in styles.css
+const stops = [[0, [0x58, 0xc0, 0xab]], [0.5, [0x5f, 0xcd, 0xbc]], [1, [0x72, 0xda, 0xcd]]];
+const ink = [0x0a, 0x5d, 0x52]; // the mark, as .brand-mark in styles.css
 
 function gradient(t) {
   for (let index = 1; index < stops.length; index += 1) {
@@ -126,8 +126,8 @@ function draw(size, mode, scale = 1) {
       }
       const lay = (color, over, share) => color.map((value, channel) => value + (over[channel] - value) * Math.max(0, Math.min(1, share)));
       let color = lay(gradient((px + py) / (2 * size)), ink, cover[at]);
-      color = lay(color, [0x01, 0x16, 0x1a], cover[at] * (1 - low[at]) * 0.65);
-      color = lay(color, [0x7f, 0xf3, 0xea], cover[at] * (1 - high[at]) * 0.35);
+      color = lay(color, [0x01, 0x1a, 0x15], cover[at] * (1 - low[at]) * 0.65);
+      color = lay(color, [0xa9, 0xf5, 0xe8], cover[at] * (1 - high[at]) * 0.35);
       pixels.set([...color.map(Math.round), Math.round(255 * inside / (samples * samples))], at * 4);
     }
   }

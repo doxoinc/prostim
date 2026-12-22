@@ -1064,7 +1064,7 @@ function makeTerm(session) {
     fontSize: isPhone() ? 12 : 14,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
     scrollback: 5000,
-    theme: { background: '#0b0d12', foreground: '#e6e8ee', cursor: '#c9b8ff', selectionBackground: '#3b3366' },
+    theme: { background: '#0b0d12', foreground: '#e6e8ee', cursor: '#cdd6e4', selectionBackground: '#36425a' },
     // Links (OSC 8 from Claude Code and Codex) open in a new tab, without the default confirm.
     linkHandler: { activate: (event, text) => window.open(text, '_blank', 'noopener'), allowNonHttpProtocols: false }
   });

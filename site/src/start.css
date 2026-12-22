@@ -44,13 +44,13 @@ body { margin: 0; background: var(--s-bg); }
 /* The logo while something loads (logoLive in icons.js): on the first screen, over a game that opens, in the pull to
    refresh. The dot falls into its place, the tile gives a little, light runs from there along the D and round to its
    tip, and the dot jumps on top of the letter: do-top. Here, not in styles.css, because the first screen needs it. */
-.logo-live { --loop: 1.7s; position: relative; display: block; flex: none; width: var(--size, 60px); height: var(--size, 60px); border-radius: 28%; background: linear-gradient(135deg, #22bfdf, #2bd0cf 50%, #3fdfb8); color: #095f6a; box-shadow: 0 14px 44px rgba(43, 208, 207, .26); }
+.logo-live { --loop: 1.7s; position: relative; display: block; flex: none; width: var(--size, 60px); height: var(--size, 60px); border-radius: 28%; background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); color: #0a5d52; box-shadow: 0 14px 44px rgba(95, 205, 188, .26); }
 .logo-live svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
 .lm { will-change: transform; }
 .lm path { fill: none; stroke-width: 10; }
-.lm-draw { stroke: #2bd0cf; stroke-dasharray: 100px 200px; stroke-dashoffset: 100px; }
+.lm-draw { stroke: #5fcdbc; stroke-dasharray: 100px 200px; stroke-dashoffset: 100px; }
 .lm-run { stroke: rgba(212, 255, 249, .2); stroke-linecap: round; stroke-dasharray: var(--long) 300px; stroke-dashoffset: calc(var(--long) + 8px); }
-.lm-dot { fill: #084f59; transform-box: fill-box; transform-origin: 50% 50%; }
+.lm-dot { fill: #0a4f45; transform-box: fill-box; transform-origin: 50% 50%; }
 @media (prefers-reduced-motion: no-preference) {
   .logo-live.lm-on { animation: lm-tile var(--loop) linear infinite; }
   .lm-on > .lm > .lm-dot { animation: lm-dot var(--loop) linear infinite, lm-lit var(--loop) linear infinite; }
@@ -64,7 +64,7 @@ body { margin: 0; background: var(--s-bg); }
   60%, 100% { transform: scale(1); }
 }
 @keyframes lm-run { 0%, 1% { stroke-dashoffset: calc(var(--long) + 8px); } 60%, 100% { stroke-dashoffset: calc(var(--long) - 160px); } }
-@keyframes lm-lit { 0%, 5% { fill: #f1fffd; } 9%, 45% { fill: #084f59; } 49%, 100% { fill: #f1fffd; } }
+@keyframes lm-lit { 0%, 5% { fill: #f1fffd; } 9%, 45% { fill: #0a4f45; } 49%, 100% { fill: #f1fffd; } }
 @keyframes lm-dot {
   0% { transform: none; animation-timing-function: ease-out; }
   4% { transform: translateY(.9px) scale(1.2, .78); animation-timing-function: ease-out; }

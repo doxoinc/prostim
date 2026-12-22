@@ -11,8 +11,8 @@ export const chatEmoji = [
 
 // Each sticker: an emoji, a short caption and two colours for its badge.
 export const chatStickers = [
-  { id: 'gg', emoji: '🎮', label: 'GG', colors: ['#22bfdf', '#3fdfb8'] },
-  { id: 'release', emoji: '🚀', label: 'Релиз!', colors: ['#3a90b8', '#3fdfb8'] },
+  { id: 'gg', emoji: '🎮', label: 'GG', colors: ['#58c0ab', '#72dacd'] },
+  { id: 'release', emoji: '🚀', label: 'Релиз!', colors: ['#2a8f82', '#72dacd'] },
   { id: 'steam', emoji: '🕹️', label: 'В Steam!', colors: ['#5ec8ff', '#7c6cff'] },
   { id: 'bug', emoji: '🐛', label: 'Нашёл баг', colors: ['#3ddc84', '#1fa2ff'] },
   { id: 'fire', emoji: '🔥', label: 'Огонь', colors: ['#ff2e63', '#ff8a3d'] },

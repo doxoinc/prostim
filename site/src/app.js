@@ -1937,30 +1937,30 @@ const houseCards = {
 // of the card's own, and the service's mark in the middle.
 // Steam — flat dark navy with a fine grip texture like a gamepad's and flat game glyphs drifting slowly behind
 //         the Steam logo; ribbons in Steam blues.
-// ИИ-мир — violet: a dot grid with our sparkles drifting, ribbons from violet to pink and cyan, the sparkle mark.
+// ИИ-мир — graphite: a dot grid with our sparkles drifting, ribbons of platinum with a glint of mint, the sparkle mark.
 // Plus — pearl in everything: a nacre sheen, pastel pearl ribbons, the crown on a pearl tile, pearl title and button.
-const PEARL_STOPS = [[0, '#f2fffd'], [0.22, '#b6f1ee'], [0.45, '#e2f1ff'], [0.68, '#a6efdc'], [0.86, '#e4fbf4'], [1, '#f2fffd']];
+const PEARL_STOPS = [[0, '#f2fffd'], [0.22, '#b9efe5'], [0.45, '#e2f1ff'], [0.68, '#a6efdc'], [0.86, '#e4fbf4'], [1, '#f2fffd']];
 const promoRibbons = {
   steam: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 34, stops: [[0, '#1a9fff', 0.55], [0.5, '#66c0f4', 0.85], [1, '#1a9fff', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
     { d: 'M-70 700 C -20 560 50 430 130 450 S 200 600 270 560 S 340 380 480 360', width: 46, stops: [[0, '#1a9fff', 0], [0.3, '#1a9fff', 0.95], [0.7, '#66c0f4', 1], [1, '#c7d5e0', 0.5]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:11s;--delay:-4s' }
   ],
   ai: [
-    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#7c6cff', 0.55], [0.5, '#c4b3ff', 0.9], [1, '#67e8f9', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
-    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#7c6cff', 0.2], [0.4, '#a78bfa', 0.95], [0.75, '#f0abfc', 0.9], [1, '#67e8f9', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' },
-    { d: 'M-60 120 C 40 40 120 200 200 120 S 360 40 460 130', width: 16, stops: [[0, '#b9a3ff', 0], [0.5, '#e0d4ff', 0.75], [1, '#67e8f9', 0]], move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#7f8da5', 0.55], [0.5, '#eef2f8', 0.9], [1, '#72dacd', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#7f8da5', 0.2], [0.4, '#b4bfd0', 0.95], [0.75, '#f6f8fb', 0.9], [1, '#72dacd', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' },
+    { d: 'M-60 120 C 40 40 120 200 200 120 S 360 40 460 130', width: 16, stops: [[0, '#cdd6e4', 0], [0.5, '#ffffff', 0.75], [1, '#72dacd', 0]], move: '--dx:3%;--dy:1%;--rot:1.5deg;--t:9s;--delay:-6s' }
   ],
   sparks: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#e9a93f', 0.5], [0.5, '#fbdc9a', 0.9], [1, '#f7b955', 0.5]], move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
     { d: 'M-70 700 C -20 560 50 440 130 460 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#e9a93f', 0.2], [0.35, '#f7b955', 0.95], [0.75, '#fbdc9a', 0.95], [1, '#e9a93f', 0.4]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:10s;--delay:-4s' }
   ],
   boost: [
-    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#1fb0d8', 0.55], [0.5, '#8ff0d8', 0.9], [1, '#2bd0cf', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
-    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#1fb0d8', 0.2], [0.4, '#2bd0cf', 0.95], [0.75, '#8ff0d8', 0.9], [1, '#1fb0d8', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
+    { d: 'M-70 200 A 270 250 0 0 0 470 200', width: 30, stops: [[0, '#2a9d8e', 0.55], [0.5, '#8ff0d8', 0.9], [1, '#5fcdbc', 0.55]], move: '--dx:-2%;--dy:-1%;--rot:-2.5deg;--t:12s' },
+    { d: 'M480 660 C 380 520 260 600 200 480 S 60 300 -80 340', width: 44, stops: [[0, '#2a9d8e', 0.2], [0.4, '#5fcdbc', 0.95], [0.75, '#8ff0d8', 0.9], [1, '#2a9d8e', 0.4]], move: '--dx:2.5%;--dy:-1.5%;--rot:2deg;--t:10s;--delay:-3s' }
   ],
   pc: [
-    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#3b82f6', 0.55], [0.5, '#67e8f9', 0.9], [1, '#3b82f6', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
-    { d: 'M-70 700 C -20 560 50 430 130 450 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#2563eb', 0], [0.3, '#38bdf8', 0.95], [0.7, '#67e8f9', 1], [1, '#a5b4fc', 0.5]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:11s;--delay:-4s' }
+    { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: [[0, '#7f8da5', 0.55], [0.5, '#8ae6da', 0.9], [1, '#7f8da5', 0.55]], move: '--dx:2%;--dy:-1.5%;--rot:2deg;--t:13s' },
+    { d: 'M-70 700 C -20 560 50 430 130 450 S 200 600 270 560 S 340 380 480 360', width: 44, stops: [[0, '#7f8da5', 0], [0.3, '#5fcdbc', 0.95], [0.7, '#8ae6da', 1], [1, '#cdd6e4', 0.5]], move: '--dx:-2.5%;--dy:1.5%;--rot:-2deg;--t:11s;--delay:-4s' }
   ],
   plus: [
     { d: 'M-70 470 A 270 300 0 0 1 470 470', width: 32, stops: PEARL_STOPS.map(([at, color]) => [at, color, 0.85]), move: '--dx:2%;--dy:-1%;--rot:2deg;--t:12s' },
@@ -5016,7 +5016,7 @@ const medalSprig = (side, color, dark, cx, cy) => {
   return `<path d="${stem}" fill="none" stroke="${dark}" stroke-width="1"/>${leaves}`;
 };
 
-function medalSvg(award, ribbon = '#2bd0cf') {
+function medalSvg(award, ribbon = '#5fcdbc') {
   // A one-step award is a single honour: it shows in gold.
   const grade = award.grade ? (award.steps?.length === 1 ? 3 : award.grade) : 0;
   const metal = medalMetals[grade];

@@ -164,7 +164,7 @@ function miniDraw() {
   g.lineWidth = 9;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  g.strokeStyle = failed ? '#ff8f80' : active ? '#8b7bff' : '#3fb950';
+  g.strokeStyle = failed ? '#ff8f80' : active ? '#cdd6e4' : '#3fb950';
   g.beginPath();
   if (active) {
     const turn = (now / 700) % (Math.PI * 2);
@@ -192,7 +192,7 @@ function miniDraw() {
   prompt.forEach((text, at) => g.fillText(text, 32, 160 + at * 44));
   // What the AI does now: the line that changes, in the accent colour, at the bottom.
   g.font = `600 36px ${MINI_FONT}`;
-  g.fillStyle = failed ? '#ff8f80' : active ? '#b4a9ff' : '#3fb950';
+  g.fillStyle = failed ? '#ff8f80' : active ? '#cdd6e4' : '#3fb950';
   const status = run ? (run.asking && active ? miniT('Ждёт твоего ответа') : run.line || '') : miniT('Задача идёт');
   const said = miniWrap(g, status, MINI_WIDTH - 64, 2);
   said.forEach((text, at) => g.fillText(text, 32, MINI_HEIGHT - 46 - (said.length - 1 - at) * 46));

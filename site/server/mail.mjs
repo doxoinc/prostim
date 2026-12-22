@@ -220,7 +220,7 @@ export function codeLetter(code, purpose, lang = 'ru') {
   const html = `<!doctype html><html lang="${lang === 'en' ? 'en' : 'ru'}"><body style="margin:0;padding:32px 12px;background:#0b0b0c;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#f2f1ee">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
 <table role="presentation" width="440" cellspacing="0" cellpadding="0" style="max-width:440px;background:#151517;border-radius:24px;overflow:hidden">
-<tr><td style="height:6px;background:linear-gradient(120deg,#22bfdf,#2bd0cf 50%,#3fdfb8)"></td></tr>
+<tr><td style="height:6px;background:linear-gradient(120deg,#58c0ab,#5fcdbc 50%,#72dacd)"></td></tr>
 <tr><td style="padding:32px 32px 8px;font-size:15px;color:#a7a6a2">dotop</td></tr>
 <tr><td style="padding:0 32px;font-size:22px;font-weight:700;line-height:1.3">${heading}</td></tr>
 <tr><td style="padding:24px 32px"><div style="padding:18px 0;border-radius:16px;background:#0b0b0c;text-align:center;font-size:38px;font-weight:800;letter-spacing:10px;font-family:ui-monospace,Menlo,Consolas,monospace">${code}</div></td></tr>
