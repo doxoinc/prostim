@@ -7062,13 +7062,20 @@ body[data-view="feed"] .services .help-tab.active { color: #fff; }
   .services { gap: 16px; }
 }
 @media (max-width: 430px) {
-  /* Two icons stand on the right and one on the left: the tabs move over by the difference. */
-  .services:has(.help-tab) { gap: 14px; transform: translateX(-20px); }
+  .services:has(.help-tab) { gap: 14px; }
   .services:has(.help-tab) a { font-size: 15px; }
 }
-@media (max-width: 350px) {
-  .services:has(.help-tab) { gap: 10px; }
+/* The tabs stand in the middle of the screen at every width: a narrow phone gets smaller words and closer icons,
+   not a shift to the left. */
+@media (max-width: 374px) {
+  .services:has(.help-tab) { gap: 12px; }
   .services:has(.help-tab) a { font-size: 14px; }
+}
+@media (max-width: 350px) {
+  .services:has(.help-tab) { gap: 9px; }
+  .services:has(.help-tab) a { font-size: 13.5px; }
+  .services:has(.help-tab) ~ .top-actions { gap: 0; }
+  .services:has(.help-tab) ~ .top-actions .top-bell { width: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { .help-strip, .help-way { animation: none; } }
 
