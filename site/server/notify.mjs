@@ -8,7 +8,7 @@ import { translateFor } from '../src/i18n.js';
 
 export const noticeGroups = {
   messages: { label: 'Сообщения', hint: 'Новые сообщения в чатах', types: ['message'] },
-  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'test-declined', 'case-status'] },
+  comments: { label: 'Комментарии', hint: 'Комментарии, ответы, лайки и закрепы', types: ['comment', 'reply', 'comment-like', 'pin', 'accepted', 'tasked', 'fixed', 'retest', 'check-fix', 'note', 'note-shown', 'review', 'tester', 'test-report', 'tester-invite', 'bounty', 'release-bonus', 'tip', 'tester-request', 'tester-accepted', 'test-declined', 'case-status'] },
   likes: { label: 'Поддержка и подарки', hint: 'Кто поддержал, подарил искры, поделился или сделал свою версию', types: ['like', 'gift', 'repost', 'fork'] },
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
@@ -82,6 +82,9 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'case-status': return item.snippet;
     case 'test-declined': return `Автор «${title}» отклонил отчёт. Причина — ${item.snippet}`;
     case 'release-bonus': return `Бонус автора «${title}» за вклад в обновление · +${item.snippet} искр`;
+    case 'tip': return `Автор «${title}» наградил твой комментарий · +${item.snippet} искр`;
+    case 'tester-request': return more ? `${who} и ещё ${more} хотят тестировать «${title}»` : `${who} хочет тестировать «${title}»${quote}`;
+    case 'tester-accepted': return `Автор «${title}» взял тебя в тестеры. Задание уже открыто`;
     case 'tester-invite': return `${who} зовёт тебя тестером «${title}»${quote}. Условия награды указаны в задании`;
     case 'task-ask': return `ИИ ждёт твоего ответа${quote}`;
     case 'task-done': return `ИИ закончил задачу по «${title}» — можно опубликовать обновление${quote}`;
@@ -99,7 +102,7 @@ export function noticeText(item, nameOf, projectTitle) {
 }
 
 // Types that pile up into one row ("Аня и ещё 3 поддерживают…") while unread.
-const groupable = ['like', 'repost', 'comment-like', 'follow', 'review', 'tester'];
+const groupable = ['like', 'repost', 'comment-like', 'follow', 'review', 'tester', 'tester-request'];
 
 export function createNotifier(options) {
   const { D, save, live, env, keys, nameOf, projectTitle, cardOf } = options;

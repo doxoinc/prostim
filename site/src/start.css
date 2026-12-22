@@ -1,0 +1,34 @@
+/* What is on screen before styles.css and the app are here: the outline of the feed or of a page, at the places the
+   real ones take. The server puts these lines into the page itself (server/assets.mjs), so they cost no request. */
+:root { --s-bg: #0c0e0d; --s-on: rgba(236, 244, 230, .08); --s-line: rgba(236, 244, 230, .08); --s-dock: 232px; --s-top: 60px; background: var(--s-bg); }
+:root[data-theme="light"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); } }
+body { margin: 0; background: var(--s-bg); }
+.skip-link { position: fixed; top: -80px; }
+.start i { display: block; border-radius: 8px; background: var(--s-on); }
+.start::before { content: ""; position: fixed; inset: 0 auto 0 0; width: calc(var(--s-dock) - 1px); border-right: 1px solid var(--s-line); }
+.start-feed { position: fixed; inset: 0 0 0 var(--s-dock); display: flex; justify-content: center; padding: calc(var(--s-top) + 2px) 24px 20px; box-sizing: border-box; }
+.start-card { position: relative; height: 100%; aspect-ratio: 10 / 16; max-width: 100%; border-radius: 22px; background: var(--s-on); }
+.start-rail { position: absolute; right: 12px; bottom: 90px; display: grid; gap: 18px; }
+.start-rail i { width: 40px; height: 40px; border-radius: 50%; }
+.start-info { position: absolute; left: 16px; right: 72px; bottom: 22px; display: grid; gap: 10px; }
+.start-info i { width: 84%; height: 12px; border-radius: 6px; }
+.start-info i:first-child { width: 34%; }
+.start-info i:nth-child(2) { width: 62%; }
+.start-page { display: none; gap: 14px; margin-left: var(--s-dock); padding: calc(var(--s-top) + 20px) 16px 0; }
+.start-page i { width: 100%; max-width: 680px; height: 84px; margin: 0 auto; border-radius: 20px; }
+.start-page i:first-child { height: 150px; }
+:root[data-start="page"] .start-feed { display: none; }
+:root[data-start="page"] .start-page { display: grid; }
+@media (max-width: 1100px) { :root { --s-dock: 80px; } }
+@media (max-width: 760px) {
+  :root { --s-dock: 0px; --s-top: 52px; }
+  .start::before { display: none; }
+  .start-feed { bottom: calc(58px + env(safe-area-inset-bottom, 0px) * .6); padding: 0; background: #0c0e0d; }
+  .start-card { position: absolute; inset: 0; height: auto; aspect-ratio: auto; border-radius: 0; }
+  .start-feed i, .start-card { background: rgba(236, 244, 230, .08); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .start { animation: start-breathe 1.6s ease-in-out infinite alternate; }
+  @keyframes start-breathe { to { opacity: .55; } }
+}

@@ -6,7 +6,7 @@ import { canEditMessage, chatReactions, chatEmoji, chatStickers, stickerById } f
 import { AD_EVERY, boostPlans, boostPrice, cloudPacks, HOUSE_EVERY, plusPlan, plusCompare, placeAds, PLUS_DISCOUNT } from './ads.js';
 import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAccents, accentColor, lookItem, itemKey, sparkItems, sparkItem, canWear, MOTION_VIDEO_LIMIT } from './looks.js';
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runState, runPillHtml, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
-import { GIFT_CUSTOM_MAX, releaseSplit, SPARK_PAIR_LIMIT, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
+import { GIFT_CUSTOM_MAX, releaseSplit, SPARK_PAIR_LIMIT, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, potAmounts, POT_MAX, tipAmounts, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
 import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
@@ -177,11 +177,23 @@ const serverNow = () => Date.now() + clockOffset;
 // each time; a change (POST and the rest) is not, so nothing is done twice.
 const GET_RETRIES = [600, 1800];
 
+// The first answer is asked for by src/start.js while this code is still loading: taken once, and only when it is
+// the very same question, in the same language, and fresh.
+function takeEarly(method, path) {
+  const early = globalThis.dotopFirst;
+  if (!early || method !== 'GET' || early.url !== path) return null;
+  globalThis.dotopFirst = null;
+  return early.lang === uiLang() && Date.now() - early.at < 30_000 ? early.answer : null;
+}
+
 async function apiCall(method, path, body) {
+  let early = takeEarly(method, path);
   let response;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      response = await fetch(path, {
+      const ready = early;
+      early = null;
+      response = ready ? await ready : await fetch(path, {
         method,
         credentials: 'same-origin',
         headers: method === 'GET' ? { 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID } : { 'Content-Type': 'application/json', 'X-Dotop-Lang': uiLang(), 'X-Dotop-Tab': TAB_ID },
@@ -252,7 +264,8 @@ function inboxCall(method, path, body) {
 
 // Guests can move between the feed, AI and the Steam overview without fetching every post.
 function acceptsGuestPage({ section, page } = route()) {
-  return (section === 'feed' && !page) || (section === 'ai' && (!page || page === 'connect')) ||
+  // «Помочь» looks through every post, not the first page of them.
+  return (section === 'feed' && !page && feedMode !== 'help') || (section === 'ai' && (!page || page === 'connect')) ||
     (section === 'steam' && !page);
 }
 async function loadBootstrap(first = false) {
@@ -867,6 +880,7 @@ function render(force = true) {
   if (force || key !== renderedView || (screenStale && view !== 'feed')) {
     screenStale = false;
     const changedPage = key !== renderedView;
+    const waited = Boolean(main.querySelector?.('.skel'));
     if (view === 'steam') main.innerHTML = renderSteam(current.page);
     else if (view === 'ai') main.innerHTML = renderAi(current);
     else if (view === 'search') main.innerHTML = renderSearch();
@@ -881,7 +895,7 @@ function render(force = true) {
     else if (view === 'u') main.innerHTML = isMine(current.page) ? renderProfile(myHandle(), current.extra) : renderProfile(current.page, current.extra);
     else main.innerHTML = renderFeed();
     renderedView = key;
-    afterRender(view, changedPage, current);
+    afterRender(view, changedPage, current, waited && !main.querySelector?.('.skel'));
     // A look at someone's profile counts in their statistics.
     if (changedPage && view === 'u' && online && !isMine(current.page)) queueFeedEvent({ type: 'profile', handle: current.page });
   }
@@ -944,9 +958,10 @@ function renderChrome(view, current) {
     // is «Главная» in the bottom bar.
     topbar.innerHTML = `<span class="top-title">${escapeHtml(sectionTitles.ai)}</span><span class="top-actions"><button class="top-bell" data-action="cloud-usage" aria-label="Расходы и баланс" title="Расходы">${icon('chart')}</button>${bellHtml()}</span>`;
   } else if (isService) {
-    topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed'
-      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}</a>`
-      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
+    topbar.innerHTML = `<nav class="services" aria-label="Сервисы">${topServices.map(([id, label]) => id === 'feed' && view === 'feed' && feedMode === 'help'
+      ? `<a href="#/feed" data-action="feed-main">${label}</a>${helpTabHtml(true)}` : id === 'feed' && view === 'feed'
+      ? `<a href="#/feed" class="active" aria-current="page" data-action="feed-modes" aria-haspopup="menu" aria-expanded="false" title="Что показывать: ${feedModeLabel()}"><i class="mode-dot ${feedMode === 'foryou' ? '' : 'custom'}" aria-hidden="true"></i>${label}</a>${helpTabHtml()}`
+      : `<a href="#/${id}" class="${id === view ? 'active' : ''}" ${id === view ? 'aria-current="page"' : ''}${id === 'feed' && feedMode === 'help' ? ' data-action="feed-main"' : ''}>${label}</a>${id === 'feed' ? helpTabHtml() : ''}`).join('')}<i class="services-bar" aria-hidden="true"></i></nav>${view === 'feed' ? feedModeMenuHtml() + layoutButtonHtml() : ''}<span class="top-actions">${searchButtonHtml()}${bellHtml()}</span>`;
     placeServicesBar();
   } else {
     const thread = view === 'inbox' && current.page ? threadById(current.page) : null;
@@ -1009,6 +1024,9 @@ function dockItems(view, current, isService) {
     { id: 'me', href: '#/me', label: profileLabel, icon: 'user', active: view === 'me' }
   ];
 }
+
+// «Помочь»: the projects that look for testers or pay for comments, one tap from anywhere on the top bar.
+const helpTabHtml = (on = false) => (online ? `<a href="#/feed" class="help-tab ${on ? 'active' : ''}" ${on ? 'aria-current="page"' : ''} data-action="feed-help">Помочь</a>` : '');
 
 let servicesBarX = null;
 
@@ -1173,6 +1191,35 @@ function placeServicesBar() {
   if (slide) slide.currentTime = now - move.at;
 }
 
+/* One screen turns into the next: the old picture leaves while the new one arrives, the bars stay where they are.
+   The browser takes a picture of the page before the change and plays both (View Transitions); where it cannot, or
+   motion is off, the change is made at once and the page fades in by itself (animateRoute). `hero` is an element
+   that travels: a small picture that opens a post grows into the post's gallery. */
+const canSoften = () => typeof document.startViewTransition === 'function' && motionOk() && !document.hidden;
+let softening = null;
+
+function softly(update, { kind = 'page', dir = 0, hero = null, heroTo = '' } = {}) {
+  if (!canSoften()) { update(); return false; }
+  const root = document.documentElement;
+  root.dataset.vt = kind;
+  root.style.setProperty('--dir', String(dir));
+  if (hero) hero.style.viewTransitionName = 'hero';
+  let target = null;
+  const view = document.startViewTransition(() => {
+    if (hero) hero.style.viewTransitionName = '';
+    update();
+    target = hero && heroTo ? document.querySelector(heroTo) : null;
+    if (target) target.style.viewTransitionName = 'hero';
+  });
+  softening = view;
+  view.ready.catch(() => {});
+  view.finished.catch(() => {}).then(() => {
+    target?.style.removeProperty('view-transition-name');
+    if (softening === view) { delete root.dataset.vt; softening = null; }
+  });
+  return true;
+}
+
 const routeOrder = { feed: 0, ai: 1, steam: 2, search: 3, inbox: 4, activity: 4.5, me: 5, settings: 5.5, admin: 5.6, help: 5.7, u: 6 };
 
 // New content slides in from the side we are moving to; inside a section it just fades up.
@@ -1190,8 +1237,10 @@ function animateRoute(before, after) {
   target.addEventListener('animationend', () => target.classList.remove(name), { once: true });
 }
 
-function afterRender(view, changedPage, current) {
+function afterRender(view, changedPage, current, waited = false) {
   endView();
+  // What was waited for comes up softly in the place of its grey outline.
+  if (waited && motionOk() && !softening) main.firstElementChild?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
   slideTabs(main.querySelector?.('.ws-nav'), 'ws-nav');
   if (barsView !== view) { forgetBars('main'); barsView = view; }
   slideBars(main);
@@ -1544,6 +1593,14 @@ function buildFeedOrder() {
     const mine = followingEntries(list);
     const rest = rankFeed(list.filter(project => !mine.some(entry => entry.id === project.id)), rankOptions(feedSeed)).map(feedEntry);
     entries = mine.length ? [...mine, { sep: 'following-end' }, ...rest] : [{ sep: 'following-empty' }, ...rest];
+  } else if (feedMode === 'help') {
+    // Work for this person first: what they took, then by their interests what pays, and then the feed as usual.
+    const offers = new Map(list.map(project => [project.id, helpOffer(project)]).filter(([, offer]) => offer));
+    const ranked = rankFeed(list, rankOptions(feedSeed));
+    const mine = ranked.filter(item => offers.get(item.project.id)?.kind === 'mine');
+    const open = ranked.filter(item => offers.has(item.project.id) && !mine.includes(item));
+    const rest = ranked.filter(item => !offers.has(item.project.id)).map(feedEntry);
+    entries = offers.size ? [...[...mine, ...open].map(feedEntry), { sep: 'help-end' }, ...rest] : [{ sep: 'help-empty' }, ...rest];
   } else {
     const ranked = rankFeed(list, { ...rankOptions(feedSeed, pinnedProjectId), mode: feedMode });
     entries = [...(empty ? [{ sep: 'empty' }] : []), ...ranked.map(feedEntry)];
@@ -1891,6 +1948,8 @@ function growFeedOrder() {
 
 function feedEndHtml(kind) {
   if (kind === 'following-empty') return `<section class="feed-item feed-end"><div class="end-card"><span class="end-icon muted">${icon('users')}</span><h2>В подписках пока пусто</h2><p>Подпишись на авторов или нажми «Следить» на проекте — их новинки и обновления будут здесь. Ниже — рекомендации.</p><div class="end-actions"><a class="btn btn-ghost" href="#/search">Найти авторов</a><button class="btn btn-primary" data-action="feed-mode" data-mode="foryou">Для тебя</button></div><span class="end-hint">${icon('chevronDown')}</span></div></section>`;
+  if (kind === 'help-empty') return `<section class="feed-item feed-end"><div class="end-card"><span class="end-icon muted">${icon('sparkle')}</span><h2>Сейчас все задания разобраны</h2><p>За полезный комментарий тоже приходят искры, когда правка выходит</p><div class="end-actions"><a class="btn btn-ghost" href="#/earn">${icon('rows')} Как это работает</a></div><span class="end-hint">${icon('chevronDown')}</span></div></section>`;
+  if (kind === 'help-end') return `<section class="feed-item feed-end"><div class="end-card"><span class="end-icon">${icon('check')}</span><h2>Это все задания</h2><p>Дальше обычная лента. Помочь можно любому проекту</p><div class="end-actions"><a class="btn btn-ghost" href="#/earn/mine">${icon('doc')} Мои отчёты</a></div><span class="end-hint">${icon('chevronDown')}</span></div></section>`;
   if (kind === 'following-end') return `<section class="feed-item feed-end"><div class="end-card"><span class="end-icon">${icon('check')}</span><h2>Ты всё посмотрел в подписках</h2><p>Дальше — рекомендации для тебя</p><div class="end-actions"><button class="btn btn-ghost" data-action="feed-mode" data-mode="discover">${icon('search')} Открытия</button></div><span class="end-hint">${icon('chevronDown')}</span></div></section>`;
   if (kind === 'empty') return `<section class="feed-item feed-end"><div class="end-card"><span class="end-icon muted">${icon(categoryIcons[feedCategory] || 'search')}</span><h2>Здесь пока пусто</h2><p>Ниже — проекты из других разделов</p><div class="end-actions"><a class="btn btn-ghost" href="#/feed">Вся лента</a><button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать</button></div><span class="end-hint">${icon('chevronDown')}</span></div></section>`;
   const final = kind === 'final';
@@ -1931,7 +1990,14 @@ function renderFeed() {
   feedOrder.drawn = feedDrawCount();
   const items = feedOrder.entries.slice(0, feedOrder.drawn).map(feedEntryHtml).join('') || `<section class="feed-item">${emptyState('search', 'Здесь пока пусто', `<button class="btn btn-primary" data-action="publish">${icon('plus')} Опубликовать первым</button>`)}</section>`;
   const chip = feedCategory === 'all' ? '' : `<a class="filter-chip" href="#/feed" aria-label="Сбросить фильтр «${categoryNames[feedCategory]}»">${icon(categoryIcons[feedCategory])}${categoryNames[feedCategory]}${icon('close')}</a>`;
-  return `<h1 class="sr-only">Лента проектов</h1><div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div><div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
+  const strip = feedMode === 'help' && feedCategory === 'all' ? helpStripHtml() : '';
+  return `<h1 class="sr-only">Лента проектов</h1>${strip}<div class="ptr" aria-hidden="true"><span><i class="ptr-mark">${logoMark}</i>${icon('refresh')}</span></div><div class="feed" id="feed">${items}</div>${chip}<div class="feed-nav"><button data-action="feed-step" data-direction="-1" aria-label="Предыдущий проект">${icon('chevronUp')}</button><button data-action="feed-refresh" aria-label="Обновить ленту">${icon('refresh')}</button><button data-action="feed-step" data-direction="1" aria-label="Следующий проект">${icon('chevronDown')}</button></div>`;
+}
+
+// Over «Помочь»: how many sparks one has, the tasks as a list and one's own reports.
+function helpStripHtml() {
+  const count = projects().filter(project => ['test', 'pot'].includes(visibleInFeed(project) && helpOffer(project)?.kind)).length;
+  return `<div class="help-strip">${me ? `<button data-action="sparks-sheet" aria-label="Мои искры">${icon('sparkle')}<b>${number.format(sparksBalance())}</b></button>` : ''}<a href="#/earn">${icon('rows')}<span>Задания</span>${count ? `<b>${count}</b>` : ''}</a>${me ? `<a href="#/earn/mine">${icon('doc')}<span>Мои</span></a>` : ''}</div>`;
 }
 
 /* The feed as a grid. Pinching out (or the button in the top left corner) turns the one-post-a-screen feed
@@ -1978,6 +2044,7 @@ function gridTilesHtml(entries, counts = new Map()) {
 const TILE_FRESH_MS = 2 * 864e5;
 function tileBadgeHtml(project, now = Date.now()) {
   if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}${project.playtest.bounty ? `Тест · ${playtestReward(project.playtest)}` : 'Тест'}</i>`;
+  if (potLeft(project) && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}до ${number.format(potLeft(project))}</i>`;
   const created = Number(project.createdAt) || 0;
   if (created && now - created < TILE_FRESH_MS) return '<i class="tile-badge new">Новое</i>';
   const updated = Number(project.lastUpdateAt) || 0;
@@ -3271,7 +3338,7 @@ function mediaInner(project, reason = '') {
     : '';
   const from = slideFrom.has(project.id) ? slideFrom.get(project.id) : -1;
   const dots = count > 1 ? `<div class="slide-dots" role="img" aria-label="Слайд ${slide + 1} из ${count}">${Array.from({ length: count }, (_, index) => `<i class="${index === slide ? 'on' : index === from ? 'was' : ''}"></i>`).join('')}</div>` : '';
-  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${playtestChipHtml(project)}${categoryNames[project.category] || isAiPost(project) ? `<span class="card-kinds">${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}${aiBadgeHtml(project)}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${ownText(project.title)}</button><p class="card-summary">${ownText(project.summary)}</p>${cardUpdateHtml(project)}${cardNoteHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
+  return `${scene(project, slide)}<div class="card-shade"></div>${controls}${reason === 'ad' ? boostSkipHtml() : ''}<div class="card-info">${dots}${reason === 'ad' ? adLabelHtml(project) : ''}${steamBadgeHtml(project)}${categoryNames[project.category] || isAiPost(project) ? `<span class="card-kinds">${categoryNames[project.category] ? `<span class="card-kind">${icon(categoryIcons[project.category] || 'sparkle')}${escapeHtml(categoryNames[project.category])}</span>` : ''}${aiBadgeHtml(project)}</span>` : ''}<button class="card-title" data-action="open-project" data-id="${id}">${ownText(project.title)}</button><p class="card-summary">${ownText(project.summary)}</p>${cardUpdateHtml(project)}${cardNoteHtml(project)}${helpBarHtml(project)}${cardCtaHtml(project)}${tagline(project)}</div>`;
 }
 
 // The post's own call to action, right on the card: «Играть» for a demo that runs in the browser,
@@ -4451,7 +4518,7 @@ async function loadContrib(handle, force = false) {
   if ((current.section === 'u' && current.page === handle) || (current.section === 'me' && isMine(handle))) renderKeepingInput();
 }
 
-const contribEventText = { posted: 'Написал', pinned: 'Закреплено автором', accepted: 'Автор: «Помогло»', tasked: 'Взято в работу', fixed: 'Вышло в обновлении', bounty: 'Награда за тест', 'release-bonus': 'Бонус автора за отзыв' };
+const contribEventText = { posted: 'Написал', pinned: 'Закреплено автором', accepted: 'Автор: «Помогло»', tasked: 'Взято в работу', fixed: 'Вышло в обновлении', bounty: 'Награда за тест', 'release-bonus': 'Бонус автора за отзыв', tip: 'Награда от автора' };
 const contribKindText = { bug: 'Баг', idea: 'Идея', solution: 'Решение', review: 'Отзыв', question: 'Вопрос' };
 
 // Medals for «Вклад»: each award has its own emblem, struck into a disc whose shape and metal show the grade.
@@ -8242,7 +8309,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
@@ -10309,8 +10376,28 @@ document.addEventListener('click', async event => {
   } else if (action === 'comments') openComments(id);
   else if (action === 'share') openShare(id);
   else if (action === 'feed-mode') setFeedMode(target.dataset.mode);
-  else if (action === 'hub-tab') { hubTab = target.dataset.tab || 'feed'; rerenderHub(id); }
+  else if (action === 'hub-tab') { hubTab = target.dataset.tab || 'feed'; softly(() => rerenderHub(id), { kind: 'part' }); }
   else if (action === 'playtest-join') joinPlaytest(id, target);
+  else if (action === 'help-project') openHelp(id);
+  else if (action === 'help-spend') { closeLayer(); if (modal.open) closeDialog({ all: true }); go(me ? '#/sparks' : '#/me'); }
+  else if (action === 'help-comment') {
+    closeLayer();
+    if (!(modal.open && ['project', 'comments'].includes(dialogContext?.kind) && dialogContext.id === id)) openComments(id);
+    const field = modal.querySelector?.('.composer textarea, .composer input[name="text"]');
+    field?.scrollIntoView?.({ block: 'center', behavior: motionOk() ? 'smooth' : 'auto' });
+    field?.focus?.({ preventScroll: true });
+  }
+  else if (action === 'playtest-withdraw') { closeLayer(); playtestCall(id, 'playtest/leave', {}, 'Заявка отозвана').then(() => syncCards(id)); }
+  else if (action === 'playtest-answer') playtestCall(id, `playtest/requests/${encodeURIComponent(target.dataset.handle)}`, { accept: target.dataset.accept === '1' }, target.dataset.accept === '1' ? `@${target.dataset.handle} теперь тестер` : 'Заявка отклонена');
+  else if (action === 'tester-repo') {
+    target.disabled = true;
+    target.classList.add('busy');
+    playtestCall(id, 'tester-repo', {}, result => (result.created ? 'Копия создана' : result.files ? `Обновлено файлов: ${result.files}` : 'Копия уже свежая')).then(done => { if (!done) { target.disabled = false; target.classList.remove('busy'); } });
+  }
+  else if (action === 'pot-edit') openPotEditor(id);
+  else if (action === 'tip-comment') { closeCommentMenu(); openTip(target.dataset.project, id); }
+  else if (action === 'feed-help') { event.preventDefault(); openHelpFeed(); }
+  else if (action === 'feed-main') { event.preventDefault(); setFeedMode(mainFeedMode); }
   else if (action === 'playtest-open') openPlaytest(id);
   else if (action === 'playtest-edit') openPlaytestEditor(id);
   else if (action === 'playtest-run') runPlaytestPrompt(id);
@@ -12259,13 +12346,37 @@ window.addEventListener('hashchange', event => {
     return;
   }
   sheetUnder = null;
+  const closed = modal.open;
   if (modal.open) modal.close();
   dialogContext = null;
   const before = { key: renderedView, view: renderedView.split(/[:/]/)[0] };
-  render(false);
-  animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
-  updateAgentOrb();
+  const next = route();
+  const show = () => { render(false); updateAgentOrb(); };
+  const post = next.section === 'project';
+  // A post slides up over the page as it is; only a small picture tapped for it (a tile, a row) grows into it.
+  if (post) {
+    const hero = heroSource && Date.now() - heroSource.at < 900 && heroSource.element.isConnected ? heroSource.element : null;
+    heroSource = null;
+    if (!hero || !projectById(next.page) || !softly(show, { kind: 'post', hero, heroTo: '#modal .store-gallery' })) show();
+    return;
+  }
+  // Back from a post to the page under it: nothing under the sheet changes, the sheet goes down by itself.
+  const view = Object.hasOwn(sectionTitles, next.section) ? next.section : 'feed';
+  const dir = before.view === view || closed ? 0 : Math.sign((routeOrder[view] ?? 3) - (routeOrder[before.view] ?? 3));
+  if (closed || !before.key || !softly(show, { dir })) {
+    show();
+    animateRoute(before, { key: renderedView, view: renderedView.split(/[:/]/)[0] });
+  }
 });
+
+// The small picture a post is opened from, noted on the tap itself.
+let heroSource = null;
+document.addEventListener('click', event => {
+  const row = event.target.closest?.('[data-action="open-project"], a[href^="#/project/"]');
+  const picture = row && !row.closest('dialog') ? row.querySelector('.search-thumb, .profile-thumb, .scene') : null;
+  heroSource = picture && finePicture(picture) ? { element: picture, at: Date.now() } : null;
+}, true);
+const finePicture = element => { const box = element.getBoundingClientRect(); return box.width > 30 && box.bottom > 0 && box.top < innerHeight; };
 // A picture that did not come is asked for once more a moment later (a weak signal drops single files); after
 // that its place shows the drawn stand-in, and the picture is asked for again when the connection returns.
 document.addEventListener('error', event => {
@@ -12458,7 +12569,7 @@ function projectHubHtml(project) {
   const fresh = playerFeedback(project).filter(comment => comment.retest === 'repeated' || (!comment.resolved && !comment.tasked)).length;
   const newReports = testReports(project).filter(comment => comment.test?.current && !comment.accepted && !comment.tasked && !comment.resolved).length;
   const game = project.category === 'games';
-  const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports], ['code', 'code', 'Код и ИИ'], ...(game ? [['steam', 'gamepad', 'Steam']] : [])];
+  const tabs = [['feed', 'flame', 'Лента'], ['reviews', 'star', 'Отзывы', fresh], ['testers', 'users', 'Тестеры', newReports + (project.playtest?.requests || []).length], ['code', 'code', 'Код и ИИ'], ...(game ? [['steam', 'gamepad', 'Steam']] : [])];
   const tab = tabs.some(([key]) => key === hubTab) ? hubTab : 'feed';
   const body = tab === 'code' ? hubCodeHtml(project) : tab === 'steam' ? hubSteamHtml(project) : tab === 'reviews' ? hubFeedbackHtml(project) : tab === 'testers' ? hubTestersHtml(project) : hubFeedHtml(project);
   return `<section class="hub" data-hub="${escapeHtml(project.id)}" aria-label="Пульт автора"><div class="hub-name">${icon('gear')}<b>Пульт автора</b><small title="Видишь только ты">${icon('lock')}<span class="sr-only">видишь только ты</span></small></div><div class="hub-tabs" role="tablist" aria-label="Пульт автора">${tabs.map(([key, iconName, label, count]) => `<button role="tab" aria-selected="${tab === key}" class="${tab === key ? 'on' : ''}" data-action="hub-tab" data-id="${escapeHtml(project.id)}" data-tab="${key}" aria-label="${label}${count ? `, новых: ${count}` : ''}" title="${label}">${icon(iconName)}<span>${label}</span>${count ? `<i class="tab-count">${count > 99 ? '99+' : count}</i>` : ''}</button>`).join('')}</div><div class="hub-body">${reviewNoticeHtml(project)}${demoDraftHtml(project)}${body}</div></section>`;
@@ -12780,33 +12891,170 @@ function playtestFactsHtml(test) {
   return [test.platform, test.version ? `версия ${test.version}` : '', `${test.taken} из ${test.slots} ${plural(test.slots, 'места', 'мест', 'мест')}`, test.reports ? `${test.reports} ${plural(test.reports, 'отчёт', 'отчёта', 'отчётов')}` : ''].filter(Boolean).map(escapeHtml).join(' · ');
 }
 
+// On the post, for players: sparks for a comment, when the author set them aside.
+function potCardHtml(project) {
+  const left = potLeft(project);
+  if (!online || !left || isMine(project.handle)) return '';
+  return `<button class="pot-card" data-action="help-comment" data-id="${escapeHtml(project.id)}"><span class="help-ico">${icon('comment')}</span><span class="help-text"><b>Заметил недочёт? Напиши</b><small>Автор награждает за полезные комментарии</small></span>${rewardPill(left, 'до ')}</button>`;
+}
+
 // On the post, for players: what to test, the reward and one button.
 function playtestCardHtml(project) {
   const test = project.playtest;
   if (!online || !test?.open || isMine(project.handle)) return '';
   const pid = escapeHtml(project.id);
   const left = Math.max(0, test.slots - test.taken);
-  const state = test.paid ? 'награда получена' : test.reported ? 'отчёт отправлен' : test.joined ? 'ты тестер' : left ? 'нужны тестеры' : 'места закончились';
+  const state = test.paid ? 'награда получена' : test.reported ? 'отчёт отправлен' : test.joined ? 'ты тестер' : test.requested ? 'заявка у автора' : left ? 'нужны тестеры' : 'места закончились';
   const button = test.locked ? '' : test.joined
     ? `<button class="btn btn-grad btn-block" data-action="playtest-open" data-id="${pid}">${icon(test.reported ? 'refresh' : 'check')} ${test.reported ? 'Изменить отчёт' : 'Открыть задание и отчитаться'}</button>`
-    : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} Стать тестером</button>` : '';
+    : test.requested ? `<button class="btn btn-ghost btn-block" data-action="playtest-withdraw" data-id="${pid}">${icon('clock')} Отозвать заявку</button>`
+      : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} ${test.approve ? 'Подать заявку' : 'Стать тестером'}</button>` : '';
   const steps = test.steps.slice(0, 4).map(step => `<li>${escapeHtml(step)}</li>`).join('') + (test.steps.length > 4 ? `<li class="more">и ещё ${test.steps.length - 4}</li>` : '');
-  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}${playtestReward(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">${test.bounty ? `${icon('sparkle')} ${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды'}${test.access !== 'none' ? ` · ${icon('folder')} доступ к папке` : ''}${helpLink('tests')}</p></section>`;
+  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}${playtestReward(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">${test.bounty ? `${icon('sparkle')} ${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды'}${test.access === 'repo' ? ` · ${icon('branch')} копия кода, своя ветка` : test.access !== 'none' ? ` · ${icon('folder')} доступ к папке` : ''}${helpLink('tests')}</p></section>`;
 }
 
-function playtestChipHtml(project) {
-  const test = project.playtest;
-  if (!test?.open || isMine(project.handle) || (test.taken >= test.slots && !test.joined)) return '';
-  return `<button class="test-chip" data-action="open-project" data-id="${escapeHtml(project.id)}">${icon('users')}<span>${test.joined ? 'Ты тестер' : 'Ищут тестеров'}</span>${test.bounty ? `<b>${icon('sparkle')}${playtestReward(test)}</b>` : ''}</button>`;
+/* Helping a project and earning: one bar on the card says what the author needs and what it pays, one sheet has
+   every way to help, the simplest pay for a comment under the video. The author sets sparks aside for comments
+   (the pot) and hands them out; harder checks go through a test task, a request and a private copy of the code. */
+
+const potLeft = project => Number(project.pot?.left) || 0;
+
+// What this person can do here for a reward now: their own test first, then a seat, then a comment.
+function helpOffer(project) {
+  if (!online || !project || isMine(project.handle)) return null;
+  const test = project.playtest?.open ? project.playtest : null;
+  if (test?.joined && !test.locked && !test.paid) return { kind: 'mine', icon: 'check', label: test.reported ? 'Отчёт у автора' : 'Ты тестер', reward: playtestReward(test) };
+  if (test?.requested) return { kind: 'asked', icon: 'clock', label: 'Заявка у автора', reward: playtestReward(test) };
+  if (test && !test.joined && test.taken < test.slots) return { kind: 'test', icon: 'users', label: 'Нужны тестеры', reward: playtestReward(test) };
+  return potLeft(project) ? { kind: 'pot', icon: 'comment', label: 'Награда за комментарий', reward: potLeft(project) } : null;
 }
 
-async function joinPlaytest(projectId, button) {
+const rewardPill = (value, prefix = '') => (value ? `<b class="reward-pill">${icon('sparkle')}${prefix}${number.format(value)}</b>` : '');
+
+function helpBarHtml(project) {
+  const offer = helpOffer(project);
+  if (!offer) return '';
+  return `<button class="help-bar h-${offer.kind}" data-action="help-project" data-id="${escapeHtml(project.id)}">${icon(offer.icon)}<span>${offer.label}</span>${rewardPill(offer.reward, offer.kind === 'pot' ? 'до ' : '')}${icon('chevronRight')}</button>`;
+}
+
+// Every way to help this post, from a minute to an evening, with what each one gives.
+function openHelp(projectId) {
+  const project = projectById(projectId);
+  if (!project) return;
+  const pid = escapeHtml(project.id);
+  const test = project.playtest?.open ? project.playtest : null;
+  const left = potLeft(project);
+  const way = (action, iconName, label, hint, end = '', extra = '') => `<button class="help-way" data-action="${action}" data-id="${pid}" ${extra}><span class="help-ico">${icon(iconName)}</span><span class="help-text"><b>${label}</b><small>${hint}</small></span>${end || icon('chevronRight')}</button>`;
+  const seats = test ? Math.max(0, test.slots - test.taken) : 0;
+  const testWay = !test ? '' : test.joined ? way('playtest-open', 'check', test.reported ? 'Отчёт у автора' : 'Открыть задание', escapeHtml(test.title), rewardPill(playtestReward(test)))
+    : test.requested ? way('playtest-withdraw', 'clock', 'Заявка у автора', 'Нажми, чтобы отозвать', rewardPill(playtestReward(test)))
+      : seats ? way('playtest-join', 'users', test.approve ? 'Подать заявку в тестеры' : 'Пройти тест по шагам', `${escapeHtml(test.title)} · ${seats} ${plural(seats, 'место', 'места', 'мест')}${test.access === 'repo' ? ' · с кодом' : ''}`, rewardPill(playtestReward(test))) : '';
+  const potWay = way('help-comment', 'comment', 'Написать, что не так', left ? 'Посмотри видео или поиграй. Автор награждает сам' : 'Если правка выйдет, придут искры', rewardPill(left, 'до '));
+  const demo = project.demo ? way('play-demo', demoKind(project).icon, 'Попробовать и оценить', 'Прямо в браузере') : '';
+  const gift = way('support-open', 'gift', 'Поддержать искрами', project.funding?.goal ? supportProgress(project.funding).sum : 'Подарок автору');
+  openLayer(`<div class="crop help-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Помочь проекту</b><span></span></div><div class="help-project"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)}</small></span></div><div class="help-ways">${testWay}${potWay}${demo}${gift}</div><button class="help-foot" data-action="help-spend">${icon('sparkle')}<span>Искры меняются на Плюс, продвижение и оформление</span>${icon('chevronRight')}</button></div>`, 'help');
+}
+
+// A request to the author: a word about oneself, and a GitHub name when the code comes with the seat.
+function openJoinForm(projectId) {
+  const project = projectById(projectId);
+  const test = project?.playtest;
+  if (!test?.open) return;
+  const code = test.access === 'repo';
+  const login = githubAccount()?.login || '';
+  const dialog = openLayer(`<div class="crop join-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">${test.approve ? 'Заявка в тестеры' : 'Стать тестером'}</b><span></span></div><div class="flow-row">${flowHtml(code ? [['send', 'Заявка'], ['branch', 'Своя ветка'], ['sparkle', 'Награда']] : [['send', 'Заявка'], ['check', 'Тест'], ['sparkle', 'Награда']])}</div><form class="form">${code ? `<label class="pt-label">Твой ник на GitHub<input class="field" name="github" maxlength="40" required value="${escapeHtml(login)}" placeholder="octocat" autocapitalize="none" autocomplete="off" spellcheck="false"></label>` : ''}<textarea class="field" name="text" rows="3" maxlength="300" placeholder="На чём проверишь и что уже тестировал" aria-label="Пару слов автору"></textarea><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${test.approve ? 'Отправить заявку' : 'Начать'}</button></form></div>`, 'join');
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    sendJoin(projectId, { github: data.get('github') || '', text: data.get('text') || '' }, event.currentTarget.querySelector('[type="submit"]'));
+  });
+}
+
+// The author's pot for comments: an amount set aside, seen on the card, spent by hand; what is left comes back.
+function openPotEditor(projectId) {
+  const project = projectById(projectId);
+  if (!project || !isMine(project.handle)) return;
+  const left = potLeft(project);
+  const most = sparksBalance() + left;
+  const rate = remote?.config?.sparksBuy ? sparkPacks[0].price / sparkPacks[0].sparks : 0;
+  const dialog = openLayer(`<div class="crop pot-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Бюджет наград</b><span></span></div><div class="flow-row">${flowHtml([['coins', 'Отложи'], ['comment', 'Отзывы'], ['gift', 'Награди']])}</div><form class="form"><div class="pot-picks">${potAmounts.map(value => `<button type="button" class="${value === left ? 'on' : ''}" data-pot="${value}" aria-pressed="${value === left}">${value ? number.format(value) : 'Нет'}</button>`).join('')}</div><label class="gift-amount pot-amount">${icon('sparkle')}<input type="number" name="amount" min="0" max="${POT_MAX}" step="1" inputmode="numeric" value="${left}" aria-label="Сколько искр отложить"></label><output class="pt-note pot-note" aria-live="polite"></output><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit"></button></form></div>`, 'pot');
+  const form = dialog.querySelector('form');
+  const input = form.elements.amount;
+  const note = form.querySelector('.pot-note');
+  const send = form.querySelector('[type="submit"]');
+  const draw = () => {
+    const value = Math.max(0, Math.round(Number(input.value) || 0));
+    form.querySelectorAll('[data-pot]').forEach(button => { const on = Number(button.dataset.pot) === value; button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); });
+    const short = value > most;
+    note.textContent = short ? `Не хватает ${number.format(value - most)}, доступно ${number.format(most)}` : `${rate && value ? `Примерно ${usd(Math.round(value * rate * 100) / 100)} · ` : ''}останется ${number.format(most - value)}`;
+    note.classList.toggle('short', short);
+    send.innerHTML = short && rate ? `${icon('plus')} Пополнить искры` : `${icon('check')} ${value ? 'Отложить' : 'Вернуть остаток'}`;
+    send.disabled = short && !rate;
+    send.dataset.short = short ? '1' : '';
+  };
+  form.addEventListener('click', event => { const pick = event.target.closest('[data-pot]'); if (pick) { input.value = pick.dataset.pot; haptic('select'); draw(); } });
+  input.addEventListener('input', draw);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (send.dataset.short) { closeLayer(); if (modal.open) closeDialog({ all: true }); go('#/sparks'); return; }
+    send.disabled = true;
+    try {
+      const amount = Math.max(0, Math.round(Number(input.value) || 0));
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/pot`, { amount });
+      replaceProject(result.project);
+      applySparkBalance(result);
+      closeLayer();
+      rerenderHub(projectId);
+      haptic('success');
+      toast(amount ? 'Бюджет виден на посте' : 'Искры вернулись на баланс');
+    } catch (error) {
+      send.disabled = false;
+      form.querySelector('.form-error').textContent = error.message;
+    }
+  });
+  draw();
+}
+
+// Whether the author may still pay for this comment: someone else's, once, and not a report the task pays for.
+const canTip = (project, comment) => online && isMine(project.handle) && !comment.mine && !comment.byAuthor && Boolean(comment.handle) && !comment.tip && !comment.bountyPaid && !(comment.test && (project.playtest?.pending || []).includes(comment.id));
+
+function openTip(projectId, commentId) {
+  const project = projectById(projectId);
+  const comment = project && projectComments(project).find(item => item.id === commentId);
+  if (!comment || !canTip(project, comment)) return;
+  const most = sparksBalance() + potLeft(project);
+  const dialog = openLayer(`<div class="crop tip-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Наградить</b><span></span></div><div class="help-project">${avatar(comment)}<span><b>${escapeHtml(comment.name)}</b><small>${escapeHtml(comment.text || comment.test?.title || '')}</small></span></div><div class="tip-picks">${tipAmounts.map(value => `<button type="button" data-tip="${value}" ${value > most ? 'disabled' : ''}>${icon('sparkle')}<b>${value}</b></button>`).join('')}</div><p class="pt-note">${potLeft(project) ? `В бюджете ${number.format(potLeft(project))}` : `На балансе ${number.format(sparksBalance())}`}</p>${most < tipAmounts[0] ? `<button class="btn btn-grad btn-block" data-action="pot-edit" data-id="${escapeHtml(project.id)}">${icon('coins')} Бюджет наград</button>` : ''}</div>`, 'tip');
+  dialog.querySelector('.tip-picks').addEventListener('click', async event => {
+    const button = event.target.closest('[data-tip]');
+    if (!button) return;
+    dialog.querySelectorAll('[data-tip]').forEach(item => { item.disabled = true; });
+    const result = await playtestCall(projectId, `comments/${encodeURIComponent(commentId)}/tip`, { amount: Number(button.dataset.tip) }, `+${button.dataset.tip} для @${comment.handle}`);
+    if (!result) { dialog.querySelectorAll('[data-tip]').forEach(item => { item.disabled = Number(item.dataset.tip) > most; }); return; }
+    haptic('success');
+    closeLayer();
+  });
+}
+
+function joinPlaytest(projectId, button) {
   if (needLogin('Чтобы стать тестером, войди в аккаунт')) return;
+  const test = projectById(projectId)?.playtest;
+  if (test?.approve || (test?.access === 'repo' && !githubAccount()?.login)) { openJoinForm(projectId); return; }
+  sendJoin(projectId, {}, button);
+}
+
+async function sendJoin(projectId, body, button) {
   if (button) button.disabled = true;
   try {
-    const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest/join`);
+    const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest/join`, body);
     replaceProject(result.project);
     rerenderOpenProject(projectId);
+    if (result.project.playtest?.requested) {
+      closeLayer();
+      if (route().section === 'earn' || route().section === 'feed') syncCards(projectId);
+      haptic('success');
+      toast('Заявка у автора — ответ придёт в уведомления');
+      return;
+    }
     if (result.project.playtest?.workspaceId) refreshWorkspaces().catch(() => {});
     openPlaytest(projectId);
     haptic('success');
@@ -12815,6 +13063,13 @@ async function joinPlaytest(projectId, button) {
     if (button) button.disabled = false;
     toast(error.message);
   }
+}
+
+// The cards of one post in the feed, drawn again where they stand after what the person did changed them.
+function syncCards(projectId) {
+  const project = projectById(projectId);
+  if (!project) return;
+  document.querySelectorAll?.(`.help-bar[data-id="${String(projectId).replace(/["\\]/g, '')}"]`).forEach(bar => { bar.outerHTML = helpBarHtml(project); });
 }
 
 // The tester's sheet: the build and everything around it, then the report step by step.
@@ -12830,11 +13085,15 @@ function openPlaytest(projectId) {
   const facts = [['monitor', test.platform], ['tag', test.version ? `Версия ${test.version}` : '']].filter(([, value]) => value).map(([mark, value]) => `<span>${icon(mark)}${escapeHtml(value)}</span>`).join('');
   const workspace = test.workspaceId ? (ai.workspaces || []).find(item => item.id === test.workspaceId) : null;
   const folder = test.workspaceId ? `<a class="pt-folder" href="#/ai/w/${encodeURIComponent(test.workspaceId)}" data-action="layer-close">${icon('folder')}<span><b>Папка проекта в ИИ-мире</b><small>${test.access === 'run' ? 'Можно смотреть и ставить задачи ИИ' : 'Можно смотреть задачи и файлы'}${workspace?.device ? ` · ${workspace.device.online ? 'компьютер в сети' : 'компьютер не в сети'}` : ''}</small></span>${icon('chevronRight')}</a>` : '';
+  const branch = test.repo?.mine || test.repo?.branch || 'main';
+  const clone = test.repo ? `git clone -b ${branch} ${test.repo.url}.git` : '';
+  const waits = test.repo?.state === 'invited';
+  const code = test.repo ? `<div class="pt-code"><a class="pt-folder" href="${escapeHtml(waits ? `${test.repo.url}/invitations` : test.repo.url)}" target="_blank" rel="noopener noreferrer">${icon('branch')}<span><b>${waits ? 'Прими приглашение на GitHub' : 'Код на GitHub'}</b><small>${test.repo.mine ? `твоя ветка ${escapeHtml(test.repo.mine)}` : 'копия проекта для тестеров'}</small></span>${icon('external')}</a><button class="pt-clone" data-action="copy" data-copy="${escapeHtml(clone)}" aria-label="Скопировать команду"><code>${escapeHtml(clone)}</code>${icon('doc')}</button></div>` : '';
   const prompt = test.prompt ? `<div class="pt-prompt"><b>${icon('sparkle')} Промпт для ИИ</b><pre>${escapeHtml(test.prompt)}</pre><div class="pt-prompt-actions"><button class="btn btn-ghost btn-sm" data-action="copy" data-copy="${escapeHtml(test.prompt)}">${icon('doc')} Скопировать</button>${test.workspaceId && test.access === 'run' ? `<button class="btn btn-ghost btn-sm" data-action="playtest-run" data-id="${escapeHtml(project.id)}">${icon('send')} Запустить в папке</button>` : ''}</div></div>` : '';
   const rows = results.map((item, index) => `<div class="pt-step" data-step="${index}"><span class="pt-step-text"><i>${index + 1}</i>${escapeHtml(item.step)}</span><div class="pt-verdict" role="radiogroup" aria-label="Шаг ${index + 1}"><button type="button" role="radio" class="ok ${item.ok === true ? 'on' : ''}" aria-checked="${item.ok === true}" data-ok="1">${icon('check')}Прошло</button><button type="button" role="radio" class="bad ${item.ok === false ? 'on' : ''}" aria-checked="${item.ok === false}" data-ok="0">${icon('close')}Не прошло</button></div><input class="field pt-step-note" maxlength="300" placeholder="${item.ok === false ? 'Что пошло не так?' : 'Заметка — необязательно'}" aria-label="Заметка к шагу ${index + 1}" value="${escapeHtml(item.note || '')}"></div>`).join('');
   const agent = navigator.userAgent || '';
   const guess = /iphone|ipad/i.test(agent) ? 'iPhone, Safari' : /android/i.test(agent) ? 'Android' : /mac/i.test(agent) ? 'Mac' : /win/i.test(agent) ? 'Windows' : '';
-  const dialog = openLayer(`<div class="crop playtest-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Тест-задание</b><span></span></div><div class="pt-scroll"><h3 class="pt-title">${escapeHtml(test.title)}</h3><p class="pt-sub">«${ownText(project.title)}» · ${escapeHtml(project.author)}</p><section class="pt-env"><h4>Среда</h4>${open}${facts ? `<div class="pt-facts">${facts}</div>` : ''}${test.notes ? `<p class="pt-notes">${escapeHtml(test.notes)}</p>` : ''}${folder}${prompt}</section><section class="pt-report"><h4>Отчёт по шагам</h4>${rows}<textarea class="field pt-text" rows="3" maxlength="1200" placeholder="Общее впечатление, где застрял, что добавить" aria-label="Общий отзыв">${escapeHtml(previous?.test?.note || '')}</textarea><input class="field pt-platform" maxlength="60" placeholder="Где проверял: телефон, браузер, ПК" aria-label="Где проверял" value="${escapeHtml(previous?.test?.platform || guess)}"><div class="pt-shots"><label class="pt-shot-add">${icon('image')}<span>Скриншоты · до 4</span><input class="file-cover" type="file" accept="image/*" multiple data-pt-shots></label><div class="pt-shot-list"></div></div><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block pt-send">${icon('send')} ${previous ? 'Обновить отчёт' : 'Отправить отчёт'}</button>${previous ? '' : `<button class="text-link pt-leave" data-action="playtest-leave" data-id="${escapeHtml(project.id)}">Отказаться от задания</button>`}</section></div></div>`, 'playtest');
+  const dialog = openLayer(`<div class="crop playtest-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Тест-задание</b><span></span></div><div class="pt-scroll"><h3 class="pt-title">${escapeHtml(test.title)}</h3><p class="pt-sub">«${ownText(project.title)}» · ${escapeHtml(project.author)}</p><section class="pt-env"><h4>Среда</h4>${open}${facts ? `<div class="pt-facts">${facts}</div>` : ''}${test.notes ? `<p class="pt-notes">${escapeHtml(test.notes)}</p>` : ''}${folder}${code}${prompt}</section><section class="pt-report"><h4>Отчёт по шагам</h4>${rows}<textarea class="field pt-text" rows="3" maxlength="1200" placeholder="Общее впечатление, где застрял, что добавить" aria-label="Общий отзыв">${escapeHtml(previous?.test?.note || '')}</textarea><input class="field pt-platform" maxlength="60" placeholder="Где проверял: телефон, браузер, ПК" aria-label="Где проверял" value="${escapeHtml(previous?.test?.platform || guess)}"><div class="pt-shots"><label class="pt-shot-add">${icon('image')}<span>Скриншоты · до 4</span><input class="file-cover" type="file" accept="image/*" multiple data-pt-shots></label><div class="pt-shot-list"></div></div><p class="form-error" role="alert"></p><button class="btn btn-grad btn-block pt-send">${icon('send')} ${previous ? 'Обновить отчёт' : 'Отправить отчёт'}</button>${previous ? '' : `<button class="text-link pt-leave" data-action="playtest-leave" data-id="${escapeHtml(project.id)}">Отказаться от задания</button>`}</section></div></div>`, 'playtest');
   const shots = (previous?.images || []).map(url => ({ preview: uploadUrl(url) || url, url }));
   const drawShots = () => { dialog.querySelector('.pt-shot-list').innerHTML = shots.map((shot, index) => `<span class="pt-shot ${shot.url ? '' : 'loading'}"><img src="${escapeHtml(shot.preview)}" alt=""><button type="button" class="icon-btn" data-shot="${index}" aria-label="Убрать">${icon('close')}</button></span>`).join(''); };
   drawShots();
@@ -12923,13 +13182,11 @@ function openPlaytestEditor(projectId) {
   const draft = current || playtestDraft(project);
   const fixedTask = current?.funded && current.bounty && current.taken ? 'readonly' : '';
   const linked = Boolean(project.workspaceId);
-  const access = linked ? draft.access || 'none' : 'none';
+  const access = linked || draft.access === 'repo' ? draft.access || 'none' : 'none';
   const balance = sparksBalance() + (current?.reserved || 0);
   const maxSlots = playtestSlots[hasPlusNow() ? 'plus' : 'free'];
-  const accessRows = linked
-    ? `<div class="pt-access" role="radiogroup">${playtestAccess.map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><p class="pt-note">Доступ получают только те, кто взял задание, и он пропадает, когда ты закрываешь набор.</p>`
-    : '<p class="pt-note">Свяжи пост с папкой во вкладке «Код и ИИ» — тогда тестерам можно будет открыть папку проекта.</p>';
-  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Папка проекта в ИИ-мире</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
+  const accessRows = `<div class="pt-access" role="radiogroup">${playtestAccess.filter(([key]) => linked || key === 'none' || key === 'repo').map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><div class="pt-repo" hidden></div><label class="pt-access-item pt-approve"><input type="checkbox" name="approve" ${draft.approve ? 'checked' : ''}><span><b>Беру тестеров сам</b><small>Сначала заявка, потом место</small></span></label><p class="pt-note">Когда закроешь набор, доступ пропадёт.</p>`;
+  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Что откроется тестерам</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
   const editor = dialog.querySelector('.pt-form');
   const budget = editor.querySelector('.pt-budget');
   if (!current) {
@@ -12946,6 +13203,34 @@ function openPlaytestEditor(projectId) {
       for (const item of editor.querySelectorAll('[data-template]')) item.setAttribute('aria-pressed', String(item === button));
     });
   }
+  // The code for testers: which repository to copy. Asked for once, when the author opens the code.
+  const repoBox = editor.querySelector('.pt-repo');
+  let repoInfo = null;
+  const drawRepo = async () => {
+    if (!repoBox || !editor.elements.access) return;
+    const wants = editor.elements.access.value === 'repo';
+    repoBox.hidden = !wants;
+    editor.elements.approve.disabled = wants;
+    if (wants) editor.elements.approve.checked = true;
+    if (!wants || repoInfo) return;
+    repoInfo = {};
+    repoBox.innerHTML = `<p class="pt-note">${icon('refresh')} Смотрю GitHub…</p>`;
+    try { repoInfo = await apiCall('GET', `/api/projects/${encodeURIComponent(projectId)}/tester-repo`); } catch (error) { repoInfo = null; repoBox.innerHTML = `<p class="form-error">${escapeHtml(error.message)}</p>`; return; }
+    if (!repoInfo.github?.repo) {
+      repoBox.innerHTML = repoInfo.available
+        ? `<div class="flow-row">${flowHtml([['lock', 'Твой код'], ['copy', 'Копия'], ['branch', 'Ветка тестера']])}</div><a class="btn btn-primary btn-block" href="/api/github/connect">${icon('github')} Подключить GitHub</a>`
+        : '<p class="pt-note">GitHub пока не подключён на этом сервере.</p>';
+      return;
+    }
+    const source = repoInfo.source;
+    const names = [...new Set([source, ...repoInfo.repos.map(item => item.name)].filter(Boolean))];
+    const closed = new Set(repoInfo.repos.filter(item => item.private).map(item => item.name));
+    repoBox.innerHTML = names.length
+      ? `<label class="pt-label">Репозиторий<select class="field" name="repo" translate="no">${names.map(name => `<option value="${escapeHtml(name)}" ${name === source ? 'selected' : ''}>${escapeHtml(name)}${closed.has(name) ? ' 🔒' : ''}</option>`).join('')}</select></label><p class="pt-note">${icon('shield')} Тестеры увидят только копию без истории. Твоя ветка main им недоступна.</p>`
+      : '<p class="pt-note">На GitHub пока нет репозиториев. Выложи проект во вкладке «Изменения» в ИИ-мире.</p>';
+  };
+  editor.addEventListener('change', event => { if (event.target.name === 'access') drawRepo(); });
+  drawRepo();
   const updateBudget = () => {
     const seats = Math.max(0, Number(editor.elements.slots.value) - (current?.settledSeats ?? current?.paidSeats ?? 0));
     const required = seats * Number(editor.elements.bounty.value);
@@ -12961,7 +13246,7 @@ function openPlaytestEditor(projectId) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest`, { title: data.get('title'), steps: data.get('steps'), build: data.get('build'), platform: data.get('platform'), version: data.get('version'), notes: data.get('notes'), prompt: data.get('prompt'), access: data.get('access') || 'none', slots: Number(data.get('slots')) || 10, bounty: Number(data.get('bounty')) || 0 });
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest`, { title: data.get('title'), steps: data.get('steps'), build: data.get('build'), platform: data.get('platform'), version: data.get('version'), notes: data.get('notes'), prompt: data.get('prompt'), access: data.get('access') || 'none', approve: editor.elements.approve.checked, repo: data.get('repo') || '', slots: Number(data.get('slots')) || 10, bounty: Number(data.get('bounty')) || 0 });
       replaceProject(result.project);
       applySparkBalance(result);
       closeLayer();
@@ -13018,22 +13303,50 @@ function openTestReview(projectId, reportId) {
 }
 
 const testFlow = [['flag', 'Задание'], ['users', 'Отчёты'], ['sparkle', 'Награда']];
+// Sparks for comments, the simplest reward: what is set aside, what is given and to how many.
+function potRowHtml(project) {
+  const pot = project.pot || {};
+  const facts = [pot.left ? `осталось ${number.format(pot.left)}` : '', pot.paid ? `роздано ${number.format(pot.paid)}` : '', pot.people ? `${pot.people} ${plural(pot.people, 'человек', 'человека', 'человек')}` : ''].filter(Boolean).join(' · ');
+  const share = pot.left || pot.paid ? Math.round((pot.paid || 0) / ((pot.paid || 0) + (pot.left || 0)) * 100) : 0;
+  return `<button class="pot-row" data-action="pot-edit" data-id="${escapeHtml(project.id)}"><span class="help-ico">${icon('coins')}</span><span class="help-text"><b>Бюджет наград</b><small>${facts || 'Искры за полезные комментарии'}</small></span>${pot.left ? rewardPill(pot.left) : icon('plus')}${share ? `<i class="pot-line" aria-hidden="true"><i style="width:${share}%"></i></i>` : ''}</button>`;
+}
+
+// People who asked to test: who they are, how much they helped before, yes or no.
+function testRequestsHtml(project) {
+  const requests = project.playtest?.requests || [];
+  if (!requests.length) return '';
+  const pid = escapeHtml(project.id);
+  return `<div class="hub-group"><h4>Заявки · ${requests.length}</h4><div class="helpers">${requests.map(person => {
+    const answer = (accept, iconName, label) => `<button class="icon-btn ${accept ? 'yes' : ''}" data-action="playtest-answer" data-id="${pid}" data-handle="${escapeHtml(person.handle)}" data-accept="${accept}" aria-label="${label} @${escapeHtml(person.handle)}" title="${label}">${icon(iconName)}</button>`;
+    return `<div class="helper-row request-row"><button class="face-btn" data-action="profile-card" data-handle="${escapeHtml(person.handle)}" aria-label="Карточка ${escapeHtml(person.name)}">${avatar(person)}</button><span><b>${escapeHtml(person.name)}</b><small>${person.text ? ownText(person.text) : person.help ? `${escapeHtml(person.help.title)} · помог ${person.help.helped}` : escapeHtml(timeAgo(person.at) || '')}</small></span>${answer(0, 'close', 'Отклонить')}${answer(1, 'check', 'Принять')}</div>`;
+  }).join('')}</div></div>`;
+}
+
+// The testers' copy of the code: where it is, how fresh, and one button for the new version.
+function testRepoHtml(project) {
+  const repo = project.playtest?.repo;
+  if (!repo) return '';
+  return `<div class="pt-coderow">${icon('branch')}<a href="${escapeHtml(repo.url)}" target="_blank" rel="noopener noreferrer"><b translate="no">${escapeHtml(repo.fullName || '')}</b><small>${icon('lock')}копия для тестеров · ${escapeHtml(timeAgo(repo.at) || 'только что')}</small></a><button class="icon-btn" data-action="tester-repo" data-id="${escapeHtml(project.id)}" aria-label="Обновить копию из проекта" title="Обновить копию из проекта">${icon('refresh')}</button></div>`;
+}
+
+const repoStateText = { in: 'в копии', invited: 'приглашён', failed: 'нет доступа', 'no-login': 'нет GitHub' };
+
 function hubTestersHtml(project) {
   const pid = escapeHtml(project.id);
   const test = project.playtest?.open ? project.playtest : null;
   const reports = testReports(project);
   if (!test) {
-    return `<div class="flow-row">${flowHtml(testFlow)}${helpLink('tests')}</div><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Прошлые отчёты: ${reports.length} — во вкладке «Отзывы»</p>` : ''}`;
+    return `${potRowHtml(project)}<div class="flow-row">${flowHtml(testFlow)}${helpLink('tests')}</div><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Прошлые отчёты: ${reports.length} — во вкладке «Отзывы»</p>` : ''}`;
   }
   const rows = (test.testers || []).map(person => {
     const status = person.reportId
       ? `<span class="pt-tally"><i class="ok">${icon('check')}${person.passed || 0}</i><i class="bad">${icon('close')}${person.failed || 0}</i>${person.accepted ? `<i class="acc">${icon('sparkle')}</i>` : ''}</span>`
       : `<small class="pt-wait">ещё тестирует</small>`;
     const open = person.reportId ? `data-action="comment-menu" data-id="${escapeHtml(person.reportId)}" data-project="${pid}"` : `data-action="profile" data-handle="${escapeHtml(person.handle)}"`;
-    return `<button class="helper-row" ${open}>${avatar(person)}<span><b>${escapeHtml(person.name)}</b><small>${person.reportId ? `отчёт ${escapeHtml(timeAgo(person.reportedAt) || '')}${person.accepted ? ' · принят' : ''}` : `взял ${escapeHtml(timeAgo(person.joinedAt) || 'только что')}`}</small></span>${status}</button>`;
+    return `<button class="helper-row" ${open}>${avatar(person)}<span><b>${escapeHtml(person.name)}</b><small>${person.reportId ? `отчёт ${escapeHtml(timeAgo(person.reportedAt) || '')}${person.accepted ? ' · принят' : ''}` : `взял ${escapeHtml(timeAgo(person.joinedAt) || 'только что')}`}${person.repo ? ` · ${repoStateText[person.repo.state] || ''}` : ''}</small></span>${status}</button>`;
   }).join('');
-  const access = test.access !== 'none' ? ` · ${test.access === 'run' ? 'тестеры ставят задачи ИИ' : 'тестеры видят папку'}` : '';
-  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="icon-btn" data-action="playtest-edit" data-id="${pid}" aria-label="Изменить задание" title="Изменить задание">${icon('pen')}</button><button class="icon-btn" data-action="playtest-close" data-id="${pid}" aria-label="Закрыть набор" title="Закрыть набор">${icon('lock')}</button></div>${pendingReviewHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял. Удерживай комментарий → «Позвать в тестеры»</p>'}</div>`;
+  const access = test.access === 'view' || test.access === 'run' ? ` · ${test.access === 'run' ? 'тестеры ставят задачи ИИ' : 'тестеры видят папку'}` : '';
+  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="icon-btn" data-action="playtest-edit" data-id="${pid}" aria-label="Изменить задание" title="Изменить задание">${icon('pen')}</button><button class="icon-btn" data-action="playtest-close" data-id="${pid}" aria-label="Закрыть набор" title="Закрыть набор">${icon('lock')}</button></div>${testRequestsHtml(project)}${pendingReviewHtml(project)}${testRepoHtml(project)}${potRowHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял. Удерживай комментарий → «Позвать в тестеры»</p>'}</div>`;
 }
 
 async function playtestCall(projectId, path, body, done) {
@@ -13056,7 +13369,7 @@ function rerenderOpenProject(projectId) {
   if (!modal.open || dialogContext?.kind !== 'project' || dialogContext.id !== projectId) return;
   const project = projectById(projectId);
   const card = modal.querySelector?.('[data-playtest]');
-  if (card && project) card.innerHTML = playtestCardHtml(project);
+  if (card && project) card.innerHTML = playtestCardHtml(project) + potCardHtml(project);
   rerenderComments(projectId);
 }
 
@@ -13091,10 +13404,16 @@ function earnTaskHtml(project) {
     <span class="earn-rate">${icon('sparkle')}${reward}${state || reserve ? `<em>${state || reserve}</em>` : ''}</span></button>`;
 }
 
+// A post whose author pays for comments: look, write what is wrong.
+function earnPotHtml(project) {
+  return `<button class="earn-task" data-action="help-comment" data-id="${escapeHtml(project.id)}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span class="earn-task-text"><b>${ownText(project.title)}</b><small>@${escapeHtml(project.handle)}</small><small>Посмотри и напиши, что поправить</small></span>${icon('chevronRight')}<span class="earn-rate">${icon('sparkle')}до ${number.format(potLeft(project))}</span></button>`;
+}
+
 function earnRulesHtml() {
   return `<details class="earn-rules"><summary>Как начисляют искры</summary>
     <p><b>За тест.</b> До старта проверь сумму и шаги. За принятый отчёт автор платит один раз. За простую отправку награды нет. Статус «В резерве» означает, что автор отложил искры на все места до закрытия набора. Для отказа нужен комментарий. Пока набор открыт, отчёт можно доработать до принятия или выпуска исправления.</p>
     <p><b>Если возник спор.</b> В разделе «Мои» можно оспорить отказ за 72 часа или обратиться к модератору после 48 часов без ответа. Искры остаются в резерве до решения. Это касается новых отчётов с резервом.</p>
+    <p><b>За комментарий.</b> Автор откладывает искры на награды и сам решает, какие замечания полезны. Каждый комментарий награждают один раз.</p>
     <p><b>За исправление.</b> Если автор включил твой отзыв в задачу ИИ и выпустил исправление, dotop может добавить ${sparkRules.fixed.amount} искр. Лимит от одного автора одному человеку — ${SPARK_PAIR_LIMIT} раза за 30 дней. У автора есть и общий дневной лимит.</p>
     <p><b>За вклад в выпуск.</b> Автор может отдельно разделить свои искры между участниками. За несколько замечаний в одном выпуске полагается одна доля.</p>
     <p>Неделя Плюса стоит ${sparkPrices.plusWeek} искр, день продвижения — ${sparkPrices.boostDay}. Покупки и приглашения для участия не нужны.</p>
@@ -13230,7 +13549,7 @@ function earnMyHtml(all) {
 
 function earnAuthorHtml(all) {
   // Posts with reports to look at come first, then those with an open test.
-  const waits = project => (project.playtest?.pending?.length ? 2 : project.playtest?.open ? 1 : 0);
+  const waits = project => (project.playtest?.pending?.length || project.playtest?.requests?.length ? 2 : project.playtest?.open ? 1 : 0);
   const mine = all.filter(p => isMine(p.handle)).sort((a, b) => waits(b) - waits(a));
   const cards = mine.map(project => {
     const pid = escapeHtml(project.id);
@@ -13238,8 +13557,8 @@ function earnAuthorHtml(all) {
     const updates = (project.updates || []).filter(update => !update.split && releaseCandidates(project, update.id).length);
     const tool = (iconName, label, action, on = false) => `<button class="icon-btn ${on ? 'on' : ''}" data-action="${action}" data-id="${pid}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
     return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b>${test?.open ? `<small><span title="Отчёты">${icon('doc')}${test.reports}</span><span title="В резерве, искр">${icon('sparkle')}${test.reserved || 0}</span></small>` : ''}</span></button>
-      ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('coins', 'Сбор средств', 'funding-edit', Boolean(project.funding?.goal))}</div>
-      ${pendingReviewHtml(project)}
+      ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('gift', 'Бюджет наград', 'pot-edit', Boolean(potLeft(project)))}${tool('coins', 'Сбор средств', 'funding-edit', Boolean(project.funding?.goal))}</div>
+      ${testRequestsHtml(project)}${pendingReviewHtml(project)}
       ${updates.map(update => `<button class="earn-link" data-action="release-rewards" data-id="${pid}" data-update="${escapeHtml(update.id)}" aria-label="Наградить за «${escapeHtml(update.title)}»">${icon('gift')}<span>${escapeHtml(update.title)}</span><em>Наградить</em></button>`).join('')}</section>`;
   }).join('');
   return `<div class="flow-row earn-flow">${flowHtml([['coins', 'Сбор'], ['users', 'Тесты'], ['gift', 'Награды']])}${helpLink('tests')}</div>
@@ -13275,11 +13594,13 @@ function renderEarn(page) {
     const tasks = earnTasks(all);
     const funded = tasks.filter(p => p.playtest.funded && p.playtest.bounty);
     const other = tasks.filter(p => !p.playtest.funded || !p.playtest.bounty);
-    body = `<section class="earn-intro"><h1>Проверяй проекты и получай искры</h1>
+    const pots = all.filter(p => potLeft(p) && !isMine(p.handle) && visibleInFeed(p)).sort((a, b) => potLeft(b) - potLeft(a));
+    body = `<section class="earn-intro"><div class="earn-head"><h1>Проверяй проекты и получай искры</h1>${coinHtml('lg')}</div>
       ${flowHtml([['gamepad', 'Играй'], ['doc', 'Отчёт'], ['sparkle', 'Искры']])}</section>
       ${funded.length ? `<h2 class="row-title">${icon('lock')} С резервом · ${funded.length}</h2>${funded.map(earnTaskHtml).join('')}` : ''}
+      ${pots.length ? `<h2 class="row-title">${icon('comment')} За комментарии · ${pots.length}</h2>${pots.map(earnPotHtml).join('')}` : ''}
       ${other.length ? `<h2 class="row-title">Без резерва · ${other.length}</h2>${other.map(earnTaskHtml).join('')}` : ''}
-      ${!tasks.length ? `<div class="earn-empty"><b>Свободных заданий пока нет</b><a class="text-link" href="#/search">Посмотреть проекты</a></div>${playableGamesHtml(all.filter(visibleInFeed))}` : ''}
+      ${!tasks.length && !pots.length ? `<div class="earn-empty"><b>Свободных заданий пока нет</b><a class="text-link" href="#/search">Посмотреть проекты</a></div>${playableGamesHtml(all.filter(visibleInFeed))}` : ''}
       ${earnRulesHtml()}`;
   }
   return `<div class="page narrow earn-page">${subnav('earn', tabs, active)}${body}<p class="earn-notice">${icon('shield')} Искры действуют внутри dotop. Вывода в деньги нет.</p></div>`;
@@ -13779,8 +14100,45 @@ function openSparks() {
   const log = sparkLogHtml();
   const cheapest = Math.min(sparkPrices.boostDay, ...sparkItems.map(item => item.price));
   const shopHint = balance >= cheapest ? 'Хватает на покупку — загляни' : `Самое доступное — от ${cheapest} искр`;
-  showDialog(`<div class="sheet-body sparks"><span class="spark-mark">${icon('sparkle')}</span><h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p>${remote?.account?.reserved ? `<p class="hub-hint">В резерве для тестеров ещё ${remote.account.reserved} искр.</p>` : ''}<p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
+  showDialog(`<div class="sheet-body sparks">${coinHtml('lg')}<h2 id="modal-title">${balance} ${plural(balance, 'искра', 'искры', 'искр')}</h2><p class="hub-hint">Искры приходят, когда твой отчёт или отзыв помог и исправление вышло в обновлении, а ещё от людей в подарок. Баланс видишь только ты.</p>${remote?.account?.reserved ? `<p class="hub-hint">В резерве для тестеров ещё ${remote.account.reserved} искр.</p>` : ''}<p class="hub-hint spark-gift-hint">${icon('heart')} Искры можно дарить авторам: блок «Поддержать проект» на странице поста.</p><a class="btn btn-grad btn-block spark-shop-btn" href="#/sparks">${icon('box')} Магазин искр<small>${remote?.config?.sparksBuy ? `${shopHint} · искры можно купить` : shopHint}</small></a><h3 class="set-title">Как получить</h3>${sparkRulesHtml()}${log ? `<h3 class="set-title">История</h3><div class="spark-log">${log}</div>` : ''}</div>`, { kind: 'sparks' });
 }
+
+// A spark as a coin with a thickness: it turns once when it appears and leans toward the pointer.
+const coinHtml = (size = '') => `<span class="coin3d ${size}" aria-hidden="true"><span class="coin-body">${'<i></i>'.repeat(7)}<b>${icon('sparkle')}</b><b class="back">${icon('sparkle')}</b></span></span>`;
+
+/* Depth for a mouse: the card on screen, a tile of the grid or a coin leans toward the pointer by a couple of
+   degrees with a glint where the light falls. Fingers, dragging and reduced motion leave everything flat. */
+const TILTS = '.card-media, .grid-tile, .earn-intro, .spark-hero';
+let tilted = null;
+let tiltFrame = 0;
+function dropTilt() {
+  if (!tilted) return;
+  tilted.classList.remove('tilt');
+  for (const name of ['--rx', '--ry']) tilted.style.removeProperty(name);
+  tilted = null;
+}
+document.addEventListener('pointermove', event => {
+  const target = event.pointerType === 'mouse' && !event.buttons && !document.body.classList.contains('scrolling') && motionOk() ? event.target.closest?.(TILTS) : null;
+  if (target !== tilted) dropTilt();
+  if (!target || tiltFrame) return;
+  tilted = target;
+  tiltFrame = requestAnimationFrame(() => {
+    tiltFrame = 0;
+    if (tilted !== target || !target.isConnected) return;
+    const box = target.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - box.top) / box.height));
+    // A big card leans less than a small one, so its edge moves by about the same.
+    const most = Math.min(7, 1500 / Math.max(box.width, box.height));
+    target.style.setProperty('--rx', `${((0.5 - y) * most).toFixed(2)}deg`);
+    target.style.setProperty('--ry', `${((x - 0.5) * most).toFixed(2)}deg`);
+    target.style.setProperty('--gx', `${Math.round(x * 100)}%`);
+    target.style.setProperty('--gy', `${Math.round(y * 100)}%`);
+    target.classList.add('tilt');
+  });
+}, { passive: true });
+document.addEventListener('pointerdown', dropTilt, { passive: true });
+document.documentElement?.addEventListener?.('pointerleave', dropTilt);
 
 /* The spark shop: Plus for a week, a day of promotion and looks that stay for good */
 
@@ -13809,7 +14167,7 @@ function renderSparksPage() {
   const plusRow = `<div class="shop-item"><span class="shop-art shop-icon plus">${icon('crown')}</span><span class="shop-text"><b>Неделя Плюса</b><small>${hasPlusNow() ? 'Продлит твой Плюс на 7 дней' : 'Без рекламы, все темы и украшения'}</small></span><button class="btn ${afford(sparkPrices.plusWeek) ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="plus-sparks" ${afford(sparkPrices.plusWeek) ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.plusWeek}</button></div>`;
   const boostRow = `<div class="shop-item"><span class="shop-art shop-icon boost">${icon('megaphone')}</span><span class="shop-text"><b>День продвижения</b><small>${mine.length ? 'Твой пост в рекламе ленты сутки · до 300 показов' : 'Сначала опубликуй проект'}</small></span><button class="btn ${afford(sparkPrices.boostDay) && mine.length ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="shop-boost" ${afford(sparkPrices.boostDay) && mine.length ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.boostDay}</button></div>`;
   const log = sparkLogHtml();
-  return `<div class="page narrow sparks-page"><section class="spark-hero"><span class="spark-mark">${icon('sparkle')}</span><div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')} · видишь только ты</span></div></section>${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
+  return `<div class="page narrow sparks-page"><section class="spark-hero">${coinHtml('lg')}<div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')} · видишь только ты</span></div></section>${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
 }
 
 // Sparks for money: three packs; the bigger ones give a little more for a dollar.
@@ -13949,8 +14307,10 @@ function mySteamProjectsHtml() {
 /* Feed modes: recommendations, following, discovery */
 
 const FEED_MODE_KEY = 'prostim-feed-mode';
-const feedModes = [['following', 'Подписки'], ['foryou', 'Для тебя'], ['discover', 'Открытия']];
-let feedMode = (() => { try { const saved = storage.getItem(FEED_MODE_KEY); return feedModes.some(([key]) => key === saved) ? saved : 'foryou'; } catch { return 'foryou'; } })();
+const feedModes = [['following', 'Подписки'], ['foryou', 'Для тебя'], ['discover', 'Открытия'], ['help', 'Помочь']];
+let feedMode = (() => { try { const saved = storage.getItem(FEED_MODE_KEY); return feedModes.some(([key]) => key === saved && key !== 'help') ? saved : 'foryou'; } catch { return 'foryou'; } })();
+// «Помочь» is a tab of its own beside «Лента»; going back there opens the mode that was on before.
+let mainFeedMode = feedMode;
 const feedKey = () => `${feedMode}:${feedCategory}`;
 
 const feedModeHints = { following: ['users', 'Авторы и проекты, за которыми следишь'], foryou: ['sparkle', 'Рекомендации под твои интересы'], discover: ['search', 'Темы, которых ты ещё не видел'] };
@@ -14032,6 +14392,14 @@ function followingEntries(list) {
     }));
 }
 
+function openHelpFeed() {
+  if (route().section === 'feed' && !modal.open) { setFeedMode('help'); return; }
+  feedMode = 'help';
+  feedOrder = null;
+  feedScrollTop = 0;
+  go('#/feed');
+}
+
 function setFeedMode(mode) {
   if (!feedModes.some(([key]) => key === mode)) return;
   const menu = topbar.querySelector?.('.mode-menu');
@@ -14046,20 +14414,25 @@ function setFeedMode(mode) {
 
 function applyFeedMode(mode) {
   if (mode === feedMode && feedOrder) { refreshFeed(); return; }
+  const lastMain = mainFeedMode;
+  const was = feedMode;
   feedMode = mode;
-  try { storage.setItem(FEED_MODE_KEY, mode); } catch {}
+  if (mode !== 'help') {
+    mainFeedMode = mode;
+    try { storage.setItem(FEED_MODE_KEY, mode); } catch {}
+  }
   endView();
   feedOrder = null;
   feedScrollTop = 0;
-  render();
-  document.querySelector('#feed')?.scrollTo?.({ top: 0 });
-  toast(`Лента: ${feedModeLabel()}`);
+  const tabs = ['following', 'foryou', 'discover', 'help'];
+  softly(() => { render(); document.querySelector('#feed')?.scrollTo?.({ top: 0 }); }, { dir: Math.sign(tabs.indexOf(mode) - tabs.indexOf(was)) });
+  if (mode !== 'help' && mode !== lastMain) toast(`Лента: ${feedModeLabel()}`);
 }
 
 /* First run after sign-up: what the person is into */
 
 const onboardTags = ['Инди', 'Пиксель-арт', 'Roguelike', 'Кооператив', 'Хоррор', 'Головоломки', 'Стратегии', 'RPG', 'Платформер', 'Симулятор', 'Визуальная новелла', 'Шутер', 'Казуальные', 'Мобильные', 'VR', 'Мультиплеер', 'ИИ', 'Open source', 'Продуктивность', 'Дизайн', 'Музыка', 'Образование', 'Инструменты разработчика', 'Геймдев'];
-const onboardGoals = [['play', 'Играю', 'gamepad'], ['make', 'Делаю игры', 'code'], ['apps', 'Делаю приложения', 'grid'], ['team', 'Ищу команду', 'users'], ['publish', 'Хочу издать игру', 'rocket']];
+const onboardGoals = [['play', 'Играю', 'gamepad'], ['earn', 'Помогаю за искры', 'sparkle'], ['make', 'Делаю игры', 'code'], ['apps', 'Делаю приложения', 'grid'], ['team', 'Ищу команду', 'users'], ['publish', 'Хочу издать игру', 'rocket']];
 let onboard = null;
 // The feed's questions are asked in the feed, once a visit: someone who signed up in ИИ-мир or Steam is asked
 // when they first open the feed, not over the page they came for.
@@ -14131,6 +14504,8 @@ async function finishOnboarding(skip) {
     return;
   }
   if (sheet && !sheet.isConnected) return;
+  // Came to help and earn: the feed starts with the projects that need it.
+  if (!skip && onboard?.goals.has('earn')) feedMode = 'help';
   onboard = null;
   if (modal.open && dialogContext?.kind === 'onboarding') { modal.close(); dialogContext = null; }
   if (remote?.account) remote.account.onboarding = false;
@@ -14202,7 +14577,7 @@ function haptic(kind = 'tap') {
 // Which taps answer with which tick. Everything else stays silent: a buzz on every button tires.
 const hapticActions = {
   vote: 'tap', save: 'tap', gift: 'tap', 'engine-choose': 'select', 'feed-layout': 'select', 'feed-reels': 'select', 'feed-grid-step': 'select', 'grid-open': 'tap', 'tune-model': 'select', 'tune-effort': 'select', 'like-comment': 'tap', follow: 'tap', watch: 'tap', repost: 'tap', react: 'tap', copy: 'tap',
-  'comment-accept': 'success', 'playtest-join': 'tap', 'pin-comment': 'tap', 'plus-trial': 'tap',
+  'comment-accept': 'success', 'playtest-join': 'tap', 'help-project': 'tap', 'tip-comment': 'tap', 'pot-edit': 'tap', 'feed-help': 'select', 'feed-main': 'select', 'playtest-answer': 'success', 'pin-comment': 'tap', 'plus-trial': 'tap',
   'hub-tab': 'select', 'set-option': 'select', 'feed-mode': 'select', 'feed-modes': 'select', 'auth-mode': 'select', 'fb-filter': 'select', 'fb-open': 'select', pane: 'select', gallery: 'select', 'hub-check': 'select', 'hub-steam': 'select', 'comment-label': 'select', 'comment-sort': 'select',
   'delete-comment': 'warn', 'delete-project': 'warn', 'playtest-close': 'warn', block: 'warn'
 };
@@ -14936,7 +15311,11 @@ function openLayer(html, kind) {
   layer.dataset.kind = kind;
   layer.innerHTML = `<div class="grabber" aria-hidden="true"></div>${html}`;
   layer.style.transform = '';
-  if (!layer.open) layer.showModal();
+  if (!layer.open) {
+    layer.showModal();
+    // The browser picks the first button, «close», and rings it: the sheet itself is the place to start from.
+    if (document.activeElement?.dataset?.action === 'layer-close') { layer.tabIndex = -1; layer.focus?.({ preventScroll: true }); }
+  }
   return layer;
 }
 
@@ -15158,7 +15537,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
+const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', tip: 'sparkle', 'tester-request': 'users', 'tester-accepted': 'check', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -17025,7 +17404,7 @@ function commentHtml(project, comment, reply = false) {
   const id = escapeHtml(comment.id || '');
   const pid = escapeHtml(project.id);
   const live = online && Boolean(comment.id);
-  const actions = live ? `<div class="comment-actions">${me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : ''}<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием" title="Ещё">${icon('more')}</button></div>` : '';
+  const actions = live ? `<div class="comment-actions">${me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : ''}${canTip(project, comment) ? `<button class="tip-btn" data-action="tip-comment" data-id="${id}" data-project="${pid}">${icon('sparkle')}Наградить</button>` : ''}<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием" title="Ещё">${icon('more')}</button></div>` : '';
   const like = live ? `<button class="comment-like ${comment.liked ? 'on' : ''}" data-action="like-comment" data-id="${id}" data-project="${pid}" aria-pressed="${Boolean(comment.liked)}" aria-label="Нравится">${icon('heart')}${comment.likes ? `<b>${comment.likes}</b>` : ''}</button>` : '';
   const help = person?.help?.level >= 2 && !comment.byAuthor ? `<span class="help-title" title="Помощь авторам: ${person.help.points}">${escapeHtml(person.help.title)}</span>` : '';
   const label = comment.label && kindLabels[comment.label]
@@ -17033,7 +17412,7 @@ function commentHtml(project, comment, reply = false) {
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
     ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? `<small>${retestLabel(comment)}</small>` : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${comment.tip ? `<span class="tip-mark" title="Награда от автора">${icon('sparkle')}+${Number(comment.tip) || 0}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.
@@ -17342,6 +17721,7 @@ function openCommentMenu(projectId, commentId, point = null) {
   const authorRows = own ? [
     !comment.replyTo ? row('pin-comment', 'pin', comment.pinned ? 'Открепить' : 'Закрепить сверху') : '',
     !comment.mine && project.workspaceId ? row('comment-task', 'code', comment.tasked ? 'Ещё задачу ИИ' : 'В задачу ИИ как есть') : '',
+    canTip(project, comment) ? row('tip-comment', 'sparkle', 'Наградить искрами') : '',
     !comment.mine && comment.handle && !comment.test ? row('playtest-invite', 'users', 'Позвать в тестеры', `data-handle="${escapeHtml(comment.handle)}"`) : '',
     !comment.mine ? `<button role="menuitem" data-action="comment-prompt" ${attrs}>${icon('sparkle')}<span>Промпт с ИИ<small>разберёт отзыв в контексте проекта</small></span></button>` : ''
   ].join('') : '';

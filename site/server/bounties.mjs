@@ -19,9 +19,12 @@ export function heldFor(project) {
   return Math.max(0, round.slots - settledSeats(project)) * round.bounty;
 }
 
+// What the author has set aside for comments that help (POST /api/projects/:id/pot): theirs until it is given.
+export const potLeft = project => Math.max(0, Math.round(Number(project.pot?.left) || 0));
+
 export function sparkWallet(user, projects, cases = {}, now = Date.now()) {
   let reserved = 0;
-  for (const project of projects) if (project.ownerId === user.id) reserved += heldFor(project);
+  for (const project of projects) if (project.ownerId === user.id) reserved += heldFor(project) + potLeft(project);
   for (const record of Object.values(cases)) if (record.ownerId === user.id) reserved += detachedHold(record, now);
   return { sparks: Math.max(0, (user.sparks || 0) - reserved), reserved };
 }

@@ -18,13 +18,15 @@ import { translateFor, useDictionary } from '../src/i18n.js';
 import { applicationLabel, applicationState, cleanOfferPrice, offersWith, orderLabel, orderOpen, publisherOffers, steamStatusFor, taskFromRequest } from '../src/publisher.js';
 import { appleName, authorizeUrl, checkClient, oauthLabel, oauthProfile, oauthProviders } from './oauth.mjs';
 import { answerPreCheckout, checkProvider, createProviderPayment, creemWebhookOk, cryptoPayWebhookOk, MIN_PAYMENT_USD, methodMin, methodReady, nowPaymentsWebhookOk, payMethods, paymentsMode, providerStatus, resetPaymentCaches, telegramWebhookOk } from './payments.mjs';
+import { createAssets } from './assets.mjs';
 import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_IN } from './admin.mjs';
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { guestFeedPage } from './feed-page.mjs';
-import { heldFor, paidSeats, settledSeats, sparkWallet } from './bounties.mjs';
+import { heldFor, paidSeats, potLeft, settledSeats, sparkWallet } from './bounties.mjs';
+import { githubRepoName, inviteTester, makeTesterRepo, refreshTesterRepo, removeTester } from './tester-repo.mjs';
 import { canAppeal, caseLocked, casePage, clearExpiredReports, declineTest, detachedHold, detachRound, submittedCase } from './test-cases.mjs';
-import { cleanFunding, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
+import { cleanFunding, folderAccess, POT_MAX, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
 import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
@@ -259,7 +261,7 @@ function contribItems(target, viewerId) {
       const bounty = comment.bountyPaid || (refs.has(`bounty:${comment.id}`) ? -1 : 0);
       const update = comment.resolved ? (project.updates || []).find(item => item.id === comment.resolved) : null;
       const pinned = project.pinnedComment === comment.id;
-      if (!(comment.accepted || comment.taskId || comment.resolved || pinned || bounty)) {
+      if (!(comment.accepted || comment.taskId || comment.resolved || pinned || bounty || comment.tip)) {
         comments.push([at, posted]);
         continue;
       }
@@ -271,6 +273,7 @@ function contribItems(target, viewerId) {
       if (comment.releaseBonus && target.id === viewerId) {
         events.push({ type: 'release-bonus', at: comment.releaseBonus.at, points: 0, sparks: comment.releaseBonus.amount });
       }
+      if (comment.tip) events.push({ type: 'tip', at: comment.tip.at, points: 0, sparks: target.id === viewerId ? comment.tip.amount : 0 });
       if (bounty) events.push({ type: 'bounty', at: comment.bountyAt || comment.acceptedAt || at, points: 0, sparks: Math.max(0, bounty) });
       items.push({
         id: comment.id, project: { id: project.id, title: project.title }, kind: commentKind(comment), test: Boolean(comment.test), review: Boolean(comment.review),
@@ -322,6 +325,7 @@ function projectView(project, meId) {
     updates: (project.updates || []).map(update => ({ id: update.id, kind: cleanUpdateKind(update.kind), title: update.title, text: update.text || '', version: update.version || '', capsule: update.capsule || '', image: update.blocks?.length ? '' : update.image || '', ...(update.blocks?.length ? { blocks: update.blocks } : {}), ...(update.taskId ? { taskId: update.taskId } : {}), ...(update.fromAi ? { fromAi: true } : {}), ...(update.split && project.ownerId === meId ? { split: update.split } : {}), ...(update.editedAt ? { editedAt: update.editedAt } : {}), createdAt: update.createdAt })),
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
+    pot: project.pot ? { left: potLeft(project), paid: project.pot.paid || 0, people: (project.pot.people || []).length } : null,
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
     forks: forksOf(project.id).length, myFork: meId ? forksOf(project.id).find(item => item.ownerId === meId)?.id || '' : '',
     reposts: (project.reposts || []).length,
@@ -338,6 +342,8 @@ function projectView(project, meId) {
       accepted: Boolean(comment.accepted), taskId: project.ownerId === meId ? comment.taskId || '' : '', tasked: Boolean(comment.taskId),
       kind: commentKind(comment), label: comment.label || '', review: comment.review || null, resolved: comment.resolved || '',
       ...(comment.retest ? { retest: comment.retest.state } : {}),
+      // Everyone sees which comments the author paid for: that is what makes others look closer.
+      ...(comment.tip ? { tip: comment.tip.amount } : {}),
       ...(meId && (comment.userId === meId || project.ownerId === meId) ? {
         ...(comment.bountyPaid ? { bountyPaid: comment.bountyPaid } : {}),
         ...(comment.reviewReason ? { reviewReason: comment.reviewReason } : {}),
@@ -628,7 +634,7 @@ const liveSync = createLive({
 function liveNotice(userId, data) {
   if (data.projectId) liveSync.project(data.projectId, [userId]);
   if (data.type === 'follow' || data.type === 'followers') liveSync.user(userId, { to: [userId] });
-  if (['gift', 'bounty', 'release-bonus', 'case-status', 'test-declined', 'referral', 'plus-ending', 'plus-ended'].includes(data.type)) liveSync.account(userId);
+  if (['gift', 'bounty', 'tip', 'release-bonus', 'case-status', 'test-declined', 'referral', 'plus-ending', 'plus-ended'].includes(data.type)) liveSync.account(userId);
 }
 
 // After an action succeeded: who should see what it changed. The tab that acted is skipped — it has the answer.
@@ -3246,6 +3252,8 @@ on('DELETE', '/api/projects/:id', async ({ user, params }) => {
   const project = requireProject(params.id);
   if (project.ownerId !== user.id) fail(403, 'Удалить может только автор');
   closeTestCases(project);
+  if (project.playtest) project.playtest.open = false;
+  await syncTesterRepo(project);
   D.projects.splice(D.projects.indexOf(project), 1);
   delete D.feedStats[project.id];
   analytics.forget(project.id);
@@ -3577,7 +3585,8 @@ function playtestView(project, meId) {
     id: test.id, title: test.title, steps: test.steps, platform: test.platform, version: test.version, slots: test.slots,
     open: test.open !== false, taken: (test.testers || []).length, reports: reports.length, createdAt: test.createdAt, updatedAt: test.updatedAt || test.createdAt,
     bounty: test.bounty || 0, funded: Boolean(test.funded), boosted: hasPlus(D.users[project.ownerId]),
-    access: test.access, joined: Boolean(mine), reported: Boolean(mine?.reportId)
+    access: test.access, approve: Boolean(test.approve), requested: Boolean(meId && (test.requests || []).some(item => item.userId === meId)),
+    joined: Boolean(mine), reported: Boolean(mine?.reportId)
   };
   if (mine?.reportId) {
     const report = reports.find(item => item.id === mine.reportId);
@@ -3588,15 +3597,20 @@ function playtestView(project, meId) {
     view.locked = Boolean(caseLocked(record) || mine.paid || report?.accepted || report?.bountyPaid || report?.resolved);
   }
   // The environment is for the people who took the task, and the author.
-  if (owner || mine) Object.assign(view, { build: test.build || project.demo || '', notes: test.notes, prompt: test.prompt, workspaceId: test.access !== 'none' ? project.workspaceId || '' : '' });
+  if (owner || mine) Object.assign(view, { build: test.build || project.demo || '', notes: test.notes, prompt: test.prompt, workspaceId: folderAccess(test.access) ? project.workspaceId || '' : '' });
+  if ((owner || mine) && test.access === 'repo' && project.testRepo) {
+    const { fullName, url, branch, at, source } = project.testRepo;
+    view.repo = { url, branch, at, ...(owner ? { fullName, source } : {}), ...(mine?.repo ? { login: mine.repo.login, mine: mine.repo.branch || '', state: mine.repo.state } : {}) };
+  }
   if (owner) {
+    view.requests = (test.requests || []).map(item => ({ ...personRef(item.userId), text: item.text || '', at: item.at, help: item.userId in D.users ? helpSummary((userStats().get(item.userId) || {}).help || emptyHelp()) : null }));
     view.pending = pendingTestReports(project).map(comment => comment.id);
     view.reserved = heldFor(project);
     view.paidSeats = paidSeats(project);
     view.settledSeats = settledSeats(project);
     view.testers = (test.testers || []).map(item => {
       const report = reports.find(comment => comment.id === item.reportId);
-      return { ...personRef(item.userId), joinedAt: item.joinedAt, reportId: item.reportId || '', reportedAt: item.reportedAt || 0, accepted: Boolean(report?.accepted), ...(report?.test ? testTally(report.test.results) : {}) };
+      return { ...personRef(item.userId), joinedAt: item.joinedAt, ...(item.repo ? { repo: { state: item.repo.state, branch: item.repo.branch || '' } } : {}), reportId: item.reportId || '', reportedAt: item.reportedAt || 0, accepted: Boolean(report?.accepted), ...(report?.test ? testTally(report.test.results) : {}) };
     });
   }
   return view;
@@ -3608,7 +3622,7 @@ function syncPlaytestShares(project) {
   const workspace = project.workspaceId ? D.workspaces[project.workspaceId] : null;
   const test = project.playtest;
   if (!workspace || !test) return;
-  const role = test.open !== false && test.access !== 'none' ? test.access : '';
+  const role = test.open !== false && folderAccess(test.access) ? test.access : '';
   const testers = new Set((test.testers || []).map(item => item.userId));
   const touched = new Set();
   workspace.shares = (workspace.shares || []).flatMap(share => {
@@ -3751,7 +3765,9 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
       if (pendingTestReports(project).length) fail(409, 'Перед закрытием прими отчёты с наградой или объясни отказ');
       closeTestCases(project);
       project.playtest.open = false;
+      project.playtest.requests = [];
       syncPlaytestShares(project);
+      await syncTesterRepo(project);
     }
     await db.flush();
     return { project: projectView(project, user.id), ...wallet(user) };
@@ -3759,7 +3775,7 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   const fields = cleanPlaytest(body, project.playtest || {}, value => safeHttpUrl(normalizeUrl(value)));
   if (!fields.title) fail(400, 'Назови задание: что проверить');
   if (!fields.steps.length) fail(400, 'Добавь хотя бы один шаг');
-  if (fields.access !== 'none' && !project.workspaceId) fail(400, 'Доступ к папке — когда пост связан с папкой в ИИ-мире');
+  if (folderAccess(fields.access) && !project.workspaceId) fail(400, 'Доступ к папке — когда пост связан с папкой в ИИ-мире');
   const maxSlots = playtestSlots[hasPlus(user) ? 'plus' : 'free'];
   if (fields.slots > maxSlots) fail(402, `Больше ${playtestSlots.free} тестеров — с Плюсом`);
   const current = project.playtest?.open === false ? null : project.playtest;
@@ -3773,16 +3789,37 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   const available = wallet(user).sparks + heldFor(project);
   if (required > available) fail(400, `Для всех мест нужно ${required} искр, доступно ${available}`);
   fields.funded = true;
+  if (fields.access === 'repo') {
+    if (body.repo) project.testSource = githubRepoName(`https://github.com/${cleanText(body.repo, 200)}`) || fail(400, 'Репозиторий записывают как имя/проект');
+    await ensureTesterRepo(user, project);
+  }
   const now = Date.now();
   // Editing keeps the testers; a closed playtest starts over.
   project.playtest = current ? { ...current, ...fields, updatedAt: now } : { id: `pt-${randomUUID().slice(0, 8)}`, ...fields, open: true, createdAt: now, testers: [] };
   syncPlaytestShares(project);
+  await syncTesterRepo(project);
   if (!project.seeking?.includes('testers')) project.seeking = [...(project.seeking || []), 'testers'];
   db.save();
   return { project: projectView(project, user.id), ...wallet(user) };
 });
 
-on('POST', '/api/projects/:id/playtest/join', async ({ user, params }) => {
+// A seat for a tester: on their own, or when the author says yes to a request.
+async function seatTester(project, userId, github = '') {
+  const test = project.playtest;
+  test.testers ||= [];
+  test.requests = (test.requests || []).filter(item => item.userId !== userId);
+  if (test.testers.some(item => item.userId === userId)) return false;
+  if (test.testers.length >= test.slots) fail(409, 'Места тестеров закончились');
+  test.testers.push({ userId, joinedAt: Date.now(), ...(github ? { github } : {}) });
+  syncPlaytestShares(project);
+  // GitHub may be slow or say no: the seat stays, and the author sees who has no access yet.
+  await syncTesterRepo(project);
+  return true;
+}
+
+const githubLogin = value => (/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(String(value || '').trim().replace(/^@/, '')) ? String(value).trim().replace(/^@/, '') : '');
+
+on('POST', '/api/projects/:id/playtest/join', async ({ user, params, body }) => {
   needUser(user);
   const project = requireProject(params.id);
   if (!visibleTo(project, user.id)) fail(404, 'Проект не найден');
@@ -3790,14 +3827,40 @@ on('POST', '/api/projects/:id/playtest/join', async ({ user, params }) => {
   if (!test || test.open === false) fail(404, 'Тест-задание уже закрыто');
   if (project.ownerId === user.id) fail(400, 'Это твой проект');
   if (blockedEither(project.ownerId, user.id)) fail(403, 'Автор ограничил тебе доступ');
-  test.testers ||= [];
-  if (!test.testers.some(item => item.userId === user.id)) {
-    if (test.testers.length >= test.slots) fail(409, 'Места тестеров закончились');
-    test.testers.push({ userId: user.id, joinedAt: Date.now() });
-    syncPlaytestShares(project);
+  const seated = (test.testers || []).some(item => item.userId === user.id);
+  const github = githubLogin(body.github) || githubView(user)?.login || '';
+  if (!seated && test.access === 'repo' && !github) fail(400, 'Укажи свой ник на GitHub: туда придёт доступ к коду');
+  if (!seated && test.approve) {
+    test.requests ||= [];
+    if (!test.requests.some(item => item.userId === user.id)) {
+      if ((test.testers || []).length >= test.slots) fail(409, 'Места тестеров закончились');
+      if (test.requests.length >= 200) fail(409, 'Заявок уже много. Загляни позже');
+      const text = cleanText(body.text, 300);
+      test.requests.push({ userId: user.id, at: Date.now(), ...(text ? { text } : {}), ...(github ? { github } : {}) });
+      notifier.notify(project.ownerId, { type: 'tester-request', actorId: user.id, projectId: project.id, snippet: text, url: `/#/project/${project.id}` });
+      db.save();
+    }
+  } else if (await seatTester(project, user.id, github)) {
     notifier.notify(project.ownerId, { type: 'tester', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
     db.save();
   }
+  return { project: projectView(project, user.id) };
+});
+
+// The author answers a request: a seat (with the code, when the task opens it), or no.
+on('POST', '/api/projects/:id/playtest/requests/:handle', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const test = project.playtest;
+  if (!test || test.open === false) fail(404, 'Тест-задание уже закрыто');
+  const target = userByHandle(params.handle) || fail(404, 'Пользователь не найден');
+  const request = (test.requests || []).find(item => item.userId === target.id) || fail(404, 'Заявка уже рассмотрена');
+  if (body.accept === true) {
+    if (blockedEither(user.id, target.id)) fail(403, 'Нельзя позвать этого человека');
+    await seatTester(project, target.id, request.github || '');
+    notifier.notify(target.id, { type: 'tester-accepted', actorId: user.id, projectId: project.id, url: `/#/project/${project.id}` });
+  } else test.requests = test.requests.filter(item => item !== request);
+  db.save();
   return { project: projectView(project, user.id) };
 });
 
@@ -3806,11 +3869,153 @@ on('POST', '/api/projects/:id/playtest/leave', async ({ user, params }) => {
   const project = requireProject(params.id);
   const test = project.playtest;
   if (test) {
+    test.requests = (test.requests || []).filter(item => item.userId !== user.id);
     test.testers = (test.testers || []).filter(item => item.userId !== user.id || item.reportId);
     revokePlaytestShare(project, user.id);
+    await syncTesterRepo(project);
     db.save();
   }
   return { project: projectView(project, user.id) };
+});
+
+/* The code for testers (tester-repo.mjs): a private copy of the author's repository on their GitHub. */
+
+const ownerGithub = person => (method, apiPath, body) => githubApi(person, method, apiPath, body);
+const testerRepoCalls = async work => {
+  try { return await work(); } catch (error) { if (error instanceof HttpError || !error.status) throw error; return fail(error.status, error.message); }
+};
+
+// The repository the copy is made from: the one the author picked, the linked folder's own, or the one in the post.
+function testerRepoSource(project) {
+  if (project.testSource) return project.testSource;
+  const workspace = project.workspaceId ? D.workspaces[project.workspaceId] : null;
+  return githubRepoName(workspace?.remote) || (project.links || []).map(githubRepoName).find(Boolean) || '';
+}
+
+async function ensureTesterRepo(owner, project) {
+  const source = testerRepoSource(project);
+  if (project.testRepo && (!source || project.testRepo.source.toLowerCase() === source.toLowerCase())) return project.testRepo;
+  const view = githubView(owner);
+  if (!view) fail(409, 'Сначала подключи GitHub');
+  if (!source) fail(409, 'Выбери репозиторий проекта');
+  if (!view.repo) fail(409, 'Подключи GitHub ещё раз и разреши доступ к репозиториям');
+  const api = ownerGithub(owner);
+  const made = await testerRepoCalls(() => makeTesterRepo(api, { source, login: view.login }));
+  // Another repository was picked: the copy of the one before is closed to everyone who was let in.
+  for (const access of Object.values(project.testRepo?.people || {})) await removeTester(api, project.testRepo, access).catch(() => {});
+  project.testRepo = made;
+  db.save();
+  return project.testRepo;
+}
+
+// GitHub follows the list of testers: who has a seat in an open task with the code is let in, everyone else is not.
+// One run at a time per post, so two people joining together do not undo each other.
+const repoSyncs = new Map();
+function syncTesterRepo(project) {
+  const run = (repoSyncs.get(project.id) || Promise.resolve()).then(() => syncTesterRepoNow(project)).catch(error => console.error('tester repo:', error.message));
+  repoSyncs.set(project.id, run);
+  run.finally(() => { if (repoSyncs.get(project.id) === run) repoSyncs.delete(project.id); });
+  return run;
+}
+
+async function syncTesterRepoNow(project) {
+  const copy = project.testRepo;
+  const owner = D.users[project.ownerId];
+  if (!copy || !githubView(owner)?.repo) return;
+  const test = project.playtest;
+  const open = test && test.open !== false && test.access === 'repo';
+  const api = ownerGithub(owner);
+  copy.people ||= {};
+  const seats = open ? test.testers || [] : [];
+  for (const [userId, access] of Object.entries(copy.people)) {
+    if (seats.some(seat => seat.userId === userId)) continue;
+    if (await removeTester(api, copy, access)) delete copy.people[userId];
+  }
+  for (const seat of seats) {
+    if (copy.people[seat.userId]) { seat.repo = copy.people[seat.userId]; continue; }
+    const person = D.users[seat.userId];
+    const login = seat.github || githubView(person)?.login || '';
+    if (!login) { seat.repo = { login: '', state: 'no-login' }; continue; }
+    // The invitation is answered for them only by the account it was sent to.
+    const own = githubView(person);
+    const accept = own?.repo && own.login.toLowerCase() === login.toLowerCase()
+      ? async id => (await githubApi(person, 'PATCH', `/user/repository_invitations/${id}`)).status < 300 : null;
+    try {
+      copy.people[seat.userId] = await inviteTester(api, copy, { login, handle: person?.handle, accept });
+      seat.repo = copy.people[seat.userId];
+    } catch (error) {
+      console.error('tester repo invite:', error.message);
+      seat.repo = { login, state: 'failed' };
+    }
+  }
+  db.save();
+}
+
+// The author's button: make the copy, or bring the new version into it (and try again for those left outside).
+on('POST', '/api/projects/:id/tester-repo', async ({ user, params }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const fresh = !project.testRepo;
+  const copy = await ensureTesterRepo(user, project);
+  let files = 0;
+  if (!fresh) {
+    ({ files } = await testerRepoCalls(() => refreshTesterRepo(ownerGithub(user), copy)));
+    copy.at = Date.now();
+  }
+  await syncTesterRepo(project);
+  db.save();
+  return { project: projectView(project, user.id), files, created: fresh };
+});
+
+on('GET', '/api/projects/:id/tester-repo', async ({ user, params }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  // The author's own repositories, the ones worked on last first: a private one is picked without a word on the post.
+  const view = githubView(user);
+  const listed = view?.repo ? await githubApi(user, 'GET', '/user/repos?affiliation=owner&sort=pushed&per_page=60') : null;
+  const repos = (Array.isArray(listed?.data) ? listed.data : []).filter(item => !item.archived && !/-testers$/.test(item.name)).map(item => ({ name: item.full_name, private: Boolean(item.private) }));
+  return { github: view, repos, available: oauthProviders().includes('github'), source: testerRepoSource(project), copy: project.testRepo ? { url: project.testRepo.url, fullName: project.testRepo.fullName, at: project.testRepo.at } : null };
+});
+
+/* Sparks for comments. The author sets an amount aside on the post, everyone sees it, and gives it out by hand:
+   a bug seen in the video is worth as much as one found in the build. */
+
+on('POST', '/api/projects/:id/pot', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const amount = Math.round(Number(body.amount));
+  if (!Number.isFinite(amount) || amount < 0 || amount > POT_MAX) fail(400, `Бюджет — от 0 до ${POT_MAX} искр`);
+  const available = wallet(user).sparks + potLeft(project);
+  if (amount > available) fail(409, `Нужно ${amount} искр, доступно ${available}`);
+  if (amount || project.pot) project.pot = { ...(project.pot || {}), left: amount, at: Date.now() };
+  await db.flush();
+  return { project: projectView(project, user.id), ...wallet(user) };
+});
+
+on('POST', '/api/projects/:id/comments/:cid/tip', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const comment = requireComment(project, params.cid);
+  const amount = Math.round(Number(body.amount));
+  if (!(amount >= 1 && amount <= GIFT_CUSTOM_MAX)) fail(400, `Награда — от 1 до ${GIFT_CUSTOM_MAX} искр`);
+  const person = D.users[comment.userId];
+  if (!person) fail(409, 'У комментария нет автора с аккаунтом');
+  if (person.id === user.id) fail(400, 'Это твой комментарий');
+  if (blockedEither(user.id, person.id)) fail(403, 'Нельзя наградить этого человека');
+  if (comment.tip) fail(409, 'Этот комментарий уже награждён');
+  if (comment.test && (comment.bountyPaid || D.testCases[comment.id])) fail(409, 'За отчёт по заданию платит его резерв');
+  const fromPot = Math.min(amount, potLeft(project));
+  if (amount - fromPot > wallet(user).sparks) fail(409, `Нужно ${amount} искр, доступно ${wallet(user).sparks + potLeft(project)}`);
+  const at = Date.now();
+  comment.tip = { amount, at };
+  if (project.pot) Object.assign(project.pot, { left: potLeft(project) - fromPot, paid: (project.pot.paid || 0) + amount, people: [...new Set([...(project.pot.people || []), person.id])] });
+  if (!comment.accepted) { comment.accepted = true; comment.acceptedAt ||= at; }
+  spendSparks(user, amount, `Награда за комментарий · «${project.title}»`);
+  person.sparks = (person.sparks || 0) + amount;
+  person.sparkLog = [{ amount, label: `Награда за комментарий · «${project.title}»`, at }, ...(person.sparkLog || [])].slice(0, 30);
+  await db.flush();
+  notifier.notify(person.id, { type: 'tip', actorId: user.id, projectId: project.id, snippet: String(amount), url: `/#/project/${project.id}` });
+  return { project: projectView(project, user.id), ...wallet(user), sparkLog: user.sparkLog };
 });
 
 on('POST', '/api/projects/:id/playtest/report', async ({ user, params, body }) => {
@@ -4566,7 +4771,7 @@ on('POST', '/api/me/onboarding', async ({ user, body }) => {
   const taste = cleanTaste(D.tastes[user.id]);
   const list = (value, limit) => (Array.isArray(value) ? value : []).map(item => cleanText(item, 40).toLocaleLowerCase('ru')).filter(Boolean).slice(0, limit);
   const categories = list(body.categories, 3).filter(item => ['games', 'apps', 'tools'].includes(item));
-  const goals = list(body.goals, 5).filter(item => ['play', 'make', 'team', 'publish', 'apps'].includes(item));
+  const goals = list(body.goals, 5).filter(item => ['play', 'make', 'team', 'publish', 'apps', 'earn'].includes(item));
   for (const category of categories) taste.weights[`cat:${category}`] = Math.max(taste.weights[`cat:${category}`] || 0, 4);
   for (const tag of list(body.tags, 20)) taste.weights[`tag:${tag}`] = Math.max(taste.weights[`tag:${tag}`] || 0, 3);
   if (goals.includes('make')) taste.weights['cat:tools'] = Math.max(taste.weights['cat:tools'] || 0, 2);
@@ -6107,6 +6312,33 @@ async function serveFile(request, response, file, cache = 'no-cache') {
   }
 }
 
+// The code of the page put together and named by its contents (server/assets.mjs): on the live server, and with
+// ASSETS=1. Elsewhere the page is served from src/ as it is written, so an edit shows after a reload.
+const assets = process.env.NODE_ENV === 'production' || process.env.ASSETS === '1'
+  ? createAssets({ srcDir: staticRoot, keepDir: path.join(DATA_DIR, 'assets'), log: text => console.log(text) }) : null;
+
+function sendPacked(request, response, entry, headers) {
+  if (headers.ETag && request.headers['if-none-match'] === headers.ETag) { response.writeHead(304, headers); return response.end(); }
+  const encoding = encodingFor(request);
+  const bytes = encoding ? entry[encoding] : entry.raw;
+  response.writeHead(200, { ...headers, ...(encoding ? { 'Content-Encoding': encoding } : {}), 'Content-Length': bytes.length });
+  return response.end(request.method === 'HEAD' ? undefined : bytes);
+}
+
+async function serveAsset(request, response, name) {
+  const entry = await assets?.file(name);
+  if (!entry) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return response.end('Файл не найден'); }
+  return sendPacked(request, response, entry, { 'Content-Type': entry.type, 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept-Encoding' });
+}
+
+// The page with its small scripts inside: its policy names them by their hash. The tag of the page changes with
+// the policy too (see serveFile).
+function servePage(request, response, page) {
+  response.setHeader('Content-Security-Policy', String(response.getHeader('Content-Security-Policy')).replace("script-src 'self'", `script-src 'self' ${page.scriptHash}`));
+  const policy = createHash('sha256').update(['Content-Security-Policy', 'Cross-Origin-Opener-Policy'].map(name => response.getHeader(name) || '').join('|')).digest('base64url').slice(0, 8);
+  return sendPacked(request, response, page, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: `"${page.tag}-${policy}"`, Vary: 'Accept-Encoding' });
+}
+
 function inside(base, relative) {
   const file = path.resolve(base, `.${relative}`);
   return file === base || file.startsWith(`${base}${path.sep}`) ? file : null;
@@ -6228,6 +6460,10 @@ const server = http.createServer(async (request, response) => {
     response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
     response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   }
+  if (pathname.startsWith('/assets/')) return serveAsset(request, response, pathname.slice('/assets/'.length));
+  const built = assets?.page();
+  if (built && (pathname === '/' || pathname === '/app' || pathname === '/index.html')) return servePage(request, response, built);
+  if (built && pathname === '/sw.js') return sendPacked(request, response, built.worker, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', ETag: `"${built.worker.tag}"`, Vary: 'Accept-Encoding' });
   const file = inside(staticRoot, pathname === '/' || pathname === '/app' ? '/index.html' : pathname === '/runner-isolated.html' ? '/runner.html' : pathname);
   if (!file) return sendJson(response, 403, { error: 'Нет доступа' });
   return serveFile(request, response, file);

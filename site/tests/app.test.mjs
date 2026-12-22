@@ -2361,3 +2361,37 @@ test('the floating buttons of a post: jump to the other end, a launch button onl
   assert.deepEqual(JSON.parse(state(2600)), { to: 'top', play: false }, 'the comments are under it');
   assert.deepEqual(JSON.parse(state(4200)), { to: 'top', play: false }, 'at the end the way is up');
 });
+
+test('what a person can do for a post stands on its card: a test, a request, a reward for a comment', () => {
+  const app = createApp();
+  runInContext(`online = true; me = { id: 'u1', handle: 'me' };`, app.context);
+  const offer = project => { app.context.sample = project; return runInContext('(offer => offer && [offer.kind, offer.reward])(helpOffer(sample))', app.context); };
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const test1 = { open: true, slots: 3, taken: 1, bounty: 25, reserved: 75 };
+  assert.deepEqual(plain(offer({ id: 'a', handle: 'x', playtest: test1, pot: { left: 100 } })), ['test', 25], 'a task comes before the budget');
+  assert.deepEqual(plain(offer({ id: 'a', handle: 'x', playtest: { ...test1, approve: true, requested: true } })), ['asked', 25]);
+  assert.equal(offer({ id: 'a', handle: 'x', playtest: { ...test1, joined: true } })[0], 'mine');
+  assert.deepEqual(plain(offer({ id: 'a', handle: 'x', playtest: { ...test1, taken: 3 }, pot: { left: 40 } })), ['pot', 40], 'no seats left: the budget is still there');
+  assert.equal(offer({ id: 'a', handle: 'x' }), null);
+  assert.equal(offer({ id: 'a', handle: 'me', playtest: test1 }), null, 'nothing to earn on a post of one\'s own');
+  assert.match(runInContext(`sample = { id: 'a', handle: 'x', pot: { left: 40 } }; helpBarHtml(sample)`, app.context), /data-action="help-project"[\s\S]*Награда за комментарий[\s\S]*40/);
+});
+
+test('a change of screen goes on without view transitions too', async () => {
+  const app = createApp();
+  let done = 0;
+  app.context.step = () => { done += 1; };
+  await runInContext('softly(step)', app.context);
+  assert.equal(done, 1);
+});
+
+test('the answer asked for before the code came is taken once, and only for the same question', () => {
+  const app = createApp();
+  const take = (first, path = '/api/bootstrap?inbox=preview') => { app.context.dotopFirst = first; app.context.path = path; return runInContext(`takeEarly('GET', path)`, app.context); };
+  const early = (extra = {}) => ({ url: '/api/bootstrap?inbox=preview', lang: 'ru', at: Date.now(), answer: 'ready', ...extra });
+  assert.equal(take(early()), 'ready');
+  assert.equal(runInContext(`takeEarly('GET', path)`, app.context), null, 'once');
+  assert.equal(take(early({ lang: 'en' })), null);
+  assert.equal(take(early({ at: Date.now() - 60_000 })), null);
+  assert.equal(take(early(), '/api/bootstrap?view=feed&inbox=preview'), null);
+});

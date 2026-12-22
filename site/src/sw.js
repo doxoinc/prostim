@@ -1,20 +1,34 @@
 // dotop service worker: shows push notifications, opens the right page when one is tapped, and keeps
 // the app shell and pictures in a cache, so the site opens fast and survives a bad connection.
-// Pages and code always come from the network first, so a deploy is picked up on the next visit.
+// Pages always come from the network first, so a deploy is picked up on the next visit; the code of a page is
+// named by its contents (/assets/…, server/assets.mjs), so what is kept is never out of date.
 
-const SHELL_CACHE = 'prostim-shell-v10';
+const SHELL_CACHE = 'prostim-shell-v11';
+const ASSET_CACHE = 'dotop-assets';
 const MEDIA_CACHE = 'prostim-media';
 const MEDIA_LIMIT = 240;
-const SHELL = ['/', '/isolate.js', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+const SHELL = ['/', '/isolate.js', '/start.js', '/start.css', '/styles.css', '/app.js', '/data.js', '/icons.js', '/state.js', '/page.js', '/chat.js', '/ads.js', '/looks.js', '/social.js', '/ecosystem.js', '/trust.js', '/timeline.js', '/recommend.js', '/compress.js', '/help.js', '/i18n.js', '/publisher.js', '/lock.js', '/clock.js', '/mini.js', '/phone-files.js', '/phone.js', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png'];
+
+// Filled in by the server: every file of this version, and the ones a page cannot start without.
+const ASSETS = [];
+const ASSETS_FIRST = [];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(SHELL)).catch(() => {}));
+  event.waitUntil(caches.open(ASSET_CACHE).then(async cache => {
+    for (const url of ASSETS_FIRST) if (!(await cache.match(url))) await cache.add(url);
+  }).catch(() => {}));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) if (key.startsWith('prostim-shell') && key !== SHELL_CACHE) await caches.delete(key);
+    // The files of the versions before: the server still has them for a page that is open since then.
+    if (ASSETS.length) {
+      const cache = await caches.open(ASSET_CACHE);
+      for (const request of await cache.keys()) if (!ASSETS.includes(new URL(request.url).pathname)) await cache.delete(request);
+    }
     await self.clients.claim();
   })());
 });
@@ -33,6 +47,15 @@ async function networkFirst(request) {
     if (cached) return cached;
     throw error;
   }
+}
+
+async function assetFirst(request) {
+  const cache = await caches.open(ASSET_CACHE);
+  const cached = await cache.match(request.url);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response.ok) cache.put(request.url, response.clone()).catch(() => {});
+  return response;
 }
 
 // Uploaded pictures never change under the same name, so the cache answers first.
@@ -60,6 +83,7 @@ self.addEventListener('fetch', event => {
     if (/\.(jpe?g|png|webp|gif)$/i.test(url.pathname)) event.respondWith(cacheFirst(request));
     return;
   }
+  if (url.pathname.startsWith('/assets/')) return event.respondWith(assetFirst(request));
   event.respondWith(networkFirst(request));
 });
 

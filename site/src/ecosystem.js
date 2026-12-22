@@ -124,8 +124,16 @@ export const sparkPacks = [
 export const playtestAccess = [
   ['none', 'Только билд', 'Тестер получает ссылку, шаги и промпт'],
   ['view', 'Смотреть папку', 'Видит задачи ИИ и файлы проекта в ИИ-мире'],
-  ['run', 'Ставить задачи ИИ', 'Может сам запускать промпт в папке проекта']
+  ['run', 'Ставить задачи ИИ', 'Может сам запускать промпт в папке проекта'],
+  ['repo', 'Код на GitHub', 'Приватная копия без истории, у каждого тестера своя ветка']
 ];
+// The folder of the project in ИИ-мир is shared only for these two.
+export const folderAccess = access => access === 'view' || access === 'run';
+
+// What an author gives for one comment, and what they set aside for comments at once.
+export const tipAmounts = [5, 10, 25, 50];
+export const potAmounts = [0, 100, 300, 1000, 2500];
+export const POT_MAX = 100000;
 export const PLAYTEST_STEPS = 10;
 export const PLAYTEST_SLOTS = 50;
 // Places for testers: 10 without Plus, 50 with it.
@@ -151,6 +159,8 @@ export function cleanPlaytest(value, current = {}, link = url => url) {
     notes: playtestBlock(source.notes, 1000),
     prompt: playtestBlock(source.prompt, 2000),
     access,
+    // The author picks who tests: a request first, then the seat. Always so when the code is opened.
+    approve: access === 'repo' || source.approve === true,
     slots: Math.max(1, Math.min(PLAYTEST_SLOTS, Math.round(Number(source.slots) || current.slots || 10))),
     bounty: playtestBounties.includes(Number(source.bounty)) ? Number(source.bounty) : 0
   };
