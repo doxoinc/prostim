@@ -1,17 +1,18 @@
 // Real money inside dotop, apart from sparks: the author's fund for paying people, what a person has earned and
 // may take out, shares in a game. All sums are whole US cents. Shared by the page and the server.
 
-export const MONEY_FEE = 10;                                        // per cent on top, paid by the one who pays
-export const moneyRewards = [100, 200, 300, 500, 1000, 2000];       // for an accepted report
-export const moneyTips = [100, 300, 500, 1000, 2000];               // for one comment
-export const moneyFunds = [10, 25, 50, 100];                        // dollars put into the fund at once
+export const MONEY_FEE = 2;                                         // per cent on top, paid by the one who pays
+export const moneyPays = [10, 15, 25, 50, 100, 200, 500, 1000];     // for an accepted report or a comment
+export const moneyFunds = [5, 10, 25, 50, 100];                     // dollars put into the fund at once
 export const MONEY_FUND_MAX = 500;
-export const MONEY_ORDER_MIN = 1000;                                // a paid test is worth opening from $10
-export const MONEY_OUT_MIN = 1000;
-export const SHARE_MAX = 30;                                        // one person's share, per cent
-export const SHARES_MAX = 50;                                       // all shares of a game together
+export const MONEY_OUT_MIN = 100;
+// The author keeps at least 51% of the game's income: all shares together take no more than the rest.
+export const SHARES_MAX = 49;
 
-export const feeOf = cents => Math.ceil(cents * MONEY_FEE / 100);
+// What may be paid for one piece of work: from ten cents.
+export const payCents = value => { const cents = Number(value); return Number.isInteger(cents) && cents >= 10 && cents <= 10000 ? cents : 0; };
+// Down to a cent, so nobody ever pays more than the per cent says; under 50 cents there is no fee at all.
+export const feeOf = cents => Math.floor(cents * MONEY_FEE / 100);
 export const costOf = cents => cents + feeOf(cents);
 export const centsText = cents => { const sum = Math.round(Number(cents) || 0); const size = Math.abs(sum); return `${sum < 0 ? '−' : ''}$${size % 100 ? (size / 100).toFixed(2) : size / 100}`; };
 

@@ -246,6 +246,25 @@ export function demoRating(comments) {
   return scores.length ? { average: Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length * 10) / 10, count: scores.length } : { average: 0, count: 0 };
 }
 
+// Stars after playing live in the rating, not among the comments, with or without words; the answers to such a
+// review go with it. What is left is the talk under the post.
+export function threadComments(comments) {
+  const reviews = new Set((comments || []).filter(comment => comment.review).map(comment => comment.id));
+  return (comments || []).filter(comment => !comment.review && !reviews.has(comment.replyTo));
+}
+
+// The reviews themselves, one per person (the last one they gave), the newest first, each with its answers.
+export function playerReviews(comments) {
+  const people = new Map();
+  for (const comment of comments || []) {
+    if (!comment.review) continue;
+    const who = comment.userId || comment.handle || comment.id;
+    people.set(who, { comment, ids: [...(people.get(who)?.ids || []), comment.id] });
+  }
+  return [...people.values()].sort((left, right) => (Number(right.comment.createdAt) || 0) - (Number(left.comment.createdAt) || 0))
+    .map(({ comment, ids }) => ({ comment, replies: comments.filter(item => item.replyTo && ids.includes(item.replyTo)) }));
+}
+
 /* Reader notes, after X's Community Notes: readers add context to a post — that it was made with AI though the
    author did not say so, that it is someone else's work, that it does not match what it shows. Other readers
    rate a note «Полезно» or «Не полезно»; it shows to everyone only when people independent of its writer agree,

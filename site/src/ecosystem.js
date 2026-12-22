@@ -1,7 +1,7 @@
 // One project across the three parts of dotop: its post in the feed, its code and AI tasks in
 // ИИ-мир, and its way to Steam. Shared by the browser and the server.
 import { recorderTag } from './bugs.js';
-import { moneyRewards } from './money.js';
+import { payCents } from './money.js';
 
 export const steamStatuses = [
   ['none', 'Без Steam'],
@@ -165,7 +165,7 @@ export function cleanPlaytest(value, current = {}, link = url => url) {
     approve: access === 'repo' || source.approve === true,
     slots: Math.max(1, Math.min(PLAYTEST_SLOTS, Math.round(Number(source.slots) || current.slots || 10))),
     // Sparks, or cents of real money: a round pays in one of them.
-    bounty: (source.money === true ? moneyRewards : playtestBounties).includes(Number(source.bounty)) ? Number(source.bounty) : 0,
+    bounty: source.money === true ? payCents(source.bounty) : playtestBounties.includes(Number(source.bounty)) ? Number(source.bounty) : 0,
     money: source.money === true
   };
 }

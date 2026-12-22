@@ -451,19 +451,23 @@ test('demo reviews: sorted feedback, one task for the AI, an update that pays th
   await vera('POST', `/api/projects/${post.id}/watch`);
 
   // reviews: stars and marks with or without words; only for a demo, not from the author, not in replies
-  const bug = (await vera('POST', `/api/projects/${post.id}/comments`, { text: 'Вылетает после босса', review: { stars: 2, tags: ['bugs', 'hard', 'hack'] } })).body.comment;
+  const bug = (await vera('POST', `/api/projects/${post.id}/comments`, { text: 'Вылетает', review: { stars: 4, tags: [] } })).body.comment;
   const praise = (await oleg('POST', `/api/projects/${post.id}/comments`, { review: { stars: 5, tags: ['mood'] } })).body.comment;
   const idea = (await oleg('POST', `/api/projects/${post.id}/comments`, { text: 'Добавьте кооператив, пожалуйста' })).body.comment;
   assert.equal((await author('POST', `/api/projects/${post.id}/comments`, { review: { stars: 5 } })).status, 400, 'the author does not rate their own demo');
   assert.equal((await vera('POST', `/api/projects/${plain.id}/comments`, { review: { stars: 5 } })).status, 400, 'no demo, nothing to rate');
-  const again = (await vera('POST', `/api/projects/${post.id}/comments`, { review: { stars: 4, tags: [] } })).body.project;
-  assert.deepEqual(again.demoRating, { average: 4.5, count: 2 }, 'the latest review of each player counts');
+  const second = (await vera('POST', `/api/projects/${post.id}/comments`, { text: 'Вылетает после босса', review: { stars: 2, tags: ['bugs', 'hard', 'hack'] } })).body;
+  const again = second.project;
+  assert.equal(second.comment, bug, 'a new review takes the place of the old one: nobody fills the page with theirs');
+  assert.deepEqual(again.demoRating, { average: 3.5, count: 2 });
   const byId = Object.fromEntries(again.comments.map(comment => [comment.id, comment]));
   assert.deepEqual([byId[bug].kind, byId[praise].kind, byId[idea].kind], ['bug', 'review', 'idea']);
   assert.deepEqual(byId[bug].review, { stars: 2, tags: ['bugs', 'hard'] });
   const notices = (await author('GET', '/api/notifications')).body.items;
-  assert.equal(notices.filter(item => item.type === 'review').length, 3);
-  assert.match(notices.find(item => item.type === 'review').text, /оценивает демо «Гавань»: «★4»/);
+  assert.equal(notices.filter(item => item.type === 'review').length, 2, 'a changed review is not news');
+  assert.match(notices.find(item => item.type === 'review').text, /оценивает демо «Гавань»: «★5»/);
+  assert.match(notices.find(item => item.type === 'review').url, /\/reviews$/);
+  assert.equal((await author('GET', `/api/projects/${post.id}/stats`)).body.stats.counts.comments, 1, 'reviews are not counted as comments');
 
   // picked feedback goes to the AI as one task, the players get sparks for it
   assert.equal((await vera('POST', `/api/projects/${post.id}/feedback-task`, { ids: [bug] })).status, 403);
@@ -473,6 +477,7 @@ test('demo reviews: sorted feedback, one task for the AI, an update that pays th
   assert.match(sent.task.prompt, /Просьбы и идеи:\n1\. @fboleg: «Добавьте кооператив, пожалуйста»/);
   assert.deepEqual([sent.task.projectId, sent.task.feedback, sent.task.mode], [post.id, 2, 'edit']);
   assert.equal(sent.project.comments.find(comment => comment.id === bug).tasked, true);
+  assert.notEqual((await vera('POST', `/api/projects/${post.id}/comments`, { text: 'Стало лучше', review: { stars: 5, tags: [] } })).body.comment, bug, 'words the AI is already working on stay as they are');
   assert.equal((await vera('GET', '/api/bootstrap')).body.account.sparks, 0, 'a task alone pays nothing yet');
 
   // the agent finishes: the author hears about it; the update closes the feedback and pays the players

@@ -2346,6 +2346,34 @@ test('a player can check a shipped change and Explore offers only playable games
   assert.doesNotMatch(row, /data-id="(hidden|tool)"/);
 });
 
+test('stars stay in the rating, a bug takes one line of words and one row of facts', () => {
+  const { context } = createApp();
+  runInContext(`
+    online = true; me = { handle: 'author' }; remote = { projects: [], blocked: [], account: { sparks: 100 } };
+    globalThis.at = Date.now();
+    globalThis.game = { id: 'g', handle: 'author', demo: 'https://example.org', category: 'games', title: 'Маяк', demoRating: { average: 3, count: 2 }, updates: [], comments: [
+      { id: 'c1', handle: 'vera', name: 'Вера', text: 'Не работает', review: { stars: 3, tags: [] }, kind: 'bug', createdAt: at },
+      { id: 'c2', handle: 'vera', name: 'Вера', text: 'Криво выглядит', label: 'bug', kind: 'bug', replay: { ms: 0, device: 'iPhone · Safari 27' }, tip: 5, accepted: true, createdAt: at },
+      { id: 'c3', handle: 'oleg', name: 'Олег', text: '', review: { stars: 3, tags: [] }, kind: 'review', createdAt: at },
+      { id: 'c4', handle: 'author', name: 'Автор', text: 'Чиню', replyTo: 'c1', byAuthor: true, mine: true, createdAt: at }
+    ] };
+  `, context);
+  const zone = runInContext('commentsInner(game)', context);
+  assert.deepEqual([...zone.matchAll(/data-comment="(\w+)"/g)].map(match => match[1]), ['c2'], 'reviews and answers to them are not comments');
+  assert.equal(runInContext('commentCount(game)', context), 1);
+  assert.match(zone, /<p><span class="ctag kind-bug[^>]*>.*?Баг<\/span>.*Криво выглядит.* <small class="bug-facts">iPhone · Safari 27<\/small><\/p>/);
+  assert.match(zone, /<div class="comment-actions">.*Ответить.*tip-mark.*\+5.*helped-line.*Помог.*comment-more.*<\/div>/);
+  const ratings = runInContext('reviewsInner(game)', context);
+  assert.deepEqual([...ratings.matchAll(/data-comment="(\w+)"/g)].map(match => match[1]), ['c1', 'c4'], 'bare stars only count');
+  assert.match(runInContext('ratePillHtml(game)', context), /data-action="reviews-open".*<b>3,0<\/b><small>2/);
+
+  // One sheet after a game: whoever has just sent a bug is not asked for stars.
+  runInContext(`me = { handle: 'lena' }; playerOpenedAt = 0; projectById = () => game; game.comments = [];`, context);
+  assert.equal(runInContext("reviewDue('g')", context), true);
+  runInContext("game.comments = [{ id: 'b', mine: true, label: 'bug', text: 'Вылетело', createdAt: Date.now() }]", context);
+  assert.equal(runInContext("reviewDue('g')", context), false);
+});
+
 test('a Steam draft expires in the guest tab and needs a separate signed-in submit', () => {
   const { context, elements } = createApp();
   const draft = { title: 'Маяк <a>', description: 'Нужна помощь', url: '', stage: 'Демо' };

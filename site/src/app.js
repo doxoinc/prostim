@@ -8,7 +8,7 @@ import { lookThemes, themeGroups, lookDecos, lookNames, lookStatuses, profileAcc
 import { renderRun, runBlocks, runHeadHtml, runTailHtml, runState, runPillHtml, isActive, modeNames, modeHints, statusNames, unifiedDiffHtml, summarizeTask, answerText } from './timeline.js';
 import { GIFT_CUSTOM_MAX, releaseSplit, SPARK_PAIR_LIMIT, steamStatuses, steamReadiness, taskFromComment, taskFromFeedback, updateFromTask, sparkRules, sparkPrices, sparkPacks, playtestAccess, potAmounts, POT_MAX, tipAmounts, playtestDraft, playtestSlots, playtestBounties, PLAYTEST_STEPS, postGifts, guideKinds, guideStacks, fundingKinds, fundingAmounts } from './ecosystem.js';
 import { emptyTaste, emptyStats, cleanTaste, cleanStats, recordSignal, recordStat, rankFeed, projectQuality, expectedDwell, topInterests, tasteConfidence, statSignals, hiddenByPrefs } from './recommend.js';
-import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
+import { cleanFeedPrefs, emptyFeedPrefs, withFeedPref, searchProjects, noteKinds, NOTE_TEXT_MIN, reportReasons, sortComments, commentSorts, threadComments, playerReviews, feedbackKinds, reviewTags, commentLabels, feedbackTags, feedbackNoise, feedbackPriorities, workTags } from './social.js';
 import { DEFAULT_VIDEO_QUALITY, VIDEO_QUALITIES, VIDEO_UPLOAD_LIMIT, allowedVideoQuality, compressVideo, probeVideo, videoBytes, videoPlan, videoQualities } from './compress.js';
 import { helpSections, helpArticles, helpById, helpText } from './help.js';
 import { steamEstimate, applicationPath, applicationStates, applicationLabel, applicationState, applicationStep, offersWith, orderOpen } from './publisher.js';
@@ -19,7 +19,7 @@ import { tapFx, drawIn, rollNumber } from './touch.js';
 import { installBars } from './bars.js';
 import { createBugs } from './bug-player.js';
 import { recorderTag } from './bugs.js';
-import { centsText, costOf, MONEY_ORDER_MIN, moneyRewards, moneyTips } from './money.js';
+import { centsText, costOf, feeOf, moneyPays } from './money.js';
 import { createWallet } from './wallet.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
@@ -820,7 +820,7 @@ function projectComments(project) {
 }
 
 function commentCount(project) {
-  return projectComments(project).length;
+  return threadComments(projectComments(project)).length;
 }
 
 function emptyState(iconName, title, action = '', text = '') {
@@ -1113,7 +1113,7 @@ function catchUpFeed(seen) {
 }
 
 // #/project/<id> opens the post; #/project/<id>/updates — all its updates; #/project/<id>/update/<uid> — the
-// page of one of them; #/project/<id>/stats — its statistics, for the author.
+// page of one of them; #/project/<id>/stats — its statistics, for the author; #/project/<id>/reviews — the post with its ratings open.
 let routeProject = '';
 function openProjectRoute(current = route(), landing = false) {
   const project = projectById(current.page);
@@ -1123,6 +1123,7 @@ function openProjectRoute(current = route(), landing = false) {
   if (current.extra === 'update' && current.more) openUpdatePage(current.page, current.more);
   else if (current.extra === 'updates') openUpdatesPage(current.page);
   else if (current.extra === 'stats') openPostStats(current.page);
+  else if (current.extra === 'reviews') { openProject(current.page); openReviews(current.page); }
   else openProject(current.page);
 }
 
@@ -8756,7 +8757,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}${purse.sharesHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}${purse.sharesHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub with-rate">Комментарии <span>${commentCount(project)}</span>${ratePillHtml(project)}</h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
@@ -9248,7 +9249,7 @@ function loopTrack(track, start = 0, onChange = null) {
 function openComments(id) {
   const project = projectById(id);
   if (project) freshProject(id);
-  if (project) showDialog(`<div class="sheet-body"><h2 id="modal-title" class="sheet-title">Комментарии <span>${commentCount(project)}</span></h2>${commentsHtml(project)}</div>`, { kind: 'comments', id });
+  if (project) showDialog(`<div class="sheet-body"><h2 id="modal-title" class="sheet-title with-rate">Комментарии <span>${commentCount(project)}</span>${ratePillHtml(project)}</h2>${commentsHtml(project)}</div>`, { kind: 'comments', id });
 }
 
 function chipRadio(name, options, checked) {
@@ -10891,7 +10892,8 @@ document.addEventListener('click', async event => {
   else if (action === 'hub-demo-task') hubDemoTask(id, target);
   else if (action === 'demo-apply') { target.disabled = true; hubCall(id, 'demo', { url: target.dataset.url }, 'Демо в посте обновлено — подписчики узнают'); }
   else if (action === 'demo-dismiss') hubCall(id, 'demo', { dismiss: true });
-  else if (action === 'review-demo') openReview(id);
+  else if (action === 'review-demo') { closeLayer(); openReview(id); }
+  else if (action === 'reviews-open') openReviews(id);
   else if (action === 'bug-open') bugs.open(id);
   else if (action === 'recorder-open') openRecorder(id);
   else if (action === 'money-open') { if (!needLogin('Войди, чтобы увидеть свои деньги')) purse.open(); }
@@ -11011,7 +11013,7 @@ document.addEventListener('click', async event => {
   else if (action === 'import-link') importLink(target);
   else if (action === 'comment-more') { closeCommentSwipe(); openCommentMenu(target.dataset.project, id); }
   else if (action === 'like-comment') likeComment(target.dataset.project, id, target);
-  else if (action === 'reply-comment') { replyTarget = { projectId: target.dataset.project, id, name: target.dataset.name || '' }; rerenderComments(target.dataset.project); modal.querySelector?.('#comment-form input[name="text"]')?.focus?.(); }
+  else if (action === 'reply-comment') { closeLayer(); replyTarget = { projectId: target.dataset.project, id, name: target.dataset.name || '' }; rerenderComments(target.dataset.project); modal.querySelector?.('#comment-form input[name="text"]')?.focus?.(); }
   else if (action === 'reply-cancel') { const projectId = replyTarget?.projectId; replyTarget = null; if (projectId) rerenderComments(projectId); }
   else if (action === 'pin-comment') commentAction('POST', target.dataset.project, id, 'pin');
   else if (action === 'delete-comment') { if (askConfirm('Удалить комментарий? Ответы на него тоже пропадут.')) commentAction('DELETE', target.dataset.project, id, ''); }
@@ -11858,6 +11860,7 @@ document.addEventListener('submit', async event => {
     fresh?.classList.add('fresh');
     fresh?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     freshComment = '';
+    if (isReviewReply(projectById(id), posted)) openReviews(id);
     maybeAskPush(answered ? 'Сообщить, когда ответят снова?' : 'Сообщить, когда тебе ответят?');
   } else if (form.id === 'application-form') {
     if (submit?.disabled) return;
@@ -12954,7 +12957,7 @@ function hubTile(iconName, label, attrs, title = label) {
 function hubFeedHtml(project) {
   const stats = cleanStats(statsFor(project));
   const pid = escapeHtml(project.id);
-  return `<button class="hub-stats" data-action="open-stats" data-id="${pid}" aria-label="Открыть статистику поста">${hubStat('play', stats.plays, 'сыграли')}${hubStat('comment', commentCount(project), 'отзывы')}${hubStat('bell', project.watchers || 0, 'следят')}${hubStat('repost', project.reposts || 0, 'репосты')}${project.category === 'games' ? hubStat('steam', stats.wishlists, 'в Steam') : ''}</button>${promotionHtml(project)}`;
+  return `<button class="hub-stats" data-action="open-stats" data-id="${pid}" aria-label="Открыть статистику поста">${hubStat('play', stats.plays, 'сыграли')}${hubStat('comment', playerFeedback(project).length, 'отзывы')}${hubStat('bell', project.watchers || 0, 'следят')}${hubStat('repost', project.reposts || 0, 'репосты')}${project.category === 'games' ? hubStat('steam', stats.wishlists, 'в Steam') : ''}</button>${promotionHtml(project)}`;
 }
 
 function ownedWorkspaces() {
@@ -13251,14 +13254,7 @@ function hubFeedbackHtml(project) {
     ? aiShown(pool, feedbackFilter).sort(feedbackSort === 'priority' && feedbackFilter !== 'ai:new' ? byPriority : (a, b) => (b.createdAt || 0) - (a.createdAt || 0))
     : pool.filter(comment => feedbackFilter === 'all' || comment.kind === feedbackFilter)
       .sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || (b.createdAt || 0) - (a.createdAt || 0));
-  const rating = project.demoRating;
-  const latest = new Map();
-  for (const comment of all.filter(item => item.review).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))) latest.set(comment.handle || comment.id, comment.review);
-  const spread = [5, 4, 3, 2, 1].map(step => [step, [...latest.values()].filter(review => review.stars === step).length]);
-  const tagCounts = new Map();
-  for (const review of latest.values()) for (const tag of review.tags || []) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-  const topTags = [...tagCounts].sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const summary = rating?.count ? `<div class="fb-rating"><span class="fb-score"><b>${demoRatingText(project)}</b>${starsHtml(Math.round(rating.average))}<small>${rating.count} ${plural(rating.count, 'оценка', 'оценки', 'оценок')} демо</small></span><span class="fb-spread">${spread.map(([step, value]) => `<span><small>${step}</small><i><i style="width:${Math.round(value / Math.max(1, latest.size) * 100)}%"></i></i></span>`).join('')}</span></div>${topTags.length ? `<p class="fb-tags">Чаще отмечают: ${topTags.map(([tag, value]) => `<i class="${reviewTags.good.some(([key]) => key === tag) ? 'good' : 'bad'}">${escapeHtml(reviewTagNames[tag] || tag)} · ${value}</i>`).join('')}</p>` : ''}` : '';
+  const summary = ratingSummaryHtml(project, playerReviews(all).map(({ comment }) => comment.review));
   const helpers = projectHelpers(project);
   const helperRows = (helpersAll ? helpers : helpers.slice(0, 3)).map(person => {
     const global = person.handle ? userByHandle(person.handle)?.help : null;
@@ -13531,7 +13527,7 @@ function openTip(projectId, commentId) {
   const comment = project && projectComments(project).find(item => item.id === commentId);
   if (!comment || !canTip(project, comment)) return;
   const most = sparksBalance() + potLeft(project);
-  const dialog = openLayer(`<div class="crop tip-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Наградить</b><span></span></div><div class="help-project">${avatar(comment)}<span><b>${escapeHtml(comment.name)}</b><small>${escapeHtml(comment.text || comment.test?.title || '')}</small></span></div><div class="tip-picks">${tipAmounts.map(value => `<button type="button" data-tip="${value}" ${value > most ? 'disabled' : ''}>${icon('sparkle')}<b>${value}</b></button>`).join('')}</div>${purse.now().open ? `<div class="tip-picks cash">${moneyTips.map(value => `<button type="button" data-tip="${value}" data-cash="1" ${costOf(value) > purse.now().free ? 'disabled' : ''}><b>${centsText(value)}</b></button>`).join('')}</div><p class="pt-note">${`В фонде ${centsText(purse.now().free)}`} · <button type="button" class="text-link inline" data-action="money-fund">Пополнить</button></p>` : ''}<p class="pt-note">${potLeft(project) ? `В бюджете ${number.format(potLeft(project))}` : `На балансе ${number.format(sparksBalance())}`}</p>${most < tipAmounts[0] ? `<button class="btn btn-grad btn-block" data-action="pot-edit" data-id="${escapeHtml(project.id)}">${icon('coins')} Бюджет наград</button>` : ''}</div>`, 'tip');
+  const dialog = openLayer(`<div class="crop tip-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Наградить</b><span></span></div><div class="help-project">${avatar(comment)}<span><b>${escapeHtml(comment.name)}</b><small>${escapeHtml(comment.text || comment.test?.title || '')}</small></span></div><div class="tip-picks">${tipAmounts.map(value => `<button type="button" data-tip="${value}" ${value > most ? 'disabled' : ''}>${icon('sparkle')}<b>${value}</b></button>`).join('')}</div>${purse.now().open ? `<div class="tip-picks cash">${moneyPays.map(value => `<button type="button" data-tip="${value}" data-cash="1" ${costOf(value) > purse.now().free ? 'disabled' : ''}><b>${centsText(value)}</b></button>`).join('')}</div><p class="pt-note">${`В фонде ${centsText(purse.now().free)}`} · <button type="button" class="text-link inline" data-action="money-fund">Пополнить</button></p>` : ''}<p class="pt-note">${potLeft(project) ? `В бюджете ${number.format(potLeft(project))}` : `На балансе ${number.format(sparksBalance())}`}</p>${most < tipAmounts[0] ? `<button class="btn btn-grad btn-block" data-action="pot-edit" data-id="${escapeHtml(project.id)}">${icon('coins')} Бюджет наград</button>` : ''}</div>`, 'tip');
   dialog.querySelector('.tip-sheet').addEventListener('click', async event => {
     const button = event.target.closest('[data-tip]');
     if (!button) return;
@@ -13698,7 +13694,7 @@ function openPlaytestEditor(projectId) {
   const sparksNow = draft.money ? 0 : Number(draft.bounty || 0);
   const maxSlots = playtestSlots[hasPlusNow() ? 'plus' : 'free'];
   const accessRows = `<div class="pt-access" role="radiogroup">${playtestAccess.filter(([key]) => linked || key === 'none' || key === 'repo').map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><div class="pt-repo" hidden></div><label class="pt-access-item pt-approve"><input type="checkbox" name="approve" ${draft.approve ? 'checked' : ''}><span><b>Беру тестеров сам</b><small>Сначала заявка, потом место</small></span></label><p class="pt-note">Когда закроешь набор, доступ пропадёт.</p>`;
-  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Что откроется тестерам</h4>${accessRows}<h4 class="pt-group">Награда</h4>${canCash ? `<div class="seg pt-coin" role="radiogroup" aria-label="Чем платишь">${[['', 'Искры'], ['1', 'Деньги']].map(([value, label]) => `<label><input type="radio" name="money" value="${value}" ${Boolean(value) === Boolean(draft.money) ? 'checked' : ''} ${current?.taken ? 'disabled' : ''}><span>${label}</span></label>`).join('')}</div><div class="seg pt-bounty" data-pay="cash" role="radiogroup" aria-label="Деньги за принятый отчёт">${moneyRewards.map((value, index) => `<label><input type="radio" name="cash" value="${value}" ${(draft.money ? draft.bounty === value : index === 1) ? 'checked' : ''} ${current?.taken && draft.bounty !== value ? 'disabled' : ''}><span>${centsText(value)}</span></label>`).join('')}</div>` : ''}<div class="seg pt-bounty" data-pay="sparks" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${sparksNow === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== sparksNow ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем награду на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
+  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Что откроется тестерам</h4>${accessRows}<h4 class="pt-group">Награда</h4>${canCash ? `<div class="seg pt-coin" role="radiogroup" aria-label="Чем платишь">${[['', 'Искры'], ['1', 'Деньги']].map(([value, label]) => `<label><input type="radio" name="money" value="${value}" ${Boolean(value) === Boolean(draft.money) ? 'checked' : ''} ${current?.taken ? 'disabled' : ''}><span>${label}</span></label>`).join('')}</div><div class="seg pt-bounty" data-pay="cash" role="radiogroup" aria-label="Деньги за принятый отчёт">${moneyPays.map((value, index) => `<label><input type="radio" name="cash" value="${value}" ${(draft.money ? draft.bounty === value : index === 1) ? 'checked' : ''} ${current?.taken && draft.bounty !== value ? 'disabled' : ''}><span>${centsText(value)}</span></label>`).join('')}</div>` : ''}<div class="seg pt-bounty" data-pay="sparks" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${sparksNow === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== sparksNow ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем награду на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
   const editor = dialog.querySelector('.pt-form');
   const budget = editor.querySelector('.pt-budget');
   if (!current) {
@@ -13749,11 +13745,9 @@ function openPlaytestEditor(projectId) {
     if (canCash) editor.querySelectorAll('[data-pay]').forEach(row => { row.hidden = (row.dataset.pay === 'cash') !== cash; });
     const required = seats * (cash ? costOf(Number(editor.elements.cash.value)) : Number(editor.elements.bounty.value));
     const have = cash ? cashBalance : balance;
-    const small = cash && Number(editor.elements.slots.value) * Number(editor.elements.cash.value) < MONEY_ORDER_MIN;
-    budget.classList.toggle('short', required > have || small);
+    budget.classList.toggle('short', required > have);
     if (!cash) budget.textContent = `В резерв нужно ${required} искр. Доступно ${balance}.`;
-    else if (small) budget.textContent = `Задание за деньги — от ${centsText(MONEY_ORDER_MIN)} на всех`;
-    else budget.innerHTML = `${escapeHtml(translateText(`В резерв ${centsText(required)} вместе с комиссией. В фонде ${centsText(have)}.`))}${required > have ? ` <button type="button" class="text-link inline" data-action="money-fund" data-need="${required - have}">${escapeHtml(translateText('Пополнить'))}</button>` : ''}`;
+    else budget.innerHTML = `${escapeHtml(translateText(feeOf(Number(editor.elements.cash.value)) ? `В резерв ${centsText(required)}, из них комиссия ${centsText(seats * feeOf(Number(editor.elements.cash.value)))}. В фонде ${centsText(have)}.` : `В резерв ${centsText(required)}. В фонде ${centsText(have)}.`))}${required > have ? ` <button type="button" class="text-link inline" data-action="money-fund" data-need="${required - have}">${escapeHtml(translateText('Пополнить'))}</button>` : ''}`;
   };
   editor.addEventListener('input', updateBudget);
   updateBudget();
@@ -17852,10 +17846,13 @@ function starsHtml(stars, className = '') {
   return `<span class="stars ${className}" role="img" aria-label="${stars} из 5">${[1, 2, 3, 4, 5].map(step => icon('star', step <= stars ? 'on' : '')).join('')}</span>`;
 }
 
+// Whoever has just reported a bug has said what they think: one sheet after a game, not two.
+const sentBugLately = project => projectComments(project).some(comment => comment.mine && comment.label === 'bug' && Date.now() - (comment.createdAt || 0) < 24 * 3600 * 1000);
+
 // Leaving the player after a real try asks for a review once; a player who already rated is not asked.
 function reviewDue(id) {
   const project = projectById(id);
-  return Boolean(online && me && project?.demo && !isMine(project.handle) && !reviewAsked.has(id) && !myReview(project) && Date.now() - playerOpenedAt >= REVIEW_AFTER_MS);
+  return Boolean(online && me && project?.demo && !isMine(project.handle) && !reviewAsked.has(id) && !myReview(project) && !sentBugLately(project) && Date.now() - playerOpenedAt >= REVIEW_AFTER_MS);
 }
 
 function swapPlayerForReview() {
@@ -17872,7 +17869,7 @@ function openReview(id, afterPlay = false) {
   let stars = before?.review?.stars || 0;
   const picked = new Set(before?.review?.tags || []);
   const chips = (list, group) => `<div class="review-tags ${group}">${list.map(([key, label]) => `<button type="button" class="${picked.has(key) ? 'on' : ''}" aria-pressed="${picked.has(key)}" data-tag="${key}">${label}</button>`).join('')}</div>`;
-  showDialog(`<div class="sheet-body review-sheet"><span class="review-orb">${icon('gamepad')}</span><h2 id="modal-title">${afterPlay ? 'Как тебе' : 'Оцени'} «${ownText(project.title)}»?</h2><p class="hub-hint">Автор видит каждый отзыв и может сразу отдать его ИИ в работу. За выпущенное исправление по задаче ИИ возможен бонус ${sparkRules.fixed.amount} искр.</p><div class="review-stars" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(step => `<button type="button" role="radio" aria-checked="${step === stars}" aria-label="${step} из 5" data-star="${step}">${icon('star')}</button>`).join('')}</div><small class="review-word" aria-live="polite"></small><h4 class="review-head">Что понравилось</h4>${chips(reviewTags.good, 'good')}<h4 class="review-head">Что мешало</h4>${chips(reviewTags.bad, 'bad')}<textarea class="field" rows="3" maxlength="1200" placeholder="Где застрял, что добавить, что понравилось больше всего?" aria-label="Отзыв"></textarea><button class="btn btn-grad btn-block review-send" ${stars ? '' : 'disabled'}>${icon('send')} ${before ? 'Обновить отзыв' : 'Отправить отзыв'}</button><button class="text-link review-skip" data-action="close-modal">Не сейчас</button></div>`, { kind: 'review', id });
+  showDialog(`<div class="sheet-body review-sheet"><span class="review-orb">${icon('gamepad')}</span><h2 id="modal-title">${afterPlay ? 'Как тебе' : 'Оцени'} «${ownText(project.title)}»?</h2><p class="hub-hint">Автор видит каждый отзыв и может сразу отдать его ИИ в работу. За выпущенное исправление по задаче ИИ возможен бонус ${sparkRules.fixed.amount} искр.</p><div class="review-stars" role="radiogroup" aria-label="Оценка">${[1, 2, 3, 4, 5].map(step => `<button type="button" role="radio" aria-checked="${step === stars}" aria-label="${step} из 5" data-star="${step}">${icon('star')}</button>`).join('')}</div><small class="review-word" aria-live="polite"></small><h4 class="review-head">Что понравилось</h4>${chips(reviewTags.good, 'good')}<h4 class="review-head">Что мешало</h4>${chips(reviewTags.bad, 'bad')}<textarea class="field" rows="3" maxlength="1200" placeholder="Где застрял, что добавить, что понравилось больше всего?" aria-label="Отзыв">${escapeHtml(before?.text || '')}</textarea><button class="btn btn-grad btn-block review-send" ${stars ? '' : 'disabled'}>${icon('send')} ${before ? 'Обновить отзыв' : 'Отправить отзыв'}</button><button class="text-link review-skip" data-action="close-modal">Не сейчас</button></div>`, { kind: 'review', id });
   const sheet = modal.querySelector('.review-sheet');
   const words = ['', 'Совсем не зашло', 'Так себе', 'Нормально', 'Хорошо', 'Отлично!'];
   const paint = () => {
@@ -18021,15 +18018,27 @@ function commentHtml(project, comment, reply = false) {
   const id = escapeHtml(comment.id || '');
   const pid = escapeHtml(project.id);
   const live = online && Boolean(comment.id);
-  const actions = live ? `<div class="comment-actions">${me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : ''}${canTip(project, comment) ? `<button class="tip-btn" data-action="tip-comment" data-id="${id}" data-project="${pid}">${icon('sparkle')}Наградить</button>` : ''}<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием" title="Ещё">${icon('more')}</button></div>` : '';
+  // One row under the words: answer, the reward, what came of it.
+  const reward = comment.tip
+    ? `<span class="tip-mark ${comment.tipCash ? 'cash' : ''}" title="Награда от автора">${comment.tipCash ? `+${centsText(comment.tip)}` : `${icon('sparkle')}+${Number(comment.tip) || 0}`}</span>`
+    : live && canTip(project, comment) ? `<button class="tip-btn" data-action="tip-comment" data-id="${id}" data-project="${pid}">${icon('sparkle')}Наградить</button>` : '';
   const like = live ? `<button class="comment-like ${comment.liked ? 'on' : ''}" data-action="like-comment" data-id="${id}" data-project="${pid}" aria-pressed="${Boolean(comment.liked)}" aria-label="Нравится">${icon('heart')}${comment.likes ? `<b>${comment.likes}</b>` : ''}</button>` : '';
   const help = person?.help?.level >= 2 && !comment.byAuthor ? `<span class="help-title" title="Помощь авторам: ${person.help.points}">${escapeHtml(person.help.title)}</span>` : '';
   const label = comment.label && kindLabels[comment.label]
     ? commentTagHtml(comment.label)
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
-  const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
-    ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? `<small>${retestLabel(comment)}</small>` : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${bugs.cardHtml(project, comment)}${comment.tip ? `<span class="tip-mark ${comment.tipCash ? 'cash' : ''}" title="Награда от автора">${comment.tipCash ? `+${centsText(comment.tip)}` : `${icon('sparkle')}+${Number(comment.tip) || 0}`}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
+  // A bug with a recording shows its whole way beside the recording; the rest say in a word how far they got.
+  const helped = !comment.byAuthor && !comment.replay?.key && (comment.accepted || comment.tasked || comment.resolved)
+    ? `<span class="helped-line ${comment.retest === 'repeated' ? 'again' : ''}" title="Помог проекту">${icon(comment.retest === 'repeated' ? 'refresh' : 'check')}<b>${comment.resolved ? retestLabel(comment) : comment.tasked ? 'ИИ чинит' : comment.label === 'solution' ? 'Решение помогло' : 'Помог'}</b></span>` : '';
+  const words = comment.text || comment.mention;
+  // The kind of a comment stands in the line of its words, and the device after them.
+  const text = comment.test ? testReportHtml(comment) : words ? `<p>${comment.review ? '' : label}${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}${bugs.factsHtml(comment)}</p>` : '';
+  const head = `<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${comment.review ? starsHtml(comment.review.stars, 'small') : words && !comment.test ? '' : label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>`;
+  const row = [
+    live && me ? `<button data-action="reply-comment" data-id="${id}" data-project="${pid}" data-name="${escapeHtml(comment.name)}">Ответить</button>` : '', reward, helped,
+    live ? `<button class="comment-more" data-action="comment-menu" data-id="${id}" data-project="${pid}" aria-haspopup="menu" aria-label="Ещё действия с комментарием" title="Ещё">${icon('more')}</button>` : ''
+  ].join('');
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}${head}${text}${comment.review?.tags?.length ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${bugs.cardHtml(project, comment)}${retestHtml(project, comment)}${row ? `<div class="comment-actions">${row}</div>` : ''}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.
@@ -18457,11 +18466,52 @@ async function openCommentPrompt(projectId, commentId) {
 
 function reviewLineHtml(review) {
   const good = new Set(reviewTags.good.map(([key]) => key));
-  return `<span class="review-line">${starsHtml(review.stars)}${(review.tags || []).map(tag => `<i class="${good.has(tag) ? 'good' : 'bad'}">${escapeHtml(reviewTagNames[tag] || tag)}</i>`).join('')}</span>`;
+  return `<span class="review-line">${(review.tags || []).map(tag => `<i class="${good.has(tag) ? 'good' : 'bad'}">${escapeHtml(reviewTagNames[tag] || tag)}</i>`).join('')}</span>`;
 }
 
+/* The rating: stars and reviews of players. A sheet of its own, so the comments stay a talk. */
+
+function ratePillHtml(project) {
+  const rating = demoRatingText(project);
+  if (!rating && (!online || !project.demo || isMine(project.handle))) return '';
+  return `<button class="rate-pill" data-action="${rating ? 'reviews-open' : 'review-demo'}" data-id="${escapeHtml(project.id)}" aria-label="Оценки игроков">${icon('star')}${rating ? `<b>${rating}</b><small>${project.demoRating.count}</small>` : '<b>Оценить</b>'}</button>`;
+}
+
+function ratingSummaryHtml(project, reviews) {
+  const rating = project.demoRating;
+  if (!rating?.count) return '';
+  const spread = [5, 4, 3, 2, 1].map(step => [step, reviews.filter(review => review.stars === step).length]);
+  const tagCounts = new Map();
+  for (const review of reviews) for (const tag of review.tags || []) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+  const topTags = [...tagCounts].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return `<div class="fb-rating"><span class="fb-score"><b>${demoRatingText(project)}</b>${starsHtml(Math.round(rating.average))}<small>${rating.count} ${plural(rating.count, 'оценка', 'оценки', 'оценок')} демо</small></span><span class="fb-spread">${spread.map(([step, value]) => `<span><small>${step}</small><i><i style="width:${Math.round(value / Math.max(1, reviews.length) * 100)}%"></i></i></span>`).join('')}</span></div>${topTags.length ? `<p class="fb-tags">Чаще отмечают: ${topTags.map(([tag, value]) => `<i class="${reviewTags.good.some(([key]) => key === tag) ? 'good' : 'bad'}">${escapeHtml(reviewTagNames[tag] || tag)} · ${value}</i>`).join('')}</p>` : ''}`;
+}
+
+// Bare stars only count; the list is for those who said something, or were answered.
+function reviewsInner(project) {
+  const reviews = playerReviews(projectComments(project).filter(comment => !hiddenLocally.has(`c:${comment.id}`)));
+  const list = reviews.filter(({ comment, replies }) => comment.text || comment.voice || replies.length);
+  const mine = online && project.demo && !isMine(project.handle) ? `<button class="btn ${myReview(project) ? 'btn-ghost' : 'btn-grad'} btn-block" data-action="review-demo" data-id="${escapeHtml(project.id)}">${icon('star')} ${myReview(project) ? 'Изменить оценку' : 'Оценить'}</button>` : '';
+  return `${ratingSummaryHtml(project, reviews.map(({ comment }) => comment.review))}${mine}${list.length ? `<div class="comments">${list.map(({ comment, replies }) => `<div class="thread">${commentHtml(project, comment)}${replies.map(reply => commentHtml(project, reply, true)).join('')}</div>`).join('')}</div>` : ''}`;
+}
+
+function openReviews(id) {
+  const project = projectById(id);
+  if (!project) return;
+  openLayer(`<div class="crop reviews-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Оценки игроков</b><span></span></div><div class="reviews-body" data-reviews="${escapeHtml(id)}">${reviewsInner(project)}</div></div>`, 'reviews');
+}
+
+function rerenderReviews(id) {
+  const project = projectById(id);
+  const box = layer?.open && layer.dataset.kind === 'reviews' ? layer.querySelector?.('.reviews-body') : null;
+  if (project && box?.dataset.reviews === id) box.innerHTML = reviewsInner(project);
+}
+
+// An answer to a review is written in the post's own field; the sheet with the reviews steps aside and comes back.
+const isReviewReply = (project, comment) => Boolean(comment?.replyTo && projectComments(project).find(item => item.id === comment.replyTo)?.review);
+
 function commentsInner(project) {
-  const all = projectComments(project).filter(comment => !hiddenLocally.has(`c:${comment.id}`));
+  const all = threadComments(projectComments(project)).filter(comment => !hiddenLocally.has(`c:${comment.id}`));
   const pid = escapeHtml(project.id);
   const threads = sortComments(all, commentSort);
   const list = threads.length
@@ -18481,12 +18531,13 @@ function commentsInner(project) {
   const digest = online && all.length >= 3 ? `<div class="digest" data-digest="${pid}"><button class="digest-btn" data-action="digest" data-id="${pid}">${icon('sparkle')}<span><b>О чём пишут</b></span>${icon('chevronRight')}</button></div>` : '';
   const replying = replyTarget?.projectId === project.id ? replyTarget : null;
   const voice = online && me && typeof MediaRecorder === 'function' ? `<button type="button" class="cbtn ${hasPlusNow() ? '' : 'locked'}" data-action="voice-rec" data-id="${pid}" aria-label="${hasPlusNow() ? 'Записать голосовой комментарий' : 'Голосовые комментарии — в Плюсе'}">${icon('mic')}${hasPlusNow() ? '' : `<i class="lock-crown">${icon('crown')}</i>`}</button>` : '';
-  const placeholder = online && !me ? 'Войди, чтобы комментировать' : replying ? `Ответ ${replying.name}…` : 'Комментарий…';
+  const placeholder = online && !me ? 'Войди, чтобы комментировать' : replying ? 'Твой ответ…' : 'Комментарий…';
   return `${digest}${sorter}<div class="comments">${list}</div><form id="comment-form" data-id="${pid}" class="composer sticky comment-composer">${replying ? `<div class="reply-bar">${icon('comment')}<span>Ответ <b>${escapeHtml(replying.name)}</b></span><button type="button" data-action="reply-cancel" aria-label="Отменить ответ">${icon('close')}</button></div>` : ''}<input type="hidden" name="replyTo" value="${escapeHtml(replying?.id || '')}"><input name="text" maxlength="1200" placeholder="${escapeHtml(placeholder)}" aria-label="Комментарий" autocomplete="off">${voice}<button type="submit" aria-label="Отправить">${icon('send')}</button></form>`;
 }
 
 function rerenderComments(id) {
   const project = projectById(id);
+  rerenderReviews(id);
   const zone = modal.querySelector?.(`.comments-zone[data-comments="${id}"]`);
   if (project && zone) {
     zone.innerHTML = commentsInner(project);

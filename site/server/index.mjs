@@ -29,7 +29,7 @@ import { cashHeldFor, heldFor, paidSeats, potLeft, settledSeats, sparkWallet } f
 import { githubRepoName, inviteTester, makeTesterRepo, refreshTesterRepo, removeTester } from './tester-repo.mjs';
 import { canAppeal, caseLocked, casePage, clearExpiredReports, declineTest, detachedHold, detachRound, submittedCase } from './test-cases.mjs';
 import { cleanFunding, folderAccess, POT_MAX, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
-import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons } from '../src/social.js';
+import { cleanFeedPrefs, cleanLabel, cleanReview, commentDigest, commentKind, demoRating, NOTE_TEXT_MIN, noteKinds, noteStatus, reportReasons, threadComments } from '../src/social.js';
 import { makerMatch } from '../src/trust.js';
 import { cleanNotifyPrefs, createNotifier, notifyPrefs } from './notify.mjs';
 import { CHAT_IDS, CHAT_PROVIDERS, CLOUD_EFFORTS, CLOUD_MODELS, chatEngine, chatProviderOf, createCloud } from './cloud.mjs';
@@ -48,7 +48,7 @@ import { createLinuxFiles } from './linux.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
 import { createMoney } from './money.mjs';
-import { centsText, costOf, MONEY_FUND_MAX, MONEY_ORDER_MIN, MONEY_OUT_MIN, moneyTips, payoutOk, payoutWays, SHARE_MAX, SHARES_MAX, sharesTaken } from '../src/money.js';
+import { centsText, costOf, MONEY_FUND_MAX, MONEY_OUT_MIN, payCents, payoutOk, payoutWays, SHARES_MAX, sharesTaken } from '../src/money.js';
 import { cleanDevice, cleanRecord, createReplays, RECORD_BYTES } from './replays.mjs';
 import { bugKindNames, hasRecorder, recorderTask, replayTask, replayText } from '../src/bugs.js';
 import { createLive, tabId } from './live.mjs';
@@ -240,7 +240,7 @@ function userStats() {
     if (!entry) continue;
     entry.projects += 1;
     entry.votesReceived += project.votes.length + (project.seedVotes || 0);
-    entry.comments += project.comments.length;
+    entry.comments += threadComments(project.comments).length;
   }
   for (const [follower, list] of Object.entries(D.follows)) {
     if (stats.has(follower)) stats.get(follower).following = list.length;
@@ -3453,11 +3453,20 @@ on('POST', '/api/projects/:id/comments', async ({ user, params, body }) => {
   const parent = body.replyTo ? requireComment(project, String(body.replyTo)) : null;
   const root = parent?.replyTo ? project.comments.find(comment => comment.id === parent.replyTo) || parent : parent;
   const mentionId = parent && parent.id !== root?.id && parent.userId !== user.id ? parent.userId : '';
+  // One review from a person: a new one takes the place of theirs, unless the author has already acted on it.
+  const before = review ? project.comments.findLast(item => item.userId === user.id && item.review && !item.hidden) : null;
+  if (before && !(before.tip || before.accepted || before.taskId || before.resolved)) {
+    Object.assign(before, { text, review, createdAt: Date.now(), ...(voice ? { voice } : {}) });
+    delete before.ai;
+    db.save();
+    return { project: projectView(project, user.id), comment: before.id };
+  }
   const comment = { id: randomUUID(), userId: user.id, text, createdAt: Date.now(), likes: [], ...(cleanLabel(body.label) ? { label: cleanLabel(body.label) } : {}), ...(review ? { review } : {}), ...(root ? { replyTo: root.id } : {}), ...(mentionId ? { mentionId } : {}), ...(voice ? { voice, duration: Math.max(1, Math.min(120, Math.round(Number(body.duration) || 0))) } : {}) };
   project.comments.push(comment);
-  if (project.ownerId !== user.id) analytics.bump(project.id, 'comments');
+  if (project.ownerId !== user.id && !review) analytics.bump(project.id, 'comments');
   db.save();
-  const url = `/#/project/${project.id}`;
+  // A review, and an answer to one, open with the ratings: they are not among the comments.
+  const url = `/#/project/${project.id}${review || root?.review ? '/reviews' : ''}`;
   const snippet = text || 'Голосовой комментарий';
   if (parent?.userId && parent.userId !== user.id) notifier.notify(parent.userId, { type: 'reply', actorId: user.id, projectId: project.id, snippet, url });
   if (review) notifier.notify(project.ownerId, { type: 'review', actorId: user.id, projectId: project.id, snippet: `★${review.stars}${text ? ` ${text}` : ''}`, url });
@@ -3602,7 +3611,7 @@ const replaysOf = comments => comments.map(comment => replays.get(comment.replay
 // Kept until the thread grows.
 on('GET', '/api/projects/:id/comments/summary', async ({ user, params }) => {
   const project = requireProject(params.id);
-  const comments = project.comments.filter(comment => !comment.hidden).map(comment => ({ ...comment, name: personRef(comment.userId, comment.name).name }));
+  const comments = threadComments(project.comments.filter(comment => !comment.hidden)).map(comment => ({ ...comment, name: personRef(comment.userId, comment.name).name }));
   const cached = project.digest;
   if (cached && cached.count === comments.length && (cached.source === 'ai' || !aiAvailable(process.env))) return cached;
   let digest = null;
@@ -3940,7 +3949,6 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   const seats = fields.slots - (current ? settledSeats(project) : 0);
   if (fields.money) {
     if (!fields.bounty) fail(400, 'Выбери награду за отчёт');
-    if (fields.bounty * fields.slots < MONEY_ORDER_MIN) fail(400, `Задание за деньги — от ${centsText(MONEY_ORDER_MIN)} на всех`);
     const required = costOf(fields.bounty) * seats;
     const available = money.wallet(user).free + cashHeldFor(project);
     if (required > available) fail(402, `Для всех мест нужно ${centsText(required)}, в фонде ${centsText(available)}`);
@@ -4159,7 +4167,7 @@ on('POST', '/api/projects/:id/comments/:cid/tip', async ({ user, params, body })
   const comment = requireComment(project, params.cid);
   const amount = Math.round(Number(body.amount));
   const cash = body.money === true;
-  if (cash ? !moneyTips.includes(amount) : !(amount >= 1 && amount <= GIFT_CUSTOM_MAX)) fail(400, cash ? 'Выбери сумму' : `Награда — от 1 до ${GIFT_CUSTOM_MAX} искр`);
+  if (cash ? !payCents(amount) : !(amount >= 1 && amount <= GIFT_CUSTOM_MAX)) fail(400, cash ? 'Выбери сумму' : `Награда — от 1 до ${GIFT_CUSTOM_MAX} искр`);
   if (cash && !moneyOpen(user)) fail(403, 'Награды деньгами скоро откроются для всех');
   const person = D.users[comment.userId];
   if (!person) fail(409, 'У комментария нет автора с аккаунтом');
@@ -4255,10 +4263,10 @@ on('POST', '/api/projects/:id/shares', async ({ user, params, body }) => {
   if (person.id === user.id) fail(400, 'Остальное и так твоё');
   if (blockedEither(user.id, person.id)) fail(403, 'Этому человеку нельзя предложить долю');
   if (!role) fail(400, 'Напиши, за какую работу доля');
-  if (!(percent >= 1 && percent <= SHARE_MAX)) fail(400, `Доля — от 1 до ${SHARE_MAX}%`);
+  if (!(percent >= 1 && percent <= SHARES_MAX)) fail(400, `Доля — от 1 до ${SHARES_MAX}%`);
   const shares = project.shares || [];
   if (shares.some(share => share.userId === person.id)) fail(409, 'У этого человека уже есть доля или предложение');
-  if (sharesTaken(shares) + percent > SHARES_MAX) fail(400, `Все доли вместе — до ${SHARES_MAX}%`);
+  if (sharesTaken(shares) + percent > SHARES_MAX) fail(400, `У автора всегда остаётся не меньше ${100 - SHARES_MAX}%`);
   project.shares = [...shares, { id: `sh-${randomUUID().slice(0, 13)}`, userId: person.id, percent, role, state: 'offered', at: Date.now() }];
   await db.flush();
   moneyNotice(person.id, `@${user.handle} предлагает долю ${percent}% в «${project.title}» · ${role}`, project.id, `/#/project/${project.id}`);
@@ -5283,7 +5291,7 @@ on('POST', '/api/feed/events', async ({ user, request, body }) => {
 
 /* Statistics: a post's and the account's, for the author */
 
-const postCounts = project => ({ likes: (project.seedVotes || 0) + project.votes.length, saves: project.saves.length, comments: project.comments.filter(comment => !comment.hidden).length, reposts: (project.reposts || []).length, watchers: (project.watchers || []).length });
+const postCounts = project => ({ likes: (project.seedVotes || 0) + project.votes.length, saves: project.saves.length, comments: threadComments(project.comments.filter(comment => !comment.hidden)).length, reposts: (project.reposts || []).length, watchers: (project.watchers || []).length });
 
 on('GET', '/api/projects/:id/stats', async ({ user, params, query }) => {
   needUser(user);

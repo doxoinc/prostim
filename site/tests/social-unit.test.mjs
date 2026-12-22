@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel, noteStatus } from '../src/social.js';
+import { threadComments, playerReviews, cleanFeedPrefs, withFeedPref, searchProjects, commentDigest, sortComments, cleanReview, feedbackKind, demoRating, commentKind, cleanLabel, noteStatus } from '../src/social.js';
 import { commentHelp, emptyHelp, addHelp, helpSummary } from '../src/trust.js';
 import { rankFeed, hiddenByPrefs, emptyTaste } from '../src/recommend.js';
 import { normalizeUrl, cleanDemoUrl, cleanPage, linkKind, cleanFocus, pageHtml } from '../src/page.js';
@@ -193,6 +193,16 @@ test('feedback is sorted into bugs, requests, questions and reviews', () => {
   assert.equal(feedbackKind('', { stars: 3, tags: ['slow'] }), 'bug');
   assert.equal(feedbackKind('На телефоне управление неудобное, кнопки мелкие'), 'bug', 'a problem with controls is something to fix');
   assert.equal(feedbackKind('Привет'), 'other');
+});
+
+test('reviews and the answers to them are apart from the comments', () => {
+  const list = [
+    { id: '1', handle: 'a', review: { stars: 3 }, createdAt: 1 }, { id: '2', handle: 'b', text: 'Привет', createdAt: 2 }, { id: '3', handle: 'x', text: 'Спасибо за отзыв', replyTo: '1', createdAt: 3 },
+    { id: '4', handle: 'x', text: 'И тебе', replyTo: '2', createdAt: 4 }, { id: '5', handle: 'a', review: { stars: 5 }, text: 'Уже лучше', createdAt: 5 }, { id: '6', handle: 'c', review: { stars: 1 }, createdAt: 6 }
+  ];
+  assert.deepEqual(threadComments(list).map(comment => comment.id), ['2', '4']);
+  assert.deepEqual(playerReviews(list).map(({ comment, replies }) => [comment.id, replies.length]), [['6', 0], ['5', 1]], 'the last word of each person, with the answers to all of theirs');
+  assert.deepEqual([threadComments([]), playerReviews(undefined)], [[], []]);
 });
 
 test('the demo score counts the latest review of each person once', () => {

@@ -115,21 +115,29 @@ export function createBugs(app) {
 
   /* A bug under the post */
 
+  // Five steps as a row of dots; the step it is on is said in a word.
   function pathHtml(comment) {
     const done = bugPath(comment);
     const last = bugSteps.reduce((at, [key], index) => (done[key] ? index : at), 0);
-    return `<ol class="bug-path" aria-label="Путь бага">${bugSteps.map(([key, label], index) => `<li class="${done[key] ? 'on' : ''} ${index === last ? 'now' : ''}">${done[key] ? icon('check') : '<i></i>'}<span>${label}</span></li>`).join('')}</ol>`;
+    const word = done.again ? 'Повторяется' : bugSteps[last][1];
+    return `<span class="bug-path ${done.again ? 'again' : ''}" role="img" aria-label="Путь бага: ${word}">${bugSteps.map(([key]) => `<i class="${done[key] ? 'on' : ''}"></i>`).join('')}<b>${word}</b></span>`;
   }
 
-  function cardHtml(project, comment) {
+  // Where it broke, in the same line as the words.
+  function factsHtml(comment) {
     const replay = comment.replay;
     if (!replay) return '';
-    if (!replay.key) return replay.ms ? `<span class="bug-mini">${icon('play')}С записью игры ${clockText(replay.ms)}</span>` : replay.device ? `<span class="bug-mini">${icon('monitor')}${escapeHtml(replay.device)}</span>` : '';
+    const facts = [replay.device, replay.version ? `версия ${replay.version}` : '', replay.errorCount ? `ошибок: ${replay.errorCount}` : '', replay.fps && replay.fps < 40 ? `${replay.fps} кадров в секунду` : '', !replay.key && replay.ms ? `с записью ${clockText(replay.ms)}` : ''].filter(Boolean);
+    return facts.length ? ` <small class="bug-facts">${facts.map(escapeHtml).join(' · ')}</small>` : '';
+  }
+
+  // The author and the one who sent it: the recording and the way of the bug, side by side.
+  function cardHtml(project, comment) {
+    const replay = comment.replay;
+    if (!replay?.key) return '';
     const shot = app.uploadUrl(replay.shot);
-    const facts = [replay.device, replay.version ? `версия ${replay.version}` : '', replay.errorCount ? `ошибок: ${replay.errorCount}` : '', replay.fps && replay.fps < 40 ? `${replay.fps} кадров в секунду` : ''].filter(Boolean).map(escapeHtml).join(' · ');
-    const head = `${shot ? `<img src="${shot}" alt="" loading="lazy">` : `<span class="bug-record-mark">${icon('play')}</span>`}<span><b>${replay.exact ? `Запись ${clockText(replay.ms)}` : 'Шаги и ошибки'}</b><small>${facts}</small></span>`;
-    const first = replay.errors?.[0] ? `<code translate="no">${escapeHtml(replay.errors[0])}</code>` : '';
-    return `<div class="bug-card">${replay.exact ? `<button class="bug-record" data-action="bug-replay" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}">${head}<i class="bug-play">${icon('play')}</i></button>` : `<div class="bug-record">${head}</div>`}${first}${pathHtml(comment)}</div>`;
+    const inner = `<span class="bug-shot">${shot ? `<img src="${shot}" alt="" loading="lazy">` : ''}${icon(replay.exact ? 'play' : 'doc')}</span><b>${replay.exact ? `Запись ${clockText(replay.ms)}` : 'Шаги и ошибки'}</b>`;
+    return `<div class="bug-line">${replay.exact ? `<button class="bug-chip" data-action="bug-replay" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}">${inner}</button>` : `<span class="bug-chip">${inner}</span>`}${pathHtml(comment)}</div>`;
   }
 
   /* The player of a recording: the game opens as it was on the player's phone, and the taps are shown */
@@ -149,7 +157,7 @@ export function createBugs(app) {
       comment.mine && comment.resolved && !comment.retest ? `<button class="btn btn-ghost btn-sm" data-action="retest" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}" data-update="${escapeHtml(comment.resolved)}" data-state="repeated">Повторяется</button><button class="btn btn-primary btn-sm" data-action="retest" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}" data-update="${escapeHtml(comment.resolved)}" data-state="verified">${icon('check')} Исправлено</button>` : '',
       isMine(project.handle) && project.workspaceId && !comment.resolved ? `<button class="btn btn-grad btn-sm" data-action="comment-task" data-id="${escapeHtml(comment.id)}" data-project="${escapeHtml(project.id)}">${icon('sparkle')} Отдать ИИ</button>` : ''
     ].join('');
-    showDialog(`<div class="player replay"><div class="player-bar"><span class="player-title"><b id="modal-title">${mine ? 'Моя запись' : `Запись @${escapeHtml(comment.handle || '')}`}</b><small>${escapeHtml(about.device || '')}</small></span><button class="icon-btn" data-replay="again" aria-label="Сначала">${icon('refresh')}</button></div><div class="player-frame"><div class="replay-stage"><iframe title="Запись игры: ${escapeHtml(project.title)}" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerpolicy="origin"></iframe><div class="replay-taps" aria-hidden="true"></div></div></div><div class="player-foot replay-foot"><div class="replay-line"><time>0:00</time><i><i></i></i><time>${clockText(about.ms)}</time></div><span class="replay-word" aria-live="polite">Открываю игру…</span><button class="btn btn-ghost btn-sm" data-replay="live" hidden>${icon('gamepad')} Играть отсюда</button>${actions}</div></div>`, { kind: 'replay', id: project.id, comment: comment.id });
+    showDialog(`<div class="player replay"><div class="player-bar"><span class="player-title"><b id="modal-title">${mine ? 'Моя запись' : `Запись @${escapeHtml(comment.handle || '')}`}</b><small translate="no">${[about.device, about.errors?.[0]].filter(Boolean).map(escapeHtml).join(' · ')}</small></span><button class="icon-btn" data-replay="again" aria-label="Сначала">${icon('refresh')}</button></div><div class="player-frame"><div class="replay-stage"><iframe title="Запись игры: ${escapeHtml(project.title)}" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerpolicy="origin"></iframe><div class="replay-taps" aria-hidden="true"></div></div></div><div class="player-foot replay-foot"><div class="replay-line"><time>0:00</time><i><i></i></i><time>${clockText(about.ms)}</time></div><span class="replay-word" aria-live="polite">Открываю игру…</span><button class="btn btn-ghost btn-sm" data-replay="live" hidden>${icon('gamepad')} Играть отсюда</button>${actions}</div></div>`, { kind: 'replay', id: project.id, comment: comment.id });
     const root = document.querySelector('#modal .player.replay');
     const frame = root.querySelector('iframe');
     const stage = root.querySelector('.replay-stage');
@@ -219,5 +227,5 @@ export function createBugs(app) {
     start();
   }
 
-  return { hear, button, open, resume, cardHtml, pathHtml, replay };
+  return { hear, button, open, resume, cardHtml, factsHtml, replay };
 }
