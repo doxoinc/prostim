@@ -13,7 +13,7 @@ export const noticeGroups = {
   follows: { label: 'Подписчики', hint: 'Новые подписчики', types: ['follow'] },
   updates: { label: 'Обновления проектов', hint: 'Новые проекты и обновления тех, за кем следишь', types: ['update', 'post', 'publisher', 'steam', 'task-done', 'task-ask', 'update-posted', 'demo-ready', 'check'] },
   stats: { label: 'Статистика', hint: 'Когда пост набирает просмотры, а у тебя становится больше подписчиков', types: ['views', 'followers'] },
-  account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке', types: ['plus-ending', 'plus-ended', 'referral', 'grant'] }
+  account: { label: 'Плюс и приглашения', hint: 'Когда Плюс скоро закончится, кто пришёл по твоей ссылке, кто тебе заплатил', types: ['plus-ending', 'plus-ended', 'referral', 'grant', 'money'] }
 };
 const groupOf = type => Object.keys(noticeGroups).find(key => noticeGroups[key].types.includes(type)) || 'updates';
 const LIST_LIMIT = 150;
@@ -81,7 +81,7 @@ export function noticeText(item, nameOf, projectTitle) {
     case 'tester': return more ? `${who} и ещё ${more} взяли тест-задание «${title}»` : `${who} берёт тест-задание «${title}»${quote}`;
     case 'test-report': return `${who} прислал отчёт по тесту «${title}»${quote}`;
     case 'bounty': return `Автор «${title}» добавил тебе +${item.snippet || ''} искр от себя за отчёт`;
-    case 'case-status': return item.snippet;
+    case 'case-status': case 'money': return item.snippet;
     case 'test-declined': return `Автор «${title}» отклонил отчёт. Причина — ${item.snippet}`;
     case 'release-bonus': return `Бонус автора «${title}» за вклад в обновление · +${item.snippet} искр`;
     case 'tip': return `Автор «${title}» наградил твой комментарий · +${item.snippet} искр`;

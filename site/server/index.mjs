@@ -25,7 +25,7 @@ import { cleanCode, createAdmin, FEATURES, PROVIDERS, REWARDS, rewardText, SIGN_
 import { aiLimits, boostPlan, boostPrice, cloudPacks, plusPlan } from '../src/ads.js';
 import { canWear, cleanLookChoice, cleanStatus, lookItem, lookView, MOTION_VIDEO_LIMIT, profileAccents, sparkItem } from '../src/looks.js';
 import { guestFeedPage } from './feed-page.mjs';
-import { heldFor, paidSeats, potLeft, settledSeats, sparkWallet } from './bounties.mjs';
+import { cashHeldFor, heldFor, paidSeats, potLeft, settledSeats, sparkWallet } from './bounties.mjs';
 import { githubRepoName, inviteTester, makeTesterRepo, refreshTesterRepo, removeTester } from './tester-repo.mjs';
 import { canAppeal, caseLocked, casePage, clearExpiredReports, declineTest, detachedHold, detachRound, submittedCase } from './test-cases.mjs';
 import { cleanFunding, folderAccess, POT_MAX, releaseSplit, sparkPacks, GIFT_TEXT, GIFT_CUSTOM_MAX, guideKinds, postGifts, updateFromTask, cleanPlaytest, playtestSlots, cleanSteam, cleanSteamPrice, fundingAmounts, fundingKinds, cleanTestResults, demoTaskPrompt, demoUrlFromText, promptFromComment, publisherShouldNotice, repoChecks, sparkPrices, sparkRules, SPARK_PAIR_LIMIT, promptFromMessage, taskFromComment, taskFromDigest, taskFromFeedback, testReportText, testTally } from '../src/ecosystem.js';
@@ -47,6 +47,8 @@ import { serveWisp } from './wisp.mjs';
 import { createLinuxFiles } from './linux.mjs';
 import { aiAvailable, aiCommentPrompt, aiCommentSummary, aiPostDraft, aiSteamTexts, siteJson, siteModelName, siteModelReady } from './ai.mjs';
 import { createTriage, triageCandidates } from './triage.mjs';
+import { createMoney } from './money.mjs';
+import { centsText, costOf, MONEY_FUND_MAX, MONEY_ORDER_MIN, MONEY_OUT_MIN, moneyTips, payoutOk, payoutWays, SHARE_MAX, SHARES_MAX, sharesTaken } from '../src/money.js';
 import { cleanDevice, cleanRecord, createReplays, RECORD_BYTES } from './replays.mjs';
 import { bugKindNames, hasRecorder, recorderTask, replayTask, replayText } from '../src/bugs.js';
 import { createLive, tabId } from './live.mjs';
@@ -89,6 +91,7 @@ const mailer = createMailer(process.env, DATA_DIR);
 const REQUIRE_EMAIL = process.env.REQUIRE_EMAIL ? process.env.REQUIRE_EMAIL === '1' : mailer.real;
 const D = db.data;
 // The admin page's settings (payment keys, switches, features) go over the environment before anything reads it.
+const money = createMoney({ D });
 const admin = createAdmin({ D, save: () => db.save(), grant: (user, reward, label) => grantReward(user, reward, label) });
 admin.apply();
 // Who comes to the site, without bots, for the admin page (server/visits.mjs).
@@ -279,8 +282,8 @@ function contribItems(target, viewerId) {
       if (comment.releaseBonus && target.id === viewerId) {
         events.push({ type: 'release-bonus', at: comment.releaseBonus.at, points: 0, sparks: comment.releaseBonus.amount });
       }
-      if (comment.tip) events.push({ type: 'tip', at: comment.tip.at, points: 0, sparks: target.id === viewerId ? comment.tip.amount : 0 });
-      if (bounty) events.push({ type: 'bounty', at: comment.bountyAt || comment.acceptedAt || at, points: 0, sparks: Math.max(0, bounty) });
+      if (comment.tip) events.push({ type: 'tip', at: comment.tip.at, points: 0, sparks: target.id === viewerId && !comment.tip.money ? comment.tip.amount : 0, ...(comment.tip.money && target.id === viewerId ? { cents: comment.tip.amount } : {}) });
+      if (bounty) events.push({ type: 'bounty', at: comment.bountyAt || comment.acceptedAt || at, points: 0, sparks: comment.bountyCash ? 0 : Math.max(0, bounty), ...(comment.bountyCash && target.id === viewerId ? { cents: bounty } : {}) });
       items.push({
         id: comment.id, project: { id: project.id, title: project.title }, kind: commentKind(comment), test: Boolean(comment.test), review: Boolean(comment.review),
         text: cleanText(comment.test ? comment.test.title || comment.text : comment.text, 240), createdAt: at, likes, events
@@ -332,6 +335,7 @@ function projectView(project, meId) {
     watchers: (project.watchers || []).length,
     funding: fundingView(project),
     pot: project.pot ? { left: potLeft(project), paid: project.pot.paid || 0, people: (project.pot.people || []).length } : null,
+    shares: sharesView(project, meId),
     forkable: Boolean(forkSource(project)), forkOf: project.forkOf ? forkRef(project.forkOf) : null, forkPending: Boolean(project.forkPending),
     forks: forksOf(project.id).length, myFork: meId ? forksOf(project.id).find(item => item.ownerId === meId)?.id || '' : '',
     reposts: (project.reposts || []).length,
@@ -350,9 +354,9 @@ function projectView(project, meId) {
       ...(comment.retest ? { retest: comment.retest.state } : {}),
       ...(comment.replay || comment.device ? { replay: replays.view(comment, Boolean(meId && (comment.userId === meId || project.ownerId === meId))) } : {}),
       // Everyone sees which comments the author paid for: that is what makes others look closer.
-      ...(comment.tip ? { tip: comment.tip.amount } : {}),
+      ...(comment.tip ? { tip: comment.tip.amount, ...(comment.tip.money ? { tipCash: true } : {}) } : {}),
       ...(meId && (comment.userId === meId || project.ownerId === meId) ? {
-        ...(comment.bountyPaid ? { bountyPaid: comment.bountyPaid } : {}),
+        ...(comment.bountyPaid ? { bountyPaid: comment.bountyPaid, ...(comment.bountyCash ? { bountyCash: true } : {}) } : {}),
         ...(comment.reviewReason ? { reviewReason: comment.reviewReason } : {}),
         ...(comment.releaseBonus ? { releaseBonus: comment.releaseBonus.amount } : {}),
         ...(comment.fixSparks ? { fixSparks: comment.fixSparks } : {})
@@ -1514,6 +1518,10 @@ function applyPayment(payment) {
       user.sparks = (user.sparks || 0) + pack.sparks;
       user.sparkLog = [{ amount: pack.sparks, label: 'Покупка искр', at: now }, ...(user.sparkLog || [])].slice(0, 30);
     }
+  } else if (payment.kind === 'fund') {
+    // The author's fund for paying people, in cents: never from a test payment, never from the cloud balance.
+    const user = D.users[payment.userId];
+    if (user && paidForReal(payment)) money.deposit(user, Math.round(payment.amount * 100), payment.id);
   } else if (payment.kind === 'service') {
     // A service order the publisher priced: paid, it waits for the work (a test payment is marked as one).
     const order = D.orders.find(item => item.id === payment.ref);
@@ -1584,7 +1592,7 @@ function rewardInviter(payment) {
 async function startPayment(request, user, { kind, amount, description, title = 'dotop', ref, back = '#/me', method = '' }) {
   // The balance is the wallet on top: whatever was put on it pays for sparks, Plus, promotion and services at once.
   if (method === 'balance') {
-    if (kind === 'cloud') fail(400, 'Баланс пополняется деньгами — выбери способ оплаты');
+    if (kind === 'cloud' || kind === 'fund') fail(400, 'Баланс пополняется деньгами — выбери способ оплаты');
     const have = Number(user.cloudUsd) || 0;
     if (have + 1e-9 < amount) fail(402, `На балансе $${(Math.floor(have * 100) / 100).toFixed(2)} — пополни его или выбери другой способ`);
     user.cloudUsd = Math.round((have - amount) * 1e4) / 1e4;
@@ -3286,6 +3294,8 @@ on('DELETE', '/api/projects/:id', async ({ user, params }) => {
   needUser(user);
   const project = requireProject(params.id);
   if (project.ownerId !== user.id) fail(403, 'Удалить может только автор');
+  // People were promised a part of this game's income: the post is where that promise is written.
+  if ((project.shares || []).some(share => share.state === 'agreed')) fail(409, 'У игры есть доли. Удалить пост можно, когда все участники выйдут из них');
   closeTestCases(project);
   if (project.playtest) project.playtest.open = false;
   await syncTesterRepo(project);
@@ -3630,7 +3640,8 @@ function awardSparks(userId, rule, ref, giverId) {
   return true;
 }
 
-const wallet = user => sparkWallet(user, D.projects, D.testCases);
+const moneyOpen = user => admin.featureOn('money') || admin.isAdmin(user);
+const wallet = user => ({ ...sparkWallet(user, D.projects, D.testCases), money: { ...money.wallet(user), open: moneyOpen(user) } });
 
 function spendSparks(user, amount, label) {
   user.sparks = (user.sparks || 0) - amount;
@@ -3640,6 +3651,7 @@ function spendSparks(user, amount, label) {
 // The author's own reward for a test report: sparks move from the author to the tester, once per report.
 function payBounty(project, comment, owner) {
   // Only a report on the current test task carries a reward (an ordinary comment has no test at all).
+  const cash = Boolean(project.playtest?.money);
   const amount = comment.test?.id && comment.test.id === project.playtest?.id ? project.playtest.bounty || 0 : 0;
   const tester = D.users[comment.userId];
   const seat = project.playtest?.testers?.find(item => item.userId === comment.userId);
@@ -3649,30 +3661,41 @@ function payBounty(project, comment, owner) {
   if (tester.sparkRefs.includes(key)) return '';
   const record = D.testCases[comment.id];
   if (caseLocked(record)) return '';
-  const held = (seat && heldFor(project) >= amount) || (record && detachedHold(record, Date.now()) >= amount);
-  if ((owner.sparks || 0) < amount || (!held && wallet(owner).sparks < amount)) return 'short';
-  creditTest(owner, tester, project, comment, seat, amount, record);
-  return 'paid';
+  const held = (seat && (cash ? cashHeldFor(project) >= costOf(amount) : heldFor(project) >= amount)) || (record && detachedHold(record, Date.now()) >= amount);
+  if (cash ? !held && money.wallet(owner).free < costOf(amount) : (owner.sparks || 0) < amount || (!held && wallet(owner).sparks < amount)) return 'short';
+  return creditTest(owner, tester, project, comment, seat, amount, record, cash) ? 'paid' : 'short';
 }
 
 // A single transfer path for ordinary acceptance and a moderator's decision.
-function creditTest(owner, tester, project, comment, seat, amount, record) {
+function creditTest(owner, tester, project, comment, seat, amount, record, cash) {
   const key = `bounty:${comment.id}`;
+  if (cash) {
+    if (!money.pay(owner, tester, amount, { kind: 'task', project, ref: comment.id })) return false;
+    comment.bountyCash = true;
+  }
   if (seat) seat.paid = true;
-  spendSparks(owner, amount, `Награда тестеру · «${project.title}»`);
   tester.sparkRefs = [...(tester.sparkRefs || []), key].slice(-300);
-  tester.sparks = (tester.sparks || 0) + amount;
+  if (!cash) {
+    spendSparks(owner, amount, `Награда тестеру · «${project.title}»`);
+    tester.sparks = (tester.sparks || 0) + amount;
+    tester.sparkLog = [{ amount, label: `Награда автора «${project.title}»`, at: Date.now() }, ...(tester.sparkLog || [])].slice(0, 30);
+  }
   // Kept on the report too, for the tester's record of help (contribItems).
   delete comment.reviewReason;
   comment.bountyPaid = amount;
   comment.bountyAt = Date.now();
-  tester.sparkLog = [{ amount, label: `Награда автора «${project.title}»`, at: Date.now() }, ...(tester.sparkLog || [])].slice(0, 30);
   if (record) {
     record.state = 'paid';
     record.changedAt = comment.bountyAt;
     delete record.report;
   }
-  notifier.notify(tester.id, { type: 'bounty', actorId: owner.id, projectId: project.id, snippet: String(amount), url: record?.detachedAt ? '/#/earn/mine' : `/#/project/${project.id}` });
+  if (cash) moneyNotice(tester.id, `Автор «${project.title}» заплатил за отчёт · +${centsText(amount)}`, project.id);
+  else notifier.notify(tester.id, { type: 'bounty', actorId: owner.id, projectId: project.id, snippet: String(amount), url: record?.detachedAt ? '/#/earn/mine' : `/#/project/${project.id}` });
+  return true;
+}
+
+function moneyNotice(userId, text, projectId = '', url = '/#/earn/mine') {
+  notifier.notify(userId, { type: 'money', snippet: text, ...(projectId ? { projectId } : {}), url });
 }
 
 // The author accepts a report: «Помогло» on it, and the author's own bounty for a test report. New sparks come
@@ -3689,7 +3712,7 @@ on('POST', '/api/projects/:id/comments/:cid/accept', async ({ user, params }) =>
   const bounty = comment.accepted && project.ownerId === user.id ? payBounty(project, comment, user) : '';
   if (bounty === 'short') {
     comment.accepted = false;
-    fail(409, 'Для принятия отчёта не хватает свободных искр');
+    fail(409, project.playtest?.money ? 'Для принятия отчёта не хватает денег в фонде' : 'Для принятия отчёта не хватает свободных искр');
   }
   if (comment.accepted && comment.userId && !(comment.acceptedAt > 0)) {
     comment.acceptedAt = Date.now();
@@ -3712,7 +3735,7 @@ function playtestView(project, meId) {
   const view = {
     id: test.id, title: test.title, steps: test.steps, platform: test.platform, version: test.version, slots: test.slots,
     open: test.open !== false, taken: (test.testers || []).length, reports: reports.length, createdAt: test.createdAt, updatedAt: test.updatedAt || test.createdAt,
-    bounty: test.bounty || 0, funded: Boolean(test.funded), boosted: hasPlus(D.users[project.ownerId]),
+    bounty: test.bounty || 0, money: Boolean(test.money), funded: Boolean(test.funded), boosted: hasPlus(D.users[project.ownerId]),
     access: test.access, approve: Boolean(test.approve), requested: Boolean(meId && (test.requests || []).some(item => item.userId === meId)),
     joined: Boolean(mine), reported: Boolean(mine?.reportId)
   };
@@ -3733,7 +3756,7 @@ function playtestView(project, meId) {
   if (owner) {
     view.requests = (test.requests || []).map(item => ({ ...personRef(item.userId), text: item.text || '', at: item.at, help: item.userId in D.users ? helpSummary((userStats().get(item.userId) || {}).help || emptyHelp()) : null }));
     view.pending = pendingTestReports(project).map(comment => comment.id);
-    view.reserved = heldFor(project);
+    view.reserved = test.money ? cashHeldFor(project) : heldFor(project);
     view.paidSeats = paidSeats(project);
     view.settledSeats = settledSeats(project);
     view.testers = (test.testers || []).map(item => {
@@ -3842,10 +3865,10 @@ on('POST', '/api/test-cases/:id/decision', async ({ user, params, body }) => {
   if (body.decision === 'award') {
     // A closed or replaced round has a separate hold. Never touch the new round's seats.
     const covered = row.detachedAt ? detachedHold(row, Date.now()) === row.amount :
-      seat && round.bounty === row.amount && heldFor(project) >= row.amount;
-    if (!covered || !tester || !owner || (owner.sparks || 0) < row.amount || report?.bountyPaid || seat?.paid ||
-        tester.sparkRefs?.includes(`bounty:${row.id}`)) fail(409, 'Не удалось подтвердить резерв. Награда не списана');
-    creditTest(owner, tester, { id: row.projectId, title: row.projectTitle }, report || { id: row.id }, seat, row.amount, row);
+      seat && round.bounty === row.amount && Boolean(round.money) === Boolean(row.money) && (row.money ? cashHeldFor(project) >= costOf(row.amount) : heldFor(project) >= row.amount);
+    if (!covered || !tester || !owner || (!row.money && (owner.sparks || 0) < row.amount) || report?.bountyPaid || seat?.paid ||
+        tester.sparkRefs?.includes(`bounty:${row.id}`) ||
+        !creditTest(owner, tester, { id: row.projectId, title: row.projectTitle }, report || { id: row.id }, seat, row.amount, row, Boolean(row.money))) fail(409, 'Не удалось подтвердить резерв. Награда не списана');
     if (report) { report.accepted = true; report.acceptedAt = row.changedAt; }
   } else {
     if (seat) seat.denied = true;
@@ -3857,7 +3880,7 @@ on('POST', '/api/test-cases/:id/decision', async ({ user, params, body }) => {
   row.decision = decision;
   delete row.appeal;
   await db.flush();
-  const summary = row.state === 'paid' ? `Спор по «${row.title}» закрыт. Начислено ${row.amount} искр` : `Спор по «${row.title}» закрыт. Отказ подтверждён`;
+  const summary = row.state === 'paid' ? row.money ? `Спор по «${row.title}» закрыт. Начислено ${centsText(row.amount)}` : `Спор по «${row.title}» закрыт. Начислено ${row.amount} искр` : `Спор по «${row.title}» закрыт. Отказ подтверждён`;
   caseNotice(row.ownerId, summary, 'earn/author');
   caseNotice(row.testerId, summary, 'earn/mine');
   if (project) liveSync.project(project.id, [row.ownerId, row.testerId]);
@@ -3907,15 +3930,25 @@ on('POST', '/api/projects/:id/playtest', async ({ user, params, body }) => {
   const maxSlots = playtestSlots[hasPlus(user) ? 'plus' : 'free'];
   if (fields.slots > maxSlots) fail(402, `Больше ${playtestSlots.free} тестеров — с Плюсом`);
   const current = project.playtest?.open === false ? null : project.playtest;
-  if (current?.testers.length && (current.bounty || 0) !== fields.bounty) fail(409, 'Награду нельзя менять после начала тестирования');
+  if (fields.money && !(current?.money && current.bounty === fields.bounty) && !moneyOpen(user)) fail(403, 'Задания за деньги скоро откроются для всех');
+  if (current?.testers.length && ((current.bounty || 0) !== fields.bounty || Boolean(current.money) !== fields.money)) fail(409, 'Награду нельзя менять после начала тестирования');
   if (current?.funded && current.bounty && current.testers.length &&
       (current.title !== fields.title || JSON.stringify(current.steps) !== JSON.stringify(fields.steps))) {
     fail(409, 'Тестеры уже взяли задание. Для другого названия или шагов открой новый набор');
   }
   if (current?.testers.length > fields.slots) fail(409, 'Мест не может быть меньше числа участников');
-  const required = fields.bounty * (fields.slots - (current ? settledSeats(project) : 0));
-  const available = wallet(user).sparks + heldFor(project);
-  if (required > available) fail(400, `Для всех мест нужно ${required} искр, доступно ${available}`);
+  const seats = fields.slots - (current ? settledSeats(project) : 0);
+  if (fields.money) {
+    if (!fields.bounty) fail(400, 'Выбери награду за отчёт');
+    if (fields.bounty * fields.slots < MONEY_ORDER_MIN) fail(400, `Задание за деньги — от ${centsText(MONEY_ORDER_MIN)} на всех`);
+    const required = costOf(fields.bounty) * seats;
+    const available = money.wallet(user).free + cashHeldFor(project);
+    if (required > available) fail(402, `Для всех мест нужно ${centsText(required)}, в фонде ${centsText(available)}`);
+  } else {
+    const required = fields.bounty * seats;
+    const available = wallet(user).sparks + heldFor(project);
+    if (required > available) fail(400, `Для всех мест нужно ${required} искр, доступно ${available}`);
+  }
   fields.funded = true;
   if (fields.access === 'repo') {
     if (body.repo) project.testSource = githubRepoName(`https://github.com/${cleanText(body.repo, 200)}`) || fail(400, 'Репозиторий записывают как имя/проект');
@@ -4125,13 +4158,24 @@ on('POST', '/api/projects/:id/comments/:cid/tip', async ({ user, params, body })
   const project = requireOwnProject(params.id, user);
   const comment = requireComment(project, params.cid);
   const amount = Math.round(Number(body.amount));
-  if (!(amount >= 1 && amount <= GIFT_CUSTOM_MAX)) fail(400, `Награда — от 1 до ${GIFT_CUSTOM_MAX} искр`);
+  const cash = body.money === true;
+  if (cash ? !moneyTips.includes(amount) : !(amount >= 1 && amount <= GIFT_CUSTOM_MAX)) fail(400, cash ? 'Выбери сумму' : `Награда — от 1 до ${GIFT_CUSTOM_MAX} искр`);
+  if (cash && !moneyOpen(user)) fail(403, 'Награды деньгами скоро откроются для всех');
   const person = D.users[comment.userId];
   if (!person) fail(409, 'У комментария нет автора с аккаунтом');
   if (person.id === user.id) fail(400, 'Это твой комментарий');
   if (blockedEither(user.id, person.id)) fail(403, 'Нельзя наградить этого человека');
   if (comment.tip) fail(409, 'Этот комментарий уже награждён');
   if (comment.test && (comment.bountyPaid || D.testCases[comment.id])) fail(409, 'За отчёт по заданию платит его резерв');
+  if (cash) {
+    if (money.wallet(user).free < costOf(amount)) fail(402, `Нужно ${centsText(costOf(amount))}, в фонде ${centsText(money.wallet(user).free)}`);
+    if (!money.pay(user, person, amount, { kind: 'bug', project, ref: comment.id })) fail(409, 'Этот комментарий уже награждён');
+    comment.tip = { amount, at: Date.now(), money: true };
+    if (!comment.accepted) { comment.accepted = true; comment.acceptedAt ||= comment.tip.at; }
+    await db.flush();
+    moneyNotice(person.id, `Автор «${project.title}» заплатил за ${comment.label === 'bug' ? 'найденный баг' : 'комментарий'} · +${centsText(amount)}`, project.id);
+    return { project: projectView(project, user.id), ...wallet(user) };
+  }
   const fromPot = Math.min(amount, potLeft(project));
   if (amount - fromPot > wallet(user).sparks) fail(409, `Нужно ${amount} искр, доступно ${wallet(user).sparks + potLeft(project)}`);
   const at = Date.now();
@@ -4144,6 +4188,184 @@ on('POST', '/api/projects/:id/comments/:cid/tip', async ({ user, params, body })
   await db.flush();
   notifier.notify(person.id, { type: 'tip', actorId: user.id, projectId: project.id, snippet: String(amount), url: `/#/project/${project.id}` });
   return { project: projectView(project, user.id), ...wallet(user), sparkLog: user.sparkLog };
+});
+
+/* Real money (src/money.js, server/money.mjs): the author's fund, what a person earned, taking it out by an admin's
+   hand, and shares in a game. The switch «Деньги за задания» in the admin opens paying to everyone; whoever was
+   paid sees and takes out their money in any case. */
+
+on('GET', '/api/money', async ({ user }) => {
+  needUser(user);
+  return { ...wallet(user), history: money.history(user), outs: money.outsOf(user) };
+});
+
+on('POST', '/api/money/fund', async ({ request, user, body }) => {
+  needUser(user);
+  if (!moneyOpen(user)) fail(403, 'Задания за деньги скоро откроются для всех');
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!(amount >= 1 && amount <= MONEY_FUND_MAX)) fail(400, `Сумма — от $1 до $${MONEY_FUND_MAX}`);
+  if (!cloudTopupOpen()) fail(503, 'Пополнение заработает, когда подключат настоящую оплату');
+  // Stars are for what is used inside dotop; this money goes on to people.
+  if (body.method === 'stars') fail(400, 'Фонд пополняется картой, PayPal или криптовалютой');
+  const payment = await startPayment(request, user, { kind: 'fund', amount, description: `dotop: фонд для наград на $${amount}`, title: `Фонд для наград · $${amount}`, ref: 'fund', back: '#/earn/author', method: body.method });
+  return { payment: paymentView(payment) };
+});
+
+on('POST', '/api/money/out', async ({ user, body }) => {
+  needUser(user);
+  const way = payoutWays.some(([id]) => id === body.way) ? body.way : '';
+  const to = cleanText(body.to, 120);
+  const cents = Math.round(Number(body.cents));
+  if (!payoutOk(way, to)) fail(400, 'Проверь адрес: он не подходит к этому способу');
+  if (!(cents >= MONEY_OUT_MIN)) fail(400, `Вывод — от ${centsText(MONEY_OUT_MIN)}`);
+  const request = money.askOut(user, cents, way, admin.seal(to), to.slice(-4));
+  if (!request) fail(409, `Сейчас можно вывести ${centsText(money.wallet(user).canOut)}`);
+  await db.flush();
+  for (const person of Object.values(D.users)) if (admin.isAdmin(person)) moneyNotice(person.id, `Заявка на вывод · ${centsText(cents)} · @${user.handle}`, '', '/#/admin/money');
+  return { ...wallet(user), history: money.history(user), outs: money.outsOf(user) };
+});
+
+on('DELETE', '/api/money/out/:id', async ({ user, params }) => {
+  needUser(user);
+  const request = D.payouts[params.id];
+  if (request?.userId !== user.id) fail(404, 'Заявка не найдена');
+  if (!money.settle(request, 'canceled', '')) fail(409, 'Заявка уже закрыта');
+  await db.flush();
+  return { ...wallet(user), history: money.history(user), outs: money.outsOf(user) };
+});
+
+/* Shares: a per cent of the game's income for work, agreed by both. Not for sale, and not a right to the game. */
+
+// Everyone sees who works for a share; the per cents only the author and those who have one.
+function sharesView(project, meId) {
+  const shares = project.shares || [];
+  const inside = Boolean(meId && (project.ownerId === meId || shares.some(share => share.userId === meId)));
+  return shares.filter(share => share.state === 'agreed' || project.ownerId === meId || share.userId === meId)
+    .map(share => ({ ...(inside ? { id: share.id, percent: share.percent, state: share.state, at: share.agreedAt || share.at } : {}), ...personRef(share.userId), role: share.role, ...(share.userId === meId ? { mine: true } : {}) }));
+}
+
+on('POST', '/api/projects/:id/shares', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  if (!moneyOpen(user)) fail(403, 'Доли скоро откроются для всех');
+  const person = userByHandle(String(body.handle || '').replace(/^@/, '').trim());
+  const percent = Math.round(Number(body.percent));
+  const role = cleanText(body.role, 60);
+  if (!person || person.demo) fail(404, 'Нет такого человека');
+  if (person.id === user.id) fail(400, 'Остальное и так твоё');
+  if (blockedEither(user.id, person.id)) fail(403, 'Этому человеку нельзя предложить долю');
+  if (!role) fail(400, 'Напиши, за какую работу доля');
+  if (!(percent >= 1 && percent <= SHARE_MAX)) fail(400, `Доля — от 1 до ${SHARE_MAX}%`);
+  const shares = project.shares || [];
+  if (shares.some(share => share.userId === person.id)) fail(409, 'У этого человека уже есть доля или предложение');
+  if (sharesTaken(shares) + percent > SHARES_MAX) fail(400, `Все доли вместе — до ${SHARES_MAX}%`);
+  project.shares = [...shares, { id: `sh-${randomUUID().slice(0, 13)}`, userId: person.id, percent, role, state: 'offered', at: Date.now() }];
+  await db.flush();
+  moneyNotice(person.id, `@${user.handle} предлагает долю ${percent}% в «${project.title}» · ${role}`, project.id, `/#/project/${project.id}`);
+  return { project: projectView(project, user.id) };
+});
+
+// The person answers; an agreed share is left by its holder, an offer may be taken back by the author.
+on('POST', '/api/projects/:id/shares/:sid', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireProject(params.id);
+  const share = (project.shares || []).find(item => item.id === params.sid);
+  const own = project.ownerId === user.id;
+  if (!share || (!own && share.userId !== user.id)) fail(404, 'Доля не найдена');
+  if (body.accept === true) {
+    if (own || share.state !== 'offered') fail(409, 'Предложение уже закрыто');
+    Object.assign(share, { state: 'agreed', agreedAt: Date.now() });
+    moneyNotice(project.ownerId, `@${user.handle} берёт долю ${share.percent}% в «${project.title}»`, project.id, `/#/project/${project.id}`);
+  } else {
+    if (own && share.state === 'agreed') fail(409, 'Согласованную долю может убрать только её владелец');
+    project.shares = project.shares.filter(item => item !== share);
+    if (!own) moneyNotice(project.ownerId, share.state === 'agreed' ? `@${user.handle} выходит из доли в «${project.title}»` : `@${user.handle} отказывается от доли в «${project.title}»`, project.id, `/#/project/${project.id}`);
+  }
+  await db.flush();
+  liveSync.project(project.id, [project.ownerId, share.userId]);
+  return { project: projectView(project, user.id) };
+});
+
+on('POST', '/api/projects/:id/shares-pay', async ({ user, params, body }) => {
+  needUser(user);
+  const project = requireOwnProject(params.id, user);
+  const cents = Math.round(Number(body.cents));
+  if (!(cents >= 100 && cents <= 1e8)) fail(400, 'Укажи доход игры в долларах');
+  const result = money.payShares(user, project, cents, cleanText(body.note, 80));
+  if (result.error === 'empty') fail(400, 'Пока никто не согласился на долю');
+  if (result.error) fail(402, `Нужно ${centsText(result.total)}, в фонде ${centsText(money.wallet(user).free)}`);
+  await db.flush();
+  for (const part of result.parts) moneyNotice(part.userId, `Твоя доля от «${project.title}» · +${centsText(part.cents)}`, project.id);
+  return { project: projectView(project, user.id), ...wallet(user), paid: result.parts.length, total: result.total };
+});
+
+/* The admin's side: requests to send by hand, income from Steam, money that came by an invoice */
+
+function adminMoney() {
+  const day = 864e5;
+  const now = Date.now();
+  const view = request => {
+    const person = D.users[request.userId];
+    // Where this money came from: a payer who put it in days ago with a card may still call it back.
+    const from = new Map();
+    for (const line of D.ledger) {
+      if (line.to !== request.userId || !['task', 'bug', 'share', 'income'].includes(line.kind)) continue;
+      const entry = from.get(line.from || '') || { handle: D.users[line.from]?.handle || '', cents: 0 };
+      entry.cents += line.cents;
+      from.set(line.from || '', entry);
+    }
+    const sources = [...from].map(([id, entry]) => {
+      const last = D.ledger.filter(line => line.kind === 'deposit' && line.to === id).at(-1);
+      return { ...entry, days: last ? Math.floor((now - last.at) / day) : -1 };
+    }).sort((left, right) => right.cents - left.cents).slice(0, 5);
+    return { id: request.id, cents: request.cents, way: request.way, to: request.to ? admin.unseal(request.to) : '', tail: request.tail, state: request.state, at: request.at, doneAt: request.doneAt || 0, note: request.note || '', handle: person?.handle || '', name: person?.name || '', since: person?.createdAt || 0, sources };
+  };
+  const all = Object.values(D.payouts).sort((left, right) => right.at - left.at);
+  return {
+    open: admin.featureOn('money'), totals: money.totals(),
+    waiting: all.filter(item => item.state === 'waiting').reverse().map(view), done: all.filter(item => item.state !== 'waiting').slice(0, 20).map(view),
+    games: D.projects.filter(project => (project.shares || []).some(share => share.state === 'agreed')).map(project => ({ id: project.id, title: project.title, handle: D.users[project.ownerId]?.handle || '', percent: sharesTaken(project.shares.filter(share => share.state === 'agreed')) }))
+  };
+}
+
+on('GET', '/api/admin/money', async ({ user }) => { needAdmin(user); return adminMoney(); });
+
+on('POST', '/api/admin/money/out/:id', async ({ user, params, body }) => {
+  needAdmin(user);
+  const request = D.payouts[params.id];
+  const note = cleanText(body.note, 200);
+  if (!request) fail(404, 'Заявка не найдена');
+  if (body.paid !== true && !note) fail(400, 'Напиши человеку, почему вывод не прошёл');
+  if (!money.settle(request, body.paid === true ? 'paid' : 'declined', note, user.id)) fail(409, 'Заявка уже закрыта');
+  admin.record(user, `Вывод ${centsText(request.cents)} для @${D.users[request.userId]?.handle || ''}: ${request.state === 'paid' ? 'отправлен' : 'отклонён'}`);
+  await db.flush();
+  moneyNotice(request.userId, request.state === 'paid' ? `Деньги отправлены · ${centsText(request.cents)}${note ? ` · ${note}` : ''}` : `Вывод не прошёл, ${centsText(request.cents)} снова у тебя · ${note}`);
+  return adminMoney();
+});
+
+on('POST', '/api/admin/money/deposit', async ({ user, body }) => {
+  needAdmin(user);
+  const target = userByHandle(String(body.handle || '').replace(/^@/, '').trim());
+  const cents = Math.round(Number(body.cents));
+  if (!target || target.demo) fail(404, 'Нет такого человека');
+  if (!(cents >= 100 && cents <= 1e7)) fail(400, 'Сумма — от $1');
+  money.deposit(target, cents, `hand-${randomUUID().slice(0, 8)}`, user.id);
+  admin.record(user, `Фонд @${target.handle}: +${centsText(cents)}`);
+  await db.flush();
+  moneyNotice(target.id, `Фонд для наград пополнен · +${centsText(cents)}`, '', '/#/earn/author');
+  return adminMoney();
+});
+
+on('POST', '/api/admin/money/income', async ({ user, body }) => {
+  needAdmin(user);
+  const project = requireProject(String(body.project || ''));
+  const cents = Math.round(Number(body.cents));
+  if (!(cents >= 100 && cents <= 1e8)) fail(400, 'Сумма — от $1');
+  const parts = money.income(project, cents, cleanText(body.note, 80), user.id);
+  admin.record(user, `Доход «${project.title}»: ${centsText(cents)} на ${parts.length}`);
+  await db.flush();
+  for (const part of parts) moneyNotice(part.userId, `Доход от «${project.title}» · +${centsText(part.cents)}`, project.id);
+  return adminMoney();
 });
 
 on('POST', '/api/projects/:id/playtest/report', async ({ user, params, body }) => {

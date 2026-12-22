@@ -19,6 +19,8 @@ import { tapFx, drawIn, rollNumber } from './touch.js';
 import { installBars } from './bars.js';
 import { createBugs } from './bug-player.js';
 import { recorderTag } from './bugs.js';
+import { centsText, costOf, MONEY_ORDER_MIN, moneyRewards, moneyTips } from './money.js';
+import { createWallet } from './wallet.js';
 import { initLock, lockNow, lockSettings, saveLockSettings, chooseLockCode, forgetLockCode, lockTasksChanged, wakeLockSupported } from './lock.js';
 import { miniSupported, miniPrepare, miniToggle, miniUpdate, miniShown, onMiniChange, miniAuto } from './mini.js';
 import { startPhone, stopPhone, linkPhone, unlinkPhone, phoneState, onPhoneChange, isThisPhone, phoneSupported, addPhoneFiles, phoneZip, phoneProjectPath, phoneTaskIds } from './phone.js';
@@ -1496,6 +1498,7 @@ function afterRender(view, changedPage, current, waited = null, back = null, tur
   if (view === 'me' && changedPage && !turned) warmProfile();
   if (view === 'activity') loadActivity();
   if (view === 'earn' || view === 'admin') loadTestCases();
+  if (view === 'admin') { showAdminTab(); purse.loadDesk(); }
   if (turned) { holdTabs(turned); return; }
   if (view !== 'feed') {
     if (changedPage && !(view === 'ai' && current.page === 'w' && !current.more)) { if (view === 'inbox' && route().page) scrollChatEnd(); else window.scrollTo?.(0, back?.scroll || 0); }
@@ -2290,7 +2293,7 @@ function gridTilesHtml(entries, counts = new Map()) {
 // many photos.
 const TILE_FRESH_MS = 2 * 864e5;
 function tileBadgeHtml(project, now = Date.now()) {
-  if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}${project.playtest.bounty ? `Тест · ${playtestReward(project.playtest)}` : 'Тест'}</i>`;
+  if (project.playtest?.open && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}${project.playtest.bounty ? `Тест · ${project.playtest.money ? centsText(project.playtest.bounty) : playtestReward(project.playtest)}` : 'Тест'}</i>`;
   if (potLeft(project) && !isMine(project.handle)) return `<i class="tile-badge test">${icon('sparkle')}до ${number.format(potLeft(project))}</i>`;
   const created = Number(project.createdAt) || 0;
   if (created && now - created < TILE_FRESH_MS) return '<i class="tile-badge new">Новое</i>';
@@ -5092,7 +5095,7 @@ function contribHtml(handle, person) {
   const projectsHtml = report.projects.length
     ? report.projects.slice(0, 20).map(project => `<a class="cproject" href="#/project/${encodeURIComponent(project.id)}"><span class="cproject-title">${escapeHtml(project.title)}</span><span class="cproject-bar"><i style="width:${Math.max(4, Math.round(project.points / topPoints * 100))}%"></i></span><small>${project.points} очк. · помог ${project.helped}${project.fixed ? ` · исправлено ${project.fixed}` : ''}${project.sparks ? ` · ${project.sparks} искр` : ''}</small></a>`).join('')
     : '';
-  const eventLine = event => `<li class="cevent cevent-${event.type}"><span>${escapeHtml(contribEventText[event.type] || '')}${event.type === 'fixed' && (event.version || event.title) ? ` · ${escapeHtml([event.version, event.title ? `«${event.title}»` : ''].filter(Boolean).join(' '))}` : ''}</span><small>${shortDate(event.at)}${event.points ? ` · +${event.points}` : ''}${event.sparks ? ` · +${event.sparks} искр` : ''}</small></li>`;
+  const eventLine = event => `<li class="cevent cevent-${event.type}"><span>${escapeHtml(contribEventText[event.type] || '')}${event.type === 'fixed' && (event.version || event.title) ? ` · ${escapeHtml([event.version, event.title ? `«${event.title}»` : ''].filter(Boolean).join(' '))}` : ''}</span><small>${shortDate(event.at)}${event.points ? ` · +${event.points}` : ''}${event.sparks ? ` · +${event.sparks} искр` : ''}${event.cents ? ` · +${centsText(event.cents)}` : ''}</small></li>`;
   const history = report.history.slice(0, 60).map(item => `<article class="citem"><header><span class="tag ctag-${escapeHtml(item.kind)}">${item.test ? 'Тест' : contribKindText[item.kind] || 'Комментарий'}</span><a href="#/project/${encodeURIComponent(item.project.id)}">${escapeHtml(item.project.title)}</a><b class="citem-points">+${item.points}</b></header><p translate="no">${escapeHtml(item.text || '')}</p><ul>${item.events.filter(event => event.type !== 'posted').map(eventLine).join('')}</ul></article>`).join('');
   const empty = !report.history.length
     ? emptyState('gTrophy', contribPeriod === 'all' ? (mine ? 'Здесь появится твоя помощь' : 'Пока без отмеченной помощи') : 'За этот период помощи нет', '', mine && contribPeriod === 'all' ? 'Пиши авторам о багах и идеях: когда автор отметит «Помогло», возьмёт в работу или выпустит исправление, это попадёт сюда' : '')
@@ -8753,7 +8756,7 @@ function openProject(id) {
   const page = project.page?.length ? pageHtml(project.page) : project.description && project.description !== project.summary ? `<p class="pb pb-text">${ownText(project.description)}</p>` : '';
   const follow = mine ? '' : followPill(project.handle, 'small');
   document.querySelectorAll?.('video[data-feed-video]').forEach(video => video.pause?.());
-  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
+  showDialog(`<article class="store ${themeClass(theme)}${backdropClass(theme)}" style="${themeVars(theme)}">${backdropHtml(theme)}<div class="store-top">${storeGalleryHtml(project)}<div class="store-head"><div class="sheet-author"><button class="author-link" data-action="profile" data-handle="${escapeHtml(project.handle)}">${ringAvatar(project, '', userByHandle(project.handle), true)}<span><b>${escapeHtml(project.author)}${plusBadge(userByHandle(project.handle))}</b><small>${escapeHtml(categoryNames[project.category])}${project.createdAt ? ` · ${timeAgo(project.createdAt)}` : ''}</small></span></button>${follow}</div><h2 id="modal-title" class="store-title">${ownText(project.title)}</h2><p class="store-summary">${ownText(project.summary)}</p>${notesHtml(project)}${postActionsHtml(project)}${storeLinksHtml(project)}${hub}${aboutSectionHtml(project)}</div>${page ? `<div class="store-page">${page}</div>` : ''}${updatesHtml(project)}<div class="store-foot"><div data-playtest>${playtestCardHtml(project)}${potCardHtml(project)}${purse.sharesHtml(project)}</div>${supportSectionHtml(project)}${fundingContactHtml(project)}${versionsSectionHtml(project)}<h3 class="sheet-sub">Комментарии <span>${commentCount(project)}</span></h3>${commentsHtml(project)}</div></div></article>`, { kind: 'project', id });
   const gallery = modal.querySelector?.('.store-gallery');
   if (gallery) loopTrack(gallery, 0, index => syncGalleryDots(gallery, index));
   fitStoreHead();
@@ -8977,7 +8980,9 @@ async function buy(anchor, path, body = {}, what = null) {
   let methods = mode === 'live' ? remote?.config?.payMethods || [] : [];
   // The balance is the wallet on top: with money on it, it pays for everything but itself, first in the list.
   const balance = Number(remote?.account?.balanceUsd) || 0;
-  if (balance > 0 && path !== '/api/cloud/topup' && Number(what?.amount) > 0) {
+  // The fund goes on to people: not from the cloud balance, not in Telegram Stars.
+  if (path === '/api/money/fund') methods = methods.filter(method => method.id !== 'stars');
+  if (balance > 0 && path !== '/api/cloud/topup' && path !== '/api/money/fund' && Number(what?.amount) > 0) {
     const lack = balance + 1e-9 < Number(what.amount) ? `На балансе ${usd(balance)} — не хватает` : '';
     const others = methods.length ? methods : [{ id: 'test', hint: 'Без денег, для проверки', icon: 'lock' }];
     methods = [{ id: 'balance', hint: `На балансе ${usd(balance)} — спишем сразу`, icon: 'coins', lack }, ...others];
@@ -9067,6 +9072,7 @@ async function afterPayment(payment) {
     showDone('Готово: пост продвигается в ленте');
   } else if (payment.kind === 'cloud') showDone(`Баланс пополнен на ${usd(payment.amount)}`);
   else if (payment.kind === 'sparks') showDone(`Готово: +${String(payment.description).replace(/ для dotop$/, '')}`, 'coin');
+  else if (payment.kind === 'fund') showDone(`Фонд пополнен на ${usd(payment.amount)}`);
   else if (payment.kind === 'service') showDone('Оплачено — издатель берёт заказ в работу');
   else showDone('Плюс подключён — лента без рекламы');
 }
@@ -10888,6 +10894,12 @@ document.addEventListener('click', async event => {
   else if (action === 'review-demo') openReview(id);
   else if (action === 'bug-open') bugs.open(id);
   else if (action === 'recorder-open') openRecorder(id);
+  else if (action === 'money-open') { if (!needLogin('Войди, чтобы увидеть свои деньги')) purse.open(); }
+  else if (action === 'money-fund') purse.openFund(Number(target.dataset.need) || 0);
+  else if (action === 'shares-open' || action === 'share-people') purse.openShares(id);
+  else if (action === 'share-new') purse.openShareForm(id);
+  else if (action === 'shares-pay') purse.openSharesPay(id);
+  else if (action === 'share-answer') purse.answerShare(id, target.dataset.share, target.dataset.yes === '1', target);
   else if (action === 'bug-replay') bugs.replay(target.dataset.project, id);
   else if (action === 'fb-filter') { feedbackFilter = target.dataset.kind || 'all'; rerenderHub(id); }
   else if (action === 'fb-sort') { feedbackSort = target.dataset.sort === 'new' ? 'new' : 'priority'; rerenderHub(id); }
@@ -13373,6 +13385,9 @@ function testReports(project) {
 }
 
 const playtestReward = test => Number(test?.bounty) || 0;
+// «25 искр» or «$3»: a task pays in one of them.
+const rewardWords = item => (item.money ? centsText(item.bounty ?? item.amount) : `${item.bounty ?? item.amount} искр`);
+const rewardMark = item => (item.money ? centsText(item.bounty ?? item.amount) : `${icon('sparkle')}${item.bounty ?? item.amount}`);
 
 function plusCompareHtml() {
   return `<table class="plus-compare"><thead><tr><th></th><th>Без Плюса</th><th>${icon('crown')} Плюс</th></tr></thead><tbody>${plusCompare.map(([label, free, plus]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(free)}</td><td>${escapeHtml(plus)}</td></tr>`).join('')}</tbody></table>`;
@@ -13401,7 +13416,7 @@ function playtestCardHtml(project) {
     : test.requested ? `<button class="btn btn-ghost btn-block" data-action="playtest-withdraw" data-id="${pid}">${icon('clock')} Отозвать заявку</button>`
       : left ? `<button class="btn btn-grad btn-block" data-action="playtest-join" data-id="${pid}">${icon('users')} ${test.approve ? 'Подать заявку' : 'Стать тестером'}</button>` : '';
   const steps = test.steps.slice(0, 4).map(step => `<li>${escapeHtml(step)}</li>`).join('') + (test.steps.length > 4 ? `<li class="more">и ещё ${test.steps.length - 4}</li>` : '');
-  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward" title="За принятый отчёт">${icon('sparkle')}${playtestReward(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">${test.bounty ? `${icon('sparkle')} ${test.bounty} искр за принятый отчёт` : 'Без фиксированной награды'}${test.access === 'repo' ? ` · ${icon('branch')} копия кода, своя ветка` : test.access !== 'none' ? ` · ${icon('folder')} доступ к папке` : ''}${helpLink('tests')}</p></section>`;
+  return `<section class="playtest-card"><div class="pt-head"><span class="pt-mark">${icon('check')}</span><span><small>Тест-задание · ${state}</small><b>${escapeHtml(test.title)}</b></span>${test.bounty ? `<em class="pt-reward ${test.money ? 'cash' : ''}" title="За принятый отчёт">${rewardMark(test)}</em>` : ''}</div><ol class="pt-steps">${steps}</ol><p class="pt-meta">${playtestFactsHtml(test)}</p>${test.reviewReason ? `<p class="earn-example">Отчёт отклонён. ${escapeHtml(test.reviewReason)}</p>` : ''}${button}<p class="pt-note">${test.bounty ? `${test.money ? '' : `${icon('sparkle')} `}${rewardWords(test)} за принятый отчёт` : 'Без фиксированной награды'}${test.access === 'repo' ? ` · ${icon('branch')} копия кода, своя ветка` : test.access !== 'none' ? ` · ${icon('folder')} доступ к папке` : ''}${helpLink('tests')}</p></section>`;
 }
 
 /* Helping a project and earning: one bar on the card says what the author needs and what it pays, one sheet has
@@ -13414,18 +13429,20 @@ const potLeft = project => Number(project.pot?.left) || 0;
 function helpOffer(project) {
   if (!online || !project || isMine(project.handle)) return null;
   const test = project.playtest?.open ? project.playtest : null;
-  if (test?.joined && !test.locked && !test.paid) return { kind: 'mine', icon: 'check', label: test.reported ? 'Отчёт у автора' : 'Ты тестер', reward: playtestReward(test) };
-  if (test?.requested) return { kind: 'asked', icon: 'clock', label: 'Заявка у автора', reward: playtestReward(test) };
-  if (test && !test.joined && test.taken < test.slots) return { kind: 'test', icon: 'users', label: 'Нужны тестеры', reward: playtestReward(test) };
+  if (test?.joined && !test.locked && !test.paid) return { kind: 'mine', icon: 'check', label: test.reported ? 'Отчёт у автора' : 'Ты тестер', reward: playtestReward(test), cash: test.money };
+  if (test?.requested) return { kind: 'asked', icon: 'clock', label: 'Заявка у автора', reward: playtestReward(test), cash: test.money };
+  if (test && !test.joined && test.taken < test.slots) return { kind: 'test', icon: 'users', label: 'Нужны тестеры', reward: playtestReward(test), cash: test.money };
   return potLeft(project) ? { kind: 'pot', icon: 'comment', label: 'Награда за комментарий', reward: potLeft(project) } : null;
 }
 
+const cashPill = (cents, prefix = '') => (cents ? `<b class="reward-pill cash">${prefix}${centsText(cents)}</b>` : '');
+const testPill = test => (test?.money ? cashPill(test.bounty) : rewardPill(playtestReward(test)));
 const rewardPill = (value, prefix = '') => (value ? `<b class="reward-pill">${icon('sparkle')}${prefix}${number.format(value)}</b>` : '');
 
 function helpBarHtml(project) {
   const offer = helpOffer(project);
   if (!offer) return '';
-  return `<button class="help-bar h-${offer.kind}" data-action="help-project" data-id="${escapeHtml(project.id)}">${icon(offer.icon)}<span>${offer.label}</span>${rewardPill(offer.reward, offer.kind === 'pot' ? 'до ' : '')}${icon('chevronRight')}</button>`;
+  return `<button class="help-bar h-${offer.kind}" data-action="help-project" data-id="${escapeHtml(project.id)}">${icon(offer.icon)}<span>${offer.label}</span>${offer.cash ? cashPill(offer.reward) : rewardPill(offer.reward, offer.kind === 'pot' ? 'до ' : '')}${icon('chevronRight')}</button>`;
 }
 
 // Every way to help this post, from a minute to an evening, with what each one gives.
@@ -13437,9 +13454,9 @@ function openHelp(projectId) {
   const left = potLeft(project);
   const way = (action, iconName, label, hint, end = '', extra = '') => `<button class="help-way" data-action="${action}" data-id="${pid}" ${extra}><span class="help-ico">${icon(iconName)}</span><span class="help-text"><b>${label}</b><small>${hint}</small></span>${end || icon('chevronRight')}</button>`;
   const seats = test ? Math.max(0, test.slots - test.taken) : 0;
-  const testWay = !test ? '' : test.joined ? way('playtest-open', 'check', test.reported ? 'Отчёт у автора' : 'Открыть задание', escapeHtml(test.title), rewardPill(playtestReward(test)))
-    : test.requested ? way('playtest-withdraw', 'clock', 'Заявка у автора', 'Нажми, чтобы отозвать', rewardPill(playtestReward(test)))
-      : seats ? way('playtest-join', 'users', test.approve ? 'Подать заявку в тестеры' : 'Пройти тест по шагам', `${escapeHtml(test.title)} · ${seats} ${plural(seats, 'место', 'места', 'мест')}${test.access === 'repo' ? ' · с кодом' : ''}`, rewardPill(playtestReward(test))) : '';
+  const testWay = !test ? '' : test.joined ? way('playtest-open', 'check', test.reported ? 'Отчёт у автора' : 'Открыть задание', escapeHtml(test.title), testPill(test))
+    : test.requested ? way('playtest-withdraw', 'clock', 'Заявка у автора', 'Нажми, чтобы отозвать', testPill(test))
+      : seats ? way('playtest-join', 'users', test.approve ? 'Подать заявку в тестеры' : 'Пройти тест по шагам', `${escapeHtml(test.title)} · ${seats} ${plural(seats, 'место', 'места', 'мест')}${test.access === 'repo' ? ' · с кодом' : ''}`, testPill(test)) : '';
   const potWay = way('help-comment', 'comment', 'Написать, что не так', left ? 'Посмотри видео или поиграй. Автор награждает сам' : 'Если правка выйдет, придут искры', rewardPill(left, 'до '));
   const demo = project.demo ? way('play-demo', demoKind(project).icon, 'Попробовать и оценить', 'Прямо в браузере') : '';
   const gift = way('support-open', 'gift', 'Поддержать искрами', project.funding?.goal ? supportProgress(project.funding).sum : 'Подарок автору');
@@ -13514,13 +13531,14 @@ function openTip(projectId, commentId) {
   const comment = project && projectComments(project).find(item => item.id === commentId);
   if (!comment || !canTip(project, comment)) return;
   const most = sparksBalance() + potLeft(project);
-  const dialog = openLayer(`<div class="crop tip-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Наградить</b><span></span></div><div class="help-project">${avatar(comment)}<span><b>${escapeHtml(comment.name)}</b><small>${escapeHtml(comment.text || comment.test?.title || '')}</small></span></div><div class="tip-picks">${tipAmounts.map(value => `<button type="button" data-tip="${value}" ${value > most ? 'disabled' : ''}>${icon('sparkle')}<b>${value}</b></button>`).join('')}</div><p class="pt-note">${potLeft(project) ? `В бюджете ${number.format(potLeft(project))}` : `На балансе ${number.format(sparksBalance())}`}</p>${most < tipAmounts[0] ? `<button class="btn btn-grad btn-block" data-action="pot-edit" data-id="${escapeHtml(project.id)}">${icon('coins')} Бюджет наград</button>` : ''}</div>`, 'tip');
-  dialog.querySelector('.tip-picks').addEventListener('click', async event => {
+  const dialog = openLayer(`<div class="crop tip-sheet"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Наградить</b><span></span></div><div class="help-project">${avatar(comment)}<span><b>${escapeHtml(comment.name)}</b><small>${escapeHtml(comment.text || comment.test?.title || '')}</small></span></div><div class="tip-picks">${tipAmounts.map(value => `<button type="button" data-tip="${value}" ${value > most ? 'disabled' : ''}>${icon('sparkle')}<b>${value}</b></button>`).join('')}</div>${purse.now().open ? `<div class="tip-picks cash">${moneyTips.map(value => `<button type="button" data-tip="${value}" data-cash="1" ${costOf(value) > purse.now().free ? 'disabled' : ''}><b>${centsText(value)}</b></button>`).join('')}</div><p class="pt-note">${`В фонде ${centsText(purse.now().free)}`} · <button type="button" class="text-link inline" data-action="money-fund">Пополнить</button></p>` : ''}<p class="pt-note">${potLeft(project) ? `В бюджете ${number.format(potLeft(project))}` : `На балансе ${number.format(sparksBalance())}`}</p>${most < tipAmounts[0] ? `<button class="btn btn-grad btn-block" data-action="pot-edit" data-id="${escapeHtml(project.id)}">${icon('coins')} Бюджет наград</button>` : ''}</div>`, 'tip');
+  dialog.querySelector('.tip-sheet').addEventListener('click', async event => {
     const button = event.target.closest('[data-tip]');
     if (!button) return;
+    const cash = Boolean(button.dataset.cash);
     dialog.querySelectorAll('[data-tip]').forEach(item => { item.disabled = true; });
-    const result = await playtestCall(projectId, `comments/${encodeURIComponent(commentId)}/tip`, { amount: Number(button.dataset.tip) }, `+${button.dataset.tip} для @${comment.handle}`);
-    if (!result) { dialog.querySelectorAll('[data-tip]').forEach(item => { item.disabled = Number(item.dataset.tip) > most; }); return; }
+    const result = await playtestCall(projectId, `comments/${encodeURIComponent(commentId)}/tip`, { amount: Number(button.dataset.tip), money: cash }, `+${cash ? centsText(Number(button.dataset.tip)) : button.dataset.tip} для @${comment.handle}`);
+    if (!result) { dialog.querySelectorAll('[data-tip]').forEach(item => { item.disabled = item.dataset.cash ? costOf(Number(item.dataset.tip)) > purse.now().free : Number(item.dataset.tip) > most; }); return; }
     haptic('success');
     closeLayer();
   });
@@ -13632,7 +13650,7 @@ function openPlaytest(projectId) {
       closeLayer();
       rerenderOpenProject(projectId);
       if (route().section === 'earn') renderKeepingInput();
-      showDone(test.bounty ? `Отчёт у автора. За принятие — ${test.bounty} искр` : 'Отчёт отправлен без фиксированной награды');
+      showDone(test.bounty ? `Отчёт у автора. За принятие — ${rewardWords(test)}` : 'Отчёт отправлен без фиксированной награды');
       haptic('success');
     } catch (failure) {
       button.disabled = false;
@@ -13674,10 +13692,13 @@ function openPlaytestEditor(projectId) {
   const fixedTask = current?.funded && current.bounty && current.taken ? 'readonly' : '';
   const linked = Boolean(project.workspaceId);
   const access = linked || draft.access === 'repo' ? draft.access || 'none' : 'none';
-  const balance = sparksBalance() + (current?.reserved || 0);
+  const balance = sparksBalance() + (current?.money ? 0 : current?.reserved || 0);
+  const cashBalance = purse.now().free + (current?.money ? current.reserved || 0 : 0);
+  const canCash = purse.now().open || Boolean(draft.money);
+  const sparksNow = draft.money ? 0 : Number(draft.bounty || 0);
   const maxSlots = playtestSlots[hasPlusNow() ? 'plus' : 'free'];
   const accessRows = `<div class="pt-access" role="radiogroup">${playtestAccess.filter(([key]) => linked || key === 'none' || key === 'repo').map(([key, label, hint]) => `<label class="pt-access-item"><input type="radio" name="access" value="${key}" ${access === key ? 'checked' : ''}><span><b>${label}</b><small>${hint}</small></span></label>`).join('')}</div><div class="pt-repo" hidden></div><label class="pt-access-item pt-approve"><input type="checkbox" name="approve" ${draft.approve ? 'checked' : ''}><span><b>Беру тестеров сам</b><small>Сначала заявка, потом место</small></span></label><p class="pt-note">Когда закроешь набор, доступ пропадёт.</p>`;
-  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Что откроется тестерам</h4>${accessRows}<h4 class="pt-group">Награда</h4><div class="seg pt-bounty" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${Number(draft.bounty || 0) === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== Number(draft.bounty || 0) ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем искры на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
+  const dialog = openLayer(`<div class="crop playtest-editor"><div class="crop-head"><button class="icon-btn" data-action="layer-close" aria-label="Отмена">${icon('close')}</button><b id="layer-title">${current ? 'Тест-задание' : 'Новое тест-задание'}</b><span></span></div><form class="form pt-form">${current ? '' : `<div class="task-templates">${testingTemplates.map(([label], index) => `<button type="button" class="btn btn-sm btn-ghost" data-template="${index}">${label}</button>`).join('')}</div>`}<label class="pt-label">Что проверить<input class="field" name="title" ${fixedTask} maxlength="100" required value="${escapeHtml(draft.title)}" placeholder="Например: первые 5 минут на телефоне"></label><label class="pt-label">Шаги · по одному в строке, до ${PLAYTEST_STEPS}<textarea class="field" name="steps" ${fixedTask} rows="5" maxlength="2200" required>${escapeHtml(draft.steps.join('\n'))}</textarea></label><h4 class="pt-group">Среда</h4><label class="pt-label">Билд или демо<input class="field" name="build" maxlength="500" value="${escapeHtml(draft.build || project.demo || '')}" placeholder="Демо, itch.io, TestFlight, APK, Google Drive" inputmode="url" autocapitalize="none" spellcheck="false"></label><div class="pt-pair"><label class="pt-label">Платформа<input class="field" name="platform" maxlength="60" value="${escapeHtml(draft.platform || '')}" placeholder="Android, iOS, ПК"></label><label class="pt-label">Версия<input class="field" name="version" maxlength="24" value="${escapeHtml(draft.version || '')}" placeholder="0.4.1"></label></div><label class="pt-label">Как поставить и что знать<textarea class="field" name="notes" rows="3" maxlength="1000" placeholder="Тестовый аккаунт, как установить, известные баги">${escapeHtml(draft.notes || '')}</textarea></label><label class="pt-label">Промпт для ИИ · необязательно<textarea class="field" name="prompt" rows="3" maxlength="2000" placeholder="Тестер скопирует его своему ИИ или запустит в папке проекта: «Собери билд под мою систему и проверь, что игра стартует»">${escapeHtml(draft.prompt || '')}</textarea></label><h4 class="pt-group">Что откроется тестерам</h4>${accessRows}<h4 class="pt-group">Награда</h4>${canCash ? `<div class="seg pt-coin" role="radiogroup" aria-label="Чем платишь">${[['', 'Искры'], ['1', 'Деньги']].map(([value, label]) => `<label><input type="radio" name="money" value="${value}" ${Boolean(value) === Boolean(draft.money) ? 'checked' : ''} ${current?.taken ? 'disabled' : ''}><span>${label}</span></label>`).join('')}</div><div class="seg pt-bounty" data-pay="cash" role="radiogroup" aria-label="Деньги за принятый отчёт">${moneyRewards.map((value, index) => `<label><input type="radio" name="cash" value="${value}" ${(draft.money ? draft.bounty === value : index === 1) ? 'checked' : ''} ${current?.taken && draft.bounty !== value ? 'disabled' : ''}><span>${centsText(value)}</span></label>`).join('')}</div>` : ''}<div class="seg pt-bounty" data-pay="sparks" role="radiogroup" aria-label="Искры от тебя за принятый отчёт">${playtestBounties.map(value => `<label><input type="radio" name="bounty" value="${value}" ${sparksNow === value ? 'checked' : ''} ${(value > balance || current?.taken) && value !== sparksNow ? 'disabled' : ''}><span>${value ? `+${value}` : 'Нет'}</span></label>`).join('')}</div><p class="pt-note">Резервируем награду на все места. За принятый отчёт тестер получает награду из резерва. Когда тестеры взяли задание с резервом, название, шаги и награда фиксируются. После отказа резерв сохраняется до 72 часов, при споре — до решения.</p><label class="pt-label pt-slots">Мест для тестеров<input class="field" name="slots" type="number" min="${current?.taken || 1}" max="${maxSlots}" value="${Math.min(maxSlots, Number(draft.slots) || 10)}"></label><output class="pt-budget pt-note" aria-live="polite"></output>${hasPlusNow() ? '' : `<p class="pt-note">Без Плюса — до ${playtestSlots.free} тестеров, с <button type="button" class="text-link inline" data-action="plus">Плюсом</button> — до ${playtestSlots.plus}.</p>`}<p class="form-error" role="alert"></p><button class="btn btn-grad btn-block" type="submit">${icon('send')} ${current ? 'Сохранить задание' : 'Открыть набор тестеров'}</button></form></div>`, 'playtest');
   const editor = dialog.querySelector('.pt-form');
   const budget = editor.querySelector('.pt-budget');
   if (!current) {
@@ -13724,9 +13745,15 @@ function openPlaytestEditor(projectId) {
   drawRepo();
   const updateBudget = () => {
     const seats = Math.max(0, Number(editor.elements.slots.value) - (current?.settledSeats ?? current?.paidSeats ?? 0));
-    const required = seats * Number(editor.elements.bounty.value);
-    budget.textContent = `В резерв нужно ${required} искр. Доступно ${balance}.`;
-    budget.classList.toggle('short', required > balance);
+    const cash = canCash && editor.elements.money.value === '1';
+    if (canCash) editor.querySelectorAll('[data-pay]').forEach(row => { row.hidden = (row.dataset.pay === 'cash') !== cash; });
+    const required = seats * (cash ? costOf(Number(editor.elements.cash.value)) : Number(editor.elements.bounty.value));
+    const have = cash ? cashBalance : balance;
+    const small = cash && Number(editor.elements.slots.value) * Number(editor.elements.cash.value) < MONEY_ORDER_MIN;
+    budget.classList.toggle('short', required > have || small);
+    if (!cash) budget.textContent = `В резерв нужно ${required} искр. Доступно ${balance}.`;
+    else if (small) budget.textContent = `Задание за деньги — от ${centsText(MONEY_ORDER_MIN)} на всех`;
+    else budget.innerHTML = `${escapeHtml(translateText(`В резерв ${centsText(required)} вместе с комиссией. В фонде ${centsText(have)}.`))}${required > have ? ` <button type="button" class="text-link inline" data-action="money-fund" data-need="${required - have}">${escapeHtml(translateText('Пополнить'))}</button>` : ''}`;
   };
   editor.addEventListener('input', updateBudget);
   updateBudget();
@@ -13737,7 +13764,7 @@ function openPlaytestEditor(projectId) {
     const button = form.querySelector('[type="submit"]');
     button.disabled = true;
     try {
-      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest`, { title: data.get('title'), steps: data.get('steps'), build: data.get('build'), platform: data.get('platform'), version: data.get('version'), notes: data.get('notes'), prompt: data.get('prompt'), access: data.get('access') || 'none', approve: editor.elements.approve.checked, repo: data.get('repo') || '', slots: Number(data.get('slots')) || 10, bounty: Number(data.get('bounty')) || 0 });
+      const result = await apiCall('POST', `/api/projects/${encodeURIComponent(projectId)}/playtest`, { title: data.get('title'), steps: data.get('steps'), build: data.get('build'), platform: data.get('platform'), version: data.get('version'), notes: data.get('notes'), prompt: data.get('prompt'), access: data.get('access') || 'none', approve: editor.elements.approve.checked, repo: data.get('repo') || '', slots: Number(data.get('slots')) || 10, bounty: Number(data.get(data.get('money') || draft.money && current?.taken ? 'cash' : 'bounty')) || (current?.taken ? current.bounty : 0), money: Boolean(data.get('money') || (current?.taken && draft.money)) });
       replaceProject(result.project);
       applySparkBalance(result);
       closeLayer();
@@ -13766,12 +13793,12 @@ function openTestReview(projectId, reportId) {
   if (!project || !isMine(project.handle) || !project.playtest?.pending?.includes(reportId)) return;
   const report = project.comments.find(comment => comment.id === reportId);
   if (!report) return;
-  const amount = project.playtest.bounty;
+  const amount = rewardWords(project.playtest);
   const sheet = openLayer(`<div class="crop playtest-sheet"><div class="crop-head">
     <button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button><b id="layer-title">Отчёт @${escapeHtml(report.handle)}</b><span></span></div>
     <div class="pt-scroll review-test">${testReportHtml(report)}
       <p class="earn-copy">Проверь выполненные шаги. Если всё работает и это описано в отчёте, его тоже можно принять.</p>
-      <button class="btn btn-primary btn-block" data-decision="accept">Принять и начислить ${amount} искр</button>
+      <button class="btn btn-primary btn-block" data-decision="accept">Принять и начислить ${amount}</button>
       <details><summary>Отклонить с объяснением</summary>
         <label class="reward-budget">Что не соответствует заданию?<textarea class="field" rows="3" maxlength="200"></textarea></label>
         <button class="btn btn-ghost btn-block" data-decision="decline">Отправить причину отказа</button></details>
@@ -13783,11 +13810,11 @@ function openTestReview(projectId, reportId) {
     const decision = button.dataset.decision;
     const reason = box.querySelector('textarea').value.trim();
     if (decision === 'decline' && !reason) { box.querySelector('textarea').focus(); return; }
-    if (decision === 'accept' && !askConfirm(`Перевести тестеру ${amount} искр из резерва?`)) return;
+    if (decision === 'accept' && !askConfirm(`Перевести тестеру ${amount} из резерва?`)) return;
     for (const item of buttons) item.disabled = true;
     const result = await playtestCall(projectId, 'playtest/review', { comment: reportId, version: report.reportVersion, decision, reason });
     if (!result) { for (const item of buttons) item.disabled = false; return; }
-    if (remote?.account) remote.account.sparkLog = result.sparkLog;
+    if (remote?.account && result.sparkLog) remote.account.sparkLog = result.sparkLog;
     if (sheet.open && box.isConnected) closeLayer();
     showDone(decision === 'accept' ? 'Тестер получил твою награду' : 'Тестеру отправлено объяснение');
   });
@@ -13827,7 +13854,7 @@ function hubTestersHtml(project) {
   const test = project.playtest?.open ? project.playtest : null;
   const reports = testReports(project);
   if (!test) {
-    return `${potRowHtml(project)}<div class="flow-row">${flowHtml(testFlow)}${helpLink('tests')}</div><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Прошлые отчёты: ${reports.length} — во вкладке «Отзывы»</p>` : ''}`;
+    return `${potRowHtml(project)}${purse.sharesRowHtml(project)}<div class="flow-row">${flowHtml(testFlow)}${helpLink('tests')}</div><button class="btn btn-grad btn-block" data-action="playtest-edit" data-id="${pid}">${icon('plus')} Создать тест-задание</button>${reports.length ? `<p class="hub-hint">Прошлые отчёты: ${reports.length} — во вкладке «Отзывы»</p>` : ''}`;
   }
   const rows = (test.testers || []).map(person => {
     const status = person.reportId
@@ -13837,7 +13864,7 @@ function hubTestersHtml(project) {
     return `<button class="helper-row" ${open}>${avatar(person)}<span><b>${escapeHtml(person.name)}</b><small>${person.reportId ? `отчёт ${escapeHtml(timeAgo(person.reportedAt) || '')}${person.accepted ? ' · принят' : ''}` : `взял ${escapeHtml(timeAgo(person.joinedAt) || 'только что')}`}${person.repo ? ` · ${repoStateText[person.repo.state] || ''}` : ''}</small></span>${status}</button>`;
   }).join('');
   const access = test.access === 'view' || test.access === 'run' ? ` · ${test.access === 'run' ? 'тестеры ставят задачи ИИ' : 'тестеры видят папку'}` : '';
-  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="icon-btn" data-action="playtest-edit" data-id="${pid}" aria-label="Изменить задание" title="Изменить задание">${icon('pen')}</button><button class="icon-btn" data-action="playtest-close" data-id="${pid}" aria-label="Закрыть набор" title="Закрыть набор">${icon('lock')}</button></div>${testRequestsHtml(project)}${pendingReviewHtml(project)}${testRepoHtml(project)}${potRowHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял. Удерживай комментарий → «Позвать в тестеры»</p>'}</div>`;
+  return `<div class="pt-hubhead"><span><b>${escapeHtml(test.title)}</b><small>${playtestFactsHtml(test)}${access}</small></span><button class="icon-btn" data-action="playtest-edit" data-id="${pid}" aria-label="Изменить задание" title="Изменить задание">${icon('pen')}</button><button class="icon-btn" data-action="playtest-close" data-id="${pid}" aria-label="Закрыть набор" title="Закрыть набор">${icon('lock')}</button></div>${testRequestsHtml(project)}${pendingReviewHtml(project)}${testRepoHtml(project)}${potRowHtml(project)}${purse.sharesRowHtml(project)}<div class="hub-group"><h4>Тестеры</h4>${rows ? `<div class="helpers">${rows}</div>` : '<p class="hub-hint">Пока никто не взял. Удерживай комментарий → «Позвать в тестеры»</p>'}</div>`;
 }
 
 async function playtestCall(projectId, path, body, done) {
@@ -13860,7 +13887,7 @@ function rerenderOpenProject(projectId) {
   if (!modal.open || dialogContext?.kind !== 'project' || dialogContext.id !== projectId) return;
   const project = projectById(projectId);
   const card = modal.querySelector?.('[data-playtest]');
-  if (card && project) card.innerHTML = playtestCardHtml(project) + potCardHtml(project);
+  if (card && project) card.innerHTML = playtestCardHtml(project) + potCardHtml(project) + purse.sharesHtml(project);
   rerenderComments(projectId);
 }
 
@@ -13886,13 +13913,13 @@ function earnTasks(all) {
 
 function earnTaskHtml(project) {
   const test = project.playtest;
-  const reward = test.bounty ? `${test.bounty} искр` : 'Без награды';
+  const reward = test.bounty ? rewardWords(test) : 'Без награды';
   const state = test.paid ? 'Награда получена' : test.caseState === 'appealed' ? 'На пересмотре' : test.caseState === 'denied' ? 'Отказ подтверждён' : test.reviewReason ? 'Отклонён' : test.reported ? 'Отчёт отправлен' : test.joined ? 'В работе' : '';
   const reserve = test.funded && test.bounty && !test.paid ? 'В резерве' : '';
   return `<button class="earn-task" data-action="open-project" data-id="${escapeHtml(project.id)}">
     <span class="search-thumb">${scene(project, 0, 'still')}</span><span class="earn-task-text"><b>${escapeHtml(test.title)}</b><small>${escapeHtml(project.title)} · @${escapeHtml(project.handle)}</small><small>${playtestFactsHtml(test)}</small></span>${icon('chevronRight')}
     ${test.reviewReason ? `<small>${escapeHtml(test.reviewReason)}</small>` : ''}
-    <span class="earn-rate">${icon('sparkle')}${reward}${state || reserve ? `<em>${state || reserve}</em>` : ''}</span></button>`;
+    <span class="earn-rate ${test.money ? 'cash' : ''}">${test.money ? '' : icon('sparkle')}${reward}${state || reserve ? `<em>${state || reserve}</em>` : ''}</span></button>`;
 }
 
 // A post whose author pays for comments: look, write what is wrong.
@@ -13929,13 +13956,13 @@ function caseCardHtml(row, role) {
   const status = paid && role === 'owner' ? 'Начислено тестеру' : row.state === 'declined' && role === 'owner' ? 'Отказ отправлен' : labels[row.state];
   const waiting = row.state === 'pending';
   const deadline = row.state === 'declined' ? `Оспорить до ${caseDate(row.appealBy)}` : waiting ?
-    `Обращение доступно с ${caseDate(row.reviewBy)}` : row.state === 'appealed' ? 'Искры в резерве до решения модератора' : '';
+    `Обращение доступно с ${caseDate(row.reviewBy)}` : row.state === 'appealed' ? 'Награда в резерве до решения модератора' : '';
   const project = role !== 'admin' && projectById(row.projectId);
   const active = project?.playtest?.open && !row.detachedAt;
   const action = role === 'admin' ? 'Рассмотреть спор' : row.mayAppeal ? 'Обратиться к модератору' : '';
   const revision = role === 'tester' && active && !project.playtest.locked && ['declined', 'pending', 'expired'].includes(row.state);
   return `<article class="case-card" data-state="${row.state}">
-    <div class="case-line"><b>${status}</b><strong>${icon('sparkle')} ${row.amount}</strong></div>
+    <div class="case-line"><b>${status}</b><strong>${row.money ? centsText(row.amount) : `${icon('sparkle')} ${row.amount}`}</strong></div>
     <small translate="no">${escapeHtml(row.title)} · ${project ? `<a class="text-link" href="#/project/${encodeURIComponent(project.id)}">${escapeHtml(row.projectTitle)}</a>` : escapeHtml(row.projectTitle)} · ${caseDate(row.submittedAt)}</small>
     ${row.reason ? `<p><b>Причина отказа</b> · <span translate="no">${escapeHtml(row.reason)}</span></p>` : row.detachedAt && row.appealBy ? '<p>Набор закрыт без решения по отчёту</p>' : ''}
     ${row.decision ? `<p><b>Решение модератора</b> · <span translate="no">${escapeHtml(row.decision)}</span></p>` : ''}
@@ -13967,7 +13994,7 @@ async function loadTestCases() {
       next = page.next;
       rows = after ? [...new Map([...rows, ...page.rows].map(row => [row.id, row])).values()] : page.rows;
       const summary = role === 'admin' ? 'Рассматривай только чужие задания. Решение нельзя отменить.' :
-        `<span>${role === 'owner' ? 'Выплачено' : 'Получено'}</span> · ${page.paid} · <span>В спорах</span> · ${page.disputed} ${icon('sparkle')}`;
+        `<span>${role === 'owner' ? 'Выплачено' : 'Получено'}</span> · ${page.paid} · <span>В спорах</span> · ${page.disputed} ${icon('sparkle')}${page.paidCash || page.disputedCash ? ` · ${centsText(page.paidCash)}${page.disputedCash ? ` / ${centsText(page.disputedCash)}` : ''}` : ''}`;
       const empty = role === 'admin' ? 'Новых споров нет' : 'Здесь появятся новые отчёты по заданиям с резервом.';
       list.innerHTML = `<p class="case-total">${summary}</p>${rows.map(row => caseCardHtml(row, role)).join('') || `<p class="fine">${empty}</p>`}
         ${next ? '<button class="btn btn-ghost btn-block" data-case-more>Показать ещё</button>' : ''}`;
@@ -13993,7 +14020,7 @@ function openCaseDialog(row, role) {
     <button class="icon-btn" data-action="layer-close" aria-label="Закрыть">${icon('close')}</button>
     <b id="layer-title">${reviewer ? 'Решение по спору' : 'Обращение к модератору'}</b><span></span></div>
     <form class="pt-scroll case-form">
-      <h3><span translate="no">${escapeHtml(row.title)}</span> · <span>${row.amount} искр</span></h3>
+      <h3><span translate="no">${escapeHtml(row.title)}</span> · <span>${rewardWords(row)}</span></h3>
       ${row.reason ? `<p><b>Причина отказа</b> · <span translate="no">${escapeHtml(row.reason)}</span></p>` : ''}
       ${reviewer ? `<p class="case-proof" translate="no">${escapeHtml(row.report)}</p><p><b>Обращение</b> · <span translate="no">${escapeHtml(row.appeal)}</span></p>` : '<p>Модератор увидит текст отчёта и твоё объяснение. После отправки изменить отчёт нельзя. Не указывай пароли и личные данные.</p>'}
       <label class="reward-budget">${reviewer ? 'Обоснование решения для обеих сторон' : 'Почему отчёт стоит принять?'}<textarea class="field" rows="4" required name="reason" maxlength="600"></textarea></label>
@@ -14008,7 +14035,7 @@ function openCaseDialog(row, role) {
     const reason = form.elements.reason.value.trim();
     if (!reason) { form.elements.reason.focus(); return; }
     const decision = event.submitter?.value;
-    if (reviewer && (!decision || !askConfirm(decision === 'award' ? `Начислить ${row.amount} искр тестеру?` : 'Отказать тестеру и освободить резерв?'))) return;
+    if (reviewer && (!decision || !askConfirm(decision === 'award' ? `Начислить тестеру ${rewardWords(row)}?` : 'Отказать тестеру и освободить резерв?'))) return;
     form.dataset.busy = '1';
     for (const button of form.querySelectorAll('button')) button.disabled = true;
     try {
@@ -14031,7 +14058,7 @@ function earnMyHtml(all) {
   const joined = all.filter(p => p.playtest?.open && p.playtest.joined);
   const pending = joined.filter(p => !p.playtest.reported);
   const sent = joined.filter(p => p.playtest.reported && !p.playtest.caseState);
-  return `<div class="earn-wallet"><a href="#/sparks">${icon('sparkle')} ${sparksBalance()} доступно ${icon('chevronRight')}</a><a href="#/me/contrib">Мой вклад ${icon('chevronRight')}</a></div>
+  return `<div class="earn-wallet"><a href="#/sparks">${icon('sparkle')} ${sparksBalance()} доступно ${icon('chevronRight')}</a><a href="#/me/contrib">Мой вклад ${icon('chevronRight')}</a></div>${purse.rowHtml()}
     ${pending.length ? `<h2 class="row-title">В работе</h2>${pending.map(earnTaskHtml).join('')}` : ''}
     ${caseBoardHtml('tester')}
     ${sent.length ? `<h2 class="row-title">Отправленные отчёты</h2>${sent.map(earnTaskHtml).join('')}` : ''}
@@ -14047,12 +14074,12 @@ function earnAuthorHtml(all) {
     const test = project.playtest;
     const updates = (project.updates || []).filter(update => !update.split && releaseCandidates(project, update.id).length);
     const tool = (iconName, label, action, on = false) => `<button class="icon-btn ${on ? 'on' : ''}" data-action="${action}" data-id="${pid}" aria-label="${label}" title="${label}">${icon(iconName)}</button>`;
-    return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b>${test?.open ? `<small><span title="Отчёты">${icon('doc')}${test.reports}</span><span title="В резерве, искр">${icon('sparkle')}${test.reserved || 0}</span></small>` : ''}</span></button>
+    return `<section class="earn-project"><div class="earn-row"><button class="earn-project-title" data-action="open-project" data-id="${pid}"><span class="search-thumb">${scene(project, 0, 'still')}</span><span><b>${escapeHtml(project.title)}</b>${test?.open ? `<small><span title="Отчёты">${icon('doc')}${test.reports}</span><span title="В резерве">${test.money ? centsText(test.reserved) : `${icon('sparkle')}${test.reserved || 0}`}</span></small>` : ''}</span></button>
       ${tool(test?.open ? 'users' : 'plus', test?.open ? 'Условия теста' : 'Создать задание', 'playtest-edit', test?.open)}${tool('gift', 'Бюджет наград', 'pot-edit', Boolean(potLeft(project)))}${tool('coins', 'Сбор средств', 'funding-edit', Boolean(project.funding?.goal))}</div>
       ${testRequestsHtml(project)}${pendingReviewHtml(project)}
       ${updates.map(update => `<button class="earn-link" data-action="release-rewards" data-id="${pid}" data-update="${escapeHtml(update.id)}" aria-label="Наградить за «${escapeHtml(update.title)}»">${icon('gift')}<span>${escapeHtml(update.title)}</span><em>Наградить</em></button>`).join('')}</section>`;
   }).join('');
-  return `<div class="flow-row earn-flow">${flowHtml([['coins', 'Сбор'], ['users', 'Тесты'], ['gift', 'Награды']])}${helpLink('tests')}</div>
+  return `<div class="flow-row earn-flow">${flowHtml([['coins', 'Сбор'], ['users', 'Тесты'], ['gift', 'Награды']])}${helpLink('tests')}</div>${purse.now().open ? purse.rowHtml() : ''}
     ${cards || `<button class="btn btn-primary btn-block" data-action="${me ? 'publish' : 'earn-login'}">${me ? 'Добавить проект' : 'Войти как автор'}</button>`}
     ${me ? caseBoardHtml('owner') : ''}`;
 }
@@ -14086,8 +14113,8 @@ function renderEarn(page) {
     const funded = tasks.filter(p => p.playtest.funded && p.playtest.bounty);
     const other = tasks.filter(p => !p.playtest.funded || !p.playtest.bounty);
     const pots = all.filter(p => potLeft(p) && !isMine(p.handle) && visibleInFeed(p)).sort((a, b) => potLeft(b) - potLeft(a));
-    body = `<section class="earn-intro"><div class="earn-head"><h1>Проверяй проекты и получай искры</h1>${coinHtml('lg')}</div>
-      ${flowHtml([['gamepad', 'Играй'], ['doc', 'Отчёт'], ['sparkle', 'Искры']])}</section>
+    body = `<section class="earn-intro"><div class="earn-head"><h1>${funded.some(project => project.playtest.money) ? 'Проверяй игры и зарабатывай' : 'Проверяй проекты и получай искры'}</h1>${coinHtml('lg')}</div>
+      ${flowHtml([['gamepad', 'Играй'], ['doc', 'Отчёт'], funded.some(project => project.playtest.money) ? ['coins', 'Награда'] : ['sparkle', 'Искры']])}</section>
       ${funded.length ? `<h2 class="row-title">${icon('lock')} С резервом · ${funded.length}</h2>${funded.map(earnTaskHtml).join('')}` : ''}
       ${pots.length ? `<h2 class="row-title">${icon('comment')} За комментарии · ${pots.length}</h2>${pots.map(earnPotHtml).join('')}` : ''}
       ${other.length ? `<h2 class="row-title">Без резерва · ${other.length}</h2>${other.map(earnTaskHtml).join('')}` : ''}
@@ -14553,6 +14580,7 @@ function applySparkBalance(result) {
   if (!remote?.account || !Number.isFinite(result.sparks)) return;
   remote.account.sparks = result.sparks;
   remote.account.reserved = result.reserved || 0;
+  if (result.money) remote.account.money = result.money;
 }
 
 function sparksBalance() {
@@ -14672,7 +14700,7 @@ function renderSparksPage() {
   const plusRow = `<div class="shop-item"><span class="shop-art shop-icon plus">${icon('crown')}</span><span class="shop-text"><b>Неделя Плюса</b><small>${hasPlusNow() ? 'Продлит твой Плюс на 7 дней' : 'Без рекламы, все темы и украшения'}</small></span><button class="btn ${afford(sparkPrices.plusWeek) ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="plus-sparks" ${afford(sparkPrices.plusWeek) ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.plusWeek}</button></div>`;
   const boostRow = `<div class="shop-item"><span class="shop-art shop-icon boost">${icon('megaphone')}</span><span class="shop-text"><b>День продвижения</b><small>${mine.length ? 'Твой пост в рекламе ленты сутки · до 300 показов' : 'Сначала опубликуй проект'}</small></span><button class="btn ${afford(sparkPrices.boostDay) && mine.length ? 'btn-grad' : 'btn-ghost'} btn-sm" data-action="shop-boost" ${afford(sparkPrices.boostDay) && mine.length ? '' : 'disabled'}>${icon('sparkle')} ${sparkPrices.boostDay}</button></div>`;
   const log = sparkLogHtml();
-  return `<div class="page narrow sparks-page"><section class="spark-hero">${coinHtml('lg')}<div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')}</span></div></section>${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
+  return `<div class="page narrow sparks-page"><section class="spark-hero">${coinHtml('lg')}<div><b>${balance}</b><span>${plural(balance, 'искра', 'искры', 'искр')}</span></div></section>${purse.rowHtml()}${playtestsRowHtml()}${sparkPacksHtml()}<h2 class="block-title">Для поста и аккаунта</h2><div class="shop-list">${plusRow}${boostRow}</div><h2 class="block-title">Оформление навсегда</h2><p class="hub-hint">Покупается один раз и остаётся, даже если Плюса нет. Надеть — в оформлении профиля.</p><div class="shop-list">${looks}</div><h2 class="block-title">Как получить искры</h2>${sparkRulesHtml()}${log ? `<h2 class="block-title">История</h2><div class="spark-log">${log}</div>` : ''}</div>`;
 }
 
 // Sparks for money: three packs; the bigger ones give a little more for a dollar.
@@ -15362,7 +15390,7 @@ async function openInviteSheet() {
    the server checks every call (server/admin.mjs). Keys typed here are never shown again, only their last four. */
 
 const adminState = { data: null, loading: false, error: '', checks: {}, at: 0, visitPeriod: '7d', visitMetric: 'people', visitsLoading: false };
-const adminTabs = [['', 'Обзор', 'chart'], ['appeals', 'Споры', 'flag'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'users']];
+const adminTabs = [['', 'Обзор', 'chart'], ['appeals', 'Споры', 'flag'], ['check', 'Проверка', 'eye'], ['publisher', 'Издатель', 'briefcase'], ['pay', 'Оплата', 'coins'], ['money', 'Выплаты', 'send'], ['signin', 'Вход', 'key'], ['features', 'Функции', 'gear'], ['codes', 'Бонус-коды', 'ticket'], ['invite', 'Приглашения', 'gift'], ['admins', 'Админы', 'users']];
 const adminKinds = { plus: 'Плюс', promotion: 'Продвижение', cloud: 'Пополнение баланса', sparks: 'Искры', service: 'Услуга' };
 const adminStatus = { succeeded: ['ok', 'Оплачен'], pending: ['wait', 'Ждёт'], canceled: ['off', 'Отменён'] };
 // How to connect each method, step by step, and where each key comes from: shown on «Админка → Оплата».
@@ -15457,6 +15485,8 @@ function rerenderAdmin() {
   const scroll = window.scrollY;
   paint(main, renderAdmin(route().page));
   loadTestCases();
+  showAdminTab();
+  purse.loadDesk();
   window.scrollTo?.(0, scroll);
 }
 
@@ -15505,8 +15535,14 @@ function renderAdmin(tab = '') {
   const current = adminTabs.some(([id]) => id === tab) ? tab : '';
   const held = (data.checks || []).filter(item => item.hidden).length;
   const nav = `<nav class="adm-tabs" aria-label="Разделы админки">${adminTabs.map(([id, label, name]) => `<a href="#/admin${id ? `/${id}` : ''}" class="${id === current ? 'on' : ''}" ${id === current ? 'aria-current="page"' : ''}>${icon(name)}<span>${label}</span>${id === 'check' && held ? `<i class="tab-count">${held}</i>` : ''}</a>`).join('')}</nav>`;
-  const body = current === 'appeals' ? caseBoardHtml('admin') : current === 'check' ? adminChecksHtml(data) : current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
+  const body = current === 'money' ? purse.adminHtml() : current === 'appeals' ? caseBoardHtml('admin') : current === 'check' ? adminChecksHtml(data) : current === 'publisher' ? adminPublisherHtml(data) : current === 'pay' ? adminPayHtml(data) : current === 'signin' ? adminSignInHtml(data) : current === 'features' ? adminFeaturesHtml(data) : current === 'codes' ? adminCodesHtml(data) : current === 'invite' ? adminInviteHtml(data) : current === 'admins' ? adminAdminsHtml(data) : adminOverviewHtml(data);
   return `<div class="page adm-page"><div class="adm-head"><span class="adm-mark">${icon('shield')}</span><h1 class="page-title">Админка</h1><button class="icon-btn" data-action="admin-reload" aria-label="Обновить" title="Обновить">${icon('refresh')}</button></div>${nav}${body}</div>`;
+}
+
+// On a phone the row of tabs is wider than the screen: the open one stays in sight.
+function showAdminTab() {
+  const tab = document.querySelector?.('.adm-tabs .on');
+  if (tab?.parentElement) tab.parentElement.scrollLeft = tab.offsetLeft - (tab.parentElement.clientWidth - tab.offsetWidth) / 2;
 }
 
 // «Проверка»: posts are published at once and checked after. Here are the new posts with a game on Steam and
@@ -16056,7 +16092,7 @@ function openBlockFocus(index) {
 
 /* Notifications: the activity list, web push and installing the app */
 
-const noticeIcons = { 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', bug: 'bug', 'bug-replay': 'bug', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', tip: 'sparkle', 'tester-request': 'users', 'tester-accepted': 'check', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
+const noticeIcons = { money: 'coins', 'case-status': 'shield', 'test-declined': 'comment', 'task-ask': 'comment', views: 'chart', followers: 'users', 'plus-ending': 'crown', 'plus-ended': 'crown', follow: 'user', like: 'up', fork: 'branch', repost: 'repost', comment: 'comment', reply: 'comment', 'comment-like': 'heart', pin: 'pin', update: 'bell', post: 'sparkle', accepted: 'check', tasked: 'sparkle', fixed: 'check', review: 'star', 'task-done': 'code', bug: 'bug', 'bug-replay': 'bug', 'demo-ready': 'play', publisher: 'crown', steam: 'gamepad', tester: 'users', tip: 'sparkle', 'tester-request': 'users', 'tester-accepted': 'check', 'test-report': 'check', 'tester-invite': 'sparkle', gift: 'sparkle', 'update-posted': 'bell', note: 'users', 'note-shown': 'check' };
 const pushState = { subscribed: false, checked: false };
 const PUSH_ASK_KEY = 'prostim-push-ask';
 let workerRegistration = null;
@@ -17785,6 +17821,17 @@ const bugs = createBugs({
   }
 });
 
+/* Real money: the wallet, the author's fund, shares in a game (src/wallet.js) */
+
+const purse = createWallet({
+  icon, escapeHtml, ownText, openLayer, closeLayer, apiCall, replaceProject, projectById, projectComments, isMine, toast, showDone, haptic, avatar, shortDate, askConfirm, translateText, flowHtml, buy, plural,
+  account: () => (online && me ? remote?.account : null),
+  applyBalance: result => applySparkBalance(result),
+  layerKind: () => (layer?.open ? layer.dataset.kind : ''),
+  changed(projectId) { rerenderHub(projectId); rerenderOpenProject(projectId); },
+  redraw() { if (['earn', 'sparks'].includes(route().section)) renderKeepingInput(); }
+});
+
 /* Demo reviews: stars, quick marks and a few words, right after playing */
 
 let playerOpenedAt = 0;
@@ -17982,7 +18029,7 @@ function commentHtml(project, comment, reply = false) {
     : ownProject && !comment.mine && kindLabels[comment.kind] ? commentTagHtml(comment.kind, true) : '';
   const helped = !comment.byAuthor && (comment.accepted || comment.tasked || comment.resolved)
     ? `<span class="helped-line">${icon('check')}<b>${comment.label === 'solution' && comment.accepted ? 'Решение помогло' : 'Помог проекту'}</b>${comment.resolved ? `<small>${retestLabel(comment)}</small>` : comment.tasked ? '<small>автор отдал ИИ в работу</small>' : ''}</span>` : '';
-  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${bugs.cardHtml(project, comment)}${comment.tip ? `<span class="tip-mark" title="Награда от автора">${icon('sparkle')}+${Number(comment.tip) || 0}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
+  return `<div class="comment ${reply ? 'reply' : ''} ${comment.pinned ? 'pinned' : ''}" data-comment="${id}" data-project="${pid}">${face}<div class="comment-body">${comment.pinned ? `<span class="pin-mark">${icon('pin')} Закреплено автором</span>` : ''}<b>${name}</b>${comment.byAuthor ? '<span class="author-badge">Автор</span>' : ''}${help}${label}<small>${escapeHtml(comment.time || timeAgo(comment.createdAt) || 'сейчас')}</small>${comment.test ? testReportHtml(comment) : comment.text || comment.mention ? `<p>${comment.mention ? `<button class="mention" data-action="profile" data-handle="${escapeHtml(comment.mention)}">@${escapeHtml(comment.mention)}</button> ` : ''}${ownText(comment.text || '')}</p>` : ''}${comment.review ? reviewLineHtml(comment.review) : ''}${comment.voice ? voiceHtml(comment.voice, comment.duration) : ''}${bugs.cardHtml(project, comment)}${comment.tip ? `<span class="tip-mark ${comment.tipCash ? 'cash' : ''}" title="Награда от автора">${comment.tipCash ? `+${centsText(comment.tip)}` : `${icon('sparkle')}+${Number(comment.tip) || 0}`}<small>от автора</small></span>` : ''}${helped}${retestHtml(project, comment)}${actions}</div>${like}</div>`;
 }
 
 // A tester's report in the thread: the playtest, each step with its mark and note, the words, the screenshots.

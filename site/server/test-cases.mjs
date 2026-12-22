@@ -7,7 +7,7 @@ export function submittedCase(project, report, now, fullText = report.text) {
   const round = project.playtest;
   return {
     id: report.id, projectId: project.id, projectTitle: project.title, roundId: round.id,
-    title: round.title, ownerId: project.ownerId, testerId: report.userId, amount: round.bounty,
+    title: round.title, ownerId: project.ownerId, testerId: report.userId, amount: round.bounty, ...(round.money ? { money: true } : {}),
     report: fullText, submittedAt: now, version: report.editedAt || report.createdAt,
     state: 'pending', changedAt: now, reviewBy: now + REVIEW_MS
   };
@@ -60,15 +60,17 @@ export function clearExpiredReports(cases, now) {
 }
 
 function visibleCase(record, role, now) {
-  const { id, title, projectTitle, amount, state, changedAt, submittedAt, version, reviewBy, appealBy, decision, reason, detachedAt } = record;
+  const { id, title, projectTitle, amount, state, changedAt, submittedAt, version, reviewBy, appealBy, decision, reason, detachedAt, money } = record;
   const expired = state === 'declined' && now >= appealBy;
   return {
     id, title, projectTitle, ...(role === 'admin' ? {} : { projectId: record.projectId }), amount, state: expired ? 'expired' : state, changedAt, submittedAt, version,
-    reviewBy, appealBy, reason, decision, detachedAt, heldAfterClose: detachedHold(record, now),
+    ...(money ? { money } : {}), reviewBy, appealBy, reason, decision, detachedAt, heldAfterClose: detachedHold(record, now),
     mayAppeal: role === 'tester' && canAppeal(record, now),
     ...(role !== 'owner' && !expired && !['paid', 'denied'].includes(state) ? { report: record.report, appeal: record.appeal } : {})
   };
 }
+
+const total = (rows, state, money) => rows.reduce((sum, row) => sum + (row.state === state && Boolean(row.money) === money ? row.amount : 0), 0);
 
 export function casePage(cases, viewer, role, after, now) {
   const rows = Object.values(cases).filter(row => {
@@ -79,8 +81,8 @@ export function casePage(cases, viewer, role, after, now) {
   const page = rows.slice(start, start + 20);
   return {
     now, total: rows.length, next: start + page.length < rows.length ? page.at(-1).id : '',
-    paid: rows.reduce((sum, row) => sum + (row.state === 'paid' ? row.amount : 0), 0),
-    disputed: rows.reduce((sum, row) => sum + (row.state === 'appealed' ? row.amount : 0), 0),
+    paid: total(rows, 'paid', false), disputed: total(rows, 'appealed', false),
+    paidCash: total(rows, 'paid', true), disputedCash: total(rows, 'appealed', true),
     rows: page.map(row => visibleCase(row, role, now))
   };
 }

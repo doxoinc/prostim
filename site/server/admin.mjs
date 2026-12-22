@@ -24,11 +24,12 @@ export const SIGN_IN = {
 };
 const keyGroup = id => PROVIDERS[id] || SIGN_IN[id] || null;
 
-// A feature is on unless switched off; each is read by the server through its environment variable.
+// A feature is on unless switched off (closed: off until switched on); each is read by the server through its environment variable.
 export const FEATURES = {
   boxes: { label: 'Облачный ПК', hint: 'Запуск облачных компьютеров в ИИ-мире', env: 'BOXES_OFF', off: '1' },
   codes: { label: 'Бонус-коды', hint: 'Поле «Бонус-код» в настройках', env: 'CODES_OFF', off: '1' },
   referrals: { label: 'Приглашения', hint: 'Свои ссылки и награды за друзей', env: 'REFERRALS_OFF', off: '1' },
+  money: { label: 'Деньги за задания', hint: 'Авторы пополняют фонд и платят людям настоящими деньгами. Пока выключено, это видят только админы', env: 'MONEY_OPEN', off: '0', closed: true },
   demoAds: { label: 'Примеры рекламы', hint: 'Рекламные карточки демо-проектов в ленте, пока нет настоящей', env: 'DEMO_ADS', off: '0' }
 };
 
@@ -116,7 +117,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
     }
   }
 
-  const featureOn = id => env[FEATURES[id].env] !== FEATURES[id].off;
+  const featureOn = id => (FEATURES[id].closed ? env[FEATURES[id].env] === '1' : env[FEATURES[id].env] !== FEATURES[id].off);
   const envAdmins = () => String(env.ADMIN_HANDLES || '').split(',').map(item => item.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
   const isAdmin = user => Boolean(user && !user.demo && (envAdmins().includes(String(user.handle).toLowerCase()) || state.admins.includes(user.id)));
 
@@ -281,7 +282,7 @@ export function createAdmin({ D, save, env = process.env, grant }) {
   }
 
   return {
-    apply, isAdmin, featureOn, record: note, setKeys, clearKeys, setMethodOn, setSandbox, setTestPayments, keyView, setFeature,
+    apply, isAdmin, featureOn, record: note, setKeys, clearKeys, setMethodOn, setSandbox, setTestPayments, keyView, setFeature, seal, unseal,
     addAdmin, removeAdmin, envAdmins, createCode, setCodeActive, deleteCode, redeem, codeView, referral, setReferral, grantTo,
     get log() { return state.log; }, get admins() { return state.admins; }, get testPayments() { return state.testPayments; }, get off() { return state.off; }
   };

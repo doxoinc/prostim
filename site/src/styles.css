@@ -7491,3 +7491,85 @@ dialog.layer { background: linear-gradient(160deg, color-mix(in srgb, var(--text
   body.bars-fold #topbar::before { transform: translateY(calc(var(--top-h) * -1)); }
 }
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) { #dock, #topbar > *, #topbar::before, .help-strip, .filter-chip { transition: opacity .16s !important; } }
+
+/* Real money (src/wallet.js): green against the gold of sparks, so the two are never taken for one another */
+:root { --cash: #3ddc84; --cash-soft: rgba(61, 220, 132, .15); }
+:root[data-theme="light"], .themed.is-light { --cash-ink: #127a45; }
+.themed.is-dark { --cash-ink: initial; }
+:is(.reward-pill, .pt-reward, .tip-mark).cash { background: var(--cash-soft); color: var(--cash-ink, var(--cash)); }
+.help-bar .reward-pill.cash { background: rgba(0, 0, 0, .42); color: var(--cash); }
+.earn-rate.cash { color: var(--cash-ink, var(--cash)); font-size: 16px; }
+.tip-picks.cash { margin-top: 2px; }
+.tip-picks.cash button { min-height: 52px; background: linear-gradient(160deg, var(--cash-soft), transparent), var(--surface-2); }
+.cash-row { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 12px; padding: 14px 16px; border-radius: 20px; background: linear-gradient(120deg, var(--cash-soft), transparent 70%), var(--surface); border: 1px solid var(--line); text-align: left; }
+.cash-row b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.cash-row > .i { color: var(--dim); }
+.cash-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 13px; background: var(--cash-soft); color: var(--cash-ink, var(--cash)); font-size: 20px; font-weight: 800; }
+.money-body { display: grid; gap: 14px; }
+.money-hero { display: grid; justify-items: center; gap: 2px; padding: 10px 0 4px; }
+.money-hero b { font-size: clamp(44px, 13vw, 60px); font-weight: 800; letter-spacing: -.045em; line-height: 1; font-variant-numeric: tabular-nums; }
+.money-hero small { color: var(--dim); font-size: 13.5px; }
+.money-keys, .share-keys { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.money-keys .btn, .share-keys .btn { justify-content: center; padding-inline: 10px; }
+.money-facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border-radius: 16px; background: var(--surface-2); }
+.money-facts span { display: grid; justify-items: center; gap: 2px; padding: 12px 8px; color: var(--dim); font-size: 12.5px; }
+.money-facts span + span { border-left: 1px solid var(--line); }
+.money-facts b { color: var(--text); font-size: 17px; }
+.money-log { display: grid; }
+.money-line, .share-line { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 2px; }
+.money-line + .money-line, .share-line + .share-line { border-top: 1px solid var(--line); }
+.money-line > .i { flex: none; width: 36px; height: 36px; padding: 9px; border-radius: 12px; background: var(--surface-2); color: var(--muted); }
+.money-line > span:not(.avatar), .share-line > span:last-of-type { flex: 1; display: grid; min-width: 0; }
+.money-line b, .share-line b { overflow: hidden; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
+.money-line small, .share-line small { overflow: hidden; color: var(--dim); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.money-line em, .share-line em { flex: none; font-style: normal; font-weight: 750; font-variant-numeric: tabular-nums; }
+.money-line em.plus { color: var(--cash-ink, var(--cash)); }
+.money-line.declined > .i { color: var(--red-ink, #ff8a7a); }
+.money-line.declined small { white-space: normal; }
+.money-empty { display: grid; gap: 14px; }
+.money-sum { display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 4px 0 8px; font-size: 48px; font-weight: 800; letter-spacing: -.04em; }
+.money-sum span { color: var(--dim); }
+.money-sum input { width: 3ch; max-width: 78%; min-width: 0; padding: 0; border: 0; outline: 0; background: none; font-variant-numeric: tabular-nums; color: var(--text); font: inherit; letter-spacing: inherit; caret-color: var(--brand); }
+.money-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.money-ways label { position: relative; }
+.money-ways input { position: absolute; opacity: 0; }
+.money-ways span { display: grid; place-items: center; min-height: 48px; padding: 0 8px; border-radius: 14px; background: var(--surface-2); border: 1.5px solid transparent; color: var(--muted); font-size: 14px; font-weight: 700; text-align: center; transition: border-color .2s, color .2s; }
+.money-ways input:checked + span { border-color: var(--brand); color: var(--text); }
+.money-ways input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+.fund-picks button.on { background: var(--cash); color: #06240f; }
+.pt-bounty[hidden] { display: none; }
+.pt-coin { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 8px; }
+.pt-coin label { position: relative; display: grid; place-items: center; min-height: 38px; border-radius: 12px; color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer; }
+.pt-coin input { position: absolute; opacity: 0; pointer-events: none; }
+.pt-coin label:has(input:checked) { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--line-strong), 0 1px 4px rgba(0, 0, 0, .18); }
+.pt-coin label:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pt-coin label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
+.pt-bounty[data-pay="cash"] { grid-template-columns: repeat(3, 1fr); }
+.pt-bounty[data-pay="cash"] label:has(input:checked) { background: var(--cash-soft); color: var(--cash-ink, var(--cash)); box-shadow: inset 0 0 0 1px var(--cash-ink, var(--cash)); }
+.shares-row { background: linear-gradient(120deg, var(--cash-soft), transparent 70%), var(--surface); }
+.shares-row .help-ico { background: var(--cash-soft); color: var(--cash-ink, var(--cash)); }
+.share-offer { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 14px; margin-top: 12px; padding: 16px; border-radius: 22px; background: linear-gradient(140deg, var(--cash-soft), transparent 65%), var(--surface); border: 1px solid var(--line); }
+.share-offer > div:nth-child(2) { display: grid; gap: 2px; }
+.share-offer small { color: var(--muted); }
+.share-offer > .fine, .share-offer > .share-keys { grid-column: 1 / -1; margin: 0; }
+.share-ring { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: radial-gradient(closest-side, var(--surface) 78%, transparent 79%), conic-gradient(var(--cash) calc(var(--p) * 1%), var(--surface-3) 0); }
+.share-ring b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.share-team { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 12px; padding: 12px 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); text-align: left; }
+.share-team > .i { color: var(--dim); }
+.share-list { display: grid; }
+.share-list .share-line em { min-width: 44px; text-align: right; }
+.share-line.owner { color: var(--muted); }
+.share-helped { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+.share-helped button { display: grid; justify-items: center; gap: 4px; flex: none; min-width: 58px; }
+.share-helped small { color: var(--dim); font-size: 11.5px; }
+.stake-form { gap: 10px; }
+.share-range { display: grid; justify-items: center; gap: 4px; }
+.share-range output { font-size: 44px; font-weight: 800; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.share-range input { width: 100%; height: 36px; --blue: var(--cash); }
+.adm-money { display: grid; gap: 12px; margin-top: 12px; }
+.adm-money-gate { margin: 0; }
+@media (max-width: 760px) { .adm-money .adm-tiles { grid-template-columns: 1fr 1fr; } }
+.adm-money .adm-card, .adm-money .adm-tiles { margin-top: 0; }
+.money-from { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+.money-from i { margin-left: 8px; color: var(--dim); font-style: normal; }
+.money-from i.fresh { color: var(--amber); }
