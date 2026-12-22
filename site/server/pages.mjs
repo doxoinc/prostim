@@ -4,6 +4,9 @@
 
      /project/<id>                       every public post, with the text its author wrote
      /projects /about /ai /steam /help   what dotop is; the same under /en/
+     /code-from-phone …                  guides (guides.mjs); the same under /en/
+     /en  /en/project/<id>               the home page and the posts for those who do not read Russian: the words around
+                                         a post are translated, the post stays in the language of its author
      /robots.txt /sitemap.xml /llms.txt  the map of the site for machines
      the page at /                       a few lines and links before the app draws itself (shell)
 
@@ -20,11 +23,16 @@ import { translateFor } from '../src/i18n.js';
 import { linkKind, postPlatforms, postPricing, postStages, richText } from '../src/page.js';
 import { demoRating } from '../src/social.js';
 import { escapeHtml, safeUrl } from '../src/state.js';
+import { guides } from './guides.mjs';
 
 // The codes Google, Yandex and Bing give to prove whose site it is. They are public: anyone sees them in the page.
 export const SITE_CODES = { 'google-site-verification': '', 'yandex-verification': '4b357ad1c934ebd2', 'msvalidate.01': '' };
 
-const PROJECT_PATH = /^\/project\/([\w-]{1,80})$/;
+// The pages dotop itself keeps elsewhere (a channel, a profile, a listing). Search engines tell it by them from the other
+// companies and goods of the same name.
+export const SITE_PROFILES = [];
+
+const PROJECT_PATH = /^(\/en)?\/project\/([\w-]{1,80})$/;
 const HOME_PROJECTS = 12;
 const kinds = {
   games: { ru: 'игра', en: 'game', many: { ru: 'Игры', en: 'Games' }, type: 'VideoGame' },
@@ -40,12 +48,14 @@ const words = {
     en: 'dotop is a feed of games, apps and tools by independent makers. Play demos right in a post, help with feedback, release a game on Steam and build your own project with AI, even from a phone.'
   },
   open: { ru: 'Открыть dotop', en: 'Open dotop' },
+  guides: { ru: 'Полезное', en: 'Guides' },
   nav: { projects: { ru: 'Проекты', en: 'Projects' }, ai: { ru: 'ИИ-мир', en: 'AI World' }, steam: { ru: 'Steam', en: 'Steam' }, help: { ru: 'Справка', en: 'Help' }, about: { ru: 'О dotop', en: 'About' } },
   fresh: { ru: 'Новые проекты', en: 'New projects' }
 };
 
 const aboutPage = {
   title: { ru: 'Что такое dotop', en: 'What is dotop' },
+  head: { ru: 'Что такое dotop: лента игр и приложений, ИИ и путь в Steam', en: 'What is dotop: a feed of games and apps, AI and a way to Steam' },
   lead: words.about,
   parts: [
     ['h2', { ru: 'Что здесь можно делать', en: 'What you can do here' }],
@@ -63,6 +73,7 @@ const aboutPage = {
     ]],
     ['h2', { ru: 'Вопросы и ответы', en: 'Questions and answers' }],
     ['faq', [
+      [{ ru: 'Как читается название и какой адрес у сайта?', en: 'How is the name written and what is the address?' }, { ru: 'dotop читается «дотоп», адрес сайта — dotop.app. С производителями техники и магазинами с похожим названием он не связан.', en: 'One word in small letters: dotop. The address is dotop.app. It has nothing to do with makers of appliances and shops of a similar name.' }],
       [{ ru: 'Сколько стоит dotop?', en: 'How much does dotop cost?' }, { ru: 'Лента, публикация проектов и заявка в Steam бесплатны. Подписка «Плюс» убирает рекламу и даёт облачный компьютер и облако ИИ.', en: 'The feed, posting projects and applying to the Steam publisher are free. The Plus subscription removes ads and adds a cloud computer and cloud AI.' }],
       [{ ru: 'Нужно ли что-то устанавливать?', en: 'Do I need to install anything?' }, { ru: 'Нет. dotop работает в браузере на телефоне и компьютере, его можно добавить на экран «Домой».', en: 'No. dotop works in the browser on a phone and a computer, and can be added to the home screen.' }],
       [{ ru: 'Какие модели ИИ работают в dotop?', en: 'Which AI models work in dotop?' }, { ru: 'Claude, GPT, DeepSeek, Gemini и свои модели: через свою подписку, свой ключ или облако dotop.', en: 'Claude, GPT, DeepSeek, Gemini and models of your own: with your subscription, your key or the dotop cloud.' }],
@@ -104,7 +115,7 @@ ul,ol{padding-left:22px;margin:0 0 16px}li{margin:5px 0}.grid{display:grid;grid-
 .card{display:block;height:100%;padding:18px;border-radius:18px;background:var(--card);border:1px solid var(--line);text-decoration:none}.grid>li{margin:0}.card b{display:block;font-size:17px;line-height:1.3;margin-bottom:5px}.card span{color:var(--dim);display:block;font-size:15px;line-height:1.5}
 .card img{display:block;width:calc(100% + 36px);margin:-18px -18px 14px;aspect-ratio:16/10;object-fit:cover;border-radius:17px 17px 0 0;background:var(--line)}
 .grid.two{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}.shots{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:10px;margin:22px 0}.shots img,.shots video{display:block;width:100%;height:260px;object-fit:cover;border-radius:14px;background:var(--card)}.shots>:first-child:last-child{height:auto;max-height:70vh;object-fit:contain}
-table{border-collapse:collapse;width:100%;margin:0 0 18px}td,th{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}.facts th{width:34%}
+.wide{overflow-x:auto;overflow-wrap:break-word}table{border-collapse:collapse;width:100%;margin:0 0 18px}td,th{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}.facts th{width:34%}
 blockquote{margin:0 0 16px;padding:14px 18px;border-radius:14px;background:var(--card)}hr{border:0;border-top:1px solid var(--line);margin:26px 0}pre{padding:14px;border-radius:12px;background:var(--card);overflow:auto}
 footer{border-top:1px solid var(--line);color:var(--dim);font-size:15px}footer .wrap{padding-top:22px;padding-bottom:34px;display:flex;flex-wrap:wrap;gap:8px 18px}
 @media(max-width:600px){header .go{min-height:40px;padding:0 16px;border-radius:12px;font-size:15px}header nav{order:3;width:100%;flex-wrap:nowrap;justify-content:space-between;gap:10px;font-size:clamp(13px,3.9vw,15px);white-space:nowrap}.shots{grid-template-columns:1fr 1fr}.shots>:first-child:nth-last-child(odd){grid-column:1/-1}.shots img,.shots video{height:210px}}`;
@@ -168,6 +179,7 @@ export function createPages({ D, isPublic, offers = () => [] }) {
   function layout({ origin, path, lang = 'ru', title, description, image, main, data = [], type = 'website', pair = '', script = '', noindex = false }) {
     const base = lang === 'en' ? '/en' : '';
     const full = title.includes('dotop') ? title : `${title} · dotop`;
+    const home = base || '/';
     const nav = Object.entries(words.nav).map(([id, name]) => `<a href="${base}/${id}"${path === `${base}/${id}` ? ' aria-current="page"' : ''}>${name[lang]}</a>`).join('');
     const other = lang === 'en' ? 'ru' : 'en';
     return `<!doctype html>
@@ -176,28 +188,29 @@ export function createPages({ D, isPublic, offers = () => [] }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${script ? `<script>${script}</script>\n` : ''}<title>${escapeHtml(full)}</title>
-${headHtml({ origin, path, title: full, description, image, type, lang, noindex })}${pair ? `
-<link rel="alternate" hreflang="${lang}" href="${origin}${path}">
-<link rel="alternate" hreflang="${other}" href="${origin}${pair}">
-<link rel="alternate" hreflang="x-default" href="${origin}${lang === 'en' ? path : pair}">` : ''}
+${headHtml({ origin, path, title: full, description, image, type, lang, noindex })}${pair ? `\n${pairHtml(origin, path, pair, lang)}` : ''}
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>${css}</style>
 ${data.map(jsonLd).join('\n')}
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="/"><i>${logoMark}</i>dotop</a><nav>${nav}</nav><a class="go" href="/">${words.open[lang]}</a></div></header>
+<header><div class="wrap"><a class="brand" href="${home}"><i>${logoMark}</i>dotop</a><nav>${nav}</nav><a class="go" href="/">${words.open[lang]}</a></div></header>
 <main><div class="wrap">
 ${main}
 </div></main>
-<footer><div class="wrap"><a href="/">dotop.app</a><a href="${base}/projects">${words.nav.projects[lang]}</a><a href="${base}/about">${words.nav.about[lang]}</a>${pair ? `<a href="${pair}" hreflang="${other}">${other === 'en' ? 'English' : 'Русский'}</a>` : ''}</div></footer>
+<footer><div class="wrap"><a href="${home}">dotop.app</a><a href="${base}/projects">${words.nav.projects[lang]}</a><a href="${base}/about">${words.nav.about[lang]}</a>${Object.entries(guides).map(([id, guide]) => `<a href="${base}/${id}">${guide.card[lang]}</a>`).join('')}${pair ? `<a href="${pair}" hreflang="${other}">${other === 'en' ? 'English' : 'Русский'}</a>` : ''}</div></footer>
 </body>
 </html>
 `;
   }
 
+  // A page and its twin in the other language. Whoever reads neither Russian nor English is shown the English one.
+  const pairHtml = (origin, path, pair, lang) => [[lang, path], [lang === 'en' ? 'ru' : 'en', pair], ['x-default', lang === 'en' ? path : pair]]
+    .map(([code, address]) => `<link rel="alternate" hreflang="${code}" href="${escapeHtml(origin + address)}">`).join('\n');
+
   function headHtml({ origin, path, title, description, image, type = 'website', lang = 'ru', noindex = false }) {
-    const picture = `${origin}${image || '/og.png'}`;
+    const picture = `${origin}${image || (lang === 'en' ? '/og-en.png' : '/og.png')}`;
     const codes = Object.entries(SITE_CODES).filter(([, code]) => code).map(([name, code]) => `<meta name="${name}" content="${escapeHtml(code)}">`);
     return [
       noindex ? '<meta name="robots" content="noindex">' : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">',
@@ -218,7 +231,7 @@ ${main}
   const siteData = (origin, lang = 'ru') => ({
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'Organization', '@id': `${origin}/#organization`, name: 'dotop', url: `${origin}/`, logo: `${origin}/icon-512.png` },
+      { '@type': 'Organization', '@id': `${origin}/#organization`, name: 'dotop', alternateName: lang === 'en' ? 'dotop.app' : ['dotop.app', 'дотоп'], url: `${origin}/`, logo: `${origin}/icon-512.png`, description: words.about[lang], ...(SITE_PROFILES.length ? { sameAs: SITE_PROFILES } : {}) },
       { '@type': 'WebSite', '@id': `${origin}/#website`, name: 'dotop', alternateName: 'dotop.app', url: `${origin}/`, description: words.about[lang], inLanguage: ['ru', 'en'], publisher: { '@id': `${origin}/#organization` } },
       { '@type': 'WebApplication', name: 'dotop', url: `${origin}/`, applicationCategory: 'SocialNetworkingApplication', operatingSystem: 'Web, iOS, Android, Windows, macOS, Linux', description: words.about[lang], offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, publisher: { '@id': `${origin}/#organization` } }
     ]
@@ -226,47 +239,51 @@ ${main}
 
   const projectCard = (project, lang, cover = true) => {
     const image = cover ? coverOf(project) : '';
-    return `<li><a class="card" href="${projectUrl(project)}">${image ? `<img src="${image}" alt="" loading="lazy">` : ''}<b>${escapeHtml(project.title)}</b><span>${escapeHtml(clip(project.summary || project.description, 140) || kindOf(project)[lang])}</span></a></li>`;
+    return `<li><a class="card" href="${lang === 'en' ? '/en' : ''}${projectUrl(project)}">${image ? `<img src="${image}" alt="" loading="lazy">` : ''}<b>${escapeHtml(project.title)}</b><span>${escapeHtml(clip(project.summary || project.description, 140) || kindOf(project)[lang])}</span></a></li>`;
   };
+
+  const guideCards = (lang, but = '') => `<ul class="grid">${Object.entries(guides).filter(([id]) => id !== but).map(([id, guide]) => `<li><a class="card" href="${lang === 'en' ? '/en' : ''}/${id}"><b>${escapeHtml(guide.card[lang])}</b><span>${escapeHtml(guide.lead[lang])}</span></a></li>`).join('')}</ul>`;
 
   /* A post */
 
-  function projectPage(project, origin) {
+  function projectPage(project, origin, lang) {
+    const say = (ru, en) => (lang === 'en' ? en : ru);
+    const base = say('', '/en');
     const kind = kindOf(project);
-    const author = D.users[project.ownerId] || { name: 'Автор', handle: '' };
-    const path = projectUrl(project);
-    const platforms = (project.platforms || []).map(id => label(postPlatforms, id, 'ru')).filter(Boolean);
+    const author = D.users[project.ownerId] || { name: say('Автор', 'The author'), handle: '' };
+    const path = base + projectUrl(project);
+    const platforms = (project.platforms || []).map(id => label(postPlatforms, id, lang)).filter(Boolean);
     const onSteam = project.steam?.status === 'released';
     const steamLink = (project.links || []).find(link => /^https:\/\/store\.steampowered\.com\//.test(link)) || '';
-    const price = project.steam?.price?.text || label(postPricing, project.pricing, 'ru');
+    const price = project.steam?.price?.text || label(postPricing, project.pricing, lang);
     const rating = demoRating((project.comments || []).filter(comment => !comment.hidden));
     const media = (project.media || (project.images || []).map(url => ({ type: 'image', url }))).slice(0, 6);
     const text = [project.summary, project.description, ...(project.page || []).map(block => block.text || (block.items || []).join(', '))].filter(Boolean).join(' ');
-    const description = clip(text, 200) || `${project.title} — ${kind.ru} на dotop`;
+    const description = clip(text, 200) || `${project.title} — ${kind[lang]} ${say('на', 'on')} dotop`;
     const facts = [
-      ['Что это', kind.ru[0].toUpperCase() + kind.ru.slice(1)], ['Автор', `${author.name}${author.handle ? ` (@${author.handle})` : ''}`],
-      ['Стадия', onSteam ? 'Вышла в Steam' : label(postStages, project.stage, 'ru')], ['Платформы', platforms.join(', ')], ['Цена', price],
-      ['Жанры и темы', (project.tags || []).filter(tag => tag !== 'Новый проект').join(', ')], ['Сделано с', (project.madeWith || []).join(', ')],
-      ['Оценка демо', rating.count ? `${String(rating.average).replace('.', ',')} из 5, оценок: ${rating.count}` : ''], ['На dotop с', day(project.createdAt)]
+      [say('Что это', 'What it is'), kind[lang][0].toUpperCase() + kind[lang].slice(1)], [say('Автор', 'Author'), `${author.name}${author.handle ? ` (@${author.handle})` : ''}`],
+      [say('Стадия', 'Stage'), onSteam ? say('Вышла в Steam', 'Released on Steam') : label(postStages, project.stage, lang)], [say('Платформы', 'Platforms'), platforms.join(', ')], [say('Цена', 'Price'), price],
+      [say('Жанры и темы', 'Genres and topics'), (project.tags || []).filter(tag => tag !== 'Новый проект').join(', ')], [say('Сделано с', 'Made with'), (project.madeWith || []).join(', ')],
+      [say('Оценка демо', 'Demo rating'), rating.count ? say(`${String(rating.average).replace('.', ',')} из 5, оценок: ${rating.count}`, `${rating.average} out of 5, ratings: ${rating.count}`) : ''], [say('На dotop с', 'On dotop since'), day(project.createdAt)]
     ].filter(([, value]) => value);
     const updates = [...(project.updates || [])].sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0)).slice(0, 10);
     const others = listed().filter(item => item.id !== project.id).sort((left, right) => Number(right.category === project.category) - Number(left.category === project.category)).slice(0, 6);
-    const main = `<p class="meta"><a href="/projects">Проекты</a> · <a href="/projects#${escapeHtml(project.category)}">${kind.many.ru}</a></p>
+    const main = `<p class="meta"><a href="${base}/projects">${words.nav.projects[lang]}</a> · <a href="${base}/projects#${escapeHtml(project.category)}">${kind.many[lang]}</a></p>
 <article>
 <h1>${escapeHtml(project.title)}</h1>
 ${project.summary ? `<p class="lead">${richText(project.summary)}</p>` : ''}
-<p class="row"><a class="go" href="/#${path}">Открыть в dotop</a>${project.demo ? outLink(project.demo, 'Играть в браузере', 'go alt') : ''}${steamLink ? outLink(steamLink, 'Страница в Steam', 'go alt') : ''}</p>
+<p class="row"><a class="go" href="/#${projectUrl(project)}">${say('Открыть в dotop', 'Open in dotop')}</a>${project.demo ? outLink(project.demo, say('Играть в браузере', 'Play in the browser'), 'go alt') : ''}${steamLink ? outLink(steamLink, say('Страница в Steam', 'Steam page'), 'go alt') : ''}</p>
 ${media.length ? `<div class="shots" style="--n:${media.length === 4 ? 4 : Math.min(3, media.length)}">${media.map((item, at) => (item.type === 'video'
     ? (uploaded(item.url) ? `<video src="${uploaded(item.url)}"${uploaded(item.poster) ? ` poster="${uploaded(item.poster)}"` : ''} controls playsinline preload="none"></video>` : '')
-    : (uploaded(item.url) ? `<img src="${uploaded(item.url)}" alt="${escapeHtml(`${project.title} — ${at ? `скриншот ${at + 1}` : 'обложка'}`)}"${at ? ' loading="lazy"' : ''}>` : ''))).join('')}</div>` : ''}
+    : (uploaded(item.url) ? `<img src="${uploaded(item.url)}" alt="${escapeHtml(`${project.title} — ${at ? `${say('скриншот', 'screenshot')} ${at + 1}` : say('обложка', 'cover')}`)}"${at ? ' loading="lazy"' : ''}>` : ''))).join('')}</div>` : ''}
 ${paragraphs(project.description)}
 ${(project.page || []).map(blockHtml).join('\n')}
-<h2>Коротко о проекте</h2>
+<h2>${say('Коротко о проекте', 'The project in short')}</h2>
 <table class="facts">${facts.map(([name, value]) => `<tr><th>${name}</th><td>${escapeHtml(value)}</td></tr>`).join('')}</table>
 ${(project.links || []).map(link => outLink(link)).join('')}
-${updates.length ? `<h2>Обновления</h2>${updates.map(update => `<section><h3>${escapeHtml(update.title)}${update.version ? ` · ${escapeHtml(update.version)}` : ''}</h3>${update.createdAt ? `<p class="meta">${day(update.createdAt)}</p>` : ''}${update.blocks?.length ? update.blocks.map(blockHtml).join('') : paragraphs(update.text)}</section>`).join('')}` : ''}
+${updates.length ? `<h2>${say('Обновления', 'Updates')}</h2>${updates.map(update => `<section><h3>${escapeHtml(update.title)}${update.version ? ` · ${escapeHtml(update.version)}` : ''}</h3>${update.createdAt ? `<p class="meta">${day(update.createdAt)}</p>` : ''}${update.blocks?.length ? update.blocks.map(blockHtml).join('') : paragraphs(update.text)}</section>`).join('')}` : ''}
 </article>
-${others.length ? `<h2>Другие проекты</h2><ul class="grid">${others.map(item => projectCard(item, 'ru')).join('')}</ul>` : ''}`;
+${others.length ? `<h2>${say('Другие проекты', 'Other projects')}</h2><ul class="grid">${others.map(item => projectCard(item, lang)).join('')}</ul>` : ''}`;
     const amount = project.steam?.price?.currency === 'USD' ? (project.steam.price.amount / 100).toFixed(2) : project.pricing === 'free' ? '0' : '';
     const data = [{
       '@context': 'https://schema.org', '@type': kind.type, name: project.title, description, url: origin + path,
@@ -278,26 +295,33 @@ ${others.length ? `<h2>Другие проекты</h2><ul class="grid">${others
       ...(rating.count ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: rating.average, bestRating: 5, ratingCount: rating.count } } : {})
     }, {
       '@context': 'https://schema.org', '@type': 'BreadcrumbList',
-      itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Проекты', item: `${origin}/projects` }, { '@type': 'ListItem', position: 2, name: project.title, item: origin + path }]
+      itemListElement: [{ '@type': 'ListItem', position: 1, name: words.nav.projects[lang], item: `${origin}${base}/projects` }, { '@type': 'ListItem', position: 2, name: project.title, item: origin + path }]
     }];
     return layout({
-      origin, path, title: `${clip(project.title, 60)} — ${kind.ru}${onSteam ? ' в Steam' : platforms.length ? ` (${platforms.slice(0, 3).join(', ')})` : ''} · dotop`,
-      description, image: coverOf(project), type: 'article', main, data, script: openScript
+      origin, path, lang, pair: say(`/en${path}`, projectUrl(project)), title: `${clip(project.title, 60)} — ${kind[lang]}${onSteam ? say(' в Steam', ' on Steam') : platforms.length ? ` (${platforms.slice(0, 3).join(', ')})` : ''} · dotop`,
+      description, image: coverOf(project), type: 'article', main, data, script: lang === 'en' ? '' : openScript
     });
   }
 
   /* The pages about dotop */
 
-  function aboutHtml(lang) {
+  function partsHtml(parts, lang) {
     const base = lang === 'en' ? '/en' : '';
-    return aboutPage.parts.map(([kind, value]) => {
-      if (kind === 'h2') return `<h2>${escapeHtml(value[lang])}</h2>`;
-      if (kind === 'list') return `<ul>${value.map(item => `<li>${escapeHtml(item[lang])}</li>`).join('')}</ul>`;
+    const say = text => escapeHtml(text[lang]);
+    const line = item => `<li>${Array.isArray(item) ? `<b>${say(item[0])}.</b> ${say(item[1])}` : say(item)}</li>`;
+    return parts.map(([kind, value, more]) => {
+      if (kind === 'h2' || kind === 'p') return `<${kind}>${say(value)}</${kind}>`;
+      if (kind === 'list') return `<ul>${value.map(line).join('')}</ul>`;
+      if (kind === 'steps') return `<ol>${value.map(line).join('')}</ol>`;
+      if (kind === 'table') return `<div class="wide"><table>${value.map((row, at) => `<tr>${row.map(cell => (at ? `<td>${say(cell)}</td>` : `<th>${say(cell)}</th>`)).join('')}</tr>`).join('')}</table></div>`;
+      if (kind === 'links') return `<ul>${value.map(([url, title]) => `<li><a href="${escapeHtml(url)}" rel="noopener">${say(title)}</a></li>`).join('')}</ul>`;
+      if (kind === 'go') return `<p class="row"><a class="go" href="${value.startsWith('/#') ? value : base + value}">${say(more)}</a></p>`;
       if (kind === 'cards') return `<ul class="grid two">${value.map(([title, text, page]) => `<li><a class="card" href="${base}/${page}"><b>${escapeHtml(title[lang])}</b><span>${escapeHtml(text[lang])}</span></a></li>`).join('')}</ul>`;
-      return value.map(([question, answer]) => `<h3>${escapeHtml(question[lang])}</h3><p>${escapeHtml(answer[lang])}</p>`).join('');
+      return value.map(([question, answer]) => `<h3>${say(question)}</h3><p>${say(answer)}</p>`).join('');
     }).join('\n');
   }
 
+  const faqOf = (parts, lang) => faqData(lang, parts.find(([kind]) => kind === 'faq')[1].map(pair => pair.map(text => text[lang])));
   const faqData = (lang, list) => ({ '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang, mainEntity: list.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) });
 
   function steamHtml(lang) {
@@ -327,18 +351,33 @@ ${services.length ? `<h2>${say('Услуги отдельно', 'Services on the
   }
 
   const sections = {
-    about: { ...aboutPage, body: aboutHtml, data: (lang, origin) => [siteData(origin, lang), faqData(lang, aboutPage.parts.find(([kind]) => kind === 'faq')[1].map(([question, answer]) => [question[lang], answer[lang]]))] },
+    about: { ...aboutPage, body: lang => `${partsHtml(aboutPage.parts, lang)}<h2>${words.guides[lang]}</h2>${guideCards(lang)}`, data: (lang, origin) => [siteData(origin, lang), faqOf(aboutPage.parts, lang)] },
     ai: { ...aiPage, body: lang => `<p class="row"><a class="go" href="/#/ai">${lang === 'en' ? 'Open AI World' : 'Открыть ИИ-мир'}</a></p>${helpText(lang, id => id === 'ai')}` },
     steam: { ...steamPage, body: steamHtml, data: lang => [faqData(lang, steamFaq.map(pair => pair.map(text => translateFor(lang, text))))] },
     help: { ...helpPage, body: lang => helpText(lang, id => id !== 'ai' && id !== 'steam') },
-    projects: { ...projectsPage, body: projectsHtml }
+    projects: { ...projectsPage, body: projectsHtml },
+    ...Object.fromEntries(Object.entries(guides).map(([id, guide]) => [id, {
+      ...guide, body: lang => `${partsHtml(guide.parts, lang)}<h2>${words.guides[lang]}</h2>${guideCards(lang, id)}`, data: lang => [faqOf(guide.parts, lang)]
+    }]))
   };
+
+  // The home page in English. The one at / is the app itself, with its first words in Russian.
+  function homePage(origin) {
+    const fresh = listed().slice(0, HOME_PROJECTS);
+    return layout({
+      origin, path: '/en', lang: 'en', pair: '/', title: words.title.en, description: words.about.en, data: [siteData(origin, 'en')],
+      main: `<h1>${words.title.en}</h1><p class="lead">${words.about.en}</p><p class="row"><a class="go" href="/">${words.open.en}</a><a class="go alt" href="/en/projects">${words.nav.projects.en}</a></p>
+${partsHtml(aboutPage.parts.slice(0, 2), 'en')}
+${fresh.length ? `<h2>${words.fresh.en}</h2><ul class="grid">${fresh.map(project => projectCard(project, 'en')).join('')}</ul>` : ''}
+<h2>${words.guides.en}</h2>${guideCards('en')}`
+    });
+  }
 
   function sectionPage(id, lang, origin) {
     const section = sections[id];
     const path = `${lang === 'en' ? '/en' : ''}/${id}`;
     return layout({
-      origin, path, lang, title: section.title[lang], description: section.lead[lang], pair: lang === 'en' ? `/${id}` : `/en/${id}`,
+      origin, path, lang, title: (section.head || section.title)[lang], description: section.lead[lang], pair: lang === 'en' ? `/${id}` : `/en/${id}`,
       data: section.data?.(lang, origin) || [], main: `<h1>${escapeHtml(section.title[lang])}</h1><p class="lead">${escapeHtml(section.lead[lang])}</p>${section.body(lang)}`
     });
   }
@@ -349,10 +388,10 @@ ${services.length ? `<h2>${say('Услуги отдельно', 'Services on the
 
   function sitemap(origin) {
     const xml = value => escapeHtml(value).replace(/&#39;/g, '&apos;');
-    const pages = ['/', ...sectionPaths()].map(path => `<url><loc>${origin}${path}</loc></url>`);
-    const posts = listed().slice(0, 40000).map(project => {
+    const pages = ['/', '/en', ...sectionPaths()].map(path => `<url><loc>${origin}${path}</loc></url>`);
+    const posts = listed().slice(0, 20000).flatMap(project => ['', '/en'].map(base => [project, base])).map(([project, base]) => {
       const cover = coverOf(project);
-      return `<url><loc>${xml(origin + projectUrl(project))}</loc><lastmod>${new Date(changedAt(project)).toISOString()}</lastmod>${cover ? `<image:image><image:loc>${xml(origin + cover)}</image:loc></image:image>` : ''}</url>`;
+      return `<url><loc>${xml(origin + base + projectUrl(project))}</loc><lastmod>${new Date(changedAt(project)).toISOString()}</lastmod>${cover ? `<image:image><image:loc>${xml(origin + cover)}</image:loc></image:image>` : ''}</url>`;
     });
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${[...pages, ...posts].join('\n')}\n</urlset>\n`;
   }
@@ -369,8 +408,8 @@ ${services.length ? `<h2>${say('Услуги отдельно', 'Services on the
   /* The page at /: what stands in it before the app draws itself. People with scripts see the outline meanwhile
      (start.css), the ones without see this. */
 
-  const shellHead = origin => `${headHtml({ origin, path: '/', title: words.title.ru, description: words.about.ru })}\n${jsonLd(siteData(origin))}\n<noscript><style>.start{display:none}</style></noscript>`;
-  const shellBody = () => `<div class="plain"><h1>${words.title.ru}</h1><p>${words.about.ru}</p><p>${Object.entries(words.nav).map(([id, name]) => `<a href="/${id}">${name.ru}</a>`).join(' · ')} · <a href="/en/about" hreflang="en">English</a></p><h2>${words.fresh.ru}</h2><ul>${listed().slice(0, HOME_PROJECTS).map(project => `<li><a href="${projectUrl(project)}">${escapeHtml(project.title)}</a> — ${escapeHtml(clip(project.summary || project.description, 160) || kindOf(project).ru)}</li>`).join('')}</ul></div>`;
+  const shellHead = origin => `${headHtml({ origin, path: '/', title: words.title.ru, description: words.about.ru })}\n${pairHtml(origin, '/', '/en', 'ru')}\n${jsonLd(siteData(origin))}\n<noscript><style>.start{display:none}</style></noscript>`;
+  const shellBody = () => `<div class="plain"><h1>${words.title.ru}</h1><p>${words.about.ru}</p><p>${Object.entries(words.nav).map(([id, name]) => `<a href="/${id}">${name.ru}</a>`).join(' · ')} · <a href="/en" hreflang="en">English</a></p><h2>${words.guides.ru}</h2><ul>${Object.entries(guides).map(([id, guide]) => `<li><a href="/${id}">${guide.card.ru}</a></li>`).join('')}</ul><h2>${words.fresh.ru}</h2><ul>${listed().slice(0, HOME_PROJECTS).map(project => `<li><a href="${projectUrl(project)}">${escapeHtml(project.title)}</a> — ${escapeHtml(clip(project.summary || project.description, 160) || kindOf(project).ru)}</li>`).join('')}</ul></div>`;
   const shell = (html, origin) => html.replace('<!-- pages: head -->', () => shellHead(origin)).replace('<!-- pages: body -->', () => shellBody());
 
   // What an address answers: { status, type, text, script } or null when it is not one of these pages.
@@ -378,20 +417,23 @@ ${services.length ? `<h2>${say('Услуги отдельно', 'Services on the
     if (pathname === '/robots.txt') return { status: 200, type: 'text/plain; charset=utf-8', text: robots(origin) };
     if (pathname === '/sitemap.xml') return { status: 200, type: 'application/xml; charset=utf-8', text: sitemap(origin) };
     if (pathname === '/llms.txt') return { status: 200, type: 'text/plain; charset=utf-8', text: llms(origin) };
-    if (pathname === '/en' || pathname === '/en/') return { status: 301, location: '/en/about' };
-    const [, english, id] = /^(\/en)?\/([a-z]+)$/.exec(pathname) || [];
+    if (pathname === '/en/') return { status: 301, location: '/en' };
+    if (pathname === '/en') return { status: 200, type: 'text/html; charset=utf-8', text: homePage(origin) };
+    const [, english, id] = /^(\/en)?\/([a-z-]+)$/.exec(pathname) || [];
     if (id && Object.hasOwn(sections, id)) return { status: 200, type: 'text/html; charset=utf-8', text: sectionPage(id, english ? 'en' : 'ru', origin) };
     const post = PROJECT_PATH.exec(pathname);
     if (!post) return null;
-    const project = D.projects.find(item => item.id === post[1]);
-    if (project && isPublic(project)) return { status: 200, type: 'text/html; charset=utf-8', text: projectPage(project, origin), script: OPEN_HASH };
+    const lang = post[1] ? 'en' : 'ru';
+    const project = D.projects.find(item => item.id === post[2]);
+    if (project && isPublic(project)) return { status: 200, type: 'text/html; charset=utf-8', text: projectPage(project, origin, lang), ...(lang === 'ru' ? { script: OPEN_HASH } : {}) };
+    if (lang === 'en') return { status: 404, type: 'text/html; charset=utf-8', text: layout({ origin, path: pathname, lang, title: 'No such project', description: 'The author took it down, or the link is wrong.', main: '<h1>No such project</h1><p class="lead">The author took it down, or the link is wrong.</p><p class="row"><a class="go" href="/en/projects">All projects</a></p>', noindex: true }) };
     return { status: 404, type: 'text/html; charset=utf-8', text: layout({ origin, path: pathname, title: 'Проекта здесь нет', description: 'Автор убрал проект, или в ссылке ошибка.', main: '<h1>Проекта здесь нет</h1><p class="lead">Автор убрал его, или в ссылке ошибка.</p><p class="row"><a class="go" href="/projects">Все проекты</a></p>', noindex: true }) };
   }
 
   // Every address with a mark that changes when its page does: what search engines are told about (indexnow.mjs).
   const marks = origin => Object.fromEntries([
-    ...['/', ...sectionPaths().filter(path => !path.endsWith('/projects'))].map(path => [path, createHash('sha256').update(path === '/' ? words.about.ru : page(path, origin).text).digest('hex').slice(0, 12)]),
-    ...listed().slice(0, 5000).map(project => [projectUrl(project), String(changedAt(project))])
+    ...['/', '/en', ...sectionPaths().filter(path => !path.endsWith('/projects'))].map(path => [path, createHash('sha256').update({ '/': words.about.ru, '/en': words.about.en }[path] || page(path, origin).text).digest('hex').slice(0, 12)]),
+    ...listed().slice(0, 5000).flatMap(project => ['', '/en'].map(base => [base + projectUrl(project), String(changedAt(project))]))
   ]);
 
   return { page, shell, marks };

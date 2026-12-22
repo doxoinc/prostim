@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { I18N_EN } from '../src/i18n-en.js';
 import { useDictionary } from '../src/i18n.js';
 import { createIndexNow } from '../server/indexnow.mjs';
+import { guides } from '../server/guides.mjs';
 import { SITE_CODES, createPages } from '../server/pages.mjs';
 
 useDictionary(I18N_EN);
@@ -42,7 +43,7 @@ test('what an author writes stays text, and only web links become links', () => 
 
 test('nothing on the pages is hidden from people or written for machines only', () => {
   const pages = site([post('p-1')]);
-  for (const address of ['/about', '/en/about', '/steam', '/en/steam', '/ai', '/en/ai', '/help', '/en/help', '/projects', '/en/projects', '/project/p-1']) {
+  for (const address of ['/about', '/en/about', '/steam', '/en/steam', '/ai', '/en/ai', '/help', '/en/help', '/projects', '/en/projects', '/project/p-1', '/en', '/en/project/p-1', ...Object.keys(guides).flatMap(id => [`/${id}`, `/en/${id}`])]) {
     const { text } = pages.page(address, ORIGIN);
     assert.doesNotMatch(text, /display:\s*none|visibility:\s*hidden|font-size:\s*0|opacity:\s*0[^.]|text-indent:\s*-|ignore (?:all|previous)/i, address);
     assert.match(text, /<h1>/, address);
@@ -51,10 +52,41 @@ test('nothing on the pages is hidden from people or written for machines only', 
 
 test('the English pages have no Russian left, and each names its pair', () => {
   const pages = site([]);
-  for (const id of ['about', 'steam', 'ai', 'help', 'projects']) {
+  for (const id of ['about', 'steam', 'ai', 'help', 'projects', ...Object.keys(guides)]) {
     const { text } = pages.page(`/en/${id}`, ORIGIN);
     assert.deepEqual(text.replace('>Русский<', '><').match(/[^<>]*[А-Яа-яЁё][^<>]*/g), null, id);
     assert.ok(text.includes(`hreflang="ru" href="${ORIGIN}/${id}"`) && pages.page(`/${id}`, ORIGIN).text.includes(`hreflang="en" href="${ORIGIN}/en/${id}"`), id);
+  }
+});
+
+test('the home page and the posts have an English side, shown to every country without a page of its own', () => {
+  const pages = site([post('p-1'), post('p-2', { title: 'Blob Hop', summary: 'Jump over spikes', description: '', tags: [] })]);
+  const pair = (ru, en) => [`hreflang="ru" href="${ORIGIN}${ru}"`, `hreflang="en" href="${ORIGIN}${en}"`, `hreflang="x-default" href="${ORIGIN}${en}"`];
+  const home = pages.page('/en', ORIGIN).text;
+  assert.match(home, /<html lang="en">[\s\S]*<title>dotop — games, apps and tools[\s\S]*og-en\.png/);
+  assert.ok(home.includes('href="/en/project/p-2"') && Object.keys(guides).every(id => home.includes(`href="/en/${id}"`)));
+  const shell = pages.shell('<!-- pages: head --><!-- pages: body -->', ORIGIN);
+  for (const text of [home, shell]) for (const line of pair('/', '/en')) assert.ok(text.includes(line), line);
+  const english = pages.page('/en/project/p-2', ORIGIN).text;
+  for (const text of [english, pages.page('/project/p-2', ORIGIN).text]) for (const line of pair('/project/p-2', '/en/project/p-2')) assert.ok(text.includes(line), line);
+  for (const part of ['<title>Blob Hop — game (Web) · dotop</title>', `<link rel="canonical" href="${ORIGIN}/en/project/p-2">`, 'href="/#/project/p-2">Open in dotop', '<th>Price</th><td>Free</td>']) assert.ok(english.includes(part), part);
+  // Everything around the words of an author is in English: only another author's title is not.
+  assert.deepEqual(english.replace('>Русский<', '><').match(/[^<>"]*[А-Яа-яЁё][^<>"]*/g)?.filter(text => !/Лесной свет|Тихая игра|Ника/.test(text)) || [], []);
+  assert.equal(pages.page('/en/project/none', ORIGIN).status, 404);
+  const map = pages.page('/sitemap.xml', ORIGIN).text;
+  for (const address of ['/en', '/en/project/p-1', '/find-playtesters', '/en/release-on-steam']) assert.ok(map.includes(`<loc>${ORIGIN}${address}</loc>`), address);
+  assert.ok(pages.marks(ORIGIN)['/en/project/p-1'] && pages.marks(ORIGIN)['/en']);
+});
+
+test('every guide answers in both languages, and its questions are on the page as well as in its data', () => {
+  const pages = site([]);
+  for (const id of Object.keys(guides)) for (const [lang, address] of [['ru', `/${id}`], ['en', `/en/${id}`]]) {
+    const { text } = pages.page(address, ORIGIN);
+    assert.doesNotMatch(text, /undefined|\[object/, address);
+    const faq = data(text).find(item => item['@type'] === 'FAQPage');
+    assert.ok(faq.mainEntity.length >= 3 && faq.mainEntity.every(item => text.includes(`<h3>${item.name.replace(/'/g, '&#39;')}</h3>`)), address);
+    assert.ok(text.replace(/<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').split(/\s+/).length > 380, `${address} says too little`);
+    assert.equal((text.match(/<h1>/g) || []).length, 1, lang);
   }
 });
 
@@ -112,7 +144,8 @@ test('the server: text at /, the open pages, a policy that lets the one script r
     assert.ok(project.headers.get('content-security-policy').includes(`'sha256-${createHash('sha256').update(script).digest('base64')}'`));
     assert.equal((await get('/project/forest-light', { headers: { 'if-none-match': project.headers.get('etag') } })).status, 304);
     assert.equal((await get('/project/none')).status, 404);
-    assert.deepEqual([(await get('/en')).status, (await get('/en')).headers.get('location')], [301, '/en/about']);
+    assert.deepEqual([(await get('/en')).status, (await get('/en/')).headers.get('location'), (await get('/og-en.png')).status], [200, '/en', 200]);
+    assert.equal((await get('/en/project/forest-light')).status, 200);
     assert.match((await get('/robots.txt')).headers.get('content-type'), /^text\/plain/);
     assert.match((await get('/sitemap.xml')).headers.get('content-type'), /^application\/xml/);
     assert.equal((await get('/api/ping')).headers.get('x-robots-tag'), 'noindex');
