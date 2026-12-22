@@ -52,8 +52,8 @@ test('the site wears one accent, mint-turquoise, with text on it that can be rea
   const light = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
   const contrast = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
   for (const shade of [root[1], root[3], root[4], root[5]]) assert.ok(contrast(shade, root[2]) >= 7, `${shade} under its ink`);
-  const pale = css.match(/--hot: (#0\w{5}); --hot-ink: #fff/);
-  assert.ok(contrast(pale[1], '#ffffff') >= 4.5, 'the deep teal of the light theme under white');
+  const pale = css.match(/--hot: (#\w{6}); --hot-ink: #fff; --grad: linear-gradient\(120deg, (#\w{6}), (#\w{6}) 48%, (#\w{6})\); --grad-ink: #fff/);
+  for (const shade of pale.slice(1)) assert.ok(contrast(shade, '#ffffff') >= 4.5, `${shade}, the deep green of the light theme under white`);
   assert.doesNotMatch(css, /#(?:f23f5d|f4633f|ff4f63|ff2e63|ff5f3d)\b/i, 'no coral of the old gradient');
   const own = themeVars({ bg: '#101014', accent: '#c4f56f' });
   for (const name of ['hot', 'hot-wash']) assert.match(own, new RegExp(`--${name}:#c4f56f`));
@@ -61,7 +61,23 @@ test('the site wears one accent, mint-turquoise, with text on it that can be rea
   assert.doesNotMatch(themeVars({}), /--hot|--grad/, 'a page without colours of its own takes the site\'s');
 });
 
-test('the AI world wears graphite and platinum: one set of colours, read on a light and on a dark page, no violet', async () => {
+test('a light page has no black fills and no black text: deep green under white, soft words that still read', async () => {
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const light = hex => [1, 3, 5].map(at => parseInt((hex.length === 4 ? hex.replace(/\w/g, '$&$&') : hex).slice(at, at + 2), 16) / 255).map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const sets = [...css.matchAll(/color-scheme: light; (--bg: [^}]+)\}/g)].map(([, set]) => set.trim());
+  assert.equal(sets.length, 4, 'the light page and the sheets over the feed, by choice and by the phone');
+  assert.equal(new Set(sets).size, 1, 'the same everywhere');
+  const value = name => sets[0].match(new RegExp(`--${name}: ([^;]+);`))[1];
+  assert.ok(contrast(value('accent'), value('accent-ink')) >= 4.5 && light(value('accent')) > 0.1, 'chosen chips and buttons are green, not black');
+  assert.ok(contrast(value('text'), value('surface')) < 14, 'text is softer than black');
+  for (const name of ['text', 'muted', 'dim']) for (const under of ['surface', 'bg', 'surface-2', 'surface-3']) assert.ok(contrast(value(name), value(under)) >= 4.5, `--${name} on --${under}`);
+  assert.doesNotMatch(css, /background: var\(--text\); color/, 'a filled button takes --accent, the colour of text would be black here');
+  assert.match(css, /\.award::before \{[^}]*radial-gradient\(circle /, 'the light behind a medal is round');
+  assert.match(css, /\.award-g0 \{ --award-glow: transparent; \}/, 'and an award not earned yet has none');
+});
+
+test('the AI world wears steel and platinum: one set of colours, read on a light and on a dark page, no violet', async () => {
   const [css, app] = await Promise.all(['styles.css', 'app.js'].map(name => readFile(new URL(`../src/${name}`, import.meta.url), 'utf8')));
   const light = hex => [1, 3, 5].map(at => parseInt((hex.length === 4 ? hex.replace(/\w/g, '$&$&') : hex).slice(at, at + 2), 16) / 255).map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
   const contrast = (a, b) => { const [high, low] = [light(a), light(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
@@ -69,8 +85,8 @@ test('the AI world wears graphite and platinum: one set of colours, read on a li
   assert.equal(new Set(sets.map(([set]) => set)).size, 2, 'a dark set and a light one, the same wherever they are repeated');
   for (const [, fill, ink, tint, tintInk, glint, ...metal] of sets) {
     const page = ink === '#fff' ? '#ffffff' : '#151917';
-    for (const shade of [fill, ...metal]) assert.ok(contrast(shade, ink) >= 7, `${shade} under its ink`);
-    assert.ok(contrast(tint, tintInk) >= 7 && contrast(tint, page) >= 7, `${tint} as an icon on a card`);
+    for (const shade of [fill, ...metal]) assert.ok(contrast(shade, ink) >= 4.5, `${shade} under its ink`);
+    assert.ok(contrast(tint, tintInk) >= 4.5 && contrast(tint, page) >= 4.5, `${tint} as an icon on a card`);
     assert.ok(contrast(glint, page) >= 4.5, `${glint}, the glint of a task that runs`);
   }
   const section = css.split('\n').filter(line => /data-section="ai"|\.(?:ai-|n-core|n-ring|lock-|linux-|agent-orb|ts-|house-ai|tip-ai|tip-pc)/.test(line)).join('\n') + app.slice(app.indexOf('  ai: [', app.indexOf('const promoRibbons')), app.indexOf('  sparks: [', app.indexOf('const promoRibbons')));
@@ -89,7 +105,7 @@ test('a person\'s help and the statistics are read on a light and on a dark page
   const shades = css.match(/:is\(\.contrib, \.st-page\) \{([^}]*)\}/)[1];
   const share = name => Number(shades.match(new RegExp(`--${name}: color-mix\\(in srgb, [^ ]+ (\\d+)%`))[1]) / 100;
   const mint = rgb('#5fcdbc');
-  for (const [theme, hot, surface, text] of [['light', '#0a7a6c', '#f0efeb', '#141714'], ['dark', '#5fcdbc', '#1c211e', '#f1f4ec']]) {
+  for (const [theme, hot, surface, text] of [['light', '#297468', '#eff3f1', '#25332f'], ['dark', '#5fcdbc', '#1c211e', '#f1f4ec']]) {
     const tile = mix(mint, share('hot-tile'), rgb(surface));
     assert.ok(contrast(rgb(hot), tile) >= 3, `${theme}: a mark on its tile`);
     assert.ok(contrast(mix(rgb(hot), share('hot-letters'), rgb(text)), tile) >= 4.5, `${theme}: letters on a tile`);
@@ -143,7 +159,7 @@ test('store links are recognised by domain, and colours pick readable text', () 
   assert.equal(inkFor('#0f1110'), '#f4f6ef');
   assert.equal(inkFor('#ff8a3d'), '#141714', 'dark text on orange reads better than white');
   assert.match(themeVars({ bg: '#f5efe6' }), /--page-accent:#141714/, 'light pages get a dark default accent');
-  for (const plain of [{}, { accent: '#f2f1ee' }]) assert.match(themeVars(plain), /--page-accent:var\(--text\);--page-accent-ink:var\(--surface\)/, 'a page without colours of its own is seen in the light theme too');
+  for (const plain of [{}, { accent: '#f2f1ee' }]) assert.match(themeVars(plain), /--page-accent:var\(--plain, var\(--text\)\);--page-accent-ink:var\(--plain-ink, var\(--surface\)\)/, 'a page without colours of its own is seen in the light theme too');
   assert.match(themeVars({ bg: '#101014', accent: '#f2f1ee' }), /--page-accent:#f2f1ee/);
   assert.equal(themeClass({ bg: '#f5efe6', font: 'serif' }), 'pf-serif themed is-light');
   assert.deepEqual(fontFamiliesFor({ theme: { font: 'display' }, page: [{ font: 'mono' }, { font: 'sans' }] }), ['display', 'mono']);

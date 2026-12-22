@@ -234,11 +234,11 @@ export function updateTextFromBlocks(blocks, limit = 2000) {
 /* Kinds of updates, as Steam has them: a bug fix, a small update, a regular one, a major one with a page of
    its own, and news. The kind gives the update its mark and its colour; a major update opens as a page. */
 export const updateKinds = {
-  patch: { label: 'Исправления', short: 'Фикс', icon: 'bug', color: 'var(--text)' },
-  small: { label: 'Небольшое обновление', short: 'Мелкое', icon: 'sparkle', color: 'var(--text)' },
-  regular: { label: 'Обновление', short: 'Обновление', icon: 'refresh', color: 'var(--text)' },
+  patch: { label: 'Исправления', short: 'Фикс', icon: 'bug', color: 'var(--hot)' },
+  small: { label: 'Небольшое обновление', short: 'Мелкое', icon: 'sparkle', color: 'var(--hot)' },
+  regular: { label: 'Обновление', short: 'Обновление', icon: 'refresh', color: 'var(--hot)' },
   major: { label: 'Крупное обновление', short: 'Крупное', icon: 'rocket', color: 'var(--amber)', page: true },
-  news: { label: 'Новости', short: 'Новости', icon: 'megaphone', color: 'var(--text)' }
+  news: { label: 'Новости', short: 'Новости', icon: 'megaphone', color: 'var(--hot)' }
 };
 export const cleanUpdateKind = value => (Object.hasOwn(updateKinds, value) ? value : 'regular');
 // An update reads on its own page when it is major or too long to show whole in the list of updates.
@@ -295,11 +295,11 @@ export function inkFor(hex) {
 // CSS custom properties for a themed page; nested components read --text, --surface-* and --brand.
 export function themeVars(theme) {
   const clean = cleanTheme(theme);
-  // A page without colours of its own wears those of the theme around it: white on dark, black on light. The white
+  // A page without colours of its own wears those of the theme around it: white on dark, deep green on light. The white
   // of the palette means the same: on a white page it would not be seen.
   const plain = !clean.bg && (!clean.accent || clean.accent === DEFAULT_ACCENT);
   const accent = clean.accent || (isLightColor(clean.bg) ? '#141714' : DEFAULT_ACCENT);
-  const vars = plain ? ['--page-accent:var(--text)', '--page-accent-ink:var(--surface)'] : [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
+  const vars = plain ? ['--page-accent:var(--plain, var(--text))', '--page-accent-ink:var(--plain-ink, var(--surface))'] : [`--page-accent:${accent}`, `--page-accent-ink:${inkFor(accent)}`];
   // The big buttons wear the page's colour too: the site's own mint beside it would be one colour too many.
   if (!plain) vars.push(`--grad:linear-gradient(${accent},${accent})`, `--grad-ink:${inkFor(accent)}`, '--grad-glow:none', `--hot:${accent}`, `--hot-ink:${inkFor(accent)}`, `--hot-wash:${accent}`);
   if (clean.bg) vars.push(`--page-bg:${clean.bg}`, `--page-ink:${inkFor(clean.bg)}`);

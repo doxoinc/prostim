@@ -101,7 +101,7 @@ const projectsPage = {
 };
 
 const css = `:root{--bg:#0c0e0d;--card:#161918;--line:rgba(236,244,230,.1);--ink:#f2f4ee;--dim:#a3aaa0;--hot:#5fcdbc;color-scheme:dark}
-@media(prefers-color-scheme:light){:root{--bg:#f6f5f2;--card:#fff;--line:rgba(20,23,20,.1);--ink:#141714;--dim:#5c635a;--hot:#0a7a6c;color-scheme:light}}
+@media(prefers-color-scheme:light){:root{--bg:#f5f7f6;--card:#fff;--line:rgba(24,70,60,.12);--ink:#25332f;--dim:#596762;--hot:#297468;color-scheme:light}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%;overflow-wrap:anywhere}
 a{color:inherit}.wrap{max-width:920px;margin:0 auto;padding:0 20px}
 header .wrap{display:flex;align-items:center;gap:6px 18px;min-height:68px;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}

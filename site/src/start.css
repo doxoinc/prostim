@@ -1,8 +1,8 @@
 /* What is on screen before styles.css and the app are here: the outline of the feed or of a page, at the places the
    real ones take. The server puts these lines into the page itself (server/assets.mjs), so they cost no request. */
 :root { --s-bg: #0c0e0d; --s-on: rgba(236, 244, 230, .08); --s-line: rgba(236, 244, 230, .08); --s-dock: 232px; --s-top: 60px; background: var(--s-bg); }
-:root[data-theme="light"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --s-bg: #f6f5f2; --s-on: rgba(20, 23, 20, .07); --s-line: rgba(20, 23, 20, .08); } }
+:root[data-theme="light"] { --s-bg: #f5f7f6; --s-on: rgba(24, 70, 60, .08); --s-line: rgba(24, 70, 60, .1); }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --s-bg: #f5f7f6; --s-on: rgba(24, 70, 60, .08); --s-line: rgba(24, 70, 60, .1); } }
 body { margin: 0; background: var(--s-bg); }
 /* The first screen stands in its place at once: no button slides from the browser's own look into ours. */
 :root[data-booting] *, :root[data-booting] *::before, :root[data-booting] *::after { transition: none !important; }

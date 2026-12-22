@@ -15220,7 +15220,7 @@ function currentTheme() {
 function applyTheme(value = currentTheme()) {
   document.documentElement?.setAttribute?.('data-theme', value);
   const light = value === 'light' || (value === 'auto' && Boolean(window.matchMedia?.('(prefers-color-scheme: light)').matches));
-  document.querySelector('meta[name="theme-color"]')?.setAttribute?.('content', light ? '#f6f5f2' : '#0c0e0d');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute?.('content', light ? '#f5f7f6' : '#0c0e0d');
 }
 
 function settingsSeg(name, options, current) {
