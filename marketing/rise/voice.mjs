@@ -21,8 +21,17 @@ const quiet = (from, to) => { let best = [Infinity, from]; for (let t = from; t 
 let n = 0; const groups = SCRIPT.map(([id, text, air]) => ({ id, air, list: text.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).map(word => { const w = words[n]; n += 1; if (!w || plain(w.word) !== plain(word)) throw new Error(`the take says «${w?.word}» where the script says «${word}»`); return w; }) }));
 if (n !== words.length) throw new Error('the take is longer than the script');
 const cuts = groups.slice(1).map((g, i) => quiet(groups[i].list.at(-1).end - 0.1, g.list[0].start + 0.06));
-const placed = []; let at = LEAD - (groups[0].list[0].start - 0.05);
-groups.forEach((g, i) => { const from = i ? cuts[i - 1][1] : 0.02, to = i < cuts.length ? cuts[i][1] : take.length / RATE, start = i ? at : LEAD - 0.12; const shift = start - from; placed.push({ from, to, start }); phrases[g.id] = g.list.map(w => ({ word: w.word, start: +(w.start + shift).toFixed(3), end: +(w.end + shift).toFixed(3) })); at = start + to - from + g.air; });
+// The narrator's own silences go: the pause after a phrase is the script's `air`, all of it. Words said in one breath
+// (no silence at the cut) stay together.
+const LOUD = -44, placed = []; let at = LEAD - 0.04;
+groups.forEach((g, i) => {
+  let from = i ? cuts[i - 1][1] : 0.02, to = i < cuts.length ? cuts[i][1] : take.length / RATE; const joined = i < cuts.length && cuts[i][0] > -45;
+  if (!i || cuts[i - 1][0] <= -45) { let t = from; while (t < to && power(t, 0.01) < LOUD) t += 0.004; from = Math.max(from, t - 0.04); }
+  if (!joined) { let t = to; while (t > from && power(t, 0.01) < LOUD) t -= 0.004; to = Math.min(to, t + 0.07); }
+  const start = at, shift = start - from; placed.push({ from, to, start });
+  phrases[g.id] = g.list.map(w => ({ word: w.word, start: +(Math.max(from, w.start) + shift).toFixed(3), end: +(Math.min(to, w.end) + shift).toFixed(3) }));
+  at = start + to - from + (joined ? 0 : Math.max(0, g.air - 0.07));
+});
 const last = phrases[SCRIPT.at(-1)[0]].at(-1).end; frames = Math.round((last + TAIL) * FPS);
 const out = new Float32Array(Math.ceil(frames / FPS * RATE)), fade = Math.round(0.007 * RATE);
 for (const { from, to, start } of placed) { const a = Math.round(from * RATE), b = Math.round(to * RATE), o = Math.round(start * RATE); for (let i = a; i < b; i += 1) if (o + i - a < out.length) out[o + i - a] += (take[i] || 0) * Math.min(1, (i - a) / fade, (b - i) / fade); }

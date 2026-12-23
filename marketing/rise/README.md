@@ -31,7 +31,7 @@ node cut.mjs                   # всё вместе → out/dotop-rise.mp4 и o
 | --- | --- |
 | `timeline.js` | сценарий, паузы и границы сцен |
 | `kit.py` | общее для сцен: карточки, телефоны с настоящими экранами, звёзды, студия |
-| `scenes/` | сами сцены: `mess` … `end`, стена телефонов `wall.py`, игра `game.py`, остров днём `land_day.py`, обложка `cover.py` |
+| `scenes/` | сами сцены: `mess` … `end` (кадры `rate` и `shelf` это один план, `storeys.py`), стена телефонов `wall.py`, игра `game.py`, остров днём `land_day.py`, обложка `cover.py` |
 | `capture.mjs`, `model.mjs`, `film.sh` | съёмка экранов на локальном сервере с выдуманными людьми |
 | `titles.mjs`, `sfx.mjs`, `mix.mjs`, `cut.mjs` | титры, звук, сведение, склейка |
 
