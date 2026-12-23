@@ -1458,15 +1458,12 @@ body.ptr-loading .ptr { opacity: 1; transform: translateY(12px); }
 .ptr .logo-live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(135deg, #58c0ab, #5fcdbc 50%, #72dacd); opacity: 0; transition: opacity .16s; }
 .ptr .lm-draw { stroke-dashoffset: calc(100px - 100px * var(--pull-p, 0)); transition: opacity .16s; }
 .ptr .lm-dot { transform: scale(var(--pull-p, 0)); }
-.ptr .lm-shade { opacity: 0; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .logo-live { border-radius: 28%; color: #fff; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .logo-live::before { opacity: 1; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-draw { opacity: 0; }
 body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-dot { transform: none; }
-body:is(.ptr-ready, .ptr-loading, .ptr-done) .ptr .lm-shade { opacity: 1; }
 body.ptr-done .ptr { opacity: 1; transform: translateY(12px); transition: none; animation: ptr-out .42s ease-in forwards; }
 body.ptr-done .ptr .lm-dot { transform: translateY(-22.25px); }
-body.ptr-done .ptr .lm-shade { transform: translateY(-21.8px); }
 /* What a computer is busy with is said again after the logo has gone: its words stand where the logo does. */
 body:is(.pulling, .ptr-loading, .ptr-done) .agent-orb .orb-label { opacity: 0; }
 @keyframes ptr-out { 0% { opacity: 1; transform: translateY(12px); } 30% { opacity: 1; transform: translateY(15px) scale(1.06); } 100% { opacity: 0; transform: translateY(-34px) scale(.6); } }
