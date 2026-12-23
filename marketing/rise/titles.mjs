@@ -8,7 +8,7 @@ const clock = JSON.parse(await readFile(here('voice/clock.json'), 'utf8')), { fp
 const w = (id, i) => phrases[id][i].start, from = id => shots[id].from / FPS, to = id => shots[id].to / FPS;
 // { on: the shot, until, tone, y, rows: [[ [text, second, class] … ]] }
 const T = [
-  ...[['find', [['Найди', 0]], [['отзывы', 1, 'word']]], ['read', [['Прочитай', 0, 'word']]], ['copy', [['Скопируй', 0, 'word']]], ['send', [['Перешли', 0, 'word']]], ['explain', [['Объясни', 0, 'word']]]].map(([id, ...rows], i, all) => ({ on: 'mess', since: w(id, 0) - 0.06, until: w(all[i + 1]?.[0] ?? 'stop', 0) - 0.06, hard: true, y: rows.length > 1 ? 190 : 236, rows: rows.map(r => r.map(([t, n, k]) => [t, w(id, n), k || ''])) })),
+  ...[['find', [['Найди', 0]], [['отзывы', 1, 'word']]], ['read', [['Прочитай', 0, 'word']]], ['copy', [['Скопируй', 0, 'word']]], ['send', [['Перешли', 0, 'word']]], ['explain', [['Объясни', 0, 'word']]]].map(([id, ...rows], i, all) => ({ on: 'mess', since: w(id, 0) - 0.06, until: w(all[i + 1]?.[0] ?? 'stop', 0) - 0.06, hard: true, shade: 'soft', y: rows.length > 1 ? 170 : 216, rows: rows.map(r => r.map(([t, n, k]) => [t, w(id, n), k || ''])) })),
   { on: 'mess', since: w('stop', 0) - 0.06, y: 236, rows: [[['Хватит!', w('stop', 0), 'big']]] },
   { on: 'post', tone: 'dark', y: 200, rows: [[['Просто', w('post', 0)], ['выложи', w('post', 1)]], [['проект', w('post', 2), 'big']]] },
   { on: 'feed', shade: true, y: 180, until: w('feed', 3) - 0.05, rows: [[['Лента', w('feed', 0)], ['сама', w('feed', 1)]], [['найдёт,', w('feed', 2), 'big']]] },
@@ -23,7 +23,7 @@ const T = [
   { on: 'fix', y: 180, since: w('phone', 0) - 0.05, rows: [[['прямо', w('phone', 0)], ['в', w('phone', 1)]], [['телефоне', w('phone', 2), 'big']]] },
   { on: 'wave', shade: true, y: 170, rows: [[['Обновление —', w('out', 0)]], [['сразу', w('all', 0), 'big']], [['у всех!', w('all', 1), 'big mint']]] },
   { on: 'reward', y: 190, until: w('reward', 0) - 0.05, rows: [[['Кто помог —', w('helped', 0), 'word']]] },
-  { on: 'reward', y: 150, since: w('reward', 0) - 0.05, rows: [[['получит', w('reward', 0)]], [['искры', w('reward', 1), 'big gold']], [['и', w('reward', 2)], ['рейтинг', w('reward', 3), 'word']]] },
+  { on: 'reward', shade: 'soft', y: 150, since: w('reward', 0) - 0.05, rows: [[['получит', w('reward', 0)]], [['искры', w('reward', 1), 'big gold']], [['и', w('reward', 2)], ['рейтинг', w('reward', 3), 'word']]] },
   { on: 'tree', tone: 'dark', y: 220, until: w('branch', 0) - 0.05, rows: [[['Код', w('open', 0)]], [['открыт?', w('open', 1), 'big']]] },
   { on: 'tree', tone: 'dark', y: 180, since: w('branch', 0) - 0.05, until: w('together', 0) - 0.05, rows: [[['Сделай', w('branch', 0)], ['свою', w('branch', 1)]], [['ветку', w('branch', 2), 'big']]] },
   { on: 'tree', tone: 'dark', y: 150, since: w('together', 0) - 0.05, rows: [[['и', w('together', 0)], ['развивай', w('together', 1)]], [['вместе', w('together', 2), 'big']]] },
@@ -32,7 +32,7 @@ const T = [
   { on: 'spiral', y: 220, since: w('better', 0) - 0.05, until: w('higher', 0) - 0.05, hard: true, rows: [[['лучше', w('better', 0), 'big']]] },
   { on: 'spiral', y: 220, since: w('higher', 0) - 0.05, rows: [[['выше!', w('higher', 0), 'big']]] },
   { on: 'end', tone: 'dark', y: 220, until: w('top', 0) - 0.05, rows: [[['Снизу —', w('bottom', 0), 'big']]] },
-  { on: 'end', tone: 'dark', y: 220, since: w('top', 0) - 0.05, until: w('name', 0) - 0.02, rows: [[['до', w('top', 0)], ['топа!', w('top', 1), 'big']]] },
+  { on: 'end', tone: 'dark', y: 220, since: w('top', 0) - 0.05, until: w('name', 0) - 0.2, rows: [[['до', w('top', 0)], ['топа!', w('top', 1), 'big']]] },
   { on: 'end', tone: 'dark', y: 1372, since: w('name', 0) + 0.4, rows: [[['dotop.app', w('name', 0) + 0.62, 'url']]] }
 ].map(l => ({ tone: 'light', y: 250, ...l, from: Math.max(from(l.on), l.since ?? 0), to: Math.min(to(l.on), l.until ?? 1e9), cut: l.hard || l.until === undefined }));
 const { frame: through, first } = JSON.parse(await readFile(here('out/through.json'), 'utf8')), game = from('play') + (first - 1) / FPS, stretch = 104 / FPS / 2.9;
@@ -43,7 +43,7 @@ export async function open() {
   await page.evaluate(async (T, hud) => {
     await Promise.all(['800 84px Inter', '900 150px Unbounded', '900 118px Unbounded'].map(f => document.fonts.load(f, 'Аа')));
     const root = document.querySelector('#root'), box = document.querySelector('#hud'), code = box.querySelector('b'), clamp = x => Math.max(0, Math.min(1, x)), back = (k, s = 2.1) => 1 + (s + 1) * (k - 1) ** 3 + s * (k - 1) ** 2;
-    const lines = T.map(l => { const e = document.createElement('div'); if (l.shade) { const sh = document.createElement('div'); sh.className = 'shade'; root.append(sh); l.sh = sh; } e.className = `line ${l.tone}`; e.style.top = `${l.y}px`; const words = []; for (const row of l.rows) { const r = document.createElement('div'); r.className = 'row'; r.style.gap = '26px'; for (const [text, at, kind = ''] of row) { const s = document.createElement('span'); s.className = `w ${kind}`; s.textContent = text; r.append(s); words.push({ s, at, big: kind.includes('big') }); } e.append(r); root.append(e); const wide = [...r.children].reduce((n, c) => n + c.offsetWidth, 26 * (r.children.length - 1)); if (wide > 930) for (const c of r.children) c.style.fontSize = `${parseFloat(getComputedStyle(c).fontSize) * 930 / wide}px`; } return { ...l, e, words, sh: l.sh }; });
+    const lines = T.map(l => { const e = document.createElement('div'); if (l.shade) { const sh = document.createElement('div'); sh.className = `shade ${l.shade}`; root.append(sh); l.sh = sh; } e.className = `line ${l.tone}`; e.style.top = `${l.y}px`; const words = []; for (const row of l.rows) { const r = document.createElement('div'); r.className = 'row'; r.style.gap = '26px'; for (const [text, at, kind = ''] of row) { const s = document.createElement('span'); s.className = `w ${kind}`; s.textContent = text; r.append(s); words.push({ s, at, big: kind.includes('big') }); } e.append(r); root.append(e); const wide = [...r.children].reduce((n, c) => n + c.offsetWidth, 26 * (r.children.length - 1)); if (wide > 930) for (const c of r.children) c.style.fontSize = `${parseFloat(getComputedStyle(c).fontSize) * 930 / wide}px`; } return { ...l, e, words, sh: l.sh }; });
     window.draw = t => {
       for (const { e, words, from, to, cut, sh } of lines) {
         const on = t >= from && t < to; if (sh) sh.style.display = on ? '' : 'none'; e.style.display = on ? '' : 'none'; if (!on) continue; const out = cut ? 0 : clamp((t - to + 0.13) / 0.13); e.style.opacity = 1 - out; e.style.transform = `translateY(${-46 * out * out}px) scale(${1 + 0.022 * (t - from)})`;

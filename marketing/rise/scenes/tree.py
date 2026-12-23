@@ -38,5 +38,5 @@ def build(S):
     area((-9, -12, 20), (0, 0, 9), 5, 2600, '#fff4e2', visible=False); area((10, -4, 10), (0, 0, 9), 2.4, 1200, '#ffffff', size_y=24); area((-10, 0, 10), (0, 0, 9), 2.4, 900, '#d5fff6', size_y=24)
     def cam(t):
         z = float(path([(0, 2.6), (b0 - .1, 2.9), (b1 + .15, 6.3, io3), (t0 + .02, 7.2), (t1 + .15, 13.4, io3), (S.dur, 14.6)], t)); d = float(path([(0, 12), (b0, 13.6), (b1 + .15, 14.4), (t0, 15.4), (t1 + .15, 26), (S.dur, 27.5)], t)); y = lerp(.36, -.26, smooth(seg(t, 0, S.dur))); up = 14 * in3(seg(t, S.dur - .24, S.dur + .08)); sh = jitter(t, 2, 14) * .16 * math.exp(-max(0, t - .2) * 9) * (t > .2)
-        return dict(at=V(math.sin(y) * d, -math.cos(y) * d, z - .6 + up) + sh, to=V(0, 0, z + .9 + up * 1.1) + sh * .5, lens=43, focus=V(0, -1, z), f=4, roll=.03 * math.sin(t * 1.5))
+        return dict(at=V(math.sin(y) * d, -math.cos(y) * d, z - .6 + up) + sh, to=V(0, 0, z + .9 + 1.3 * smooth(seg(t, t0, t1)) + up * 1.1) + sh * .5, lens=43, focus=V(0, -1, z), f=4, roll=.03 * math.sin(t * 1.5))
     camera(cam, 0, S.last); glare(.2, 1.3)

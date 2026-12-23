@@ -23,5 +23,5 @@ def build(S):
     area((-7, -9, 9), (0, 0, 0), 4, 780, '#ffffff', visible=False); area((8, -4, 2), (0, 0, -1), 2, 420, '#cfe6f2', size_y=8); area((-8, 3, -2), (0, -1, 0), 2, 500, '#ffffff', size_y=9); l = area((0, 6, 0), (0, -6, 0), 8, 0, '#d9fff6'); anim_light(l, S, lambda t: 2600 * smooth(seg(t, stop, stop + .2)))
     def cam(t):
         z = lerp(-1.9, .2, smooth(seg(t, 0, stop))); hit = sum((jitter(t, 3 + i, 15) * .16 * math.exp(-(t - a) * 9) for i, a in enumerate(T + [stop]) if t > a), V(0, 0, 0)); d = lerp(12.2, 15.4, smooth(seg(t, 0, stop))) - 3.0 * in2(seg(t, stop + .1, S.dur + .2)); rise = 7 * in3(seg(t, S.dur - .4, S.dur + .1))
-        return dict(at=V(.7 * math.sin(t * .7 - .6), -d, z + rise) + hit, to=V(0, 0, z + .55 + rise * 1.1) + hit * .6, lens=40, focus=V(0, -min(2.2, .55 * sum(t > a for a in T)), 0), f=3.2, roll=.05 * math.sin(t * 1.2) + sum(.035 * (-1) ** i * math.exp(-(t - a) * 6) for i, a in enumerate(T) if t > a))
+        return dict(at=V(.7 * math.sin(t * .7 - .6), -d, z + rise) + hit, to=V(0, 0, z + 1.25 - .5 * smooth(seg(t, 0, stop)) + rise * 1.1) + hit * .6, lens=40, focus=V(0, -min(2.2, .55 * sum(t > a for a in T)), 0), f=3.2, roll=.05 * math.sin(t * 1.2) + sum(.035 * (-1) ** i * math.exp(-(t - a) * 6) for i, a in enumerate(T) if t > a))
     camera(cam, 0, S.last); glare(.3, 1.2)
