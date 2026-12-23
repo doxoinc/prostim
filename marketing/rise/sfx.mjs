@@ -12,7 +12,7 @@ for (const [i, id] of ['feed', 'play', 'rate', 'shelf', 'fix', 'wave', 'reward',
 const climb = (t, n, step, { gain = -27, f = 260, up = 1.12, decay = 46 } = {}) => { for (let i = 0; i < n; i += 1) pop(t + i * step, { gain: gain + (i % 2), f: f * up ** i, pan: ((i * 37) % 100) / 60 - 0.8, decay }); };
 
 { // the old way: every order throws one more window on the heap, and it creaks
-  const stop = w('stop', 0) + 0.06, hits = ['find', 'read', 'copy', 'send', 'explain'].map(id => w(id, 0) + 0.03); bed(0, stop, { gain: -34 }); rumble(0.1, stop, { gain: -29 });
+  const stop = w('stop', 0) + 0.06, hits = ['find', 'read', 'copy', 'send', 'explain'].map(id => w(id, 0) + 0.03); hits[0] = 0.07; bed(0, stop, { gain: -34 }); rumble(0.1, stop, { gain: -29 });
   for (const [i, t] of hits.entries()) { whoosh(t - 0.2, 0.22, { f0: 2600, f1: 260, gain: -22, peak: 0.88, pan0: i % 2 ? -0.8 : 0.8, pan1: 0 }); slam(t, { gain: -13 + i, low: 66 - i * 3, crack: 0.8 }); ticks(t + 0.06, 0.42, 26 + i * 16, 22 + i * 14, { gain: -31, f: 2300, spread: 1.2 }); }
   riser(stop - 0.5, 0.49, { gain: -22 }); slam(stop, { gain: -5, low: 48 }); rumble(stop, 0.8, { gain: -19 }); whoosh(stop, 0.75, { f0: 300, f1: 3400, gain: -17, peak: 0.2, body: 0.6 }); for (let i = 0; i < 6; i += 1) whoosh(stop + 0.05 + i * 0.05, 0.25, { f0: 900, f1: 2400, gain: -28, pan0: 0, pan1: i % 2 ? 1 : -1 }); }
 { // the post: the phone comes up, one press, it takes off

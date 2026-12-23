@@ -1,6 +1,6 @@
-// «Снизу до топа»: the script and its clock. `voice.mjs` cuts the narrator's take between phrases, adds air and writes
+// «С низов — до топа»: the script and its clock. `voice.mjs` cuts the narrator's take between phrases, adds air and writes
 // voice/clock.json with every word's time and every shot's borders: Blender, the titles and the sound all read that.
-export const FPS = 30, LEAD = 0.3, TAIL = 2.3;
+export const FPS = 30, LEAD = 0.3, TAIL = 1.5;
 // [id, what is said, seconds of air after it]
 export const SCRIPT = [
   ['find', 'Найди отзывы.', 0.14],
@@ -30,9 +30,10 @@ export const SCRIPT = [
   ['faster', 'быстрее,', 0.1],
   ['better', 'лучше,', 0.1],
   ['higher', 'выше!', 0.44],
-  ['bottom', 'Снизу —', 0.2],
-  ['top', 'до топа!', 0.6],
-  ['name', 'Дотоп.', 0]
+  ['bottom', 'С низов —', 0.16],
+  ['top', 'до топа!', 0.5],
+  ['name', 'Дотоп —', 0.14],
+  ['makers', 'для тех, кто создаёт!', 0]
 ];
 // Every shot begins a little before its phrase: [shot, phrase, seconds before].
 export const SHOTS = [['mess', null, 0], ['post', 'post', 0.3], ['feed', 'feed', 0.22], ['play', 'try', 0.24], ['rate', 'rate', 0.26], ['shelf', 'sort', 0.26], ['fix', 'fix', 0.12], ['wave', 'out', 0.24], ['reward', 'helped', 0.26], ['tree', 'open', 0.26], ['spiral', 'round', 0.26], ['end', 'bottom', 0.3]];

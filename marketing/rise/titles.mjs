@@ -31,9 +31,10 @@ const T = [
   { on: 'spiral', y: 220, since: w('faster', 0) - 0.05, until: w('better', 0) - 0.05, hard: true, rows: [[['быстрее', w('faster', 0), 'big']]] },
   { on: 'spiral', y: 220, since: w('better', 0) - 0.05, until: w('higher', 0) - 0.05, hard: true, rows: [[['лучше', w('better', 0), 'big']]] },
   { on: 'spiral', y: 220, since: w('higher', 0) - 0.05, rows: [[['выше!', w('higher', 0), 'big']]] },
-  { on: 'end', tone: 'dark', y: 220, until: w('top', 0) - 0.05, rows: [[['Снизу —', w('bottom', 0), 'big']]] },
+  { on: 'end', tone: 'dark', y: 220, until: w('top', 0) - 0.05, rows: [[['С', w('bottom', 0), 'big'], ['низов —', w('bottom', 1), 'big']]] },
   { on: 'end', tone: 'dark', y: 220, since: w('top', 0) - 0.05, until: w('name', 0) - 0.2, rows: [[['до', w('top', 0)], ['топа!', w('top', 1), 'big']]] },
-  { on: 'end', tone: 'dark', y: 1372, since: w('name', 0) + 0.4, rows: [[['dotop.app', w('name', 0) + 0.62, 'url']]] }
+  { on: 'end', tone: 'dark', y: 1352, since: w('makers', 0) - 0.06, rows: [[['для', w('makers', 0), 'motto'], ['тех,', w('makers', 1), 'motto'], ['кто', w('makers', 2), 'motto'], ['создаёт', w('makers', 3), 'motto']]] },
+  { on: 'end', tone: 'dark', y: 1462, since: w('makers', 3) + 0.3, rows: [[['dotop.app', w('makers', 3) + 0.62, 'url']]] }
 ].map(l => ({ tone: 'light', y: 250, ...l, from: Math.max(from(l.on), l.since ?? 0), to: Math.min(to(l.on), l.until ?? 1e9), cut: l.hard || l.until === undefined }));
 const { frame: through, first } = JSON.parse(await readFile(here('out/through.json'), 'utf8')), game = from('play') + (first - 1) / FPS, stretch = 104 / FPS / 2.9;
 const hud = { from: from('play') + (through + 3) / FPS, to: to('play'), hits: Array.from({ length: 13 }, (_, k) => game + (0.45 + 0.2 * k) * stretch) };

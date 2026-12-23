@@ -1,4 +1,4 @@
-"""«Снизу — до топа! Дотоп.» One climb: from the water, past the balloon and the lighthouse, into the sky, where the name is."""
+"""«С низов — до топа! Дотоп — для тех, кто создаёт!» One climb: from the water, past the balloon and the lighthouse, into the sky, where the name is."""
 from kit import *
 from scenes.land_day import *
 Z = 11.0
