@@ -1,0 +1,5 @@
+assets/
+voice/
+out/
+node_modules
+__pycache__/
