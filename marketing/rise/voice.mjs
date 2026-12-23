@@ -1,4 +1,4 @@
-// The narrator's take → voice/voice.wav and voice/clock.json. voice/take.mp3 and voice/words.txt («start end word|…»)
+// The narrator's take → voice/voice.wav and voice/clock.json. voice/take.mp3 (or .wav) and voice/words.txt («start end word|…»)
 // come from ElevenLabs; without them the clock is a guess, for the scenes to be built on. node voice.mjs
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { FPS, LEAD, TAIL, SCRIPT, SHOTS } from './timeline.js';
 const here = path => fileURLToPath(new URL(path, import.meta.url)), RATE = 48000, TEMPO = 1.08; // the take, a little brisker
 const phrases = {}; let frames;
-if (!existsSync(here('voice/take.mp3'))) { // a brisk narrator, by the length of the words
+const TAKE = ['voice/take.wav', 'voice/take.mp3'].map(here).find(p => existsSync(p));
+if (!TAKE) { // a brisk narrator, by the length of the words
   let at = LEAD; for (const [id, text, air] of SCRIPT) { phrases[id] = text.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).map(word => { const plain = word.replace(/[^\p{L}\p{N}]/gu, ''), start = at, end = start + 0.1 + plain.length * 0.05; at = end + 0.05; return { word: plain, start: +start.toFixed(3), end: +end.toFixed(3) }; }); at += air; }
   frames = Math.round((phrases[SCRIPT.at(-1)[0]].at(-1).end + TAIL) * FPS);
 } else {
-const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', here('voice/take.mp3'), '-af', `atempo=${TEMPO}`, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
+const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', TAKE, '-af', `atempo=${TEMPO}`, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
 const take = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
 const words = (await readFile(here('voice/words.txt'), 'utf8')).trim().split('|').map(item => { const [start, end, ...word] = item.trim().split(' '); return { start: Number(start) / TEMPO, end: Number(end) / TEMPO, word: word.join(' ') }; });
 const plain = text => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
