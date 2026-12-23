@@ -8,7 +8,7 @@ def room(lit, screen, own=0.0, full=False, dark=True):
     wall = Mat('wall', '#0f1c1b', .55, .1); x, y, z = wall.xyz(wall.coord()); g = ((x * 1.1).frac() - .5).abs().gt(.485).max(((z * 1.1).frac() - .5).abs().gt(.485)); wall.bump(g * -1 + wall.noise(30, 3) * .06, .5, .01); smudge(wall, .15, 2, .5); box(14, .2, 4.4, 0, 1, wall, None, (0, END + .7, 2.1)); box(14, .2, 4.4, 0, 1, wall, None, (0, -6, 2.1))
     rib = Mat('neon', '#0a1514', .3); rib.set(**{'Emission Color': '#6fe6d0', 'Emission Strength': 1.1 if dark else 5.})
     from shots.bugs import _sp
-    for k in range(2): tube(_sp([(-6, END + .52, .7 + k * .16), (-2.4, END + .52, 2.5 + k * .14), (0, END + .52, 2.18 + k * .16), (2.2, END + .52, 2.75 + k * .12), (6, END + .52, 1.4 + k * .2)], 60), .018, rib, res=4, smooth_=False)
+    for k in range(2): tube(_sp([(-6, END + .52, .7 + k * .16), (-2.4, END + .52, 2.5 + k * .14), (0, END + .52, 2.18 + k * .16), (2.2, END + .52, 2.75 + k * .12), (6, END + .52, 1.4 + k * .2)], 480), .018, rib, res=8, smooth_=False)
     st = A.stool(); st.location = (0, END - .95, 0); return st
 def build(S):
     reset(56, look='Khronos PBR Neutral', exposure=.35, bounces=7); world('night.exr', .05, back='#061312'); room(lambda x, y: 99, 'assets/screen-lonely.png', -1.0)

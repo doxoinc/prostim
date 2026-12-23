@@ -31,3 +31,5 @@ node render.mjs                              # out/dotop-short.mp4, and dotop-sh
 `start end word|…`), both from ElevenLabs; without them the film runs on the draft times in `timeline.js`.
 `assets/cover-game.jpg` and `assets/bug-game.jpg` are pictures of the short's own game: `window.renderCover('cover')` and
 `window.renderCover('broken')` on `short.html`.
+
+Следующий ролик, 30 секунд, с подробными сценами из Blender, лежит в [../spot](../spot/README.md).

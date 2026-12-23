@@ -3,7 +3,7 @@ from lib import *
 from shots.pins import field, pearl, DOT
 def build(S):
     s = reset(48, look='Khronos PBR Neutral', exposure=.1); world('studio.exr', .55, turn=.6, back='#9fdccf')
-    hit = S.w('this', 1) - .22; field(hit)
+    hit = S.w('this', 1) - .22; field(hit); box(20, 34, .02, 0, 1, Mat('under', '#0b2f29', .9), None, (0, 3, -.62))  # or the sky shines between the rows
     b = pearl(.5)
     def fall(t):
         if t < hit: k = t / hit; z = 4.4 * (1 - .35 * k - .65 * k * k) + .52; st = 1 + .22 * k

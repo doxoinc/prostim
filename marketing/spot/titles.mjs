@@ -8,7 +8,8 @@ const clock = JSON.parse(await readFile(here('voice/clock.json'), 'utf8')), { fp
 const w = (id, i) => phrases[id][i].start, from = id => shots[id].from / FPS, to = id => shots[id].to / FPS;
 // { on: the shot, until, tone, y, rows: [[ [text, second, class] … ]] }
 const T = [
-  { on: 'hall', y: 168, rows: [[['Сделал игру,', w('hook', 0)]], [['а играть', w('hook', 2)]], [['некому?', w('hook', 4), 'big']]] },
+  { on: 'hall', until: w('hook', 4) - 0.02, y: 190, rows: [[['Сделал игру,', w('hook', 0)]], [['а играть', w('hook', 2)]]] },
+  { on: 'hall', since: w('hook', 4) - 0.08, y: 176, rows: [[['некому?', w('hook', 4), 'big']]] }, // alone, above the machine's sign
   { on: 'logo', y: 250, rows: [[['Это', w('this', 0)]], [['дотоп', w('this', 1), 'big']]] },
   { on: 'world', until: w('nodown', 0) - 0.06, y: 190, rows: [[['Открыли —', w('open', 0)]], [['и уже', w('open', 1)]], [['играют', w('open', 3), 'big']]] },
   { on: 'world', since: w('nodown', 0) - 0.06, y: 220, rows: [[['Без', w('nodown', 0)]], [['скачиваний', w('nodown', 1), 'big']]] },
@@ -45,6 +46,6 @@ export async function open() {
   return { browser, page };
 }
 const test = at > 0 ? process.argv[at + 1].split(',').map(Number) : null, dir = test ? 'out/titles-test' : 'out/titles'; await mkdir(here(dir), { recursive: true });
-const frames = test ? test.map(t => Math.round(t * FPS)) : Array.from({ length: clock.frames }, (_, i) => i).slice(Number(process.env.FROM) || 0), workers = test ? 1 : 2; let next = 0;
+const frames = test ? test.map(t => Math.round(t * FPS)) : Array.from({ length: clock.frames }, (_, i) => i).slice(Number(process.env.FROM) || 0, Number(process.env.TO) || undefined), workers = test ? 1 : 3; let next = 0;
 await Promise.all(Array.from({ length: workers }, async () => { const { browser, page } = await open(); for (const t of [2.4, 6.3, 11.8]) { await page.evaluate(t => window.draw(t), t); await page.screenshot({ omitBackground: true }); } /* the first pictures of a fresh page come out empty */ while (next < frames.length) { const f = frames[next++]; await page.evaluate(t => window.draw(t), (f + 0.5) / FPS); await page.screenshot({ path: here(`${dir}/${String(f).padStart(4, '0')}.png`), omitBackground: true, optimizeForSpeed: true }); } browser.process()?.kill(); }));
 console.log(`${frames.length} titles`); process.exit(0);

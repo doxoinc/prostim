@@ -13,7 +13,7 @@ def build(S):
             if y > .5: st -= .16 * math.exp(-(y - .5) * 12) * math.cos((y - .5) * 28)
         return V(DOT.x, DOT.y, z), None, V(1 / math.sqrt(st), 1 / math.sqrt(st), st)
     cm = Mat('cumulus', '#fbfffe', 1, emit=.03)  # near ones rush by on both sides, far ones slide behind
-    for i, (x, y, z, k) in enumerate(((-3.0, 4.2, 24.5, 3.4), (3.3, 5.0, 21.6, 3.8), (-2.1, 1.7, 20.6, 1.7), (2.3, 2.2, 17.4, 2.0), (-3.6, 5.2, 16.2, 4.2), (1.7, -.7, 14.4, 1.0), (-1.9, 1.2, 12.2, 1.6), (3.0, 4.4, 10.6, 3.6), (-2.7, 3.6, 7.6, 2.4), (2.4, 1.4, 6.6, 1.3))): c = land.cumulus(i % 5, k, cm); c.location = (DOT.x + x, y, z); c.rotation_euler[2] = (i * 2.4) % 6.28 if i % 2 else 0
+    for i, (x, y, z, k) in enumerate(((-3.0, 4.2, 24.5, 3.4), (3.3, 5.0, 21.6, 3.8), (-2.1, 1.7, 20.6, 1.7), (2.3, 2.2, 17.4, 2.0), (-3.6, 5.2, 16.2, 4.2), (1.7, -.7, 14.4, 1.0), (-1.9, 1.2, 12.2, 1.6), (3.0, 4.4, 10.6, 3.6), (-2.7, 3.6, 7.6, 2.4), (2.4, 1.4, 6.6, 1.3))): c = land.cumulus(i % 5, k, cm); c.location = (DOT.x + x, y, z); c.rotation_euler[2] = (i * 2.4) % 6.28 if i % 2 else 0; curves(c, 'hide_render', [float(f / FPS > hit) for f in range(S.n)], 0)  # gone by the time the camera looks down
     day = bpy.data.lights.new('day', 'SUN'); day.angle = .06; day.color = (1, .93, .84); link(bpy.data.objects.new('day', day)).rotation_euler = (.42, -.6, 0); curves(day, 'energy', [2.3 * (1 - smooth(seg(f / FPS, hit - .3, hit))) for f in range(S.n)], 0)
     move(b, fall, 0, S.last); wh = Mat('letters', '#fdfefd', .16, coat=1., coatr=.03, sss=.08, ssss=.1); import lib; P = lib.SHAPES['places']; k = 2.35
     for i, (c, (x, y)) in enumerate(zip('dotop', P)):
